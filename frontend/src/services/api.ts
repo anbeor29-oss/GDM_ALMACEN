@@ -1344,12 +1344,22 @@ class APIClient {
     await this.downloadFile(r.data as Blob, `Cedula_IVA_${anio}.xlsx`);
   }
 
+  /** El papel de trabajo del Capítulo X y del Art. 28-XXXII (LISR 2027). */
+  async getCapituloX(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/capitulo-x/${anio}`);
+    return r.data;
+  }
+  async guardarCapituloX(anio: number, datos: any) {
+    const r = await this.client.put<APIResponse<any>>(`/accounting/cedulas/capitulo-x/${anio}`, datos);
+    return r.data;
+  }
+
   /**
    * Cualquier cédula fiscal a Excel o PDF. Una sola puerta: las cinco se ven
    * como una matriz de conceptos por mes y se exportan igual.
    */
   async descargarCedula(
-    cedula: 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas',
+    cedula: 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'capitulo-x',
     anio: number, formato: 'excel' | 'pdf',
   ) {
     const r = await this.client.get(`/accounting/cedulas/${cedula}/${anio}/${formato}`,

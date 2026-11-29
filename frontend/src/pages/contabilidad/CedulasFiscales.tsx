@@ -15,6 +15,7 @@ import { FileSpreadsheet, Info, Download } from 'lucide-react';
 import api from '@/services/api';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { aniosContables } from '@/utils/anios';
+import { PapelCapituloX } from './PapelCapituloX';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${((Number(n) || 0) * 100).toFixed(2)}%`;
@@ -199,10 +200,11 @@ function PanelPlataformas({ anio }: { anio: number }) {
 
 export function CedulasFiscalesPage() {
   const [anio, setAnio] = useState(new Date().getFullYear());
-  const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva'>('iva');
+  const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'capx'>('iva');
   /* La pestaña se llama distinto que la cédula en el backend. */
-  const CEDULA_DE: Record<string, 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas'> = {
+  const CEDULA_DE: Record<string, 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'capitulo-x'> = {
     isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
+    capx: 'capitulo-x',
   };
   const [bajando, setBajando] = useState<'excel' | 'pdf' | null>(null);
   const [errorBaja, setErrorBaja] = useState('');
@@ -229,6 +231,7 @@ export function CedulasFiscalesPage() {
   const resicoQ = useQuery({ queryKey: ['cedula-resico', anio], queryFn: () => api.getCedulaResico(anio), enabled: tab === 'resico' });
   const pmQ = useQuery({ queryKey: ['cedula-pm', anio], queryFn: () => api.getCedulaPM601(anio), enabled: tab === 'pm' });
   const ivaQ = useQuery({ queryKey: ['cedula-iva', anio], queryFn: () => api.getCedulaIva(anio), enabled: tab === 'iva' });
+  const capxQ = useQuery({ queryKey: ['cedula-capx', anio], queryFn: () => api.getCapituloX(anio), enabled: tab === 'capx' });
 
   const guardarCoef = async () => {
     await api.setCoeficienteUtilidad(anio, Number(coefInput) || 0);
@@ -239,12 +242,15 @@ export function CedulasFiscalesPage() {
   // La cédula de IVA es UNIVERSAL (todos los regímenes). Cada cédula de ISR se
   // HABILITA solo si es la del régimen de la empresa; las demás se deshabilitan.
   // Si el régimen no está capturado, se dejan todas (no se puede filtrar aún).
-  const tabs: Array<{ k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva'; label: string; propio: boolean; universal?: boolean }> = [
+  const tabs: Array<{ k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'capx'; label: string; propio: boolean; universal?: boolean }> = [
     { k: 'isr',    label: 'ISR (PF Act. Emp. 612)',   propio: esPF612 },
     { k: 'resico', label: 'ISR RESICO (626)',         propio: esRESICO },
     { k: 'pm',     label: 'ISR PM (601, coeficiente)', propio: esPM601 },
     { k: 'plat',   label: 'Plataformas (625)',         propio: esPlataformas },
     { k: 'iva',    label: 'Cédula de IVA',             propio: false, universal: true },
+    /* El Capítulo X es de persona moral del Título II; se muestra junto a la de
+     * PM porque es la misma empresa la que lo necesita. */
+    { k: 'capx',   label: 'Capítulo X (LISR 2027)',    propio: esPM601 },
   ];
   const regimenConocido = !!regimen;
   const habilitado = (t: { propio: boolean; universal?: boolean }) => !!t.universal || !regimenConocido || t.propio;
@@ -320,6 +326,11 @@ export function CedulasFiscalesPage() {
         del complemento quedan como afinación posterior.
       </p>
 
+      {tab === 'capx' && (
+        capxQ.isLoading ? <p className="text-sm text-gray-500">Calculando…</p>
+        : capxQ.error ? <p className="text-sm text-rose-700">{(capxQ.error as any)?.response?.data?.message || 'No se pudo calcular.'}</p>
+        : capxQ.data?.data ? <PapelCapituloX d={capxQ.data.data} anio={anio} onGuardado={() => capxQ.refetch()} /> : null
+      )}
       {tab === 'isr' && (
         isrQ.isLoading ? <p className="text-sm text-gray-500">Calculando…</p>
         : isrQ.error ? <p className="text-sm text-rose-700">{(isrQ.error as any)?.response?.data?.message || 'No se pudo calcular.'}</p>

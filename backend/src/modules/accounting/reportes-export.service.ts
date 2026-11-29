@@ -20,7 +20,9 @@ import {
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
 import { fechaMx, fechaHoraMx } from '../../utils/fecha-mx';
 import { listarCuentas } from './catalogo.service';
-import { cedulaIva, cedulaIsrPF, cedulaResico, cedulaPM601, cedulaPlataformas } from './cedulas-fiscales.service';
+import { cedulaIva, cedulaIsrPF, cedulaResico, cedulaPM601, cedulaPlataformas,
+  cedulaCapituloXAnual } from './cedulas-fiscales.service';
+import { FACTOR_ESCALON_78B, FACTOR_RECORTE_78B, FACTOR_PERDIDAS } from './lisr-2027';
 
 interface Empresa { business_name: string; rfc: string; }
 
@@ -941,4 +943,137 @@ export async function cedulaPdf(
     nota: `${nota} Papel de trabajo interno: no sustituye la declaración.`,
   });
   return { buffer, nombre: `Cedula_${cedula}_${anio}.pdf` };
+}
+
+/* ═══════════════ Capítulo X + Art. 28-XXXII · Excel y PDF ═══════════════
+ *
+ * Éste NO es una matriz de doce meses como las otras cédulas: es un papel de
+ * trabajo vertical, anual, que se lee de arriba abajo siguiendo el orden en que
+ * la ley manda hacer el cálculo. Por eso tiene su propio armado en vez de
+ * forzarlo al exportador de las demás.
+ */
+
+interface RenglonPapel { concepto: string; importe?: number | string; negrita?: boolean; titulo?: boolean; nota?: string }
+
+function renglonesCapituloX(d: any): RenglonPapel[] {
+  const f = (n: any) => Number(n) || 0;
+  const pct = (n: any) => `${(Number(n) * 100).toFixed(2)} %`;
+  const r: RenglonPapel[] = [];
+
+  r.push({ concepto: `¿Le aplica el Capítulo X?  ${d.sujeto.aplica ? 'SÍ' : 'NO'}`, titulo: true });
+  r.push({ concepto: d.sujeto.motivo });
+
+  r.push({ concepto: 'DETERMINACIÓN DE LA UTILIDAD FISCAL', titulo: true });
+  r.push({ concepto: 'Ingresos acumulables', importe: f(d.ingresosAcumulables), negrita: true });
+  r.push({ concepto: '(−) Deducciones autorizadas del ejercicio', importe: f(d.deduccionesAutorizadas) });
+  if (f(d.deduccionesArrastradas)) {
+    r.push({ concepto: '(+) Deducciones no disminuidas de ejercicios anteriores', importe: f(d.deduccionesArrastradas) });
+  }
+
+  r.push({ concepto: 'LÍMITE DE LAS DEDUCCIONES (Art. 78-B)', titulo: true });
+  r.push({ concepto: `Escalón: ingresos × ${FACTOR_ESCALON_78B}`, importe: f(d.deducciones.escalon) });
+  r.push({
+    concepto: `Fracción aplicable del Apartado A: ${d.deducciones.fraccion}`,
+    nota: d.deducciones.fraccion === 'I'
+      ? `Las deducciones caben en el escalón: el límite es deducciones × ${FACTOR_RECORTE_78B}.`
+      : 'Las deducciones pasan el escalón: el límite es el escalón mismo.',
+  });
+  r.push({ concepto: '(=) Deducciones que SÍ se disminuyen', importe: f(d.deducciones.limite), negrita: true });
+  r.push({ concepto: 'Deducciones que no se disminuyeron (se arrastran hasta 20 ejercicios)', importe: f(d.deducciones.noDisminuido) });
+  r.push({ concepto: '(−) PTU pagada en el ejercicio', importe: f(d.ptuPagada) });
+  r.push({ concepto: '(=) UTILIDAD FISCAL', importe: f(d.utilidadFiscal), negrita: true });
+
+  r.push({ concepto: 'LÍMITE DE LAS PÉRDIDAS (Art. 78-C)', titulo: true });
+  r.push({ concepto: `Tope: utilidad fiscal × ${FACTOR_PERDIDAS}`, importe: f(d.perdidas.limite) });
+  r.push({ concepto: '(−) Pérdidas de ejercicios anteriores amortizadas', importe: f(d.perdidas.aplicables), negrita: true });
+  r.push({ concepto: 'Pérdidas que quedan pendientes', importe: f(d.perdidas.pendientes) });
+
+  r.push({ concepto: 'RESULTADO', titulo: true });
+  r.push({ concepto: '(=) Resultado fiscal', importe: f(d.resultadoFiscal), negrita: true });
+  r.push({ concepto: `Tasa ${pct(d.tasa)}`, importe: f(d.isr), negrita: true });
+  r.push({ concepto: 'ISR sin los límites del Capítulo X', importe: f(d.efecto.isrSinLimites) });
+  r.push({ concepto: 'Diferencia que cuesta el mecanismo', importe: f(d.efecto.diferencia), negrita: true });
+  r.push({
+    concepto: 'Renta gravable para la PTU (se determina SIN los límites)',
+    importe: f(d.rentaGravablePtu),
+    nota: 'Art. 78-A, segundo párrafo: el tope de deducciones no le sube la base del reparto a los trabajadores.',
+  });
+
+  r.push({ concepto: `INTERESES NETOS (Art. 28-XXXII, ${pct(d.intereses.porcentaje)})`, titulo: true });
+  r.push({ concepto: d.intereses.motivo });
+  if (d.intereses.aplica) {
+    r.push({ concepto: 'Intereses netos del ejercicio', importe: f(d.intereses.interesesNetos) });
+    r.push({ concepto: 'Utilidad fiscal ajustada', importe: f(d.intereses.utilidadFiscalAjustada) });
+    r.push({ concepto: `Límite: utilidad fiscal ajustada × ${pct(d.intereses.porcentaje)}`, importe: f(d.intereses.limite) });
+    r.push({ concepto: '(=) INTERESES NO DEDUCIBLES', importe: f(d.intereses.noDeducibles), negrita: true });
+    r.push({ concepto: 'Se arrastran hasta diez ejercicios', importe: f(d.intereses.arrastre) });
+  }
+  return r;
+}
+
+export async function capituloXExcel(
+  companyId: string, anio: number,
+): Promise<{ buffer: Buffer; nombre: string }> {
+  const [emp, d] = await Promise.all([empresaDe(companyId), cedulaCapituloXAnual(companyId, anio)]);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Capítulo X');
+
+  titulo(ws, 'Mecanismo de control de deducciones y pérdidas (Capítulo X, LISR 2027)', 3);
+  dato(ws, 3, 1, `Empresa:   ${emp.business_name}`, true);
+  dato(ws, 3, 3, `RFC:   ${emp.rfc}`);
+  dato(ws, 4, 1, `Ejercicio:   ${anio}`);
+  dato(ws, 4, 3, `Generado:   ${fechaGen()}`);
+
+  let fila = 6;
+  for (const x of renglonesCapituloX(d)) {
+    if (x.titulo) {
+      celda(ws, fila, 1, x.concepto, { negrita: true, centrado: false, fondo: C.tituloFondo });
+      celda(ws, fila, 2, '', { fondo: C.tituloFondo });
+      fila += 1; continue;
+    }
+    celda(ws, fila, 1, x.concepto, { negrita: !!x.negrita, centrado: false });
+    if (x.importe !== undefined) celda(ws, fila, 2, x.importe as any, { negrita: !!x.negrita });
+    if (x.nota) celda(ws, fila, 3, x.nota, { centrado: false });
+    fila += 1;
+  }
+
+  fila += 1;
+  for (const a of d.avisos || []) {
+    celda(ws, fila, 1, `⚠ ${a}`, { centrado: false });
+    fila += 1;
+  }
+
+  anchos(ws, [62, 20, 70]);
+  return { buffer: await aBuffer(wb), nombre: `Capitulo_X_${anio}.xlsx` };
+}
+
+export async function capituloXPdf(
+  companyId: string, anio: number,
+): Promise<{ buffer: Buffer; nombre: string }> {
+  const [emp, d] = await Promise.all([empresaDe(companyId), cedulaCapituloXAnual(companyId, anio)]);
+
+  const filas = renglonesCapituloX(d).map((x) => ({
+    concepto: x.titulo ? x.concepto.toUpperCase() : x.concepto,
+    importe: x.importe === undefined ? '' : x.importe,
+  }));
+
+  const buffer = await reporteTablaPdf({
+    titulo: 'Mecanismo de control de deducciones y pérdidas (Capítulo X)',
+    empresa: emp.business_name,
+    rfc: emp.rfc,
+    subtitulos: [
+      `Ejercicio ${anio}`,
+      `Arts. 78-A a 78-F y 28-XXXII LISR · reforma DOF 13/11/2026`,
+      d.sujeto.aplica ? 'SUJETA al Capítulo X' : 'NO sujeta al Capítulo X',
+    ],
+    columnas: [
+      { titulo: 'CONCEPTO', clave: 'concepto', ancho: 5, align: 'left' },
+      { titulo: 'IMPORTE', clave: 'importe', ancho: 1.6, align: 'right', pesos: true },
+    ],
+    filas,
+    orientacion: 'portrait',
+    nota: (d.avisos || []).join(' · ') ||
+      'Papel de trabajo interno: no sustituye la declaración anual.',
+  });
+  return { buffer, nombre: `Capitulo_X_${anio}.pdf` };
 }

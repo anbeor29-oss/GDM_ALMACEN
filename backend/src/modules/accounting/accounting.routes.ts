@@ -971,6 +971,23 @@ router.get('/cedulas/plataformas/:anio', asyncHandler(async (req: Request, res: 
   if (!anio) throw new ValidationError('Año inválido.');
   res.json({ success: true, data: await cedulas.cedulaPlataformas(companyId(req), anio) });
 }));
+/* ── Capítulo X + Art. 28-XXXII (LISR 2027): papel de trabajo anual ── */
+
+router.get('/cedulas/capitulo-x/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await cedulas.cedulaCapituloXAnual(companyId(req), anio) });
+}));
+
+router.put('/cedulas/capitulo-x/:anio', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const anio = Number(req.params.anio);
+    if (!anio) throw new ValidationError('Año inválido.');
+    const captura = await cedulas.setCapturaCapituloX(
+      companyId(req), anio, req.body || {}, (req as any).user?.userId);
+    res.json({ success: true, data: { captura } });
+  }));
+
 /**
  * GET /accounting/cedulas/:cedula/:anio/(excel|pdf) — cualquier cédula a archivo.
  *
@@ -981,7 +998,7 @@ router.get('/cedulas/plataformas/:anio', asyncHandler(async (req: Request, res: 
  * Va al final de las rutas de cédulas a propósito: declarada antes, su patrón se
  * tragaría `/cedulas/iva/:anio` y compañía.
  */
-const CEDULAS_EXPORTABLES = ['isr-pf', 'iva', 'resico', 'pm-601', 'plataformas'];
+const CEDULAS_EXPORTABLES = ['isr-pf', 'iva', 'resico', 'pm-601', 'plataformas', 'capitulo-x'];
 
 router.get('/cedulas/:cedula/:anio/:formato(excel|pdf)',
   asyncHandler(async (req: Request, res: Response) => {
@@ -993,9 +1010,13 @@ router.get('/cedulas/:cedula/:anio/:formato(excel|pdf)',
     if (!anio) throw new ValidationError('Año inválido.');
 
     const esPdf = req.params.formato === 'pdf';
-    const { buffer, nombre } = esPdf
-      ? await reportesExport.cedulaPdf(companyId(req), cedula as any, anio)
-      : await reportesExport.cedulaExcel(companyId(req), cedula as any, anio);
+    const { buffer, nombre } = cedula === 'capitulo-x'
+      ? (esPdf
+          ? await reportesExport.capituloXPdf(companyId(req), anio)
+          : await reportesExport.capituloXExcel(companyId(req), anio))
+      : (esPdf
+          ? await reportesExport.cedulaPdf(companyId(req), cedula as any, anio)
+          : await reportesExport.cedulaExcel(companyId(req), cedula as any, anio));
 
     res.setHeader('Content-Type', esPdf
       ? 'application/pdf'

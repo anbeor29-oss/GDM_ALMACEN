@@ -25,6 +25,10 @@ import { query } from '../../config/database';
 import { impuestosDeXml } from './diot.service';
 import { complementoDeXml } from './ventas-cuentas.service';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
+import {
+  cedulaCapituloX, coeficienteUtilidad2027, perdidaEnPagoProvisional78D,
+  EXCEPCIONES_78E, PORCENTAJE_INTERESES_2027, PORCENTAJE_INTERESES_HASTA_2026,
+} from './lisr-2027';
 
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const attr = (s: string, n: string) => {
@@ -304,28 +308,267 @@ export async function setCoeficiente(companyId: string, anio: number, coef: any)
 /**
  * Cédula ISR — Persona Moral, Régimen General de Ley (601): pago provisional con el
  * COEFICIENTE DE UTILIDAD. Ingresos NOMINALES acumulados × coeficiente = utilidad
- * estimada; × 30 % = ISR; − pagos provisionales previos − ISR retenido = por pagar.
- * (v1: sin PTU ni pérdidas de ejercicios anteriores.)
+ * estimada; × 30 % = ISR; − pérdidas amortizables − pagos provisionales previos −
+ * ISR retenido = por pagar.
+ *
+ * DESDE 2027 EL COEFICIENTE PUEDE VENIR AJUSTADO
+ * El transitorio de la reforma (DOF 13-11-2026) manda multiplicar el coeficiente
+ * por 1.0658 o por 2.6162 —según cuánto deducía la empresa en su última anual—
+ * cuando esa anual pasó de 50 millones de ingresos. Y el Art. 78-D topa la
+ * pérdida que se puede amortizar en el pago provisional a la MITAD de la
+ * utilidad. Las dos cosas sólo aplican a quien no esté exceptuado por el 78-E.
+ *
+ * El ajuste NO se inventa: sale de lo que el usuario capturó de su última anual
+ * en el papel de trabajo del Capítulo X. Sin esos datos, el coeficiente queda
+ * como estaba y la cédula lo dice.
  */
 export async function cedulaPM601(companyId: string, anio: number) {
-  const [ing, coef] = await Promise.all([porMesDevengado(companyId, 'emitidos', anio), getCoeficiente(companyId, anio)]);
+  const [ing, coefBase, captura] = await Promise.all([
+    porMesDevengado(companyId, 'emitidos', anio),
+    getCoeficiente(companyId, anio),
+    getCapturaCapituloX(companyId, anio),
+  ]);
+
+  const ajuste = anio >= PRIMER_ANIO_CAPITULO_X
+    ? coeficienteUtilidad2027(
+        coefBase, captura.ingresos_ultima_anual, captura.deducciones_ultima_anual, captura.excepciones)
+    : { coeficiente: coefBase, factor: 1, aplicaAjuste: false,
+        motivo: `El transitorio del coeficiente aplica a partir de ${PRIMER_ANIO_CAPITULO_X}.` };
+  const coef = ajuste.coeficiente;
+
   const filas: any[] = [];
   let ingAcum = 0, isrRetAcum = 0, pagosPrevios = 0;
+  let perdidasPendientes = captura.perdidas_pendientes;
+
   for (let i = 0; i < 12; i++) {
     const ingMes = ing[i].subtotal;
     ingAcum = r2(ingAcum + ingMes);
     isrRetAcum = r2(isrRetAcum + ing[i].isrRet);
     const utilidad = r2(ingAcum * coef);
-    const determinado = r2(utilidad * 0.30);
+
+    /* La pérdida se amortiza contra la utilidad ACUMULADA del pago, así que se
+     * recalcula cada mes desde el saldo original; no se va restando mes a mes. */
+    const tope = ajuste.aplicaAjuste
+      ? perdidaEnPagoProvisional78D(utilidad, captura.perdidas_pendientes)
+      : { aplicables: r2(Math.min(utilidad, captura.perdidas_pendientes)),
+          limite: utilidad, pendientes: 0 };
+    const perdidaAplicada = tope.aplicables;
+    perdidasPendientes = r2(Math.max(0, captura.perdidas_pendientes - perdidaAplicada));
+
+    const base = r2(Math.max(0, utilidad - perdidaAplicada));
+    const determinado = r2(base * 0.30);
     const porPagar = Math.max(0, r2(determinado - pagosPrevios - isrRetAcum));
     filas.push({
       mes: MESES[i], n: i + 1, ingresoMes: ingMes, ingresoAcum: ingAcum,
-      coeficiente: coef, utilidad, tasa: 0.30, isrDeterminado: determinado,
+      coeficiente: coef, utilidad,
+      perdidaAplicada, topePerdida: tope.limite, baseGravable: base,
+      tasa: 0.30, isrDeterminado: determinado,
       pagosProvPrevios: pagosPrevios, isrRetenidoAcum: isrRetAcum, isrPorPagar: porPagar,
     });
     pagosPrevios = r2(pagosPrevios + porPagar);
   }
-  return { anio, regimen: '601', coeficiente: coef, filas };
+
+  return {
+    anio, regimen: '601', coeficiente: coef, filas,
+    coeficienteBase: coefBase,
+    ajusteCoeficiente: ajuste,
+    perdidasPendientes,
+    avisos: ajuste.aplicaAjuste
+      ? [`Coeficiente ajustado por el transitorio 2027: ${coefBase} × ${ajuste.factor} = ${coef}. ${ajuste.motivo}`,
+         'La pérdida amortizable en el pago provisional está topada al 50 % de la utilidad (Art. 78-D).']
+      : [],
+  };
+}
+
+
+/* ═══════════════ CAPÍTULO X + ART. 28-XXXII (LISR 2027) ═══════════════
+ *
+ * El papel de trabajo anual de la persona moral grande. El cálculo vive en
+ * `lisr-2027.ts` (motor puro, probado contra el texto del decreto); aquí sólo se
+ * juntan los datos: lo que NEXO puede proponer desde los CFDI y lo que el
+ * usuario captura porque no está en ningún comprobante.
+ *
+ * DESDE CUÁNDO
+ * El Capítulo X entra en vigor el 1-ene-2027. Para ejercicios anteriores la
+ * cédula se calcula igual —sirve para simular qué habría pasado— pero lo dice.
+ */
+
+export const PRIMER_ANIO_CAPITULO_X = 2027;
+
+export interface CapturaCapituloX {
+  perdidas_pendientes: number;
+  deducciones_arrastradas: number;
+  intereses_arrastrados: number;
+  intereses_a_cargo: number;
+  intereses_a_favor: number;
+  deduccion_inversiones: number;
+  ptu_pagada: number;
+  umbral_intereses: number | null;
+  ingresos_acumulables: number | null;
+  deducciones_autorizadas: number | null;
+  excepciones: string[];
+  ingresos_ultima_anual: number;
+  deducciones_ultima_anual: number;
+  notas: string | null;
+}
+
+const CAPTURA_VACIA: CapturaCapituloX = {
+  perdidas_pendientes: 0, deducciones_arrastradas: 0, intereses_arrastrados: 0,
+  intereses_a_cargo: 0, intereses_a_favor: 0, deduccion_inversiones: 0, ptu_pagada: 0,
+  umbral_intereses: null, ingresos_acumulables: null, deducciones_autorizadas: null,
+  excepciones: [], ingresos_ultima_anual: 0, deducciones_ultima_anual: 0, notas: null,
+};
+
+export async function getCapturaCapituloX(companyId: string, anio: number): Promise<CapturaCapituloX> {
+  const r = await query<any>(
+    'SELECT * FROM cedula_capitulo_x WHERE company_id=$1 AND anio=$2', [companyId, anio]);
+  if (!r.rows[0]) return { ...CAPTURA_VACIA };
+  const x = r.rows[0];
+  const n = (v: any) => Number(v) || 0;
+  return {
+    perdidas_pendientes: n(x.perdidas_pendientes),
+    deducciones_arrastradas: n(x.deducciones_arrastradas),
+    intereses_arrastrados: n(x.intereses_arrastrados),
+    intereses_a_cargo: n(x.intereses_a_cargo),
+    intereses_a_favor: n(x.intereses_a_favor),
+    deduccion_inversiones: n(x.deduccion_inversiones),
+    ptu_pagada: n(x.ptu_pagada),
+    umbral_intereses: x.umbral_intereses == null ? null : n(x.umbral_intereses),
+    ingresos_acumulables: x.ingresos_acumulables == null ? null : n(x.ingresos_acumulables),
+    deducciones_autorizadas: x.deducciones_autorizadas == null ? null : n(x.deducciones_autorizadas),
+    excepciones: Array.isArray(x.excepciones) ? x.excepciones : [],
+    ingresos_ultima_anual: n(x.ingresos_ultima_anual),
+    deducciones_ultima_anual: n(x.deducciones_ultima_anual),
+    notas: x.notas || null,
+  };
+}
+
+/** Guarda la captura. Los importes negativos se rechazan: ninguno lo admite. */
+export async function setCapturaCapituloX(
+  companyId: string, anio: number, d: any, userId?: string,
+): Promise<CapturaCapituloX> {
+  const n = (v: any, etiqueta: string) => {
+    const x = Number(v ?? 0);
+    if (!Number.isFinite(x) || x < 0) throw new ValidationError(`${etiqueta}: pon una cantidad válida, sin signo negativo.`);
+    return Math.round(x * 100) / 100;
+  };
+  const opcional = (v: any, etiqueta: string) =>
+    v === null || v === undefined || v === '' ? null : n(v, etiqueta);
+
+  const excepciones: string[] = Array.isArray(d?.excepciones)
+    ? d.excepciones.filter((e: any) => EXCEPCIONES_78E.some((x) => x.clave === e))
+    : [];
+
+  await query(
+    `INSERT INTO cedula_capitulo_x
+       (company_id, anio, perdidas_pendientes, deducciones_arrastradas, intereses_arrastrados,
+        intereses_a_cargo, intereses_a_favor, deduccion_inversiones, ptu_pagada,
+        umbral_intereses, ingresos_acumulables, deducciones_autorizadas, excepciones,
+        ingresos_ultima_anual, deducciones_ultima_anual, notas, updated_by, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,NOW())
+     ON CONFLICT (company_id, anio) DO UPDATE SET
+       perdidas_pendientes = EXCLUDED.perdidas_pendientes,
+       deducciones_arrastradas = EXCLUDED.deducciones_arrastradas,
+       intereses_arrastrados = EXCLUDED.intereses_arrastrados,
+       intereses_a_cargo = EXCLUDED.intereses_a_cargo,
+       intereses_a_favor = EXCLUDED.intereses_a_favor,
+       deduccion_inversiones = EXCLUDED.deduccion_inversiones,
+       ptu_pagada = EXCLUDED.ptu_pagada,
+       umbral_intereses = EXCLUDED.umbral_intereses,
+       ingresos_acumulables = EXCLUDED.ingresos_acumulables,
+       deducciones_autorizadas = EXCLUDED.deducciones_autorizadas,
+       excepciones = EXCLUDED.excepciones,
+       ingresos_ultima_anual = EXCLUDED.ingresos_ultima_anual,
+       deducciones_ultima_anual = EXCLUDED.deducciones_ultima_anual,
+       notas = EXCLUDED.notas, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+    [companyId, anio,
+     n(d?.perdidas_pendientes, 'Pérdidas pendientes'),
+     n(d?.deducciones_arrastradas, 'Deducciones arrastradas'),
+     n(d?.intereses_arrastrados, 'Intereses arrastrados'),
+     n(d?.intereses_a_cargo, 'Intereses a cargo'),
+     n(d?.intereses_a_favor, 'Intereses a favor'),
+     n(d?.deduccion_inversiones, 'Deducción de inversiones'),
+     n(d?.ptu_pagada, 'PTU pagada'),
+     opcional(d?.umbral_intereses, 'Umbral de intereses'),
+     opcional(d?.ingresos_acumulables, 'Ingresos acumulables'),
+     opcional(d?.deducciones_autorizadas, 'Deducciones autorizadas'),
+     excepciones,
+     n(d?.ingresos_ultima_anual, 'Ingresos de la última anual'),
+     n(d?.deducciones_ultima_anual, 'Deducciones de la última anual'),
+     (d?.notas || '').slice(0, 4000) || null,
+     userId || null],
+  );
+  return getCapturaCapituloX(companyId, anio);
+}
+
+/**
+ * El papel de trabajo completo del ejercicio.
+ *
+ * Los ingresos acumulables y las deducciones autorizadas se PROPONEN desde los
+ * CFDI en base devengada —que es la del Título II— y quien captura puede
+ * pisarlos con los de su declaración, que es el número bueno. Se devuelven los
+ * dos, propuesto y usado, para que se vea de dónde salió cada cosa.
+ */
+export async function cedulaCapituloXAnual(companyId: string, anio: number) {
+  const [ing, ded, captura] = await Promise.all([
+    porMesDevengado(companyId, 'emitidos', anio),
+    porMesDevengado(companyId, 'recibidos', anio),
+    getCapturaCapituloX(companyId, anio),
+  ]);
+
+  const propuesto = {
+    ingresosAcumulables: r2(ing.reduce((a, m) => a + m.subtotal, 0)),
+    deduccionesAutorizadas: r2(ded.reduce((a, m) => a + m.subtotal, 0)),
+  };
+  const ingresos = captura.ingresos_acumulables ?? propuesto.ingresosAcumulables;
+  const deducciones = captura.deducciones_autorizadas ?? propuesto.deduccionesAutorizadas;
+
+  const cedula = cedulaCapituloX({
+    anio,
+    ingresosAcumulables: ingresos,
+    deduccionesAutorizadas: deducciones,
+    deduccionesArrastradas: captura.deducciones_arrastradas,
+    perdidasPendientes: captura.perdidas_pendientes,
+    ptuPagada: captura.ptu_pagada,
+    excepciones: captura.excepciones,
+    intereses: {
+      interesesACargo: captura.intereses_a_cargo,
+      interesesAFavor: captura.intereses_a_favor,
+      deduccionInversiones: captura.deduccion_inversiones,
+      arrastreAnterior: captura.intereses_arrastrados,
+      umbralAsignado: captura.umbral_intereses ?? undefined,
+      porcentaje: anio >= PRIMER_ANIO_CAPITULO_X
+        ? PORCENTAJE_INTERESES_2027 : PORCENTAJE_INTERESES_HASTA_2026,
+    },
+  });
+
+  const avisos: string[] = [];
+  if (anio < PRIMER_ANIO_CAPITULO_X) {
+    avisos.push(
+      `El Capítulo X entra en vigor el 01/01/${PRIMER_ANIO_CAPITULO_X}. Para ${anio} este papel ` +
+      'de trabajo es una simulación: el ISR del ejercicio se determina sin estos topes.',
+    );
+  }
+  if (captura.ingresos_acumulables == null || captura.deducciones_autorizadas == null) {
+    avisos.push(
+      'Los ingresos y las deducciones salen de los CFDI en base devengada. Son una propuesta: ' +
+      'captura los de tu declaración si no coinciden (la depreciación, el ajuste anual por ' +
+      'inflación y el costo de lo vendido no están en un comprobante).',
+    );
+  }
+  if (cedula.sujeto.aplica && captura.deduccion_inversiones === 0 && captura.intereses_a_cargo > 0) {
+    avisos.push(
+      'Capturaste intereses a cargo pero la deducción de inversiones va en cero: esa deducción ' +
+      'SUMA a la utilidad fiscal ajustada, así que dejarla vacía baja el límite y rechaza ' +
+      'intereses de más.',
+    );
+  }
+
+  return {
+    propuesto, captura, avisos,
+    excepciones: EXCEPCIONES_78E,
+    ...cedula,
+  };
 }
 
 /* ─────────────── PLATAFORMAS DIGITALES (625) ─────────────── */

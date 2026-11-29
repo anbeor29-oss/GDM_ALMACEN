@@ -51,8 +51,15 @@
   `companies`, incluidas `mail_pass_enc` y la llave del CSD. Está cifrado, pero no tiene por qué salir
   del servidor. Filtrar con lista blanca.
 - **`task_bef07d06` — catálogo de conceptos de nómina vs. claves del motor**: cotejar uno contra otro.
-- **LISR 2027 — lo que NO se tocó:** el **Capítulo X** y el **Art. 28-XXXII** de la reforma del DOF
-  13-11-2026 no están implementados. El tope del RESICO y los recargos sí (`0a876f2`).
+- **(HECHO 2026-11-29) LISR 2027 — Capítulo X y Art. 28-XXXII.** Motor puro en
+  `accounting/lisr-2027.ts` con 26 pruebas contra el texto del decreto: tope de deducciones (78-B,
+  escalón 0.9667 / recorte 0.9900), tope de pérdidas (78-C y 78-D al 0.5000), las nueve excepciones del
+  78-E, el coeficiente del transitorio 2027 (×1.0658 / ×2.6162) y los intereses netos al **20 %**
+  (28-XXXII, con el umbral de 20 mdp que se RESTA y la utilidad fiscal ajustada). Papel de trabajo anual
+  con captura en **Cédulas fiscales → «Capítulo X (LISR 2027)»**, exportable a Excel y PDF; el pago
+  provisional de PM ya ajusta coeficiente y topa la pérdida. Migración
+  `2026-11-29b_lisr_2027_capitulo_x.sql`. Detalle y lo que falta (reglas del SAT, actualización por
+  INPC de lo arrastrado, reparto del umbral entre partes relacionadas) en `docs/LISR_2027.md`.
 
 ---
 

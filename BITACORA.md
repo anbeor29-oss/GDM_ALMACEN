@@ -9037,3 +9037,57 @@ nuevas del motor, `tsc` limpio en backend y frontend. **Sin probar importando de
 valida con el primer lote real. El descuento **por porcentaje** no existe en la base de referencia, así que
 su escala es inferencia por analogía con el factor y el generador avisa cada vez.
 Commits: `678f488`, `38b204f`, `3b70c13`, `9e69817`. Detalle en `docs/NEXO_A_SUA.md`.
+
+---
+
+## 2026-11-29 (contabilidad · fiscal) — Capítulo X y Art. 28-XXXII: la reforma de 2027 ya se puede calcular
+
+**Contexto.** La reforma del DOF 13-11-2026 entra en vigor el 1-ene-2027 y mete dos mecanismos nuevos que le pegan a
+la persona moral grande: el **Capítulo X del Título II** (arts. 78-A a 78-F), que topa las deducciones y la
+amortización de pérdidas de quien pasa de 50 millones de ingresos, y la reforma al **Art. 28-XXXII**, que baja el
+límite de intereses netos deducibles del 30 % al **20 %** de la utilidad fiscal ajustada. Estaban anotados como
+pendientes desde que se leyó el decreto; faltaba un mes para que aplicaran.
+
+**Cómo se leyó la ley.** Del decreto, no de un resumen: el PDF está en el Raw del vault y el cálculo se escribió
+artículo por artículo. Tres cosas que el texto esconde y que las pruebas fijan:
+
+1. **El umbral de los 20 millones se RESTA, no sólo filtra.** Los intereses netos son `a cargo − a favor −
+   20,000,000`. La cifra primero decide si la fracción aplica y después baja la base.
+2. **La utilidad fiscal ajustada se determina aunque haya pérdida**, y si queda en cero o negativa **no se deduce
+   ningún interés** sujeto a la fracción: el límite es cero, no «no aplica».
+3. **El orden entre el 78-B y el 78-C importa.** Topar primero las deducciones SUBE la utilidad fiscal, y con ella
+   sube el tope del 50 % de las pérdidas. Hacerlo al revés da otro número.
+
+**Decisiones de fondo:**
+
+1. **Motor puro, aparte del servicio.** `lisr-2027.ts` recibe números y devuelve números: no toca la base ni sabe de
+   empresas. Es lo que permite probarlo contra el texto —26 pruebas con cuentas hechas a mano— y lo que deja usarlo
+   igual en el papel anual que en el pago provisional. Algo que se aplica una vez al año y que nadie revisa hasta la
+   auditoría no puede vivir sólo dentro de una consulta SQL.
+2. **Lo que no está en un CFDI se captura, no se inventa.** Los intereses devengados, la deducción de inversiones,
+   las pérdidas pendientes y las excepciones del 78-E no se deducen de un comprobante. NEXO propone ingresos y
+   deducciones desde los CFDI en base devengada, los deja pisar con los de la declaración, y pide el resto. Este
+   papel decide cuánto ISR paga una empresa grande: adivinar un renglón sería peor que pedirlo.
+3. **Las nueve excepciones del 78-E son casillas.** Dependen del régimen, de la antigüedad en el RFC y de qué
+   estímulos aplicó la empresa. El motor las respeta y no intenta deducirlas.
+4. **La PTU no se toca.** El 78-A, segundo párrafo, manda determinar la renta gravable del reparto **sin** los
+   límites. Topar las deducciones subiría la base y el legislador no quiso que el tope le costara a los trabajadores;
+   la cédula lo enseña en su propio renglón para que se vea que es a propósito.
+5. **Una interpretación que se documenta en vez de esconderse.** La utilidad fiscal ajustada parte de la «utilidad
+   fiscal del Art. 9, fr. I»; para un sujeto del Capítulo X esa utilidad ya viene con las deducciones topadas (el
+   78-A dice «para efectos del artículo 9»), así que se usa la de después del 78-B. Con la utilidad sin topar el
+   límite de intereses saldría más bajo. Queda escrito en `docs/LISR_2027.md`: si el SAT aclara lo contrario en
+   reglas —el 78-F lo faculta—, es una línea.
+6. **El pago provisional ya no es sólo coeficiente × ingresos.** El transitorio de 2027 multiplica el coeficiente por
+   1.0658 o por 2.6162 según cuánto deducía la empresa en su última anual, y el 78-D topa la pérdida amortizable al
+   50 %. Las dos cosas entraron en la cédula de PM que ya existía, y sólo se activan con los datos de la última anual
+   capturados: sin ellos el coeficiente queda como estaba y la cédula lo dice.
+
+**Consecuencia.** Una empresa de 200 millones que deduce 180 ve, en una pantalla, que su ISR pasa de cero a 2.97
+millones por el mecanismo, y de dónde sale cada renglón. Antes eso había que armarlo en Excel a mano, en enero, con
+la ley abierta al lado.
+
+Migración `2026-11-29b_lisr_2027_capitulo_x.sql` (aplicada con el runner real contra Postgres local). 370 pruebas
+verdes, `tsc` limpio en los dos lados, y el papel de trabajo con su Excel y su PDF generados contra la base local.
+**Sin probar contra una declaración real:** las reglas del SAT del 78-F todavía no salen. Detalle en
+`docs/LISR_2027.md`.
