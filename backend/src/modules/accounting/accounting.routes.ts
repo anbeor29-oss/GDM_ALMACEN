@@ -971,6 +971,39 @@ router.get('/cedulas/plataformas/:anio', asyncHandler(async (req: Request, res: 
   if (!anio) throw new ValidationError('Año inválido.');
   res.json({ success: true, data: await cedulas.cedulaPlataformas(companyId(req), anio) });
 }));
+/**
+ * GET /accounting/cedulas/:cedula/:anio/(excel|pdf) — cualquier cédula a archivo.
+ *
+ * Las cinco se ven como una matriz de conceptos por mes, así que exportan por la
+ * misma puerta en vez de una ruta por cédula. La de IVA conserva su Excel con el
+ * resaltado del mes vigente; el resto estrena los dos formatos.
+ *
+ * Va al final de las rutas de cédulas a propósito: declarada antes, su patrón se
+ * tragaría `/cedulas/iva/:anio` y compañía.
+ */
+const CEDULAS_EXPORTABLES = ['isr-pf', 'iva', 'resico', 'pm-601', 'plataformas'];
+
+router.get('/cedulas/:cedula/:anio/:formato(excel|pdf)',
+  asyncHandler(async (req: Request, res: Response) => {
+    const cedula = String(req.params.cedula);
+    const anio = Number(req.params.anio);
+    if (!CEDULAS_EXPORTABLES.includes(cedula)) {
+      throw new ValidationError(`Esa cédula no se puede exportar: ${CEDULAS_EXPORTABLES.join(', ')}.`);
+    }
+    if (!anio) throw new ValidationError('Año inválido.');
+
+    const esPdf = req.params.formato === 'pdf';
+    const { buffer, nombre } = esPdf
+      ? await reportesExport.cedulaPdf(companyId(req), cedula as any, anio)
+      : await reportesExport.cedulaExcel(companyId(req), cedula as any, anio);
+
+    res.setHeader('Content-Type', esPdf
+      ? 'application/pdf'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+    res.send(buffer);
+  }));
+
 router.put('/cedulas/plataformas/:anio', requireCapability('contabilidad:capturar'),
   asyncHandler(async (req: Request, res: Response) => {
     const anio = Number(req.params.anio);

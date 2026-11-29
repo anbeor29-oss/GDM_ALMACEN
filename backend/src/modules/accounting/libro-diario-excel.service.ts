@@ -4,6 +4,7 @@
  * en Excel, con fila de totales al final.
  */
 import ExcelJS from 'exceljs';
+import { sellarNexo } from '../../utils/excel-nexo';
 import { query } from '../../config/database';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -56,6 +57,7 @@ export async function exportarLibroDiarioExcel(
   ws.getColumn('cargo').numFmt = '#,##0.00';
   ws.getColumn('abono').numFmt = '#,##0.00';
 
+  sellarNexo(wb);
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf);
 }

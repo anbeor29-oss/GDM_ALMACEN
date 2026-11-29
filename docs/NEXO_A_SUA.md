@@ -74,9 +74,21 @@ agregó pensionado y municipio al final del registro.
 | 33–40 | 8 | Folio de incapacidad (blancos si no aplica) | `FOL_INC` |
 | 41–49 | 9 | Salario, 2 decimales (`000018591` = 185.91) | `SAL_MOVT` |
 
-Tipos que NEXO genera: **02** baja, **07** modificación de salario, **08** reingreso.
-El alta (01) **no va aquí**: viene en `Aseg.txt`. Los tipos 11 ausentismo y 12
-incapacidad usan el mismo archivo pero se capturan en el SUA; quedan fuera por ahora.
+Tipos que NEXO genera: **02** baja, **07** modificación de salario, **08** reingreso,
+**11** falta o ausentismo y **12** incapacidad. El alta (01) **no va aquí**: viene en
+`Aseg.txt`.
+
+**Las últimas nueve posiciones son DOS campos**, no uno: 41-42 los **días** y 43-49 el
+**salario**. Se ve al cotejar contra la base: una incapacidad de 14 días escribe
+`140000000` y una modificación de 185.91 escribe `000018591` — los mismos nueve
+caracteres, partidos en el mismo lugar. Leerlos como un solo campo de salario da el mismo
+resultado para altas y modificaciones (los días van en `00`), pero deja sin forma de
+mandar una falta o una incapacidad.
+
+Las faltas y las incapacidades **no llevan salario** (va en ceros) y sí llevan días; la
+incapacidad además lleva el **folio del certificado** en 33-40, que es con lo que el IMSS
+la cruza. El campo de días son dos posiciones: más de 99 días se parte en varios
+movimientos, como hace el propio IMSS con los certificados.
 
 A diferencia del IDSE, la baja del SUA **no lleva causa**: no existe el campo.
 
@@ -179,6 +191,13 @@ con su casilla y dice su estado — *listo*, lo que le **falta** (sin NSS, sin s
 La **modificación de salario** no sale de un rango: se agrega buscando al trabajador, con
 su fecha y el nuevo SBC.
 
+La pestaña **3 · Faltas e incapacidades** arma los movimientos 11 y 12. Las faltas se
+traen con un botón de lo que **ya se capturó en la prenómina** (la deducción 020 se
+captura en días, que es justo lo que el SUA pide); las incapacidades se agregan a mano,
+porque el folio del certificado sólo está en el papel del IMSS. Ojo con la fecha: la
+prenómina sabe cuántos días faltó alguien en el periodo, **no qué día empezó**, así que
+se propone el inicio del periodo y hay que corregirla.
+
 ### El botón automático
 
 **«Generar todo lo pendiente»** (morado, junto al rango) arma los tres pasos de un golpe
@@ -228,7 +247,8 @@ Todos bajo `/api/v1/nomina`, con la misma llave que el resto de lo sensible de n
 |---|---|---|
 | GET | `/sua/candidatos?desde=&hasta=` | qué hay para mandar, con lo ya enviado marcado |
 | POST | `/sua/altas` | `Aseg.txt` (+ `Afil.txt`) |
-| POST | `/sua/movimientos` | `Movt.txt` |
+| GET | `/sua/faltas-sugeridas?desde=&hasta=` | las faltas ya capturadas en la prenómina |
+| POST | `/sua/movimientos` | `Movt.txt` (incluye faltas e incapacidades) |
 | POST | `/sua/creditos` | `Cred.txt` |
 | POST | `/sua/automatico` | los tres pasos de un golpe con lo pendiente del rango |
 | POST | `/sua/validar` | revisa un `.txt` del SUA antes de importarlo |

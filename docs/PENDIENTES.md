@@ -481,6 +481,24 @@ Los créditos van como **inicio de descuento**; los demás tipos siguen a mano. 
 nombra** en vez de tumbar la corrida (en el modo a mano sí frena: ahí alguien marcó ese renglón). Si las altas
 truenan se detiene todo.
 
+**2026-11-29 — Faltas e incapacidades al SUA, sello en todo Excel, y cédulas exportables.** Tres cosas:
+
+(a) **Faltas (11) e incapacidades (12)** ya salen a `Movt.txt`. Se verificó contra la base del SUA que las últimas
+nueve posiciones son **dos campos**: 41-42 los **días** y 43-49 el salario (una incapacidad de 14 días escribe
+`140000000`; una modificación de 185.91, `000018591`). Pestaña nueva **3 · Faltas e incapacidades**: las faltas se
+traen de la prenómina (deducción 020, capturada en días) con `GET /nomina/sua/faltas-sugeridas`, y las incapacidades
+se capturan con su folio. Migración `2026-11-29_sua_folio_incapacidad.sql` (columna `folio` en la bitácora).
+
+(b) **El sello de GDM NEXO en TODO Excel** (`utils/excel-nexo.ts`): logo, leyenda «Reporte emitido por GDM NEXO»,
+pie de impresión y el creador del archivo. Se estampa en `aBuffer()`, por donde pasan 14 de los reportes, más los
+tres que escriben el libro por su cuenta. **Las plantillas que se vuelven a subir** (productos, empleados, estado de
+cuenta) se sellan **sin renglón ni imagen**: una leyenda al final entraría al importador como un registro. Los PDF ya
+lo traían desde antes vía `utils/pie-nexo`.
+
+(c) **Las cinco cédulas fiscales exportan a Excel y PDF** (antes sólo IVA tenía Excel):
+`GET /accounting/cedulas/:cedula/:anio/(excel|pdf)` y dos botones en la pantalla. Probadas las 10 combinaciones
+contra la base local.
+
 **Falta:** (a) confirmar la escala
 del descuento **por porcentaje** (no hay ni un caso en la base real: hoy se escribe con 4 decimales y el generador
 avisa); (b) incapacidades y ausentismos (`Incap.txt`), fuera de alcance. Ver [[sua-mdb-mapeo]].

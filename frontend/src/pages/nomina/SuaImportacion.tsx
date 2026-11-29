@@ -21,6 +21,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FileDown, Search, X, AlertTriangle, CheckCircle2, Info,
   SlidersHorizontal, ClipboardList, Trash2, ChevronDown, ChevronRight, FileWarning, Zap,
+  Download, Plus,
 } from 'lucide-react';
 import api from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -28,14 +29,30 @@ import { claseOpcion } from '@/utils/coloresOpciones';
 import { CampoFecha, aTextoMx } from '@/components/CampoFecha';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 
-type Pestana = 'altas' | 'movimientos' | 'creditos' | 'bitacora';
+type Pestana = 'altas' | 'movimientos' | 'incidencias' | 'creditos' | 'bitacora';
 
 const PESTANAS: Array<{ id: Pestana; nombre: string }> = [
   { id: 'altas', nombre: '1 · Altas' },
   { id: 'movimientos', nombre: '2 · Movimientos' },
-  { id: 'creditos', nombre: '3 · Créditos' },
+  { id: 'incidencias', nombre: '3 · Faltas e incapacidades' },
+  { id: 'creditos', nombre: '4 · Créditos' },
   { id: 'bitacora', nombre: 'Bitácora' },
 ];
+
+/** Una ausencia que va a Movt.txt: falta (11) o incapacidad (12). */
+interface Incidencia {
+  id: string;            // empleadoId|tipo|fecha, para que no se repita el renglón
+  empleadoId: string;
+  quien: string;
+  nss: string | null;
+  tipo: 'FALTA' | 'INCAPACIDAD';
+  fecha: string;
+  dias: string;
+  folio: string;
+  origen: string;        // de dónde salió: prenómina o capturada aquí
+  incluir: boolean;
+  enviado?: boolean;
+}
 
 /** Tipos de movimiento de crédito del SUA, con su código. */
 const TIPOS_CREDITO: Array<{ id: string; nombre: string; codigo: string }> = [
@@ -45,9 +62,12 @@ const TIPOS_CREDITO: Array<{ id: string; nombre: string; codigo: string }> = [
   { id: 'MODIFICACION_VALOR', nombre: 'Cambio de valor', codigo: '19' },
 ];
 
-const CODIGO_MOVTO: Record<string, string> = { BAJA: '02', MODIFICACION: '07', REINGRESO: '08' };
+const CODIGO_MOVTO: Record<string, string> = {
+  BAJA: '02', MODIFICACION: '07', REINGRESO: '08', FALTA: '11', INCAPACIDAD: '12',
+};
 const NOMBRE_MOVTO: Record<string, string> = {
   BAJA: 'Baja', MODIFICACION: 'Modificación de salario', REINGRESO: 'Reingreso',
+  FALTA: 'Falta / ausentismo', INCAPACIDAD: 'Incapacidad',
 };
 const NOMBRE_DESCUENTO: Record<string, string> = {
   porcentaje: 'Porcentaje', cuota_fija: 'Cuota fija', vsm: 'Factor (VSM)',
@@ -96,6 +116,13 @@ export function SuaImportacionPage() {
   const [buscar, setBuscar] = useState('');
   const [extra, setExtra] = useState<Record<string, any>>({});
 
+  /* Faltas e incapacidades: tampoco salen de un rango. Las faltas se traen de la
+   * prenómina (ahí ya se capturaron en días) y las incapacidades se agregan a
+   * mano, porque el folio del certificado sólo lo tiene el papel del IMSS. */
+  const [incidencias, setIncidencias] = useState<Incidencia[]>([]);
+  const [agregando, setAgregando] = useState<'FALTA' | 'INCAPACIDAD' | null>(null);
+  const [trayendo, setTrayendo] = useState(false);
+
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -120,7 +147,7 @@ export function SuaImportacionPage() {
   const busQ = useQuery({
     queryKey: ['sua-empleados', buscar],
     queryFn: () => api.getEmpleados({ buscar }),
-    enabled: pestana === 'movimientos' && buscar.trim().length >= 2,
+    enabled: (pestana === 'movimientos' || Boolean(agregando)) && buscar.trim().length >= 2,
   });
   const encontrados: any[] = busQ.data?.data?.empleados || [];
 
@@ -186,6 +213,68 @@ export function SuaImportacionPage() {
       qc.invalidateQueries({ queryKey: ['sua-lotes'] });
       qc.invalidateQueries({ queryKey: ['sua-candidatos'] });
       setMarcas({});
+    } catch (e: any) { setError(e?.response?.data?.message || e?.message || 'No se pudo generar.'); }
+    finally { setGenerando(false); }
+  }
+
+  /* ── Faltas e incapacidades ── */
+
+  const editarIncidencia = (id: string, cambio: Partial<Incidencia>) =>
+    setIncidencias((p) => p.map((x) => (x.id === id ? { ...x, ...cambio } : x)));
+
+  /** Trae de la prenómina lo que ya se capturó como faltas, sin duplicar renglones. */
+  async function traerFaltas() {
+    limpiarMensajes(); setTrayendo(true);
+    try {
+      const r = await api.getSuaFaltasSugeridas(rango.desde, rango.hasta);
+      const faltas: any[] = r.data?.faltas || [];
+      if (!faltas.length) {
+        setOk('No hay faltas capturadas en la prenómina dentro de ese rango.');
+        return;
+      }
+      setIncidencias((prev) => {
+        const vistos = new Set(prev.map((x) => x.id));
+        const nuevas = faltas
+          .map((f) => ({
+            id: `${f.empleado_id}|FALTA|${f.fecha}`,
+            empleadoId: f.empleado_id, quien: f.quien, nss: f.nss,
+            tipo: 'FALTA' as const, fecha: f.fecha, dias: String(f.dias), folio: '',
+            origen: `prenómina ${f.periodo}`, incluir: !f.enviado, enviado: f.enviado,
+          }))
+          .filter((x) => !vistos.has(x.id));
+        return [...prev, ...nuevas];
+      });
+      setOk(`${faltas.length} falta(s) traída(s) de la prenómina. Revisa la fecha de inicio.`);
+    } catch (e: any) { setError(e?.response?.data?.message || e?.message || 'No se pudo consultar.'); }
+    finally { setTrayendo(false); }
+  }
+
+  function agregarIncidencia(emp: any, tipo: 'FALTA' | 'INCAPACIDAD') {
+    const fecha = rango.desde;
+    const id = `${emp.id}|${tipo}|${fecha}|${Date.now()}`;
+    setIncidencias((p) => [...p, {
+      id, empleadoId: emp.id,
+      quien: emp.nombre_completo || `${emp.nombre} ${emp.apellido_pat}`,
+      nss: emp.nss, tipo, fecha, dias: '', folio: '',
+      origen: 'capturada aquí', incluir: true,
+    }]);
+    setAgregando(null); setBuscar('');
+  }
+
+  async function generarIncidencias() {
+    const lista = incidencias.filter((x) => x.incluir);
+    if (!lista.length) { setError('Marca al menos una falta o incapacidad.'); return; }
+    limpiarMensajes(); setGenerando(true);
+    try {
+      const r = await api.generarSuaMovimientos({
+        movimientos: lista.map((x) => ({
+          empleadoId: x.empleadoId, tipo: x.tipo, fecha: x.fecha,
+          dias: Number(x.dias) || 0, folio: x.folio || undefined,
+        })),
+        ...cfg,
+      });
+      await entregar(r.data, 'Faltas e incapacidades generadas');
+      setIncidencias((p) => p.filter((x) => !x.incluir));
     } catch (e: any) { setError(e?.response?.data?.message || e?.message || 'No se pudo generar.'); }
     finally { setGenerando(false); }
   }
@@ -293,9 +382,10 @@ export function SuaImportacionPage() {
   const cuantos = useMemo(() => ({
     altas: deMotivo('ALTA').length,
     movimientos: deMotivo('BAJA', 'REINGRESO').length,
+    incidencias: incidencias.length,
     creditos: deMotivo('CREDITO').length,
     bitacora: lotes.length,
-  }), [candidatos, lotes]);
+  }), [candidatos, lotes, incidencias]);
 
   if (!esAdmin) {
     return (
@@ -681,6 +771,188 @@ export function SuaImportacionPage() {
           >
             Generar movimientos
           </BotonGenerar>
+        </div>
+      )}
+
+      {/* ──────────────────── FALTAS E INCAPACIDADES ──────────────────── */}
+      {pestana === 'incidencias' && (
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">
+            También van en <code>Movt.txt</code>: las faltas como movimiento{' '}
+            <b>{CODIGO_MOVTO.FALTA}</b> y las incapacidades como <b>{CODIGO_MOVTO.INCAPACIDAD}</b>.
+            Las dos se cuentan en <b>días</b> y no llevan salario; la incapacidad además lleva el{' '}
+            <b>folio del certificado</b> del IMSS, que es con lo que el instituto la cruza.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={traerFaltas}
+              disabled={trayendo}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-300
+                         text-sm text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"
+            >
+              <Download className="w-4 h-4" />
+              {trayendo ? 'Buscando…' : 'Traer faltas de la prenómina'}
+            </button>
+            <button
+              onClick={() => { setAgregando(agregando ? null : 'INCAPACIDAD'); setBuscar(''); }}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-violet-300
+                         text-sm text-violet-700 hover:bg-violet-50"
+            >
+              <Plus className="w-4 h-4" /> Agregar incapacidad
+            </button>
+            <button
+              onClick={() => { setAgregando(agregando ? null : 'FALTA'); setBuscar(''); }}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-300
+                         text-sm text-gray-700 hover:bg-gray-50"
+            >
+              <Plus className="w-4 h-4" /> Agregar falta a mano
+            </button>
+            {incidencias.length > 0 && (
+              <button
+                onClick={() => setIncidencias([])}
+                className="text-xs text-gray-500 hover:text-rose-600 ml-auto"
+              >
+                limpiar la lista
+              </button>
+            )}
+          </div>
+
+          {/* Buscador para agregar a alguien */}
+          {agregando && (
+            <div className="border border-gray-200 rounded-lg p-3 space-y-2 bg-gray-50">
+              <div className="text-sm font-medium text-gray-800">
+                ¿A quién le pongo {agregando === 'FALTA' ? 'la falta' : 'la incapacidad'}?
+              </div>
+              <div className="relative max-w-md">
+                <Search className="w-4 h-4 text-gray-400 absolute left-2.5 top-2.5" />
+                <input
+                  value={buscar}
+                  onChange={(e) => setBuscar(e.target.value)}
+                  placeholder="Nombre, NSS o número de empleado"
+                  className="w-full pl-8 pr-8 py-2 border border-gray-300 rounded-lg text-sm"
+                  autoFocus
+                />
+                {buscar && (
+                  <button onClick={() => setBuscar('')} className="absolute right-2 top-2.5">
+                    <X className="w-4 h-4 text-gray-400" />
+                  </button>
+                )}
+              </div>
+              {buscar.trim().length >= 2 && (
+                <div className="max-h-48 overflow-y-auto divide-y divide-gray-100 bg-white rounded border border-gray-200">
+                  {encontrados.map((e: any) => (
+                    <button
+                      key={e.id}
+                      onClick={() => agregarIncidencia(e, agregando)}
+                      className="w-full text-left px-2 py-1.5 text-sm hover:bg-blue-50"
+                    >
+                      {e.nombre_completo || `${e.nombre} ${e.apellido_pat}`}
+                      <span className="text-xs text-gray-500 font-mono ml-2">{e.nss || 'sin NSS'}</span>
+                    </button>
+                  ))}
+                  {encontrados.length === 0 && !busQ.isFetching && (
+                    <div className="text-xs text-gray-500 px-2 py-2">Nadie con eso.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {incidencias.length === 0 ? (
+            <Vacio texto="Nada en la lista. Trae las faltas de la prenómina o agrega una incapacidad." />
+          ) : (
+            <div className="overflow-x-auto border border-gray-200 rounded-lg bg-white">
+              <table className="w-full">
+                <thead className="bg-gray-50 border-b border-gray-200">
+                  <tr>
+                    <th className="px-2 py-2 w-8"></th>
+                    {['Movimiento', 'Trabajador', 'Fecha de inicio', 'Días', 'Folio', 'De dónde salió']
+                      .map((h) => (
+                        <th key={h} className="px-2 py-2 text-left text-xs font-medium text-gray-500">{h}</th>
+                      ))}
+                    <th className="px-2 py-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {incidencias.map((x) => (
+                    <tr key={x.id} className={`border-b border-gray-100 ${x.incluir ? 'bg-blue-50/40' : ''}`}>
+                      <td className="px-2 py-2">
+                        <input
+                          type="checkbox" className="w-4 h-4" checked={x.incluir}
+                          onChange={(e) => editarIncidencia(x.id, { incluir: e.target.checked })}
+                        />
+                      </td>
+                      <td className="px-2 py-2 text-sm whitespace-nowrap">
+                        <span className="font-mono text-xs bg-gray-100 rounded px-1.5 py-0.5 mr-1">
+                          {CODIGO_MOVTO[x.tipo]}
+                        </span>
+                        {x.tipo === 'FALTA' ? 'Falta' : 'Incapacidad'}
+                      </td>
+                      <td className="px-2 py-2">
+                        <div className="text-sm text-gray-900">{x.quien}</div>
+                        <div className="text-xs text-gray-500 font-mono">{x.nss || 'sin NSS'}</div>
+                      </td>
+                      <td className="px-2 py-2">
+                        <CampoFecha
+                          value={x.fecha}
+                          onChange={(v) => editarIncidencia(x.id, { fecha: v })}
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        <input
+                          value={x.dias}
+                          onChange={(e) => editarIncidencia(x.id, { dias: e.target.value })}
+                          className="w-16 px-2 py-1.5 border border-gray-300 rounded text-sm text-right"
+                        />
+                      </td>
+                      <td className="px-2 py-2">
+                        {x.tipo === 'INCAPACIDAD' ? (
+                          <input
+                            value={x.folio}
+                            onChange={(e) => editarIncidencia(x.id, { folio: e.target.value.toUpperCase() })}
+                            placeholder="8 caracteres"
+                            maxLength={8}
+                            className="w-28 px-2 py-1.5 border border-gray-300 rounded text-sm font-mono"
+                          />
+                        ) : (
+                          <span className="text-xs text-gray-400">no aplica</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-2 text-xs text-gray-500">
+                        {x.origen}
+                        {x.enviado && (
+                          <span className="block text-amber-700">ya se mandó</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-2">
+                        <button
+                          onClick={() => setIncidencias((p) => p.filter((y) => y.id !== x.id))}
+                          className="p-1 text-gray-400 hover:text-rose-600" title="Quitar"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <BotonGenerar
+            onClick={generarIncidencias}
+            n={incidencias.filter((x) => x.incluir).length}
+          >
+            Generar faltas e incapacidades
+          </BotonGenerar>
+
+          <p className="text-xs text-gray-500">
+            La prenómina sabe cuántos días faltó alguien en el periodo, no qué día empezó: la
+            fecha que se propone es el inicio del periodo y hay que corregirla. El campo de días
+            del SUA son <b>dos posiciones</b>, así que una incapacidad de más de 99 días se parte
+            en varios movimientos, como hace el propio IMSS con los certificados.
+          </p>
         </div>
       )}
 

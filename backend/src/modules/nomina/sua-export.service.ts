@@ -24,6 +24,7 @@ import {
   generarAltas, generarMovimientos, generarCreditos,
   ArchivoSua, ConfigSua, TrabajadorSua, MovimientoSua, CreditoSua,
   TipoMovtoSua, TipoCreditoSua, TipoDescuentoNexo, TIPO_DESCUENTO_SUA, CREDITO_SUA,
+  MOVTO_SUA, MOVTOS_POR_DIAS,
 } from './sua-export';
 
 /* ─────────────────────────  Entradas de la pantalla  ──────────────────────── */
@@ -40,6 +41,10 @@ export interface EntradaMovimiento {
   tipo: TipoMovtoSua;
   fecha: string;
   sbc?: number;
+  /** Faltas e incapacidades: días de la ausencia. */
+  dias?: number;
+  /** Incapacidades: folio del certificado del IMSS. */
+  folio?: string;
 }
 
 export interface EntradaCredito {
@@ -131,7 +136,7 @@ function revisarBase(e: FilaEmpleado, problemas: string[]): void {
 
 export type PasoSua = 'ALTAS' | 'MOVIMIENTOS' | 'CREDITOS';
 export type TipoRenglon =
-  | 'ALTA' | 'BAJA' | 'MODIFICACION' | 'REINGRESO'
+  | 'ALTA' | 'BAJA' | 'MODIFICACION' | 'REINGRESO' | 'FALTA' | 'INCAPACIDAD'
   | 'CREDITO_INICIO' | 'CREDITO_SUSPENSION' | 'CREDITO_REINICIO' | 'CREDITO_VALOR';
 
 /** La foto de un renglón tal como se mandó. */
@@ -144,6 +149,8 @@ interface RenglonLote {
   fecha: string;
   importe: number;
   numCredito?: string | null;
+  /** Incapacidades: folio del certificado del IMSS. */
+  folio?: string | null;
 }
 
 /**
@@ -172,11 +179,12 @@ async function apuntarLote(
     for (const r of renglones) {
       await client.query(
         `INSERT INTO nomina_sua_lote_renglones
-           (lote_id, empleado_id, nombre_completo, nss, num_empleado, tipo, fecha, importe, num_credito, orden)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+           (lote_id, empleado_id, nombre_completo, nss, num_empleado, tipo, fecha, importe,
+            num_credito, folio, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [loteId, r.empleadoId || null, (r.nombreCompleto || '').slice(0, 250), r.nss || null,
          (r.numEmpleado || '').slice(0, 30), r.tipo, r.fecha, r.importe || null,
-         r.numCredito || null, orden++],
+         r.numCredito || null, r.folio || null, orden++],
       );
     }
     return loteId;
@@ -384,17 +392,33 @@ export async function movimientos(
     if (!e) { problemas.push('Un trabajador seleccionado ya no existe en esta empresa.'); continue; }
     revisarBase(e, problemas);
 
-    if (!['BAJA', 'MODIFICACION', 'REINGRESO'].includes(en.tipo)) {
+    if (!Object.prototype.hasOwnProperty.call(MOVTO_SUA, en.tipo)) {
       problemas.push(`${e.quien}: tipo de movimiento "${en.tipo}" inválido para el SUA.`);
       continue;
+    }
+    /* Las ausencias se cuentan en días; sin días no hay nada que informar, y el
+     * folio de la incapacidad lo exige el SUA para cruzarla con el IMSS. */
+    const porDias = MOVTOS_POR_DIAS.includes(en.tipo);
+    const dias = Math.round(Number(en.dias) || 0);
+    if (porDias) {
+      if (!(dias > 0)) problemas.push(`${e.quien}: la ${en.tipo === 'FALTA' ? 'falta' : 'incapacidad'} va sin días.`);
+      else if (dias > 99) {
+        problemas.push(
+          `${e.quien}: ${dias} días no caben en el campo del SUA (dos posiciones). ` +
+          'Pártela en varios movimientos, como lo hace el propio IMSS con los certificados.',
+        );
+      }
+    }
+    if (en.tipo === 'INCAPACIDAD' && !(en.folio || '').trim()) {
+      problemas.push(`${e.quien}: falta el folio del certificado de incapacidad.`);
     }
     /* La fecha del movimiento: si no viene, la que el expediente ya tiene. */
     const fecha = en.fecha
       || (en.tipo === 'BAJA' ? e.fecha_baja : en.tipo === 'REINGRESO' ? e.fecha_reingreso : null);
     if (!fecha) problemas.push(`${e.quien}: falta la fecha del movimiento.`);
 
-    const sbc = en.tipo === 'BAJA' ? 0 : salario(e, en.sbc);
-    if (en.tipo !== 'BAJA' && !(sbc > 0)) {
+    const sbc = en.tipo === 'BAJA' || porDias ? 0 : salario(e, en.sbc);
+    if (!['BAJA', ...MOVTOS_POR_DIAS].includes(en.tipo) && !(sbc > 0)) {
       problemas.push(`${e.quien}: sin salario base de cotización para el movimiento.`);
     }
     if (en.tipo === 'BAJA' && e.fecha_baja && en.fecha && e.fecha_baja !== en.fecha) {
@@ -416,10 +440,17 @@ export async function movimientos(
       );
     }
 
-    movtos.push({ registroPatronal: rp, nss: e.nss || '', tipo: en.tipo, fecha: fecha || '', sbc });
+    movtos.push({
+      registroPatronal: rp, nss: e.nss || '', tipo: en.tipo, fecha: fecha || '', sbc,
+      dias: porDias ? dias : undefined,
+      folioIncapacidad: en.tipo === 'INCAPACIDAD' ? (en.folio || '').trim().toUpperCase() : undefined,
+    });
     renglones.push({
       empleadoId: e.id, nombreCompleto: e.quien, nss: e.nss || '',
-      numEmpleado: e.num_empleado || '', tipo: en.tipo, fecha: fecha || '', importe: sbc,
+      numEmpleado: e.num_empleado || '', tipo: en.tipo, fecha: fecha || '',
+      /* En las ausencias el importe guarda los DÍAS: es lo que se mandó. */
+      importe: porDias ? dias : sbc,
+      folio: en.tipo === 'INCAPACIDAD' ? (en.folio || '').trim().toUpperCase() : null,
     });
   }
 
@@ -626,6 +657,70 @@ export async function candidatos(
   return salida;
 }
 
+/* ─────────────────────────  Faltas ya capturadas  ────────────────────────── */
+
+export interface FaltaSugerida {
+  empleado_id: string;
+  num_empleado: string | null;
+  quien: string;
+  nss: string | null;
+  fecha: string;        // el inicio del periodo donde se capturó
+  dias: number;
+  periodo: string;      // para que se vea de dónde salió
+  enviado: boolean;
+}
+
+/**
+ * Las faltas que ya se capturaron en la prenómina, para no volver a teclearlas
+ * aquí. Salen de `nomina_captura`: la deducción 020 se captura en DÍAS, que es
+ * justo lo que el SUA pide en el movimiento 11.
+ *
+ * LA FECHA ES UNA PROPUESTA, NO UN DATO
+ * La prenómina sabe cuántos días faltó alguien en el periodo, no QUÉ día. Se
+ * propone el inicio del periodo y se deja editable: el SUA quiere la fecha en
+ * que empezó la ausencia, y ese dato sólo lo tiene quien llevó la lista.
+ */
+export async function faltasSugeridas(
+  companyId: string, desde: string, hasta: string,
+): Promise<FaltaSugerida[]> {
+  const r = await query<any>(
+    `SELECT c.empleado_id::text AS empleado_id, e.num_empleado, e.nss,
+            TRIM(e.nombre || ' ' || e.apellido_pat || ' ' || COALESCE(e.apellido_mat,'')) AS quien,
+            TO_CHAR(p.fecha_inicio, 'YYYY-MM-DD') AS fecha,
+            p.anio, p.numero,
+            SUM((d->>'dias')::numeric) AS dias
+       FROM nomina_captura c
+       JOIN nomina_periodos  p ON p.id = c.periodo_id
+       JOIN nomina_empleados e ON e.id = c.empleado_id
+       CROSS JOIN LATERAL jsonb_array_elements(c.otras_deducciones) AS d
+      WHERE c.company_id = $1
+        AND e.deleted_at IS NULL
+        AND d->>'clave' = '020'
+        AND (d->>'dias') IS NOT NULL
+        AND p.fecha_inicio >= $2::date AND p.fecha_inicio <= $3::date
+      GROUP BY c.empleado_id, e.num_empleado, e.nss, e.nombre, e.apellido_pat, e.apellido_mat,
+               p.fecha_inicio, p.anio, p.numero
+     HAVING SUM((d->>'dias')::numeric) > 0
+      ORDER BY 4, 5`,
+    [companyId, desde, hasta],
+  );
+
+  const previos = await enviosPrevios(companyId, r.rows.map((x) => x.empleado_id));
+  return r.rows.map((x) => {
+    const p = previos.get(`${x.empleado_id}|FALTA`);
+    return {
+      empleado_id: x.empleado_id,
+      num_empleado: x.num_empleado,
+      quien: x.quien,
+      nss: x.nss,
+      fecha: x.fecha,
+      dias: Math.round(Number(x.dias) || 0),
+      periodo: `${x.anio}-${String(x.numero).padStart(2, '0')}`,
+      enviado: Boolean(p && p.fechas.includes(x.fecha)),
+    };
+  });
+}
+
 /* ─────────────────────────  De un golpe  ─────────────────────────────────── */
 
 export interface ResultadoAutomatico {
@@ -761,7 +856,7 @@ export async function listarLotes(companyId: string): Promise<any[]> {
             COALESCE(json_agg(json_build_object(
               'tipo', r.tipo, 'nombre', r.nombre_completo, 'nss', r.nss,
               'num_empleado', r.num_empleado, 'fecha', TO_CHAR(r.fecha,'YYYY-MM-DD'),
-              'importe', r.importe, 'num_credito', r.num_credito
+              'importe', r.importe, 'num_credito', r.num_credito, 'folio', r.folio
             ) ORDER BY r.orden) FILTER (WHERE r.id IS NOT NULL), '[]') AS renglones
        FROM nomina_sua_lotes l
        LEFT JOIN nomina_sua_lote_renglones r ON r.lote_id = l.id

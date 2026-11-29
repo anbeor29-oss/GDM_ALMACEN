@@ -20,6 +20,7 @@
  */
 
 import { PoolClient } from 'pg';
+import { sellarNexo } from '../../utils/excel-nexo';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
@@ -715,6 +716,7 @@ export async function excelDeEstado(companyId: string, estadoId: string): Promis
     ws.getColumn(col).alignment = { horizontal: 'right' };
   });
 
+  sellarNexo(wb);
   const buffer = await wb.xlsx.writeBuffer();
   const nombre =
     `estado-${String(estado.alias || 'cuenta').replace(/[^\w-]+/g, '_')}-` +

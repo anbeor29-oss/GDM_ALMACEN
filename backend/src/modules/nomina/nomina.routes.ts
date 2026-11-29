@@ -1554,7 +1554,26 @@ router.post(
   })
 );
 
-/** POST /nomina/sua/movimientos — Movt.txt: bajas, salarios, reingresos. */
+/**
+ * GET /nomina/sua/faltas-sugeridas?desde=&hasta= — las faltas que ya se
+ * capturaron en la prenómina (deducción 020, que se captura en días), para no
+ * volver a teclearlas al armar el movimiento 11 del SUA.
+ */
+router.get(
+  '/sua/faltas-sugeridas',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    const desde = String(req.query.desde || '');
+    const hasta = String(req.query.hasta || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) {
+      throw new ValidationError('Indica el rango con desde y hasta en formato AAAA-MM-DD.');
+    }
+    const faltas = await suaExport.faltasSugeridas(companyId(req), desde, hasta);
+    res.json({ success: true, data: { faltas } });
+  })
+);
+
+/** POST /nomina/sua/movimientos — Movt.txt: bajas, salarios, reingresos, faltas e incapacidades. */
 router.post(
   '/sua/movimientos',
   soloAdmin,

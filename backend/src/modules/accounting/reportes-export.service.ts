@@ -20,7 +20,7 @@ import {
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
 import { fechaMx, fechaHoraMx } from '../../utils/fecha-mx';
 import { listarCuentas } from './catalogo.service';
-import { cedulaIva } from './cedulas-fiscales.service';
+import { cedulaIva, cedulaIsrPF, cedulaResico, cedulaPM601, cedulaPlataformas } from './cedulas-fiscales.service';
 
 interface Empresa { business_name: string; rfc: string; }
 
@@ -733,4 +733,212 @@ export async function cedulaIvaExcel(companyId: string, anio: number): Promise<{
   }
   anchos(ws, [26, ...new Array(12).fill(12)]);
   return { buffer: await aBuffer(wb), nombre: `Cedula_IVA_${anio}.xlsx` };
+}
+
+/* ═══════════════ CÉDULAS FISCALES · Excel y PDF ═══════════════
+ *
+ * Las cinco cédulas se ven en pantalla como una matriz: los conceptos en los
+ * renglones y los doce meses en las columnas. Por eso exportan con UNA sola
+ * descripción de renglones por cédula, en vez de cinco exportadores que harían
+ * lo mismo cinco veces.
+ *
+ * El mes en curso se resalta —igual que ya lo hacía la cédula de IVA—, pero sólo
+ * cuando se está viendo el AÑO en curso: en un ejercicio cerrado no hay un mes
+ * "vigente" que señalar.
+ */
+
+type ClaveCedula = 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas';
+
+interface RenglonCedula { label: string; key: string; negrita?: boolean; aCargo?: boolean; pct?: boolean }
+
+const CEDULAS: Record<Exclude<ClaveCedula, 'plataformas' | 'iva'>,
+  { titulo: string; nota: string; filas: RenglonCedula[] }> = {
+  'isr-pf': {
+    titulo: 'Cédula de ISR — Persona física (612)',
+    nota: 'Pagos provisionales acumulados, tarifa del Art. 96 LISR.',
+    filas: [
+      { label: 'Ingresos del mes', key: 'ingresoMes' },
+      { label: 'Ingresos acumulados', key: 'ingresoAcum', negrita: true },
+      { label: 'Deducciones del mes', key: 'deduccionMes' },
+      { label: 'Deducciones acumuladas', key: 'deduccionAcum', negrita: true },
+      { label: '(=) Base gravable', key: 'base', negrita: true },
+      { label: 'Límite inferior', key: 'limiteInferior' },
+      { label: 'Excedente', key: 'excedente' },
+      { label: '% sobre excedente', key: 'pct', pct: true },
+      { label: 'Impuesto marginal', key: 'marginal' },
+      { label: '(+) Cuota fija', key: 'cuotaFija' },
+      { label: '(=) ISR determinado', key: 'determinado', negrita: true },
+      { label: '(−) Pagos provisionales previos', key: 'pagosProvPrevios' },
+      { label: '(−) ISR retenido acumulado', key: 'isrRetenidoAcum' },
+      { label: '(=) ISR POR PAGAR', key: 'isrPorPagar', negrita: true, aCargo: true },
+    ],
+  },
+  resico: {
+    titulo: 'Cédula de ISR — RESICO persona física (626)',
+    nota: 'Tasa sobre ingresos efectivamente cobrados, Art. 113-E LISR.',
+    filas: [
+      { label: 'Ingresos cobrados', key: 'ingreso', negrita: true },
+      { label: 'Tasa aplicable', key: 'tasa', pct: true },
+      { label: '(=) ISR determinado', key: 'isrDeterminado', negrita: true },
+      { label: '(−) ISR retenido', key: 'isrRetenido' },
+      { label: '(=) ISR POR PAGAR', key: 'isrPorPagar', negrita: true, aCargo: true },
+    ],
+  },
+  'pm-601': {
+    titulo: 'Cédula de ISR — Persona moral (601)',
+    nota: 'Pagos provisionales sobre ingresos nominales y coeficiente de utilidad.',
+    filas: [
+      { label: 'Ingresos del mes', key: 'ingresoMes' },
+      { label: 'Ingresos nominales acumulados', key: 'ingresoAcum', negrita: true },
+      { label: 'Coeficiente de utilidad', key: 'coeficiente' },
+      { label: '(=) Utilidad estimada', key: 'utilidad', negrita: true },
+      { label: 'Tasa', key: 'tasa', pct: true },
+      { label: '(=) ISR determinado', key: 'isrDeterminado', negrita: true },
+      { label: '(−) Pagos provisionales previos', key: 'pagosProvPrevios' },
+      { label: '(−) ISR retenido acumulado', key: 'isrRetenidoAcum' },
+      { label: '(=) ISR POR PAGAR', key: 'isrPorPagar', negrita: true, aCargo: true },
+    ],
+  },
+};
+
+const PLATAFORMAS_FILAS: RenglonCedula[] = [
+  { label: 'Ingresos', key: 'ingreso', negrita: true },
+  { label: 'ISR retenido por la plataforma', key: 'isrRetenido' },
+  { label: 'IVA causado', key: 'ivaCausado' },
+  { label: 'IVA retenido por la plataforma', key: 'ivaRetenido' },
+];
+
+/** El mes que hay que resaltar: sólo si se está viendo el año en curso. */
+function mesVigente(anio: number): number {
+  const mx = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
+  return anio === mx.getFullYear() ? mx.getMonth() + 1 : 0;
+}
+
+/** Trae la cédula que toque, ya calculada por su propio motor. */
+async function datosCedula(companyId: string, cedula: ClaveCedula, anio: number): Promise<any> {
+  if (cedula === 'isr-pf') return cedulaIsrPF(companyId, anio);
+  if (cedula === 'iva') return cedulaIva(companyId, anio);
+  if (cedula === 'resico') return cedulaResico(companyId, anio);
+  if (cedula === 'pm-601') return cedulaPM601(companyId, anio);
+  return cedulaPlataformas(companyId, anio);
+}
+
+/** Los bloques de la cédula: uno por actividad en plataformas, uno solo en las demás. */
+function bloquesDe(cedula: ClaveCedula, d: any): Array<{ nombre?: string; filas: RenglonCedula[]; meses: any[] }> {
+  if (cedula === 'plataformas') {
+    return (d.actividades || []).map((a: any) => ({
+      nombre: `${a.nombre} (ISR ${(Number(a.tasaIsr) * 100).toFixed(2)}%)`,
+      filas: PLATAFORMAS_FILAS, meses: a.filas,
+    }));
+  }
+  if (cedula === 'iva') return [{ filas: FILAS_IVA_XLS, meses: d.filas }];
+  return [{ filas: CEDULAS[cedula as keyof typeof CEDULAS].filas, meses: d.filas }];
+}
+
+function tituloDe(cedula: ClaveCedula): string {
+  if (cedula === 'iva') return 'Cédula de IVA (papel de trabajo)';
+  if (cedula === 'plataformas') return 'Cédula de plataformas digitales (625)';
+  return CEDULAS[cedula as keyof typeof CEDULAS].titulo;
+}
+
+const valorCelda = (r: RenglonCedula, mes: any) => {
+  const v = Number(mes?.[r.key] ?? 0);
+  return r.pct ? v * 100 : v;
+};
+
+/** Cualquier cédula a Excel: conceptos en renglones, meses en columnas. */
+export async function cedulaExcel(
+  companyId: string, cedula: ClaveCedula, anio: number,
+): Promise<{ buffer: Buffer; nombre: string }> {
+  /* La de IVA ya tenía su exportador con su resaltado; se respeta. */
+  if (cedula === 'iva') return cedulaIvaExcel(companyId, anio);
+
+  const [emp, d] = await Promise.all([empresaDe(companyId), datosCedula(companyId, cedula, anio)]);
+  const mesActual = mesVigente(anio);
+  const AMARILLO = 'FFFFF176';
+  const AMARILLO_HDR = 'FFF9A825';
+  const cols = ['CONCEPTO', ...MES3];
+
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Cédula', { views: [{ state: 'frozen', xSplit: 1, ySplit: 6 }] });
+
+  titulo(ws, tituloDe(cedula), cols.length);
+  dato(ws, 3, 1, `Empresa:   ${emp.business_name}`, true);
+  dato(ws, 3, 8, `RFC:   ${emp.rfc}`);
+  dato(ws, 4, 1, `Ejercicio:   ${anio}`);
+  dato(ws, 4, 8, `Generado:   ${fechaGen()}`);
+
+  let fila = 6;
+  for (const b of bloquesDe(cedula, d)) {
+    if (b.nombre) {
+      celda(ws, fila, 1, b.nombre, { negrita: true, centrado: false, fondo: C.tituloFondo });
+      fila += 1;
+    }
+    encabezado(ws, fila, cols.map((t, i) => ({
+      texto: t, color: (mesActual && i === mesActual) ? AMARILLO_HDR : C.identidad,
+    })));
+    fila += 1;
+    for (const r of b.filas) {
+      const marcada = !!r.aCargo;
+      celda(ws, fila, 1, r.label, {
+        negrita: marcada || !!r.negrita, centrado: false,
+        fondo: marcada ? AMARILLO : undefined,
+      });
+      for (let m = 0; m < 12; m++) {
+        const resaltar = marcada || (!!mesActual && m + 1 === mesActual);
+        celda(ws, fila, m + 2, valorCelda(r, b.meses[m]), {
+          negrita: marcada, fondo: resaltar ? AMARILLO : undefined,
+        });
+      }
+      fila += 1;
+    }
+    fila += 1;   // aire entre bloques
+  }
+
+  anchos(ws, [30, ...new Array(12).fill(12)]);
+  return { buffer: await aBuffer(wb), nombre: `Cedula_${cedula}_${anio}.xlsx` };
+}
+
+/** La misma cédula a PDF, apaisada para que quepan los doce meses. */
+export async function cedulaPdf(
+  companyId: string, cedula: ClaveCedula, anio: number,
+): Promise<{ buffer: Buffer; nombre: string }> {
+  const [emp, d] = await Promise.all([empresaDe(companyId), datosCedula(companyId, cedula, anio)]);
+  const mesActual = mesVigente(anio);
+
+  const columnas: ColumnaPdf[] = [
+    { titulo: 'CONCEPTO', clave: 'concepto', ancho: 3, align: 'left' },
+    ...MES3.map((m, i) => ({
+      titulo: mesActual && i + 1 === mesActual ? `${m} ‹` : m,
+      clave: `m${i}`, ancho: 1.1, align: 'right' as const, pesos: true,
+    })),
+  ];
+
+  const filas: Array<Record<string, any>> = [];
+  for (const b of bloquesDe(cedula, d)) {
+    if (b.nombre) filas.push({ concepto: b.nombre.toUpperCase() });
+    for (const r of b.filas) {
+      const f: Record<string, any> = { concepto: r.label };
+      for (let m = 0; m < 12; m++) f[`m${m}`] = valorCelda(r, b.meses[m]);
+      filas.push(f);
+    }
+    filas.push({ concepto: '' });
+  }
+
+  const nota = cedula === 'iva'
+    ? 'Papel de trabajo. Los importes salen de los CFDI; valídalos antes de declarar.'
+    : cedula === 'plataformas'
+      ? 'Ingresos capturados por actividad. Las retenciones son las de la plataforma.'
+      : CEDULAS[cedula as keyof typeof CEDULAS].nota;
+
+  const buffer = await reporteTablaPdf({
+    titulo: tituloDe(cedula),
+    empresa: emp.business_name,
+    rfc: emp.rfc,
+    subtitulos: [`Ejercicio ${anio}`],
+    columnas, filas,
+    orientacion: 'landscape',
+    nota: `${nota} Papel de trabajo interno: no sustituye la declaración.`,
+  });
+  return { buffer, nombre: `Cedula_${cedula}_${anio}.pdf` };
 }

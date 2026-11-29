@@ -118,6 +118,49 @@ describe('Movt.txt', () => {
     expect(l.slice(40, 49)).toBe('000021767');
   });
 
+  it('la falta va con tipo 11, sus días y sin salario', () => {
+    // Verificado contra la base del SUA: los días van en 41-42 y el salario en 43-49.
+    const l = movtLinea({
+      registroPatronal: 'A0168727103', nss: '51018203185',
+      tipo: 'FALTA', fecha: '2026-04-20', dias: 5, sbc: 185.91,
+    });
+    expect(l).toHaveLength(49);
+    expect(l.slice(22, 24)).toBe('11');
+    expect(l.slice(32, 40)).toBe(' '.repeat(8));   // la falta no lleva folio
+    expect(l.slice(40, 42)).toBe('05');            // días
+    expect(l.slice(42, 49)).toBe('0'.repeat(7));   // y no lleva salario
+  });
+
+  it('la incapacidad va con tipo 12, folio y días', () => {
+    // Caso real de la base: 14 días, folio OT814072, se escribe 140000000.
+    const l = movtLinea({
+      registroPatronal: 'A0168727103', nss: '02169463128',
+      tipo: 'INCAPACIDAD', fecha: '2025-02-12', dias: 14, folioIncapacidad: 'OT814072',
+    });
+    expect(l.slice(22, 24)).toBe('12');
+    expect(l.slice(24, 32)).toBe('12022025');
+    expect(l.slice(32, 40)).toBe('OT814072');
+    expect(l.slice(40, 49)).toBe('140000000');
+  });
+
+  it('los días de la modificación van en cero, que es como el SUA los escribe', () => {
+    const l = movtLinea({
+      registroPatronal: 'A0168727103', nss: '51018203185',
+      tipo: 'MODIFICACION', fecha: '2026-01-01', sbc: 185.91,
+    });
+    expect(l.slice(40, 42)).toBe('00');
+    expect(l.slice(42, 49)).toBe('0018591');
+  });
+
+  it('no deja pasar más de 99 días en el campo de dos posiciones', () => {
+    const l = movtLinea({
+      registroPatronal: 'A0168727103', nss: '51018203185',
+      tipo: 'INCAPACIDAD', fecha: '2026-01-01', dias: 140, folioIncapacidad: 'OT900001',
+    });
+    expect(l).toHaveLength(49);
+    expect(l.slice(40, 42)).toBe('99');
+  });
+
   it('el reingreso va con tipo 08', () => {
     const l = movtLinea({
       registroPatronal: 'A0168727103', nss: '51018203185',
@@ -221,6 +264,14 @@ describe('archivos y revisión', () => {
     expect(r.ok).toBe(false);
     expect(r.problemas.some((p) => /NSS inválido/.test(p.texto))).toBe(true);
     expect(r.problemas.some((p) => /Longitud/.test(p.texto))).toBe(true);
+  });
+
+  it('la revisión caza una ausencia sin días y una incapacidad sin folio', () => {
+    const sinDias = 'A0168727103' + '51018203185' + '11' + '20042026' + ' '.repeat(8) + '0'.repeat(9);
+    expect(validarArchivoSua('Movt', sinDias).problemas.some((p) => /0 días/.test(p.texto))).toBe(true);
+
+    const sinFolio = 'A0168727103' + '51018203185' + '12' + '20042026' + ' '.repeat(8) + '05' + '0'.repeat(7);
+    expect(validarArchivoSua('Movt', sinFolio).problemas.some((p) => /sin folio/.test(p.texto))).toBe(true);
   });
 
   it('la revisión rechaza un tipo de movimiento que el SUA no espera en Movt.txt', () => {

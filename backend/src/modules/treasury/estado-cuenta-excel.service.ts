@@ -12,6 +12,7 @@
  * Una fila cuyo concepto sea "SALDO INICIAL" fija el saldo inicial del mes.
  */
 import ExcelJS from 'exceljs';
+import { sellarNexo } from '../../utils/excel-nexo';
 import type { ResultadoExtraccion, MovimientoExtraido } from './extractor-movimientos.service';
 
 const pesos = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
@@ -81,6 +82,7 @@ export async function plantillaEstadoCuentaExcel(): Promise<{ buffer: Buffer; no
     if (i === 0) r.font = { bold: true, size: 13, color: { argb: ROJO } };
   });
 
+  sellarNexo(wb, { plantilla: true });
   const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   return { buffer, nombre: 'Plantilla_estado_de_cuenta.xlsx' };
 }

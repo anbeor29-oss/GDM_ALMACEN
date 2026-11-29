@@ -1343,6 +1343,20 @@ class APIClient {
     const r = await this.client.get(`/accounting/cedulas/iva/${anio}/excel`, { responseType: 'blob' });
     await this.downloadFile(r.data as Blob, `Cedula_IVA_${anio}.xlsx`);
   }
+
+  /**
+   * Cualquier cédula fiscal a Excel o PDF. Una sola puerta: las cinco se ven
+   * como una matriz de conceptos por mes y se exportan igual.
+   */
+  async descargarCedula(
+    cedula: 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas',
+    anio: number, formato: 'excel' | 'pdf',
+  ) {
+    const r = await this.client.get(`/accounting/cedulas/${cedula}/${anio}/${formato}`,
+      { responseType: 'blob' });
+    const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
+    await this.downloadFile(r.data as Blob, `Cedula_${cedula}_${anio}.${ext}`);
+  }
   async getCedulaResico(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/resico/${anio}`);
     return r.data;
@@ -2947,8 +2961,16 @@ class APIClient {
     const r = await this.client.post<APIResponse<any>>('/nomina/sua/altas', body);
     return r.data;
   }
+  /** Las faltas que ya se capturaron en la prenómina (deducción 020, en días). */
+  async getSuaFaltasSugeridas(desde: string, hasta: string) {
+    const r = await this.client.get<APIResponse<any>>('/nomina/sua/faltas-sugeridas',
+      { params: { desde, hasta } });
+    return r.data;
+  }
+
   async generarSuaMovimientos(
-    body: { movimientos: Array<{ empleadoId: string; tipo: string; fecha: string; sbc?: number }> }
+    body: { movimientos: Array<{ empleadoId: string; tipo: string; fecha: string;
+      sbc?: number; dias?: number; folio?: string }> }
       & Record<string, any>,
   ) {
     const r = await this.client.post<APIResponse<any>>('/nomina/sua/movimientos', body);

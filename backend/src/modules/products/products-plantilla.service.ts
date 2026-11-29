@@ -89,7 +89,7 @@ export async function plantillaProductosExcel(companyId: string): Promise<{ buff
   }
   anchos(ws, [12, 30, 30, 18, 14, 16, 12, 12, 16, 16, 9, 9, 9, 10, 11, 11, 10, 10, 12]);
 
-  return { buffer: await aBuffer(wb), nombre: `Plantilla_productos_${(emp.rfc || '').toUpperCase()}.xlsx` };
+  return { buffer: await aBuffer(wb, { plantilla: true }), nombre: `Plantilla_productos_${(emp.rfc || '').toUpperCase()}.xlsx` };
 }
 
 /* ── CARGAR PLANTILLA (importar Excel) ─────────────────────────────────────────

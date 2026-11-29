@@ -16,6 +16,7 @@
  */
 
 import ExcelJS from 'exceljs';
+import { sellarNexo, OpcionesSello } from '../../utils/excel-nexo';
 
 /** Los colores del formato, tal como estaban. */
 export const C = {
@@ -153,8 +154,20 @@ export function anchos(ws: ExcelJS.Worksheet, cols: number[]) {
   cols.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
 }
 
-/** El libro terminado, listo para mandarse. */
-export async function aBuffer(wb: ExcelJS.Workbook): Promise<Buffer> {
+/**
+ * El libro terminado, listo para mandarse. Aquí se estampa el sello de la casa
+ * —logo y «Reporte emitido por GDM NEXO»— porque por esta función pasan casi
+ * todos los Excel del sistema: ponerlo en cada reporte sería veinte copias de
+ * lo mismo esperando a separarse.
+ *
+ * `plantilla: true` para los libros que el usuario llena y vuelve a SUBIR: ahí
+ * el renglón de la leyenda entraría al importador como un registro más, así que
+ * sólo se sella en las propiedades del archivo y en el pie de impresión.
+ */
+export async function aBuffer(
+  wb: ExcelJS.Workbook, o: OpcionesSello = {},
+): Promise<Buffer> {
+  sellarNexo(wb, o);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 

@@ -129,7 +129,7 @@ export async function plantillaEmpleadosExcel(): Promise<{ buffer: Buffer; nombr
   bloque('Periodicidad de pago', PERIODICIDADES);
   anchos(cat, [12, 60]);
 
-  return { buffer: await aBuffer(wb), nombre: 'Plantilla_alta_trabajadores.xlsx' };
+  return { buffer: await aBuffer(wb, { plantilla: true }), nombre: 'Plantilla_alta_trabajadores.xlsx' };
 }
 
 /* ── IMPORTADOR ────────────────────────────────────────────────────────────── */

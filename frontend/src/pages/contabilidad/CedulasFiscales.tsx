@@ -200,6 +200,19 @@ function PanelPlataformas({ anio }: { anio: number }) {
 export function CedulasFiscalesPage() {
   const [anio, setAnio] = useState(new Date().getFullYear());
   const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva'>('iva');
+  /* La pestaña se llama distinto que la cédula en el backend. */
+  const CEDULA_DE: Record<string, 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas'> = {
+    isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
+  };
+  const [bajando, setBajando] = useState<'excel' | 'pdf' | null>(null);
+  const [errorBaja, setErrorBaja] = useState('');
+
+  async function bajar(formato: 'excel' | 'pdf') {
+    setBajando(formato); setErrorBaja('');
+    try { await api.descargarCedula(CEDULA_DE[tab], anio, formato); }
+    catch (e: any) { setErrorBaja(e?.response?.data?.message || e?.message || 'No se pudo descargar.'); }
+    finally { setBajando(null); }
+  }
   const [coefInput, setCoefInput] = useState('');
   const anios = aniosContables();
 
@@ -277,7 +290,26 @@ export function CedulasFiscalesPage() {
             );
           })}
         </div>
+
+        {/* Lo que se ve en pantalla, en archivo. Sale la cédula de la pestaña
+            abierta y el año elegido, con el logo y la leyenda de GDM NEXO. */}
+        <div className="flex items-center gap-2 ml-auto">
+          <button onClick={() => bajar('excel')} disabled={bajando !== null}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300
+                       text-sm text-emerald-700 hover:bg-emerald-50 disabled:opacity-40">
+            <FileSpreadsheet size={15} /> {bajando === 'excel' ? 'Generando…' : 'Excel'}
+          </button>
+          <button onClick={() => bajar('pdf')} disabled={bajando !== null}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300
+                       text-sm text-rose-700 hover:bg-rose-50 disabled:opacity-40">
+            <Download size={15} /> {bajando === 'pdf' ? 'Generando…' : 'PDF'}
+          </button>
+        </div>
       </div>
+
+      {errorBaja && (
+        <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2">{errorBaja}</p>
+      )}
 
       <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 flex items-start gap-1.5">
         <Info size={14} className="mt-0.5 shrink-0" /> Se habilitan solo la <b>Cédula de IVA</b> (universal, todos los regímenes)

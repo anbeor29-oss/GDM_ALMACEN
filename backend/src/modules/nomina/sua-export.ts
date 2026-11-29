@@ -161,18 +161,30 @@ export interface TrabajadorSua {
   fechaDescuento?: Date | string | null;
 }
 
-export type TipoMovtoSua = 'BAJA' | 'MODIFICACION' | 'REINGRESO';
+export type TipoMovtoSua = 'BAJA' | 'MODIFICACION' | 'REINGRESO' | 'FALTA' | 'INCAPACIDAD';
 
-/** Tipos del SUA. El alta (01) no va en Movt.txt: viene en Aseg.txt. */
-export const MOVTO_SUA = { BAJA: '02', MODIFICACION: '07', REINGRESO: '08' } as const;
+/**
+ * Tipos del SUA que viajan en Movt.txt. El alta (01) no va aquí: viene en
+ * Aseg.txt. Las faltas (11) y las incapacidades (12) SÍ van en este archivo —no
+ * son otro formato—, y son las únicas que usan el campo de días.
+ */
+export const MOVTO_SUA = {
+  BAJA: '02', MODIFICACION: '07', REINGRESO: '08', FALTA: '11', INCAPACIDAD: '12',
+} as const;
+
+/** Las que se cuentan en días y no llevan salario. */
+export const MOVTOS_POR_DIAS: TipoMovtoSua[] = ['FALTA', 'INCAPACIDAD'];
 
 export interface MovimientoSua {
   registroPatronal: string;
   nss: string;
   tipo: TipoMovtoSua;
   fecha: Date | string;
-  /** Salario del movimiento. La baja va en ceros: el SUA no lo usa ahí. */
+  /** Salario del movimiento. La baja, la falta y la incapacidad van en ceros. */
   sbc?: number;
+  /** Días de la ausencia (faltas e incapacidades). Dos posiciones: 1 a 99. */
+  dias?: number;
+  /** Folio del certificado de incapacidad del IMSS (8). */
   folioIncapacidad?: string;
 }
 
@@ -244,17 +256,32 @@ export function afilLinea(t: TrabajadorSua, cfg: ConfigSua = {}): string {
   return validar(linea, 80, 'Afil');
 }
 
-/** Movt.txt — 49 */
+/**
+ * Movt.txt — 49
+ *
+ * LAS ÚLTIMAS NUEVE POSICIONES SON DOS CAMPOS, NO UNO
+ * 41-42 son los DÍAS y 43-49 el SALARIO con 2 decimales. Se ve claro al cotejar
+ * contra la base del SUA: una incapacidad de 14 días escribe `140000000` y una
+ * modificación de salario de 185.91 escribe `000018591` — los mismos nueve
+ * caracteres, partidos en el mismo lugar. Leerlos como un solo campo de salario
+ * da el mismo resultado para altas y modificaciones (los días van en 00), pero
+ * deja sin forma de mandar una falta o una incapacidad, que es justo lo que el
+ * campo de días existe para decir.
+ */
 export function movtLinea(m: MovimientoSua, _cfg: ConfigSua = {}): string {
-  /* La baja no lleva salario: en la base real todas tienen SAL_MOVT en ceros. */
-  const sbc = m.tipo === 'BAJA' ? 0 : Number(m.sbc) || 0;
+  const porDias = MOVTOS_POR_DIAS.includes(m.tipo);
+  /* La baja y las ausencias no llevan salario: en la base real todas tienen
+   * SAL_MOVT en ceros. */
+  const sbc = m.tipo === 'BAJA' || porDias ? 0 : Number(m.sbc) || 0;
+  const dias = porDias ? Math.min(99, Math.max(0, Math.round(Number(m.dias) || 0))) : 0;
   const linea =
     txtIzq(m.registroPatronal, 11) +                                  // 1-11
     txtIzq(m.nss, 11) +                                               // 12-22
     MOVTO_SUA[m.tipo] +                                               // 23-24
     fechaDDMMAAAA(m.fecha) +                                          // 25-32
     txtIzq(m.folioIncapacidad, 8) +                                   // 33-40
-    ceros(Math.round(sbc * 100), 9);                                  // 41-49
+    ceros(dias, 2) +                                                  // 41-42
+    ceros(Math.round(sbc * 100), 7);                                  // 43-49
   return validar(linea, 49, 'Movt');
 }
 
@@ -363,8 +390,15 @@ export function validarArchivoSua(
     if (!/^\d{11}$/.test(nss)) err(`NSS inválido "${nss}" (posiciones 12-22): once dígitos.`);
     if (archivo === 'Movt') {
       const tipo = l.slice(22, 24);
-      if (!['02', '07', '08', '11', '12'].includes(tipo)) {
+      if (!Object.values(MOVTO_SUA).includes(tipo as any)) {
         err(`Tipo de movimiento "${tipo}" fuera de lo que el SUA espera en Movt.txt.`);
+      }
+      /* Una ausencia de cero días no dice nada y el SUA la rechaza. */
+      if ((tipo === '11' || tipo === '12') && Number(l.slice(40, 42)) <= 0) {
+        err(`El movimiento tipo ${tipo} va con 0 días (posiciones 41-42).`);
+      }
+      if (tipo === '12' && !l.slice(32, 40).trim()) {
+        err('La incapacidad va sin folio del certificado (posiciones 33-40).');
       }
     }
     if (archivo === 'Cred') {
