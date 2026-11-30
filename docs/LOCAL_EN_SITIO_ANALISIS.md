@@ -1,6 +1,10 @@
 # Correr en una PC de escritorio: checador, factura y carta porte
 
-> Análisis pedido el 2026-11-30. **No es un plan de trabajo todavía**: es qué hace falta,
+> Análisis pedido el 2026-11-30. **La sección 4 es la buena**: el usuario agregó condiciones
+> el mismo día y varias objeciones de las secciones 1 y 2 se caen. Se dejan porque explican
+> POR QUÉ se caen.
+>
+> **No es un plan de trabajo todavía**: es qué hace falta,
 > qué se gana y —sobre todo— qué se paga. Son **proyectos aparte** de la nube de NEXO: se
 > reúsan las piezas ya probadas, no se copian (ver `[[productos-separados-reusar-nexo]]`).
 
@@ -159,3 +163,134 @@ no se compra resiliencia, se compra un producto.
 4. Para la factura, si se sigue adelante: **¿rangos de folio por sitio, o serie distinta?**
 5. Para la factura: **¿el CSD baja a la PC, sí o no?** Si la respuesta es no, el instalador
    pierde su razón de ser y conviene el modo sin conexión.
+
+---
+
+# 4. REEVALUACIÓN con las condiciones del 2026-11-30
+
+Condiciones que puso el usuario:
+
+1. La máquina local **tiene internet alámbrico** y permanente.
+2. **1 a 3 usuarios**, con **costo anual**.
+3. Hay que **llevar el control de la reventa de los timbres**.
+4. Se **conserva la ejecución en navegador** (servidor local + navegador, no app nativa).
+5. **Todo vive en la máquina del cliente.**
+6. El **timbrado sale en línea**, igual que hoy en nómina y facturas.
+
+**Esto deja de ser «partir NEXO» y pasa a ser «NEXO edición en sitio».** Son dos proyectos
+distintos y el segundo es mucho más tratable. Hay que rehacer las cuentas.
+
+## 4.1 Objeciones de la sección 1 y 2 que SE CAEN
+
+| Objeción anterior | Por qué se cae |
+|---|---|
+| «Timbrar es en línea, siempre» | Ya no es objeción: es la condición 6. Se acepta de entrada, no se pelea. |
+| «No sirve sin internet» | Dejó de ser el objetivo. La máquina tiene enlace alámbrico. |
+| «El folio se repite entre nube y PC» | Se cae **si y sólo si** el cliente está en la nube **o** en sitio, nunca en las dos. Con una sola instalación por RFC hay un solo contador. **Hay que escribirlo como regla**, no dejarlo al uso. |
+| «Dos fuentes de verdad para el mismo RFC» | Igual: una instalación por RFC y el problema no existe. |
+| **«El checador no es una hoja del árbol»** | **Se cae completo.** Esa objeción existía porque se iba a PARTIR el checador de la nómina. Si todo el ERP se muda junto, la prenómina y el checador quedan **en la misma base** y el JOIN sigue funcionando igual que hoy. No hay frontera que mover ni protocolo que inventar. |
+| «Hay que reescribir el frontend» | Nunca hizo falta y ahora menos: se conserva el navegador, el build sale tal cual. |
+
+## 4.2 El hallazgo que resuelve DOS problemas con una sola decisión
+
+**El CSD no tiene que bajar a la máquina del cliente.** Verificado en el proveedor del PAC
+(`sw-sapien.provider.ts:217`): *«no manejamos CSD/.key en nuestro backend, sólo en el vault
+SW»*. NEXO manda el CFDI en JSON **sin sello** y SW lo sella con el certificado que ya tiene
+cargado en su bóveda para ese RFC.
+
+Es decir: **para timbrar no hace falta la llave privada en ningún lado del lado del cliente.**
+El riesgo más grande de la sección 2.2 desaparece por construcción.
+
+Y de ahí sale lo demás:
+
+> Si el timbrado sale **a través de NEXO** en vez de ir directo al PAC, NEXO **cuenta cada
+> timbre**. El control de la reventa de timbres —condición 3— **no hay que construirlo
+> aparte: es consecuencia de dónde se pone el token.**
+
+El corolario, y es una regla de diseño, no un detalle:
+
+> **La instalación local NUNCA lleva el token del PAC.** Si lo llevara, el cliente timbraría
+> sin que nadie cuente, y no habría ni control de timbres ni forma de cobrar los extras.
+
+Esa misma tubería sirve para lo que falta: **la licencia** (sin licencia vigente, no hay
+timbres — que es la única forma de licenciamiento que de verdad muerde en una máquina ajena),
+**el respaldo**, **la actualización** y **el diagnóstico**. Cinco cosas por un solo cable.
+
+**Matiz que hay que tener presente:** *cancelar* sí puede pedir el CSD (`b64Cer`, `b64Key`,
+`password` — `sw-sapien.provider.ts:360-367`). Hay que verificar con SW si la cancelación
+también se resuelve con el certificado del vault; si no, ése es el único punto donde la llave
+tendría que viajar, y conviene que viaje **de la nube al PAC**, nunca al escritorio.
+
+## 4.3 La arquitectura que sale de las condiciones
+
+```
+   MÁQUINA DEL CLIENTE                         NUBE (NEXO)
+   ┌──────────────────────────┐                ┌────────────────────────┐
+   │ Navegador  ──►  Node     │                │  Pasarela              │
+   │                  │       │   ─ enlace ─►  │   · timbrado (cuenta   │
+   │              Postgres    │   alámbrico    │     cada timbre)       │
+   │           (TODOS los     │                │   · licencia 1-3 usr   │
+   │            datos aquí)   │  ◄─────────    │   · respaldo cifrado   │
+   └──────────────────────────┘                │   · actualización      │
+                                               │   · diagnóstico        │
+                                               └────────────────────────┘
+```
+
+Lo que se empaqueta en el instalador: Node + Postgres embebido + el build del frontend + los
+catálogos del SAT. Del orden de **250–400 MB**. Es trabajo de empaquetado, no de rediseño.
+
+## 4.4 Lo que SIGUE en contra (ya con las condiciones nuevas)
+
+1. **CANIBALIZACIÓN — hoy es el riesgo más grande de todo el proyecto.** Con el precio
+   vigente ($750 por usuario, 500 timbres por usuario), un cliente de nube con 3 usuarios
+   paga **$27,000 al año** y trae 1,500 timbres mensuales. Si la licencia en sitio de 1 a 3
+   usuarios cuesta, digamos, $10,000 anuales, **todo cliente chico tiene un motivo para
+   bajarse** — y los clientes chicos son justamente los más baratos de atender en la nube y
+   los más caros de atender en sitio. No es un problema técnico y no lo puedo resolver yo:
+   **el precio anual tiene que salir de comparar contra los $27,000, no de lo que parezca
+   razonable en abstracto.**
+2. **NEXO se vuelve dependencia dura de la operación del cliente.** Antes la nube caída
+   afectaba a quien estuviera trabajando; ahora, si la pasarela no responde, **ninguna
+   instalación del parque puede timbrar**. Se cambió «no sirve sin internet» por «no sirve
+   sin NEXO». Es mejor negocio, pero es más responsabilidad: esa pasarela necesita otro nivel
+   de disponibilidad que el resto.
+3. **Soporte a ciegas.** Hoy se mira la base en la nube para diagnosticar. En sitio, no. Cada
+   llamada se vuelve pedir capturas de pantalla. *El costo de esto no es teórico: todo este
+   proyecto se ha desarrollado sin poder ver las pantallas detrás del login, y se nota.*
+   Mitigable con el canal de diagnóstico, pero hay que construirlo **desde el día uno**, no
+   después de la primera instalación.
+4. **El respaldo deja de ser las checadas y pasa a ser toda la contabilidad del cliente.** Un
+   disco muerto se lleva pólizas, CFDI emitidos y expedientes. Con enlace permanente esto
+   **se puede voltear a favor**: respaldo cifrado automático a la nube, incluido en la
+   anualidad. Deja de ser un riesgo y se vuelve argumento de venta — pero si no se construye,
+   es el riesgo más caro de la lista.
+5. **Postgres en el instalador.** Sin cambio: 87 de 193 migraciones usan cosas propias de
+   Postgres. Se empaqueta embebido.
+6. **Actualización automática o matriz de versiones.** Con enlace permanente la automática es
+   realista, y hay que hacerla **desde el principio** con su camino de regreso: una
+   actualización que deje a un cliente sin facturar y sin forma de volver atrás es peor que
+   no actualizar.
+7. **La licencia de 1 a 3 usuarios es copiable.** La carpeta se copia y listo. La única
+   defensa que muerde es la pasarela: sin licencia vigente, no hay timbres. Conviene que el
+   conteo de usuarios lo valide **la nube**, no el binario local.
+8. **El alta de un cliente se vuelve una visita** (o un asistente muy bueno): instalar,
+   cargar el CSD en el vault de SW, sembrar catálogos, migrar lo que traiga de la nube.
+
+## 4.5 Recomendación revisada
+
+| | Antes | Ahora |
+|---|---|---|
+| **Checador en sitio** | Sí, pero moviendo antes la frontera en NEXO | **Ya no es un proyecto aparte**: es un módulo más de la edición en sitio. La objeción que lo complicaba desapareció. |
+| **Factura + Carta Porte en sitio** | No como instalador | **Sí, viable** — porque el timbrado en línea se acepta de entrada y el CSD se queda en el vault del PAC. Deja de ser una apuesta técnica y pasa a ser una decisión de precio. |
+
+**El orden que propongo**, y el primer paso no es programar:
+
+1. **Fijar el precio anual contra los $27,000** de un cliente de nube de 3 usuarios. Si no
+   sale la cuenta, lo demás no importa.
+2. **La pasarela primero**, en la nube: timbrado contado + licencia. Es lo que vuelve el
+   producto cobrable y es lo único que no se puede agregar después sin rehacer el resto.
+3. **El instalador después**: Node + Postgres + build + catálogos.
+4. **Respaldo y diagnóstico en la misma entrega que la primera instalación**, no en la
+   segunda.
+5. Confirmar con SW **si cancelar se resuelve con el certificado del vault**. Si no, hay que
+   decidir cómo se cancela sin que la llave baje al escritorio.
