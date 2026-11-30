@@ -40,30 +40,130 @@ async function ultimoInpc() {
 /* ── Resumen combinado (lo que ve la pantalla) ────────────────────────────── */
 
 export async function resumen() {
-  const [inpc, ejercicios, tarifas] = await Promise.all([
+  /* La tarifa del Art. 96 NO se consulta aquí: se captura en Nómina →
+   * Parámetros y se mostraba en esta tabla sólo como un conteo de renglones,
+   * que no dice nada útil y hacía pensar que se editaba desde aquí. */
+  const [inpc, ejercicios] = await Promise.all([
     ultimoInpc(),
     query<any>(
       `SELECT anio, uma_diaria::float, uma_mensual::float, umi_diaria::float,
-              smg_general::float, smg_frontera::float, confirmado
-         FROM nomina_ejercicios ORDER BY anio DESC LIMIT 12`),
-    query<any>(
-      `SELECT anio, COUNT(*)::int AS renglones
-         FROM nomina_tarifa_isr WHERE periodicidad='MENSUAL' GROUP BY anio`),
+              smg_general::float, smg_frontera::float, fuente, confirmado
+         FROM nomina_ejercicios ORDER BY anio DESC LIMIT 20`),
   ]);
-  const isrPorAnio = new Map<number, number>(tarifas.rows.map((t: any) => [Number(t.anio), t.renglones]));
   const anios = ejercicios.rows.map((e: any) => ({
     anio: Number(e.anio),
     umaDiaria: e.uma_diaria, umaMensual: e.uma_mensual, umiDiaria: e.umi_diaria,
     smgGeneral: e.smg_general, smgFrontera: e.smg_frontera,
+    fuente: e.fuente || null,
     confirmado: e.confirmado,
-    renglonesIsr: isrPorAnio.get(Number(e.anio)) || 0,
   }));
   return {
     inpc: inpc ? { anio: Number(inpc.anio), mes: Number(inpc.mes), valor: inpc.valor } : null,
     ejercicios: anios,
+    fuentes: FUENTES_INDICADORES,
     // Hay conexión para actualizar el INPC si está el INEGI (token/URL) O Banxico (su
     // token, el mismo del tipo de cambio) — Banxico es el respaldo oficial del INEGI.
     tieneToken: !!(process.env.INEGI_TOKEN || process.env.INEGI_INPC_URL || process.env.BANXICO_TOKEN),
+  };
+}
+
+/* ── UMA propuesta a partir del INPC ──────────────────────────────────────── */
+
+/**
+ * De dónde sale cada indicador, para que la pantalla lo diga en vez de que haya
+ * que buscarlo. Son las fuentes OFICIALES; los enlaces van a la página que
+ * publica el dato, no a un resumen de terceros.
+ */
+export const FUENTES_INDICADORES = [
+  {
+    clave: 'uma',
+    nombre: 'UMA (diaria, mensual y anual)',
+    quien: 'INEGI',
+    cuando: 'Se publica en enero y entra en vigor el 1 de febrero.',
+    url: 'https://www.inegi.org.mx/temas/uma/',
+    automatico: true,
+    nota: 'NEXO la puede PROPONER: el INEGI la calcula con la inflación de diciembre, y esa serie (INPC) ya se baja sola.',
+  },
+  {
+    clave: 'sm',
+    nombre: 'Salarios mínimos (general y Zona Libre de la Frontera Norte)',
+    quien: 'CONASAMI',
+    cuando: 'Se publica en diciembre y entra en vigor el 1 de enero.',
+    url: 'https://www.gob.mx/conasami/documentos/tabla-de-salarios-minimos-generales-y-profesionales-por-areas-geograficas',
+    automatico: false,
+    nota: 'Se captura a mano: la CONASAMI no publica una API, y la serie del Banco de México que existe (CL279) se quedó en 2018, antes de que la frontera se separara del general.',
+  },
+  {
+    clave: 'umi',
+    nombre: 'UMI (Unidad Mixta Infonavit)',
+    quien: 'INFONAVIT',
+    cuando: 'Se publica a fin de año y entra en vigor el 1 de enero.',
+    url: 'https://portalmx.infonavit.org.mx/wps/portal/infonavitmx/mx2/patrones',
+    automatico: false,
+    nota: 'Se captura a mano: el INFONAVIT la publica en su portal y en el DOF, sin API.',
+  },
+] as const;
+
+/**
+ * Propone la UMA de un año con el MISMO método que publica el INEGI:
+ *
+ *   UMA diaria(n) = UMA diaria(n-1) × (1 + variación del INPC de diciembre(n-1)
+ *                                          respecto a diciembre(n-2))
+ *   UMA mensual   = UMA diaria × 30.4
+ *   UMA anual     = UMA mensual × 12
+ *
+ * Los dos insumos ya están en la base: la UMA del año anterior en
+ * `nomina_ejercicios` y el INPC en `fiscal_inpc`, que SÍ se baja solo del INEGI.
+ *
+ * ES UNA PROPUESTA, NO UN DATO. Se devuelve para teclearla de un clic y
+ * cotejarla contra el boletín del INEGI; el ejercicio queda SIN CONFIRMAR hasta
+ * que alguien firme que lo cotejó. El método está publicado, pero el valor
+ * oficial es el del boletín: si difieren, manda el boletín.
+ */
+export async function propuestaUma(anio: number) {
+  if (!Number.isInteger(anio) || anio < 2017 || anio > 2100) {
+    return { anio, propuesta: null, falta: 'El año no es válido.' };
+  }
+  const [prev, inpc] = await Promise.all([
+    query<any>(`SELECT uma_diaria::float FROM nomina_ejercicios WHERE anio = $1`, [anio - 1]),
+    query<any>(
+      `SELECT anio, valor::float FROM fiscal_inpc WHERE mes = 12 AND anio IN ($1, $2)`,
+      [anio - 1, anio - 2]),
+  ]);
+
+  const umaPrevia = prev.rows[0]?.uma_diaria;
+  const dic1 = inpc.rows.find((r: any) => Number(r.anio) === anio - 1)?.valor;
+  const dic2 = inpc.rows.find((r: any) => Number(r.anio) === anio - 2)?.valor;
+
+  const faltan: string[] = [];
+  if (!umaPrevia) faltan.push(`la UMA de ${anio - 1}`);
+  if (!dic1) faltan.push(`el INPC de diciembre de ${anio - 1}`);
+  if (!dic2) faltan.push(`el INPC de diciembre de ${anio - 2}`);
+  if (faltan.length) {
+    return {
+      anio, propuesta: null,
+      falta: `Para proponer la UMA de ${anio} falta ${faltan.join(' y ')}. ` +
+             (faltan.some((f) => f.includes('INPC'))
+               ? 'El INPC se baja con el botón de arriba; el de diciembre sale a mediados de enero.'
+               : 'Captura primero el año anterior.'),
+    };
+  }
+
+  const variacion = dic1 / dic2 - 1;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const diaria = r2(umaPrevia * (1 + variacion));
+  const mensual = r2(diaria * 30.4);
+  return {
+    anio,
+    propuesta: { umaDiaria: diaria, umaMensual: mensual, umaAnual: r2(mensual * 12) },
+    base: {
+      umaPrevia, inpcDiciembreAnterior: dic1, inpcDiciembrePrevio: dic2,
+      variacionPct: Math.round(variacion * 1000000) / 10000,
+    },
+    metodo: `UMA ${anio - 1} (${umaPrevia}) × (1 + ${(variacion * 100).toFixed(4)} %), ` +
+            `con el INPC de diciembre ${anio - 1} contra diciembre ${anio - 2}. ` +
+            'Mensual = diaria × 30.4; anual = mensual × 12.',
+    falta: null as string | null,
   };
 }
 

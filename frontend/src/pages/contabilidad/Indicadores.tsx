@@ -3,13 +3,20 @@
  *
  *   · INPC: se ACTUALIZA SOLO desde la API del INEGI (botón). Es mensual y es de
  *     la contabilidad/fiscal (actualización de contribuciones, recargos).
- *   · UMA / SM / UMI / Tarifa Art. 96: se muestran de sólo lectura; se editan y
- *     confirman en Nómina → Parámetros (son anuales y no tienen API limpia).
+ *   · UMA / SM / UMI: anuales. Se capturan y confirman AQUÍ (súper admin) — la
+ *     tabla dejó de ser de sólo lectura el 30/11/2026: quien venía a cotejarlos
+ *     contra el DOF se topaba con un cartel que lo mandaba a otra pantalla. El
+ *     año es libre (2027, 2028, …), sin lista fija que ampliar cada enero.
+ *   · La UMA se puede PROPONER desde el INPC con el método que publica el INEGI.
+ *     Los salarios mínimos (CONASAMI) y la UMI (INFONAVIT) no tienen API y se
+ *     capturan a mano; la pantalla enlaza la fuente oficial de cada uno.
+ *   · La tarifa del Art. 96 NO está aquí: vive en Nómina → Parámetros.
  */
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { TrendingUp, RefreshCw, Landmark, ExternalLink, AlertTriangle, CheckCircle2, Calculator, Upload } from 'lucide-react';
+import { TrendingUp, RefreshCw, Landmark, ExternalLink, AlertTriangle, CheckCircle2, Calculator, Upload, Plus } from 'lucide-react';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { useAuthStore } from '@/store/auth';
 import api from '@/services/api';
 
 const MESES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -148,57 +155,12 @@ export function IndicadoresPage() {
         })()}
       </div>
 
-      {/* ── UMA / SM / UMI / ISR (de sólo lectura) ── */}
-      <div className="bg-white rounded-lg border shadow-sm p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Landmark size={17} className="text-emerald-600" />
-          <h2 className="font-semibold text-gray-800">UMA, salarios mínimos, UMI y tarifa del Art. 96</h2>
-          <a href="/nomina/parametros" className="ml-auto text-sm text-primary hover:underline flex items-center gap-1">
-            Editar en Nómina → Parámetros <ExternalLink size={13} />
-          </a>
-        </div>
-        <p className="text-xs text-gray-500">
-          Son anuales (UMA 1-feb · salarios mínimos y UMI 1-ene) y sin API pública limpia, así que se
-          capturan y se confirman a mano una vez al año. Aquí se muestran para tenerlos a la vista.
-        </p>
-        <div className="overflow-x-auto border rounded-md">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-gray-50 text-xs text-gray-600">
-              <tr>
-                <th className="px-2 py-1.5 text-left">Año</th>
-                <th className="px-2 py-1.5 text-right">UMA diaria</th>
-                <th className="px-2 py-1.5 text-right">UMA mensual</th>
-                <th className="px-2 py-1.5 text-right">SM general</th>
-                <th className="px-2 py-1.5 text-right">SM frontera</th>
-                <th className="px-2 py-1.5 text-right">UMI diaria</th>
-                <th className="px-2 py-1.5 text-center">Tarifa ISR</th>
-                <th className="px-2 py-1.5 text-center">Confirmado</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {(d.ejercicios || []).length === 0 && (
-                <tr><td colSpan={8} className="px-2 py-4 text-center text-gray-500 italic">Sin ejercicios de nómina cargados.</td></tr>
-              )}
-              {(d.ejercicios || []).map((e: any) => (
-                <tr key={e.anio}>
-                  <td className="px-2 py-1.5 font-medium">{e.anio}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{money(e.umaDiaria)}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{money(e.umaMensual)}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{money(e.smgGeneral)}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{money(e.smgFrontera)}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{money(e.umiDiaria)}</td>
-                  <td className="px-2 py-1.5 text-center text-xs">{e.renglonesIsr > 0 ? `${e.renglonesIsr} renglones` : '—'}</td>
-                  <td className="px-2 py-1.5 text-center">
-                    {e.confirmado
-                      ? <CheckCircle2 size={15} className="inline text-emerald-600" />
-                      : <AlertTriangle size={15} className="inline text-amber-500" />}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* ── UMA / SM / UMI ── */}
+      <EjerciciosAnuales
+        ejercicios={d.ejercicios || []}
+        fuentes={d.fuentes || []}
+        onCambio={() => qc.invalidateQueries({ queryKey: ['indicadores'] })}
+      />
 
       {/* ── Herramientas fiscales que usan el INPC ── */}
       <HerramientasFiscales />
@@ -362,3 +324,315 @@ function HerramientasFiscales() {
 }
 
 export default IndicadoresPage;
+
+/* ─────────────────── UMA · salarios mínimos · UMI ───────────────────
+ *
+ * Se capturan AQUÍ, no sólo en Nómina → Parámetros: son cifras fiscales que
+ * usan la contabilidad y la nómina por igual, y quien las cotejaba contra el
+ * DOF llegaba a esta pantalla y se encontraba con una tabla de sólo lectura.
+ *
+ * El año es LIBRE (2027, 2028, …): no hay lista fija que haya que ampliar cada
+ * enero. La tarifa del Art. 96 NO está aquí a propósito — se captura en Nómina
+ * → Parámetros, que es donde viven sus renglones.
+ */
+function EjerciciosAnuales({ ejercicios, fuentes, onCambio }: {
+  ejercicios: any[]; fuentes: any[]; onCambio: () => void;
+}) {
+  const { user } = useAuthStore();
+  const puedeEditar = user?.role === 'SUPER_ADMIN';
+  const [editando, setEditando] = useState<number | null>(null);
+  const [aviso, setAviso] = useState('');
+
+  const anios = ejercicios.map((e) => Number(e.anio));
+  const siguiente = (anios.length ? Math.max(...anios) : new Date().getFullYear()) + 1;
+
+  const confirmar = async (anio: number) => {
+    if (!confirm(
+      `¿Confirmas que cotejaste los valores de ${anio} contra el boletín del INEGI y el DOF?\n\n` +
+      'La firma queda con tu nombre y la nómina deja de advertir sobre ese año.'
+    )) return;
+    try {
+      await api.confirmarEjercicioIndicadores(anio);
+      setAviso(`${anio} quedó confirmado.`);
+      onCambio();
+    } catch (e: any) {
+      setAviso(e?.response?.data?.message || 'No se pudo confirmar.');
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-lg border shadow-sm p-4 space-y-3">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Landmark size={17} className="text-emerald-600" />
+        <h2 className="font-semibold text-gray-800">UMA, salarios mínimos y UMI</h2>
+        {puedeEditar && (
+          <button
+            onClick={() => { setEditando(siguiente); setAviso(''); }}
+            className={`ml-auto ${claseOpcion(0, false)} text-sm flex items-center gap-1.5`}
+          >
+            <Plus size={14} /> Agregar año
+          </button>
+        )}
+      </div>
+
+      <p className="text-xs text-gray-500">
+        Son anuales: la <b>UMA</b> entra en vigor el 1 de febrero y los <b>salarios mínimos</b> y la{' '}
+        <b>UMI</b> el 1 de enero. La <b>tarifa del Art. 96</b> no está aquí: se captura en{' '}
+        <a href="/nomina/parametros" className="text-primary hover:underline">Nómina → Parámetros</a>.
+      </p>
+
+      {aviso && <div className="text-sm rounded-md bg-slate-50 border px-3 py-2 text-slate-700">{aviso}</div>}
+
+      <div className="overflow-x-auto border rounded-md">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="bg-gray-50 text-xs text-gray-600">
+            <tr>
+              <th className="px-2 py-1.5 text-left">Año</th>
+              <th className="px-2 py-1.5 text-right">UMA diaria</th>
+              <th className="px-2 py-1.5 text-right">UMA mensual</th>
+              <th className="px-2 py-1.5 text-right">SM general</th>
+              <th className="px-2 py-1.5 text-right">SM frontera</th>
+              <th className="px-2 py-1.5 text-right">UMI diaria</th>
+              <th className="px-2 py-1.5 text-center">Confirmado</th>
+              {puedeEditar && <th className="px-2 py-1.5 text-center">&nbsp;</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {ejercicios.length === 0 && (
+              <tr><td colSpan={puedeEditar ? 8 : 7} className="px-2 py-4 text-center text-gray-500 italic">
+                Sin ejercicios cargados.
+              </td></tr>
+            )}
+            {ejercicios.map((e: any) => (
+              <tr key={e.anio} className="hover:bg-slate-50">
+                <td className="px-2 py-1.5 font-medium">{e.anio}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{money(e.umaDiaria)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{money(e.umaMensual)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{money(e.smgGeneral)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{money(e.smgFrontera)}</td>
+                <td className={`px-2 py-1.5 text-right tabular-nums ${e.umiDiaria ? '' : 'text-amber-600'}`}>
+                  {money(e.umiDiaria)}
+                </td>
+                <td className="px-2 py-1.5 text-center">
+                  {e.confirmado
+                    ? <CheckCircle2 size={15} className="inline text-emerald-600" />
+                    : <button
+                        onClick={() => puedeEditar && confirmar(e.anio)}
+                        disabled={!puedeEditar}
+                        title={puedeEditar ? 'Confirmar que ya se cotejó contra el DOF' : 'Sin confirmar'}
+                        className={puedeEditar ? 'hover:opacity-70' : 'cursor-default'}
+                      >
+                        <AlertTriangle size={15} className="inline text-amber-500" />
+                      </button>}
+                </td>
+                {puedeEditar && (
+                  <td className="px-2 py-1.5 text-center">
+                    <button
+                      onClick={() => { setEditando(Number(e.anio)); setAviso(''); }}
+                      className="text-xs text-primary hover:underline"
+                    >
+                      Editar
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {!puedeEditar && (
+        <p className="text-xs text-gray-500">
+          Sólo el súper administrador puede cambiarlos: son cifras de toda la plataforma, no de una empresa.
+        </p>
+      )}
+
+      <FuentesOficiales fuentes={fuentes} />
+
+      {editando !== null && (
+        <EditorEjercicio
+          anio={editando}
+          actual={ejercicios.find((e: any) => Number(e.anio) === editando) || null}
+          onCerrar={() => setEditando(null)}
+          onGuardado={(m: string) => { setEditando(null); setAviso(m); onCambio(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** De dónde sale cada cifra. La pantalla lo dice en vez de que haya que buscarlo. */
+function FuentesOficiales({ fuentes }: { fuentes: any[] }) {
+  const [abierto, setAbierto] = useState(false);
+  if (!fuentes?.length) return null;
+  return (
+    <div className="border rounded-md bg-slate-50/60">
+      <button
+        onClick={() => setAbierto((v) => !v)}
+        className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+      >
+        <ExternalLink size={13} /> ¿De dónde se saca cada cifra? {abierto ? '▾' : '▸'}
+      </button>
+      {abierto && (
+        <ul className="px-3 pb-3 space-y-2">
+          {fuentes.map((f: any) => (
+            <li key={f.clave} className="text-xs text-slate-600">
+              <a href={f.url} target="_blank" rel="noopener noreferrer"
+                 className="font-semibold text-primary hover:underline">
+                {f.nombre} — {f.quien}
+              </a>
+              {f.automatico && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">
+                  NEXO la propone
+                </span>
+              )}
+              <div className="text-slate-500">{f.cuando} {f.nota}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Captura de un año. El año es un número libre: 2027, 2028, y así. */
+function EditorEjercicio({ anio, actual, onCerrar, onGuardado }: {
+  anio: number; actual: any; onCerrar: () => void; onGuardado: (m: string) => void;
+}) {
+  const [a, setA] = useState(anio);
+  const [f, setF] = useState({
+    uma_diaria: actual?.umaDiaria ?? '',
+    uma_mensual: actual?.umaMensual ?? '',
+    smg_general: actual?.smgGeneral ?? '',
+    smg_frontera: actual?.smgFrontera ?? '',
+    umi_diaria: actual?.umiDiaria ?? '',
+    fuente: actual?.fuente ?? '',
+  });
+  const [prop, setProp] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  const proponer = async () => {
+    setErr(''); setProp(null);
+    try {
+      const r: any = await api.getUmaPropuesta(a);
+      const x = r?.data || {};
+      if (!x.propuesta) { setErr(x.falta || 'No se pudo proponer.'); return; }
+      setProp(x);
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'No se pudo calcular la propuesta.');
+    }
+  };
+
+  const aplicarPropuesta = () => {
+    if (!prop?.propuesta) return;
+    setF((p) => ({
+      ...p,
+      uma_diaria: prop.propuesta.umaDiaria,
+      uma_mensual: prop.propuesta.umaMensual,
+    }));
+  };
+
+  const guardar = async () => {
+    setErr(''); setGuardando(true);
+    try {
+      await api.guardarEjercicioIndicadores(a, {
+        uma_diaria: Number(f.uma_diaria),
+        uma_mensual: Number(f.uma_mensual),
+        smg_general: Number(f.smg_general),
+        smg_frontera: Number(f.smg_frontera),
+        umi_diaria: f.umi_diaria === '' ? null : Number(f.umi_diaria),
+        fuente: (f.fuente || '').trim() || null,
+      });
+      onGuardado(`${a} guardado. Queda SIN confirmar: revísalo contra el boletín del INEGI y el DOF, y fírmalo con el triángulo ámbar.`);
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'No se pudo guardar.');
+    } finally { setGuardando(false); }
+  };
+
+  const Campo = ({ etq, k, pista }: { etq: string; k: keyof typeof f; pista?: string }) => (
+    <label className="block">
+      <span className="text-xs text-gray-600">{etq}</span>
+      <input
+        type="number" step="0.01" min="0"
+        value={f[k] as any}
+        onChange={(e) => setF((p) => ({ ...p, [k]: e.target.value }))}
+        className="w-full px-2 py-1.5 border rounded text-right tabular-nums"
+      />
+      {pista && <span className="text-[10px] text-gray-400">{pista}</span>}
+    </label>
+  );
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onCerrar}>
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2">
+          <Landmark size={18} className="text-emerald-600" />
+          <h3 className="font-semibold text-gray-800">Indicadores del ejercicio</h3>
+          <input
+            type="number" min={2017} max={2100} value={a}
+            onChange={(e) => setA(Number(e.target.value))}
+            className="ml-auto w-24 px-2 py-1 border rounded text-center font-semibold"
+            title="Año del ejercicio"
+          />
+        </div>
+
+        <div className="rounded-md border bg-emerald-50/50 p-3 space-y-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs text-emerald-900 font-semibold">UMA desde el INPC</span>
+            <button onClick={proponer} className="text-xs px-2 py-1 rounded border bg-white hover:bg-emerald-50">
+              Proponer para {a}
+            </button>
+          </div>
+          {prop?.propuesta ? (
+            <div className="text-xs text-emerald-900 space-y-1">
+              <div>
+                Diaria <b>{money(prop.propuesta.umaDiaria)}</b> · mensual{' '}
+                <b>{money(prop.propuesta.umaMensual)}</b> · anual <b>{money(prop.propuesta.umaAnual)}</b>
+                <button onClick={aplicarPropuesta} className="ml-2 px-2 py-0.5 rounded bg-emerald-600 text-white">
+                  Usar
+                </button>
+              </div>
+              <div className="text-emerald-800/80">{prop.metodo}</div>
+              <div className="text-amber-700">
+                Es una PROPUESTA, no el dato oficial: coteja contra el boletín del INEGI antes de confirmar.
+              </div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-emerald-900/70">
+              El INEGI calcula la UMA con la inflación de diciembre, y esa serie (el INPC) ya se baja sola.
+              Los salarios mínimos y la UMI no tienen API: se capturan a mano.
+            </p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Campo etq="UMA diaria" k="uma_diaria" />
+          <Campo etq="UMA mensual" k="uma_mensual" pista="= diaria × 30.4" />
+          <Campo etq="Salario mínimo general" k="smg_general" />
+          <Campo etq="Salario mínimo frontera norte" k="smg_frontera" />
+          <Campo etq="UMI diaria (INFONAVIT)" k="umi_diaria" pista="Opcional; si la dejas vacía se conserva la que había" />
+          <label className="block">
+            <span className="text-xs text-gray-600">Fuente / referencia</span>
+            <input
+              type="text" value={f.fuente}
+              onChange={(e) => setF((p) => ({ ...p, fuente: e.target.value }))}
+              placeholder="DOF 20/12/2026, boletín INEGI…"
+              className="w-full px-2 py-1.5 border rounded"
+            />
+          </label>
+        </div>
+
+        {err && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">{err}</div>}
+
+        <div className="flex gap-2 justify-end">
+          <button onClick={onCerrar} className="px-3 py-1.5 border rounded hover:bg-gray-50">Cancelar</button>
+          <button onClick={guardar} disabled={guardando}
+            className="px-3 py-1.5 rounded bg-primary text-white hover:opacity-90 disabled:opacity-50">
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

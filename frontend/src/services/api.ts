@@ -2022,6 +2022,21 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>('/accounting/indicadores');
     return r.data;
   }
+  /** La UMA que sale del INPC con el metodo del INEGI. Es PROPUESTA, no dato. */
+  async getUmaPropuesta(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/indicadores/uma-propuesta/${anio}`);
+    return r.data;
+  }
+  /** Captura o actualiza UMA/SM/UMI de un anio. Deja el anio SIN confirmar. */
+  async guardarEjercicioIndicadores(anio: number, payload: any) {
+    const r = await this.client.put<APIResponse<any>>(`/accounting/indicadores/ejercicio/${anio}`, payload);
+    return r.data;
+  }
+  /** Firma de que alguien cotejo los numeros contra el DOF / el boletin. */
+  async confirmarEjercicioIndicadores(anio: number) {
+    const r = await this.client.post<APIResponse<any>>(`/accounting/indicadores/ejercicio/${anio}/confirmar`, {});
+    return r.data;
+  }
   async getInpcSerie(limite = 36) {
     const r = await this.client.get<APIResponse<any>>('/accounting/indicadores/inpc', { params: { limite } });
     return r.data;

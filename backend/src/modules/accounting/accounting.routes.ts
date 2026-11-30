@@ -40,6 +40,7 @@ import * as especiales from './reportes-especiales.service';
 import * as balanceGeneral from './balance-general.service';
 import * as erContable from './estado-resultados-contable.service';
 import * as indicadores from './indicadores.service';
+import * as ejerciciosNomina from '../nomina/ejercicios.service';
 import * as contpaqiTxt from './contpaqi-txt.service';
 import * as contalink from './contalink-import.service';
 import { crearImportJob, getImportJob, correrImportEnFondo } from './import-jobs';
@@ -155,6 +156,43 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const limite = Math.min(240, Math.max(1, Number(req.query.limite) || 36));
     res.json({ success: true, data: await indicadores.serieInpc(limite) });
+  })
+);
+
+/** GET /accounting/indicadores/uma-propuesta/:anio — la UMA que sale del INPC.
+ *  Es una PROPUESTA calculada con el metodo que publica el INEGI, para
+ *  teclearla de un clic y cotejarla contra el boletin. No confirma nada. */
+router.get(
+  '/indicadores/uma-propuesta/:anio',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await indicadores.propuestaUma(Number(req.params.anio)) });
+  })
+);
+
+/** PUT /accounting/indicadores/ejercicio/:anio — captura o actualiza UMA, SM y
+ *  UMI de un anio (SUPER_ADMIN: son cifras de TODA la plataforma, no de una
+ *  empresa). Llama al MISMO servicio que Nomina -> Parametros; no duplica la
+ *  logica, solo abre otra puerta, porque esta pantalla vive en Contabilidad y
+ *  el router de nomina esta cerrado por requireModule('nomina'). Guardar deja
+ *  el anio SIN CONFIRMAR, como siempre. */
+router.put(
+  '/indicadores/ejercicio/:anio',
+  authorize('SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const anio = Number(req.params.anio);
+    await ejerciciosNomina.guardar({ ...(req.body || {}), anio }, req.user?.userId);
+    res.json({ success: true, data: await indicadores.resumen() });
+  })
+);
+
+/** POST /accounting/indicadores/ejercicio/:anio/confirmar — la firma de que
+ *  alguien cotejo los numeros contra el DOF / el boletin del INEGI. */
+router.post(
+  '/indicadores/ejercicio/:anio/confirmar',
+  authorize('SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    await ejerciciosNomina.confirmar(Number(req.params.anio), req.user!.userId);
+    res.json({ success: true, data: await indicadores.resumen() });
   })
 );
 

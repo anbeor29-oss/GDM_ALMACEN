@@ -8618,6 +8618,46 @@ haría leer como navegación. Detalle en `ERRORES_Y_SOLUCIONES.md` #16. Ver [[op
 
 ---
 
+## 2026-11-30 (indicadores) — UMA, salarios mínimos y UMI se capturan donde se consultan, y la UMA se propone desde el INPC
+
+La pantalla de Contabilidad → Indicadores mostraba los cuatro indicadores anuales de **sólo lectura**, con
+un enlace a Nómina → Parámetros. Quien llegaba a cotejarlos contra el DOF se topaba con un cartel que lo
+mandaba a otra pantalla. Ahora se capturan ahí mismo, el año es **libre** —2027, 2028, y así: no hay lista
+que ampliar cada enero— y la columna de la **tarifa del Art. 96 se quitó**: sólo mostraba un conteo de
+renglones que no dice nada y hacía pensar que se editaba desde ahí. El Art. 96 sigue en Nómina →
+Parámetros, que es donde viven sus renglones.
+
+**EL HUECO QUE APARECIÓ AL BUSCAR.** `umi_diaria` se leía en el motor de nómina y en dos pantallas, pero
+`guardar()` **nunca la escribía**: no estaba en el tipo ni en el INSERT. El único valor que existía era el
+que sembró una migración en 2026. Un ejercicio nuevo nacía **sin UMI**, y sin UMI el crédito del INFONAVIT
+en UMI no se descuenta —cosa que no se nota hasta la raya—. Ya se guarda, y con `COALESCE`: quien guarde
+sin tocarla la conserva, porque Nómina → Parámetros sigue mandando el ejercicio sin ese campo.
+
+**DE DÓNDE SALE CADA CIFRA.** Era la pregunta de fondo, y la respuesta no es la misma para las tres:
+
+- **UMA — INEGI.** No tiene API propia, pero **no hace falta**: el INEGI la calcula multiplicando la UMA
+  del año anterior por uno más la **variación del INPC de diciembre**, y esa serie NEXO ya la baja sola.
+  Así que la **propone** (botón «Proponer»), diciendo con qué números la calculó. Es una **propuesta**: el
+  ejercicio queda SIN confirmar hasta que alguien firme que lo cotejó contra el boletín. Comprobado con
+  los datos reales de la casa: 113.14 con 3.6857 % da **117.31**, que es la UMA 2026 publicada.
+- **Salarios mínimos — CONASAMI.** Se capturan a mano. La CONASAMI no publica API, y la serie del Banco
+  de México que existe (CL279) **se quedó en diciembre de 2018**, antes de que la frontera norte se
+  separara del general: hoy daría un solo número donde hacen falta dos.
+- **UMI — INFONAVIT.** Se captura a mano; se publica en su portal y en el DOF, sin API.
+
+La pantalla **enlaza la fuente oficial de cada uno** en un desplegable, para que no haya que buscarla.
+
+Los indicadores siguen siendo de **SUPER_ADMIN**: son cifras de toda la plataforma, no de una empresa. El
+guardado entra por `/accounting/indicadores/ejercicio/:anio` y llama al **mismo servicio** que Nómina →
+Parámetros —no duplica la lógica, sólo abre otra puerta—, porque el router de nómina está cerrado por
+`requireModule('nomina')` y esta pantalla vive en Contabilidad.
+
+9 pruebas de la propuesta (incluidas las que comprueban que **no inventa nada** cuando falta el INPC de
+diciembre o la UMA del año anterior). 379 pruebas verdes, `tsc` de backend y frontend, build de
+producción. **Front tocado ⇒ regenerar el ZIP.**
+
+---
+
 ## 2026-11-26 (impresión) — La tasa de IVA impresa sale de la factura, no de un literal
 
 Dos formatos —GNcys y FarSystems— traían la tasa **escrita a mano** en el código: el bloque TRASLADOS de

@@ -223,6 +223,11 @@ export interface DatosEjercicio {
   anio: number;
   uma_diaria: number;
   uma_mensual: number;
+  /** UMI del INFONAVIT. Opcional: si no viene, se CONSERVA la que ya estaba
+   *  (no se borra). Hasta el 30/11/2026 ni siquiera se guardaba: se leia en
+   *  el motor y en dos pantallas, pero no habia por donde capturarla, asi que
+   *  el unico valor existente era el que sembro una migracion. */
+  umi_diaria?: number | null;
   smg_general: number;
   smg_frontera: number;
   fuente?: string;
@@ -256,6 +261,11 @@ export async function guardar(d: DatosEjercicio, userId?: string) {
   const uma_mensual = positivo(d.uma_mensual, 'La UMA mensual');
   const smg_general = positivo(d.smg_general, 'El salario mínimo general');
   const smg_frontera = positivo(d.smg_frontera, 'El salario mínimo de frontera');
+  /* La UMI puede venir vacia: hay ejercicios viejos que no la tienen y el motor
+   * ya lo tolera (sin UMI, el credito en UMI no se descuenta y se avisa). */
+  const umi_diaria = d.umi_diaria === undefined || d.umi_diaria === null || d.umi_diaria === ('' as any)
+    ? null
+    : positivo(d.umi_diaria, 'La UMI diaria');
 
   if (smg_frontera < smg_general) {
     throw new ValidationError(
@@ -268,11 +278,15 @@ export async function guardar(d: DatosEjercicio, userId?: string) {
     await transactionQuery(
       client,
       `INSERT INTO nomina_ejercicios
-         (anio, uma_diaria, uma_mensual, smg_general, smg_frontera, fuente, confirmado)
-       VALUES ($1,$2,$3,$4,$5,$6,false)
+         (anio, uma_diaria, uma_mensual, umi_diaria, smg_general, smg_frontera, fuente, confirmado)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,false)
        ON CONFLICT (anio) DO UPDATE SET
          uma_diaria = EXCLUDED.uma_diaria,
          uma_mensual = EXCLUDED.uma_mensual,
+         -- COALESCE, no asignacion directa: quien guarda sin tocar la UMI la
+         -- conserva. Borrarla por omision dejaria sin descuento los creditos
+         -- del INFONAVIT en UMI, y eso no se nota hasta la raya.
+         umi_diaria = COALESCE(EXCLUDED.umi_diaria, nomina_ejercicios.umi_diaria),
          smg_general = EXCLUDED.smg_general,
          smg_frontera = EXCLUDED.smg_frontera,
          fuente = COALESCE(EXCLUDED.fuente, nomina_ejercicios.fuente),
@@ -280,7 +294,7 @@ export async function guardar(d: DatosEjercicio, userId?: string) {
          confirmado_por = NULL,
          confirmado_at = NULL,
          updated_at = NOW()`,
-      [anio, uma_diaria, uma_mensual, smg_general, smg_frontera, d.fuente || null]
+      [anio, uma_diaria, uma_mensual, umi_diaria, smg_general, smg_frontera, d.fuente || null]
     );
 
     if (d.tarifa) {
