@@ -22,6 +22,8 @@ import { fechaMx, fechaHoraMx } from '../../utils/fecha-mx';
 import { listarCuentas } from './catalogo.service';
 import { cedulaIva, cedulaIsrPF, cedulaResico, cedulaPM601, cedulaPlataformas,
   cedulaCapituloXAnual } from './cedulas-fiscales.service';
+import { cedulaRetenciones } from './retenciones.service';
+import { CONCEPTOS_RETENCION } from './retenciones-xml';
 import { FACTOR_ESCALON_78B, FACTOR_RECORTE_78B, FACTOR_PERDIDAS } from './lisr-2027';
 
 interface Empresa { business_name: string; rfc: string; }
@@ -749,11 +751,19 @@ export async function cedulaIvaExcel(companyId: string, anio: number): Promise<{
  * "vigente" que señalar.
  */
 
-type ClaveCedula = 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas';
+type ClaveCedula = 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'retenciones';
 
-interface RenglonCedula { label: string; key: string; negrita?: boolean; aCargo?: boolean; pct?: boolean }
+interface RenglonCedula {
+  label: string; key: string; negrita?: boolean; aCargo?: boolean; pct?: boolean;
+  /** Renglón de título dentro de la cédula: lleva texto y NINGÚN importe. */
+  seccion?: boolean;
+  /** Etiqueta corta para el PDF, que tiene el ancho contado. Excel usa `label`. */
+  labelCorto?: string;
+}
 
-const CEDULAS: Record<Exclude<ClaveCedula, 'plataformas' | 'iva'>,
+/* Las cédulas de ISR, que sí son una matriz de conceptos por mes con un título y
+ * una nota fijos. IVA, plataformas y retenciones arman sus renglones aparte. */
+const CEDULAS: Record<Exclude<ClaveCedula, 'plataformas' | 'iva' | 'retenciones'>,
   { titulo: string; nota: string; filas: RenglonCedula[] }> = {
   'isr-pf': {
     titulo: 'Cédula de ISR — Persona física (612)',
@@ -810,6 +820,38 @@ const PLATAFORMAS_FILAS: RenglonCedula[] = [
   { label: 'IVA retenido por la plataforma', key: 'ivaRetenido' },
 ];
 
+/* Los renglones de la cédula de RETENCIONES salen del catálogo de conceptos, no
+ * de una lista escrita a mano: el nombre que se ve en pantalla y el que sale en
+ * el Excel son el mismo texto, y agregar un concepto no obliga a tocar tres
+ * archivos para que no se contradigan. */
+const nombreRet = (clave: string) =>
+  CONCEPTOS_RETENCION.find((c) => c.clave === clave)?.nombre || clave;
+const renglonRet = (clave: string): RenglonCedula => {
+  const c = CONCEPTOS_RETENCION.find((x) => x.clave === clave);
+  return { label: c?.nombre || clave, key: clave, labelCorto: c?.corto };
+};
+
+const RETENCIONES_FILAS: RenglonCedula[] = [
+  { label: 'RETENCIONES A PROVEEDORES — ISR', key: '_s1', seccion: true },
+  ...['ISR_RESICO', 'ISR_HONORARIOS', 'ISR_ARRENDAMIENTO', 'ISR_DIEZ', 'ISR_OTRAS'].map(renglonRet),
+  { label: '(=) Total de ISR retenido a proveedores', key: 'totalIsrProveedores', negrita: true },
+
+  { label: 'RETENCIONES A PROVEEDORES — IVA', key: '_s2', seccion: true },
+  ...['IVA_DOS_TERCIOS', 'IVA_FLETES', 'IVA_SERVICIOS_PERSONAL', 'IVA_TOTAL', 'IVA_OTRAS'].map(renglonRet),
+  { label: '(=) Total de IVA retenido a proveedores', key: 'totalIvaProveedores', negrita: true },
+
+  { label: 'RETENCIONES A PROVEEDORES — IEPS', key: '_s3', seccion: true },
+  renglonRet('IEPS_RET'),
+
+  { label: 'RETENCIONES DE NÓMINA', key: '_s4', seccion: true },
+  ...['NOM_SUELDOS', 'NOM_ASIMILADOS', 'NOM_JUBILACION'].map(renglonRet),
+  { label: '(=) Total de ISR retenido de nómina', key: 'totalNominaIsr', negrita: true },
+  renglonRet('NOM_SUBSIDIO'),
+  { label: '(=) ISR de nómina a enterar', key: 'nominaAEnterar', negrita: true },
+
+  { label: '(=) TOTAL DE RETENCIONES A ENTERAR', key: 'total', negrita: true, aCargo: true },
+];
+
 /** El mes que hay que resaltar: sólo si se está viendo el año en curso. */
 function mesVigente(anio: number): number {
   const mx = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
@@ -822,6 +864,7 @@ async function datosCedula(companyId: string, cedula: ClaveCedula, anio: number)
   if (cedula === 'iva') return cedulaIva(companyId, anio);
   if (cedula === 'resico') return cedulaResico(companyId, anio);
   if (cedula === 'pm-601') return cedulaPM601(companyId, anio);
+  if (cedula === 'retenciones') return cedulaRetenciones(companyId, anio);
   return cedulaPlataformas(companyId, anio);
 }
 
@@ -834,12 +877,14 @@ function bloquesDe(cedula: ClaveCedula, d: any): Array<{ nombre?: string; filas:
     }));
   }
   if (cedula === 'iva') return [{ filas: FILAS_IVA_XLS, meses: d.filas }];
+  if (cedula === 'retenciones') return [{ filas: RETENCIONES_FILAS, meses: d.filas }];
   return [{ filas: CEDULAS[cedula as keyof typeof CEDULAS].filas, meses: d.filas }];
 }
 
 function tituloDe(cedula: ClaveCedula): string {
   if (cedula === 'iva') return 'Cédula de IVA (papel de trabajo)';
   if (cedula === 'plataformas') return 'Cédula de plataformas digitales (625)';
+  if (cedula === 'retenciones') return 'Cédula de retenciones (la empresa como retenedor)';
   return CEDULAS[cedula as keyof typeof CEDULAS].titulo;
 }
 
@@ -881,6 +926,11 @@ export async function cedulaExcel(
     })));
     fila += 1;
     for (const r of b.filas) {
+      if (r.seccion) {
+        celda(ws, fila, 1, r.label, { negrita: true, centrado: false, fondo: C.tituloFondo });
+        fila += 1;
+        continue;
+      }
       const marcada = !!r.aCargo;
       celda(ws, fila, 1, r.label, {
         negrita: marcada || !!r.negrita, centrado: false,
@@ -897,7 +947,8 @@ export async function cedulaExcel(
     fila += 1;   // aire entre bloques
   }
 
-  anchos(ws, [30, ...new Array(12).fill(12)]);
+  // En Excel no hay recorte: la columna se ensancha y cabe el nombre completo.
+  anchos(ws, [cedula === 'retenciones' ? 46 : 30, ...new Array(12).fill(12)]);
   return { buffer: await aBuffer(wb), nombre: `Cedula_${cedula}_${anio}.xlsx` };
 }
 
@@ -909,7 +960,7 @@ export async function cedulaPdf(
   const mesActual = mesVigente(anio);
 
   const columnas: ColumnaPdf[] = [
-    { titulo: 'CONCEPTO', clave: 'concepto', ancho: 3, align: 'left' },
+    { titulo: 'CONCEPTO', clave: 'concepto', ancho: cedula === 'retenciones' ? 4 : 3, align: 'left' },
     ...MES3.map((m, i) => ({
       titulo: mesActual && i + 1 === mesActual ? `${m} ‹` : m,
       clave: `m${i}`, ancho: 1.1, align: 'right' as const, pesos: true,
@@ -920,7 +971,8 @@ export async function cedulaPdf(
   for (const b of bloquesDe(cedula, d)) {
     if (b.nombre) filas.push({ concepto: b.nombre.toUpperCase() });
     for (const r of b.filas) {
-      const f: Record<string, any> = { concepto: r.label };
+      if (r.seccion) { filas.push({ concepto: r.label, _bold: true, _fondo: '#EEF2F7' }); continue; }
+      const f: Record<string, any> = { concepto: r.labelCorto || r.label, _bold: !!r.negrita };
       for (let m = 0; m < 12; m++) f[`m${m}`] = valorCelda(r, b.meses[m]);
       filas.push(f);
     }
@@ -931,7 +983,11 @@ export async function cedulaPdf(
     ? 'Papel de trabajo. Los importes salen de los CFDI; valídalos antes de declarar.'
     : cedula === 'plataformas'
       ? 'Ingresos capturados por actividad. Las retenciones son las de la plataforma.'
-      : CEDULAS[cedula as keyof typeof CEDULAS].nota;
+      : cedula === 'retenciones'
+        ? 'Lo que la empresa RETIENE a proveedores y trabajadores y debe enterar (no es el '
+          + 'IVA que le retienen a ella). El concepto se deduce de la tasa del CFDI y del '
+          + 'régimen del emisor; lo que no empata queda en «otras».'
+        : CEDULAS[cedula as keyof typeof CEDULAS].nota;
 
   const buffer = await reporteTablaPdf({
     titulo: tituloDe(cedula),

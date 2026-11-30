@@ -1,6 +1,21 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-11-26. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-11-30. Lo hecho se documenta en `BITACORA.md`.
+
+## 🔜 Abierto (2026-11-30) — cédula de retenciones
+
+- **Cotejar la cédula de retenciones contra el papel de trabajo del contador**, un mes real, antes de
+  usarla para declarar. Está probada contra XML armados a mano (46 pruebas), no contra una base con
+  año completo.
+- **Los CFDI de «Retenciones e información de pagos» (tipo R) no se descargan.** Son otro esquema
+  (pagos al extranjero, dividendos, intereses) y por eso **no entran** en la cédula; la pantalla lo
+  avisa. Si algún cliente los emite, hay que añadir su descarga y un renglón por tipo de pago.
+- **Revisar los renglones que caigan en «otras retenciones» y en «ISR 10 % sin régimen».** No es un
+  error del sistema: es el CFDI que no trae con qué distinguirlos. Si salen muchos del mismo
+  proveedor, conviene cotejarlo con él.
+- **El filtro de glifos (`textoImprimible`) sólo cubre el renderizador común de reportes.** Los PDF
+  de CFDI y los recibos de nómina dibujan por su cuenta: si alguna vez se les mete un `−`, un `≤`
+  o una flecha, hay que llevarles el mismo filtro. Ver `ERRORES_Y_SOLUCIONES.md` #41.
 
 ## 🔜 Abierto (2026-11-26)
 

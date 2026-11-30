@@ -1515,6 +1515,41 @@ la base real del SUA: cuadraron los 21.
 **Límite conocido.** El descuento **por porcentaje** no aparece ni una vez en esa base. Se escribe con 4
 decimales por analogía con el factor y el generador avisa; hay que cotejarlo la primera vez que se use.
 
+## 41. El signo MENOS salía como una comilla en TODOS los PDF de reportes
+
+**Síntoma.** En el PDF de cualquier cédula o reporte, el renglón «(−) Subsidio para el
+empleo» se imprimía como **«(") Subsidio para el empleo»**. En pantalla y en el Excel el
+mismo renglón se veía perfecto. Venía así desde que existen los reportes.
+
+**Cómo DIAGNOSTICAR.** Si el texto se ve bien en pantalla y mal SÓLO en el PDF, no es el
+dato: es la fuente. Hay que mirar QUÉ carácter es, no cómo se llama: el de las etiquetas
+no era el guion del teclado (`-`, U+002D) sino el **MENOS matemático** (`−`, U+2212), que
+es el que se copia de un documento fiscal.
+
+**Causa raíz.** Los reportes se dibujan con la **Helvetica de serie de PDFKit**, que sólo
+cubre la tabla **WinAnsi**. Un carácter fuera de esa tabla **no provoca ningún error**:
+PDFKit escribe el byte que le toque y sale otro glifo. Por eso llevaba meses sin que nadie
+lo notara — un error silencioso en el papel que recibe el cliente. Caían igual `≤`, `≥`,
+`≈`, `≠` y las flechas.
+
+**Cómo se encontró.** Mirando el PNG de una muestra del PDF, no leyendo el código. Las
+pruebas pasaban: el texto que ENTRA es correcto, el que SALE no.
+
+**❌ Lo que NO hay que hacer.** Quitar el signo bonito de las etiquetas: en pantalla y en
+Excel se ve bien y es el que usa la autoridad. Tampoco incrustar una fuente TrueType sólo
+por cuatro signos (pesa el PDF y cambia la tipografía de todos los reportes).
+
+**✅ Solución.** `textoImprimible()` en `backend/src/utils/reporte-pdf.ts` cambia los
+signos que WinAnsi no cubre por su equivalente de máquina de escribir (`−`→`-`, `≤`→`<=`,
+`→`→`->`…) **justo antes de dibujar**, en los siete puntos donde ese renderizador escribe
+texto. Las etiquetas no se tocan: la corrección vive en la salida impresa. Arregla de una
+vez TODOS los reportes del sistema.
+
+**Límite conocido.** Sólo cubre el renderizador común de reportes. Los PDF de CFDI y los
+recibos de nómina tienen sus propios dibujantes (`pdf-gncys`, `pdf-farsystems`,
+`pdf-recibo-detallado`…): si alguna vez se les mete un signo raro, hay que llevarles el
+mismo filtro.
+
 ---
 
 <!-- Plantilla para una entrada nueva:

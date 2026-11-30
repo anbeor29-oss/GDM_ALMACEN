@@ -10,6 +10,10 @@
  */
 import { query } from '../../config/database';
 import { crearPoliza, LineaPoliza } from '../accounting/polizas.service';
+/* c_TipoRegimen → clase legible. Vive en `retenciones-xml` para que la cédula de
+ * retenciones y esta vista lo lean IGUAL: si el catálogo cambia, cambia en un solo
+ * lugar y las dos pantallas siguen contando lo mismo. */
+import { claseRegimen } from '../accounting/retenciones-xml';
 
 const attr = (s: string, n: string) => {
   const m = new RegExp(`\\b${n}\\s*=\\s*"([^"]*)"`).exec(s);
@@ -18,14 +22,6 @@ const attr = (s: string, n: string) => {
 const num = (v: any) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 
-/** c_TipoRegimen del SAT → clase legible. 02 = sueldos; 05-11 = asimilados;
- *  03/04 = jubilación/pensión; el resto = otro. */
-function claseRegimen(tipoRegimen: string): 'sueldos' | 'asimilados' | 'jubilacion' | 'otro' {
-  if (tipoRegimen === '02') return 'sueldos';
-  if (['05', '06', '07', '08', '09', '10', '11'].includes(tipoRegimen)) return 'asimilados';
-  if (['03', '04'].includes(tipoRegimen)) return 'jubilacion';
-  return 'otro';
-}
 
 export interface NominaPF {
   uuid: string; fecha: string; rfcEmisor: string; nombreEmisor: string; total: number;

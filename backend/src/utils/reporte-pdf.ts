@@ -42,6 +42,28 @@ export interface ReportePdfOpts {
 const fmt = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (n: any) => fmt.format(Number(n) || 0);
 
+/**
+ * Helvetica (la de serie de PDFKit) sólo sabe escribir la tabla WinAnsi. Un
+ * signo que no esté ahí NO avisa: sale otro glifo. El caso que lo destapó fue
+ * el MENOS de «(−) Subsidio», que en el PDF salía como una comilla doble —en
+ * pantalla y en Excel se veía bien, así que sólo se cacha mirando el papel—.
+ *
+ * Se cambian por su equivalente de toda la vida ANTES de dibujar. En pantalla
+ * se conserva el signo bonito: esto es sólo la salida impresa.
+ */
+const EQUIVALENTES: Array<[RegExp, string]> = [
+  [/[−‒―]/g, '-'],     // menos matemático y rayas largas
+  [/≤/g, '<='], [/≥/g, '>='], [/≈/g, '~'], [/≠/g, '<>'],
+  [/[→➡]/g, '->'], [/←/g, '<-'],
+  [/[✓✔]/g, 'OK'], [/[✗✘]/g, 'X'],
+  [/ /g, ' '],                   // espacio duro
+];
+export function textoImprimible(s: any): string {
+  let t = s === null || s === undefined ? '' : String(s);
+  for (const [re, a] of EQUIVALENTES) t = t.replace(re, a);
+  return t;
+}
+
 const AZUL_OSCURO = '#162840';
 const AZUL = '#1E3D6E';
 const GRIS = '#666666';
@@ -66,7 +88,7 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
     doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
     let x = M;
     for (const c of cols) {
-      doc.text(c.titulo, x + 3, y + 4.5, { width: c.w - 6, align: c.align || (c.pesos ? 'right' : 'left'), ellipsis: true });
+      doc.text(textoImprimible(c.titulo), x + 3, y + 4.5, { width: c.w - 6, align: c.align || (c.pesos ? 'right' : 'left'), ellipsis: true });
       x += c.w;
     }
     return y + 16;
@@ -74,9 +96,9 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
 
   // Encabezado del reporte
   let y = M;
-  doc.font('Helvetica-Bold').fontSize(14).fillColor(AZUL_OSCURO).text(o.empresa || 'Empresa', M, y, { width: contentW, ellipsis: true });
+  doc.font('Helvetica-Bold').fontSize(14).fillColor(AZUL_OSCURO).text(textoImprimible(o.empresa || 'Empresa'), M, y, { width: contentW, ellipsis: true });
   y += 19;
-  doc.font('Helvetica-Bold').fontSize(11).fillColor(AZUL).text(o.titulo, M, y, { width: contentW });
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(AZUL).text(textoImprimible(o.titulo), M, y, { width: contentW });
   y += 15;
   doc.font('Helvetica').fontSize(8).fillColor(GRIS);
   // Rango de fechas SOLICITADO (DD/MM/AAAA), si el reporte lo trae.
@@ -89,7 +111,7 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
     rangoTxt,
     `Elaborado: ${fechaHoraMx()}`,        // fecha de elaboración, DD/MM/AAAA HH:MM
   ].filter(Boolean);
-  for (const m of meta) { doc.text(m, M, y, { width: contentW }); y += 11; }
+  for (const m of meta) { doc.text(textoImprimible(m), M, y, { width: contentW }); y += 11; }
   y += 5;
 
   y = encabezadoColumnas(y);
@@ -106,7 +128,7 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
       // width + height (una línea) + ellipsis mantiene cada celda en UN renglón y la
       // recorta con «…». Sin el height, un texto largo se parte y se encima con la
       // fila de abajo, porque las filas avanzan una altura fija (rowH).
-      doc.text(txt, x + 3, y + 3.5, { width: c.w - 6, height: rowH - 3, align: c.align || (c.pesos ? 'right' : 'left'), ellipsis: true });
+      doc.text(textoImprimible(txt), x + 3, y + 3.5, { width: c.w - 6, height: rowH - 3, align: c.align || (c.pesos ? 'right' : 'left'), ellipsis: true });
       x += c.w;
     }
     y += rowH;
@@ -120,7 +142,7 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
 
   if (o.nota) {
     if (y + 22 > bottom) { doc.addPage(); y = M; }
-    doc.font('Helvetica-Oblique').fontSize(7).fillColor(GRIS).text(o.nota, M, y + 7, { width: contentW });
+    doc.font('Helvetica-Oblique').fontSize(7).fillColor(GRIS).text(textoImprimible(o.nota), M, y + 7, { width: contentW });
     y = doc.y;
   }
 
@@ -135,7 +157,7 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
     o.firmas.forEach((f, i) => {
       const x = M + i * (anchoFirma + hueco);
       doc.moveTo(x + 10, yLinea).lineTo(x + anchoFirma - 10, yLinea).strokeColor('#111827').lineWidth(0.5).stroke();
-      doc.font('Helvetica').fontSize(8).fillColor('#111827').text(f, x, yLinea + 4, { width: anchoFirma, align: 'center' });
+      doc.font('Helvetica').fontSize(8).fillColor('#111827').text(textoImprimible(f), x, yLinea + 4, { width: anchoFirma, align: 'center' });
     });
   }
 

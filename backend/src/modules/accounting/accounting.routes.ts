@@ -35,6 +35,7 @@ import * as apertura from './apertura.service';
 import * as diagnosticoCfdi from './diagnostico-cfdi.service';
 import * as opinionCumpl from './opinion-cumplimiento.service';
 import * as cedulas from './cedulas-fiscales.service';
+import { cedulaRetenciones } from './retenciones.service';
 import * as validacion from './validacion-contable.service';
 import * as especiales from './reportes-especiales.service';
 import * as balanceGeneral from './balance-general.service';
@@ -1042,6 +1043,15 @@ router.get('/cedulas/plataformas/:anio', asyncHandler(async (req: Request, res: 
   if (!anio) throw new ValidationError('Año inválido.');
   res.json({ success: true, data: await cedulas.cedulaPlataformas(companyId(req), anio) });
 }));
+
+/** GET /accounting/cedulas/retenciones/:anio — lo que la empresa retiene como
+ *  RETENEDOR (a RESICO, honorarios, arrendamiento, fletes y nómina) y entera. */
+router.get('/cedulas/retenciones/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await cedulaRetenciones(companyId(req), anio) });
+}));
+
 /* ── Capítulo X + Art. 28-XXXII (LISR 2027): papel de trabajo anual ── */
 
 router.get('/cedulas/capitulo-x/:anio', asyncHandler(async (req: Request, res: Response) => {
@@ -1069,7 +1079,8 @@ router.put('/cedulas/capitulo-x/:anio', requireCapability('contabilidad:capturar
  * Va al final de las rutas de cédulas a propósito: declarada antes, su patrón se
  * tragaría `/cedulas/iva/:anio` y compañía.
  */
-const CEDULAS_EXPORTABLES = ['isr-pf', 'iva', 'resico', 'pm-601', 'plataformas', 'capitulo-x'];
+const CEDULAS_EXPORTABLES = ['isr-pf', 'iva', 'resico', 'pm-601', 'plataformas',
+  'retenciones', 'capitulo-x'];
 
 router.get('/cedulas/:cedula/:anio/:formato(excel|pdf)',
   asyncHandler(async (req: Request, res: Response) => {

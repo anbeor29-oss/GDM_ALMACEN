@@ -1359,7 +1359,7 @@ class APIClient {
    * como una matriz de conceptos por mes y se exportan igual.
    */
   async descargarCedula(
-    cedula: 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'capitulo-x',
+    cedula: 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'retenciones' | 'capitulo-x',
     anio: number, formato: 'excel' | 'pdf',
   ) {
     const r = await this.client.get(`/accounting/cedulas/${cedula}/${anio}/${formato}`,
@@ -1385,6 +1385,11 @@ class APIClient {
   }
   async setCedulaPlataformas(anio: number, filas: Array<{ mes: number; actividad: string; ingreso: number }>) {
     const r = await this.client.put<APIResponse<any>>(`/accounting/cedulas/plataformas/${anio}`, { filas });
+    return r.data;
+  }
+  /** Lo que la empresa RETIENE como retenedor (RESICO, honorarios, fletes, nómina…). */
+  async getCedulaRetenciones(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/retenciones/${anio}`);
     return r.data;
   }
 

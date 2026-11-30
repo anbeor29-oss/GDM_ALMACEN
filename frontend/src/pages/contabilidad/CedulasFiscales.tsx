@@ -20,7 +20,7 @@ import { PapelCapituloX } from './PapelCapituloX';
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${((Number(n) || 0) * 100).toFixed(2)}%`;
 
-type Def = [string, string, ('money' | 'pct' | 'coef')?, boolean?];
+type Def = [string, string, ('money' | 'pct' | 'coef' | 'seccion')?, boolean?];
 
 const FILAS_ISR: Def[] = [
   ['Ingreso del periodo', 'ingresoMes'],
@@ -91,6 +91,18 @@ function TablaCedula({ filas, defs, mesActual = 0, claveDestacada }: {
         </thead>
         <tbody className="divide-y">
           {defs.map(([label, key, tipo, hi]) => {
+            /* Renglón de título dentro de la cédula: texto y ningún importe. La
+               etiqueta va en su propia celda (no un colSpan) para que siga
+               pegada a la izquierda al desplazarse por los doce meses. */
+            if (tipo === 'seccion') {
+              return (
+                <tr key={key} className="bg-slate-100">
+                  <td className="px-3 py-1.5 sticky left-0 bg-slate-100 font-bold text-slate-700
+                                 text-[11px] uppercase tracking-wide">{label}</td>
+                  {filas.map((f) => <td key={f.n} className="bg-slate-100" />)}
+                </tr>
+              );
+            }
             const filaDest = !!claveDestacada && key === claveDestacada;
             const bgFila = filaDest ? 'bg-yellow-100 font-semibold' : hi ? 'bg-indigo-50/60 font-semibold' : 'hover:bg-gray-50';
             const bgLabel = filaDest ? 'bg-yellow-100 font-semibold' : hi ? 'bg-indigo-50/60 font-semibold' : 'bg-white';
@@ -198,13 +210,153 @@ function PanelPlataformas({ anio }: { anio: number }) {
   );
 }
 
+/* ═══════════════ Cédula de RETENCIONES (la empresa como retenedor) ═══════════════
+ *
+ * Los NOMBRES de los renglones no se escriben aquí: vienen del catálogo del
+ * backend (`conceptos`). Así el nombre que se ve en pantalla, el del Excel y el
+ * del PDF son el mismo texto y no se pueden contradecir.
+ */
+function defsRetenciones(conceptos: Array<{ clave: string; nombre: string }>): Def[] {
+  const n = (c: string) => conceptos.find((x) => x.clave === c)?.nombre || c;
+  const fila = (c: string): Def => [n(c), c];
+  return [
+    ['RETENCIONES A PROVEEDORES — ISR', '_s1', 'seccion'],
+    ...['ISR_RESICO', 'ISR_HONORARIOS', 'ISR_ARRENDAMIENTO', 'ISR_DIEZ', 'ISR_OTRAS'].map(fila),
+    ['(=) Total de ISR retenido a proveedores', 'totalIsrProveedores', 'money', true],
+
+    ['RETENCIONES A PROVEEDORES — IVA', '_s2', 'seccion'],
+    ...['IVA_DOS_TERCIOS', 'IVA_FLETES', 'IVA_SERVICIOS_PERSONAL', 'IVA_TOTAL', 'IVA_OTRAS'].map(fila),
+    ['(=) Total de IVA retenido a proveedores', 'totalIvaProveedores', 'money', true],
+
+    ['RETENCIONES A PROVEEDORES — IEPS', '_s3', 'seccion'],
+    fila('IEPS_RET'),
+
+    ['RETENCIONES DE NÓMINA', '_s4', 'seccion'],
+    ...['NOM_SUELDOS', 'NOM_ASIMILADOS', 'NOM_JUBILACION'].map(fila),
+    ['(=) Total de ISR retenido de nómina', 'totalNominaIsr', 'money', true],
+    fila('NOM_SUBSIDIO'),
+    ['(=) ISR de nómina a enterar', 'nominaAEnterar', 'money', true],
+
+    ['(=) TOTAL DE RETENCIONES A ENTERAR', 'total', 'money', true],
+  ];
+}
+
+/** Quita los conceptos que quedaron en cero todo el año (y la sección que se vacía). */
+function podaCeros(defs: Def[], filas: any[]): Def[] {
+  const vivo = (key: string) => filas.some((f) => Math.abs(Number(f[key]) || 0) > 0.004);
+  const out: Def[] = [];
+  for (let i = 0; i < defs.length; i++) {
+    const d = defs[i];
+    if (d[2] === 'seccion') {
+      let hay = false;
+      for (let j = i + 1; j < defs.length && defs[j][2] !== 'seccion'; j++) {
+        if (vivo(defs[j][1])) { hay = true; break; }
+      }
+      if (hay) out.push(d);
+      continue;
+    }
+    // El TOTAL se queda aunque sea cero: un cero visible dice «no retuviste nada»;
+    // un renglón ausente no dice nada.
+    if (vivo(d[1]) || d[1] === 'total') out.push(d);
+  }
+  return out;
+}
+
+function PanelRetenciones({ anio, mesVigente }: { anio: number; mesVigente: number }) {
+  const q = useQuery({ queryKey: ['cedula-retenciones', anio], queryFn: () => api.getCedulaRetenciones(anio) });
+  const [soloConCifra, setSoloConCifra] = useState(true);
+  const [mesDetalle, setMesDetalle] = useState(0);   // 0 = todo el año
+
+  if (q.isLoading) return <p className="text-sm text-gray-500">Calculando…</p>;
+  if (q.error) {
+    return <p className="text-sm text-rose-700">{(q.error as any)?.response?.data?.message || 'No se pudo calcular.'}</p>;
+  }
+  const d = q.data?.data;
+  if (!d) return null;
+
+  const todas = defsRetenciones(d.conceptos || []);
+  const defs = soloConCifra ? podaCeros(todas, d.filas) : todas;
+  const detalle: any[] = (d.detalle || []).filter((r: any) => !mesDetalle || r.mes === mesDetalle);
+  const totalDetalle = detalle.reduce((a: number, r: any) => a + (Number(r.importe) || 0), 0);
+
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded px-3 py-2">
+        Lo que <b>tu empresa retiene</b> y tiene que enterar: a RESICO, a honorarios, a
+        arrendamiento, a fletes y a tus trabajadores. <b>No lo confundas con el «IVA retenido»
+        de la cédula de IVA</b>: aquél es el que te retienen <i>a ti</i> tus clientes y te resta;
+        éste es una deuda con el SAT. El concepto de cada retención se deduce de la <b>tasa</b>
+        que declara el CFDI y del <b>régimen fiscal del emisor</b>; lo que no empata con un
+        patrón conocido queda en <b>«otras»</b> en vez de forzarlo a un renglón.
+      </p>
+
+      {(d.avisos || []).map((a: string, i: number) => (
+        <p key={i} className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-1.5 flex items-start gap-1.5">
+          <Info size={13} className="mt-0.5 shrink-0" /> {a}
+        </p>
+      ))}
+
+      <label className="flex items-center gap-2 text-xs text-gray-600">
+        <input type="checkbox" checked={soloConCifra} onChange={(e) => setSoloConCifra(e.target.checked)} />
+        Ocultar los conceptos que quedaron en cero todo el año
+      </label>
+
+      <TablaCedula filas={d.filas} defs={defs} mesActual={mesVigente} claveDestacada="total" />
+
+      <div className="bg-white rounded-lg shadow overflow-x-auto">
+        <div className="px-3 py-2 bg-gray-50 border-b flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold text-gray-800">De dónde salió cada importe</span>
+          <select value={mesDetalle} onChange={(e) => setMesDetalle(Number(e.target.value))}
+            className="input py-1 text-xs w-36">
+            <option value={0}>Todo el año</option>
+            {d.filas.map((f: any) => <option key={f.n} value={f.n}>{f.mes}</option>)}
+          </select>
+          <span className="text-xs text-gray-500">
+            {detalle.length} renglón(es) · {money(totalDetalle)}
+          </span>
+        </div>
+        {detalle.length === 0 ? (
+          <p className="px-3 py-4 text-sm text-gray-500">No hay retenciones en el periodo elegido.</p>
+        ) : (
+          <table className="w-full text-xs">
+            <thead className="bg-gray-50 border-b">
+              <tr>
+                <th className="px-3 py-1.5 text-left font-semibold text-gray-600">Mes</th>
+                <th className="px-3 py-1.5 text-left font-semibold text-gray-600">Concepto</th>
+                <th className="px-3 py-1.5 text-left font-semibold text-gray-600">RFC</th>
+                <th className="px-3 py-1.5 text-left font-semibold text-gray-600">Proveedor / origen</th>
+                <th className="px-3 py-1.5 text-right font-semibold text-gray-600">CFDI</th>
+                <th className="px-3 py-1.5 text-right font-semibold text-gray-600">Base</th>
+                <th className="px-3 py-1.5 text-right font-semibold text-gray-600">Retenido</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {detalle.map((r: any, i: number) => (
+                <tr key={`${r.mes}|${r.clave}|${r.rfc}|${i}`} className="hover:bg-gray-50">
+                  <td className="px-3 py-1.5 text-gray-600">{d.filas[r.mes - 1]?.mes}</td>
+                  <td className="px-3 py-1.5 text-gray-800">{r.concepto}</td>
+                  <td className="px-3 py-1.5 font-mono text-gray-600">{r.rfc}</td>
+                  <td className="px-3 py-1.5 text-gray-700">{r.nombre}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums text-gray-600">{r.comprobantes || ''}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums text-gray-600">{r.base ? money(r.base) : ''}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums font-semibold text-gray-900">{money(r.importe)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function CedulasFiscalesPage() {
   const [anio, setAnio] = useState(new Date().getFullYear());
-  const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'capx'>('iva');
+  const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx'>('iva');
   /* La pestaña se llama distinto que la cédula en el backend. */
-  const CEDULA_DE: Record<string, 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'capitulo-x'> = {
+  const CEDULA_DE: Record<string, 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'retenciones' | 'capitulo-x'> = {
     isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
-    capx: 'capitulo-x',
+    ret: 'retenciones', capx: 'capitulo-x',
   };
   const [bajando, setBajando] = useState<'excel' | 'pdf' | null>(null);
   const [errorBaja, setErrorBaja] = useState('');
@@ -242,12 +394,15 @@ export function CedulasFiscalesPage() {
   // La cédula de IVA es UNIVERSAL (todos los regímenes). Cada cédula de ISR se
   // HABILITA solo si es la del régimen de la empresa; las demás se deshabilitan.
   // Si el régimen no está capturado, se dejan todas (no se puede filtrar aún).
-  const tabs: Array<{ k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'capx'; label: string; propio: boolean; universal?: boolean }> = [
+  const tabs: Array<{ k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx'; label: string; propio: boolean; universal?: boolean }> = [
     { k: 'isr',    label: 'ISR (PF Act. Emp. 612)',   propio: esPF612 },
     { k: 'resico', label: 'ISR RESICO (626)',         propio: esRESICO },
     { k: 'pm',     label: 'ISR PM (601, coeficiente)', propio: esPM601 },
     { k: 'plat',   label: 'Plataformas (625)',         propio: esPlataformas },
     { k: 'iva',    label: 'Cédula de IVA',             propio: false, universal: true },
+    /* Retener es obligación de quien PAGA, no de un régimen: cualquier empresa
+     * que le pague a un RESICO, a un honorario o a un trabajador retiene. */
+    { k: 'ret',    label: 'Retenciones (como retenedor)', propio: false, universal: true },
     /* El Capítulo X es de persona moral del Título II; se muestra junto a la de
      * PM porque es la misma empresa la que lo necesita. */
     { k: 'capx',   label: 'Capítulo X (LISR 2027)',    propio: esPM601 },
@@ -360,6 +515,7 @@ export function CedulasFiscalesPage() {
         </div>
       )}
       {tab === 'plat' && <PanelPlataformas anio={anio} />}
+      {tab === 'ret' && <PanelRetenciones anio={anio} mesVigente={mesVigente} />}
       {tab === 'iva' && (
         <div className="space-y-2">
           <div className="flex justify-end">

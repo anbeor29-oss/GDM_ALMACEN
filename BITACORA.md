@@ -9169,3 +9169,60 @@ Migración `2026-11-29b_lisr_2027_capitulo_x.sql` (aplicada con el runner real c
 verdes, `tsc` limpio en los dos lados, y el papel de trabajo con su Excel y su PDF generados contra la base local.
 **Sin probar contra una declaración real:** las reglas del SAT del 78-F todavía no salen. Detalle en
 `docs/LISR_2027.md`.
+
+---
+
+## 2026-11-30 (contabilidad) — Cédula de RETENCIONES: lo que la empresa retiene y entera
+
+Las cédulas contestaban cuánto ISR y cuánto IVA debe la empresa **por lo suyo**. No
+contestaban la otra mitad del día 17: *«cuánto le retuve a mis RESICO, a mis honorarios, a
+mis arrendadores, a mis fletes y a mis trabajadores»*. Eso sale ahora en una pestaña nueva
+de **Contabilidad → Cédulas fiscales → Retenciones (como retenedor)**, un renglón por
+concepto con su nombre y los doce meses en columnas.
+
+**No se confunde con el «IVA retenido» de la cédula de IVA.** Allá es el que a la empresa
+LE retienen sus clientes y le resta a su impuesto trasladado; acá es el que la empresa
+RETIENE y es una deuda con el SAT. Son dos renglones distintos de la declaración y la
+pantalla lo dice de entrada.
+
+**De dónde sale cada cifra.** De los XML, no de una captura: los nodos `Retencion` de los
+CFDI **recibidos** (el receptor es quien retiene), los `RetencionDR`/`RetencionP` de los
+complementos de pago, y la deducción 002 del complemento de nómina de los CFDI **emitidos
+tipo N**. Base de flujo de efectivo, igual que el resto de la pantalla: la retención nace
+al PAGAR. La nómina cae en el mes de su `FechaPago`, no en el de emisión — el recibo de la
+última quincena de diciembre se timbra en enero y es de diciembre.
+
+**Cómo se le pone nombre a cada retención, que es lo delicado.** El CFDI no dice «esto es
+honorarios». Dice dos cosas verificables: la **tasa** del nodo y el **régimen fiscal del
+emisor**. Se clasifica en ese orden — la tasa manda, porque es la que determinó el importe;
+el régimen sólo desempata (10 % es honorarios si el emisor es 612 y arrendamiento si es
+606). **Lo que no empata con un patrón conocido NO se fuerza**: cae en «otras», con su tasa
+a la vista. Una retención mal etiquetada se entera en el renglón equivocado. Las tasas y
+los fundamentos son los MISMOS del catálogo de productos y de la pantalla de facturación:
+si el sistema retiene 10.6667 % al facturar, tiene que reconocer 10.6667 % al leer.
+
+**Lo que la cédula no puede ver, lo dice.** Avisa de las facturas PPD con retención que aún
+no se pagan, de los complementos de pago 1.0 (que no llevaban impuestos), de los
+comprobantes cuyo desglose por concepto no cuadra con su propio resumen — ahí se respeta
+el total del resumen y **no** se reparte a tasas que el XML no respalda —, y de que los
+CFDI de «Retenciones e información de pagos» (extranjero, dividendos, intereses) todavía
+no se descargan. También avisa cuando el subsidio entregado supera al ISR de nómina: ese
+sobrante **no se recorta a cero**, se acredita contra el ISR propio o el retenido a
+terceros.
+
+Debajo de la matriz hay un **detalle por proveedor** (mes, concepto, RFC, número de CFDI,
+base y retenido) para contestar «¿de dónde salió este importe?» sin salir de la pantalla.
+Excel y PDF por la puerta que ya existía.
+
+**De pasada, un defecto viejo en TODOS los reportes.** Al mirar el PDF de muestra se vio que
+el renglón «(−) Subsidio» se imprimía **«(") Subsidio»**: la Helvetica de serie de PDFKit
+sólo cubre WinAnsi y el MENOS matemático no está ahí — no da error, sale otro glifo. En
+pantalla y en Excel se veía bien, así que llevaba meses imprimiéndose mal. `textoImprimible`
+lo corrige en el renderizador común, de una vez para todos los reportes. Entrada 41 de
+`docs/ERRORES_Y_SOLUCIONES.md`.
+
+**Consecuencia.** 446 pruebas verdes (50 nuevas), `tsc` limpio en los dos lados. Muestra en
+`scripts/muestra-retenciones.ts`, que arma la cédula con todos los conceptos a la vez — con
+una sola retención, un formato que no quepa parece correcto. **Sin probar contra una base
+real todavía:** los números hay que cotejarlos contra el papel de trabajo del contador antes
+de declarar.
