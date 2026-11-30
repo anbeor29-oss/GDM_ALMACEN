@@ -8618,6 +8618,44 @@ haría leer como navegación. Detalle en `ERRORES_Y_SOLUCIONES.md` #16. Ver [[op
 
 ---
 
+## 2026-11-30 (indicadores) — Los salarios mínimos se bajan de CONASAMI, y la edición en sitio se descarta
+
+**Se descartó la edición en sitio** (correr NEXO en la PC del cliente). Decisión del usuario y la
+razón es el **soporte**: aun con las condiciones que resolvían lo técnico —CSD en el vault del PAC,
+control de timbres por la pasarela, checador sin frontera que mover— lo que no se resuelve es atender
+el parque instalado a ciegas, cliente por cliente, todos los meses. Más la canibalización contra los
+$27,000 anuales de un cliente de nube de 3 usuarios. Análisis completo en
+`docs/LOCAL_EN_SITIO_ANALISIS.md`.
+
+**Lo que sí salió de ahí:** la pregunta era «¿de dónde actualizamos los números?» y se contestó
+programándola.
+
+**Primero lo que NO existe**, porque manda sobre el diseño: `datos.gob.mx` (API CKAN) contesta **403**
+a un cliente servidor —las tres rutas probadas—; el `api/v1` del sitio de CONASAMI **devuelve HTML**,
+no es una API; y la ruta del Anexo 8 en el sitio del SAT lleva la **fecha del DOF**
+(`Anexo-8-RMF-2026_DOF-28122025.pdf`), que no se puede adivinar —se probó: 404—. **No hay API oficial
+de ninguno de los dos.** Lo que hay es un PDF en un dominio del gobierno, por HTTPS.
+
+**Salarios mínimos: se bajan solos.** Se abre la página estable de CONASAMI, se busca el enlace del
+año, se baja el PDF —sólo de gob.mx y sólo por HTTPS— y se leen los dos montos vigentes. Probado
+contra el sitio real: **2026 → $315.04 y $440.87**, **2025 → $278.80 y $419.88**, los mismos que ya
+estaban capturados a mano.
+
+**Tarifa del Art. 96: se sube el PDF** del Anexo 8, como ya se hace con la CIF/CSF y la opinión del
+32-D, porque su ruta no se puede armar.
+
+**Las dos reglas.** (1) **Propone, no aplica**: devuelve lo leído con su evidencia —de qué URL, qué
+renglón, qué año declara el propio documento— y alguien confirma. Un número fiscal equivocado que
+entró solo es peor que un campo vacío: el vacío se ve, el número no. (2) **Antes que leer mal, no
+leer**: el lector del Anexo 8 exige la tabla completa y coherente o no devuelve nada, y el de CONASAMI
+se niega si la frontera sale menor que el general. Ese guardia **atrapó un error real** al escribir el
+parser, que leía el salario de la frontera como si fuera el general.
+
+17 pruebas con el **texto real** del PDF de 2026. 396 pruebas verdes, `tsc` y build de producción.
+**Front tocado ⇒ regenerar el ZIP.**
+
+---
+
 ## 2026-11-30 (indicadores) — UMA, salarios mínimos y UMI se capturan donde se consultan, y la UMA se propone desde el INPC
 
 La pantalla de Contabilidad → Indicadores mostraba los cuatro indicadores anuales de **sólo lectura**, con

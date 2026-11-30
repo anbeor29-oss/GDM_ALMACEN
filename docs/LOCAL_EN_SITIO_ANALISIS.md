@@ -1,5 +1,7 @@
 # Correr en una PC de escritorio: checador, factura y carta porte
 
+> **DECIDIDO: no se hace** (sección 5). Lo que sí se hizo está en la sección 6.
+>
 > Análisis pedido el 2026-11-30. **La sección 4 es la buena**: el usuario agregó condiciones
 > el mismo día y varias objeciones de las secciones 1 y 2 se caen. Se dejan porque explican
 > POR QUÉ se caen.
@@ -294,3 +296,71 @@ catálogos del SAT. Del orden de **250–400 MB**. Es trabajo de empaquetado, no
    segunda.
 5. Confirmar con SW **si cancelar se resuelve con el certificado del vault**. Si no, hay que
    decidir cómo se cancela sin que la llave baje al escritorio.
+
+---
+
+# 5. DECISIÓN (2026-11-30): NO se hace la edición en sitio
+
+**La decidió el usuario, y la razón es el SOPORTE.**
+
+Aun con las condiciones de la sección 4 —que resolvían casi todo lo técnico: el CSD se queda
+en el vault del PAC, el control de timbres sale de poner el token en la nube, el checador deja
+de ser un problema de fronteras— **lo que no se resuelve es atender el parque instalado**.
+
+Lo que pesó:
+
+1. **Soporte a ciegas, cliente por cliente.** Hoy se mira una base y se diagnostica. Con
+   instalaciones en sitio, cada llamada empieza pidiendo capturas de pantalla. Eso no escala
+   con el tamaño del equipo.
+2. **Es un costo que no para.** El instalador se hace una vez; el soporte se paga todos los
+   meses de todos los años que el cliente tenga el producto instalado.
+3. **Canibalización** (sección 4.4): el precio anual tendría que competir contra los $27,000
+   de un cliente de nube de 3 usuarios, y los clientes que se bajarían son justo los más
+   baratos de atender en la nube y los más caros de atender en sitio. Ingreso menor con costo
+   mayor.
+
+**No se descarta para siempre**, pero no entra al plan. Si alguna vez se retoma, el documento
+ya trae el camino: pasarela primero (timbrado contado + licencia), instalador después,
+respaldo y diagnóstico en la misma entrega que la primera instalación.
+
+**Lo que SÍ salió de este análisis y sí se hizo:** la pregunta «¿de dónde actualizamos los
+números?» se contestó y se programó. Ver la sección 6.
+
+---
+
+# 6. Lo que sí se hizo: traer los números de la fuente
+
+En vez de mudar el programa a casa del cliente, se trajo **el dato** desde donde se publica.
+
+## 6.1 Lo que se probó (y lo que NO existe)
+
+| Qué se probó | Resultado |
+|---|---|
+| `datos.gob.mx` API CKAN (3 rutas) | **403 Forbidden** a un cliente servidor. No es intermitente. |
+| `www.gob.mx/conasami/api/v1/levels` | **No es una API**: devuelve HTML. |
+| Página de tablas de CONASAMI | **HTTP 200**, lista un PDF por año desde 1992. |
+| PDF de CONASAMI 2026 | **HTTP 200**, 193 KB, **texto limpio y legible**. |
+| Anexo 8 del SAT por URL armada | **404**. La ruta lleva la fecha del DOF (`Anexo-8-RMF-2026_DOF-28122025.pdf`) y no se puede adivinar. |
+
+**Conclusión: no hay API oficial de ninguno de los dos.** Lo que hay es un PDF en un dominio
+del gobierno, por HTTPS. Eso es lo que se usa.
+
+## 6.2 Lo que quedó programado
+
+- **Salarios mínimos: se bajan solos.** `bajarSalariosConasami(año)` abre la página estable de
+  CONASAMI, busca el enlace del año, baja el PDF **sólo si es de gob.mx y por HTTPS**, y lee
+  los dos montos vigentes. Probado contra el sitio real: **2026 → $315.04 y $440.87**;
+  **2025 → $278.80 y $419.88** (los mismos que ya estaban capturados a mano).
+- **Tarifa del Art. 96: se sube el PDF.** La ruta del Anexo 8 no se puede adivinar, así que se
+  lee del archivo que suba el usuario — el mismo patrón de la CIF/CSF y la opinión del 32-D.
+
+## 6.3 Las dos reglas que gobiernan esto
+
+1. **PROPONE, NO APLICA.** Devuelve lo que leyó con su evidencia —de qué URL, qué renglón del
+   PDF, qué año declara el propio documento— y alguien lo confirma. Un número fiscal
+   equivocado que entró solo es peor que un campo vacío: **el vacío se ve, el número no**.
+2. **Antes que leer mal, no leer.** El lector del Anexo 8 exige una tabla completa y coherente
+   —renglones consecutivos, límites y porcentajes que suben— o no devuelve nada. El de
+   CONASAMI se niega si la frontera sale menor que el general. *Ese guardia no es decorativo:
+   atrapó un error real al escribir el parser, que leía el salario de la frontera como si
+   fuera el general.*

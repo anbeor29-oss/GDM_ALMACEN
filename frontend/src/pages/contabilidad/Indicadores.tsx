@@ -509,6 +509,7 @@ function EditorEjercicio({ anio, actual, onCerrar, onGuardado }: {
     fuente: actual?.fuente ?? '',
   });
   const [prop, setProp] = useState<any>(null);
+  const [sal, setSal] = useState<any>(null);
   const [err, setErr] = useState('');
   const [guardando, setGuardando] = useState(false);
 
@@ -522,6 +523,24 @@ function EditorEjercicio({ anio, actual, onCerrar, onGuardado }: {
     } catch (e: any) {
       setErr(e?.response?.data?.message || 'No se pudo calcular la propuesta.');
     }
+  };
+
+  /* CONASAMI publica la tabla del anio en un PDF; no hay API (datos.gob.mx
+   * contesta 403 a un servidor y el /api/v1 del sitio devuelve HTML). Esto baja
+   * ese PDF por HTTPS desde gob.mx y lee los dos montos vigentes. */
+  const bajarSalarios = async () => {
+    setErr(''); setSal(null);
+    try {
+      const r: any = await api.getSalariosConasami(a);
+      setSal(r?.data || null);
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'No se pudo bajar la tabla de CONASAMI.');
+    }
+  };
+
+  const aplicarSalarios = () => {
+    if (!sal) return;
+    setF((p) => ({ ...p, smg_general: sal.general, smg_frontera: sal.frontera }));
   };
 
   const aplicarPropuesta = () => {
@@ -602,6 +621,36 @@ function EditorEjercicio({ anio, actual, onCerrar, onGuardado }: {
             <p className="text-[11px] text-emerald-900/70">
               El INEGI calcula la UMA con la inflación de diciembre, y esa serie (el INPC) ya se baja sola.
               Los salarios mínimos y la UMI no tienen API: se capturan a mano.
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-md border bg-sky-50/60 p-3 space-y-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs text-sky-900 font-semibold">Salarios mínimos desde CONASAMI</span>
+            <button onClick={bajarSalarios} className="text-xs px-2 py-1 rounded border bg-white hover:bg-sky-50">
+              Bajar tabla de {a}
+            </button>
+          </div>
+          {sal ? (
+            <div className="text-xs text-sky-900 space-y-1">
+              <div>
+                General <b>{money(sal.general)}</b> · frontera norte <b>{money(sal.frontera)}</b>
+                <button onClick={aplicarSalarios} className="ml-2 px-2 py-0.5 rounded bg-sky-700 text-white">
+                  Usar
+                </button>
+              </div>
+              <div className="text-sky-800/80 break-all">
+                Leído de <a href={sal.url} target="_blank" rel="noopener noreferrer" className="underline">
+                  el PDF oficial de CONASAMI
+                </a>{sal.anioDeclarado ? ` — el documento dice que rige desde ${sal.anioDeclarado}.` : '.'}
+              </div>
+              <div className="text-[10px] text-sky-800/60 break-all">{sal.evidencia}</div>
+            </div>
+          ) : (
+            <p className="text-[11px] text-sky-900/70">
+              CONASAMI no publica API: lo oficial es un PDF por año. Esto lo baja de gob.mx y lee los
+              dos montos vigentes. Coteja contra el DOF antes de confirmar.
             </p>
           )}
         </div>

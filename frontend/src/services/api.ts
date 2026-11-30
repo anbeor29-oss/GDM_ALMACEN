@@ -2027,6 +2027,11 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>(`/accounting/indicadores/uma-propuesta/${anio}`);
     return r.data;
   }
+  /** Baja de CONASAMI los dos salarios minimos del anio. Es PROPUESTA. */
+  async getSalariosConasami(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/indicadores/salarios-conasami/${anio}`);
+    return r.data;
+  }
   /** Captura o actualiza UMA/SM/UMI de un anio. Deja el anio SIN confirmar. */
   async guardarEjercicioIndicadores(anio: number, payload: any) {
     const r = await this.client.put<APIResponse<any>>(`/accounting/indicadores/ejercicio/${anio}`, payload);

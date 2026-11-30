@@ -41,6 +41,7 @@ import * as balanceGeneral from './balance-general.service';
 import * as erContable from './estado-resultados-contable.service';
 import * as indicadores from './indicadores.service';
 import * as ejerciciosNomina from '../nomina/ejercicios.service';
+import * as fuentes from '../nomina/fuentes-oficiales.service';
 import * as contpaqiTxt from './contpaqi-txt.service';
 import * as contalink from './contalink-import.service';
 import { crearImportJob, getImportJob, correrImportEnFondo } from './import-jobs';
@@ -156,6 +157,38 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const limite = Math.min(240, Math.max(1, Number(req.query.limite) || 36));
     res.json({ success: true, data: await indicadores.serieInpc(limite) });
+  })
+);
+
+/** GET /accounting/indicadores/salarios-conasami/:anio
+ *  Baja de CONASAMI la tabla del anio y PROPONE los dos salarios minimos.
+ *  No guarda: devuelve lo leido con su evidencia (URL, renglon del PDF, anio
+ *  que declara el documento) para que alguien lo coteje. */
+router.get(
+  '/indicadores/salarios-conasami/:anio',
+  authorize('ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await fuentes.bajarSalariosConasami(Number(req.params.anio)) });
+  })
+);
+
+/** POST /accounting/indicadores/tarifa-art96 — lee la tarifa del Art. 96 del
+ *  PDF del Anexo 8 de la RMF que suba el usuario.
+ *
+ *  Se SUBE y no se baja sola porque la ruta del Anexo 8 en el sitio del SAT
+ *  lleva la fecha de publicacion en el DOF (Anexo-8-RMF-2026_DOF-28122025.pdf),
+ *  que cambia cada anio y no se puede adivinar. Adivinar rutas del SAT es justo
+ *  lo que no se hace aqui. */
+router.post(
+  '/indicadores/tarifa-art96',
+  authorize('ADMIN', 'SUPER_ADMIN'),
+  subir.single('archivo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const f = (req as any).file as { buffer: Buffer } | undefined;
+    if (!f?.buffer) throw new ValidationError('Sube el PDF del Anexo 8 de la RMF.');
+    const pdf = (await import('pdf-parse')).default as any;
+    const d = await pdf(f.buffer);
+    res.json({ success: true, data: { tarifa: fuentes.leerTarifaArt96(String(d?.text || '')) } });
   })
 );
 
