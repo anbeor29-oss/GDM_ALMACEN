@@ -1778,7 +1778,7 @@ no es el cobro: es la venta.
 enseñarla sin más. Y tampoco ordenar las pólizas para que el cobro quede primero: el cobro
 seguiría sin existir para la consulta cuando viene de un complemento.
 
-**✅ Solución (commit `pendiente`).** Dos mitades:
+**✅ Solución (commit `88e5039`).** Dos mitades:
 1. `asientoPorUuid` resuelve primero **los complementos que amparan esa factura**
    (`repsQueAmparan`, que acota con `ILIKE` y confirma leyendo los `DoctoRelacionado`) y
    busca las pólizas de la factura **y** de sus complementos. Funciona hacia atrás, sin
