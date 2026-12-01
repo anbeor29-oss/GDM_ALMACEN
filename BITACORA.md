@@ -9402,3 +9402,30 @@ invertirlo no desbalancea nada y por eso no lo caza ninguna otra prueba.
 que ya se generaron invertidas **se quedan como están** —una póliza asentada se reversa, no
 se edita—; la consulta para encontrarlas está en la entrada **46** de
 `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-01 (contabilidad) — «Cobro de ventas»: cada pestaña enseña SU póliza
+
+**Qué pasaba.** El ojo de la pestaña de cobros abría el asiento de la **venta** —el mismo
+que ya se ve en Ventas—, no el del cobro. Se veía como si la codificación se repitiera.
+
+**Por qué.** El modal pedía todas las pólizas del CFDI y pintaba la primera, que es la
+venta. Y la del cobro ni siquiera venía en esa lista: un **complemento de pago se
+contabiliza con SU propio UUID**, y el enlace con la factura vive sólo dentro del XML, en
+los `DoctoRelacionado`. Buscando por el UUID de la factura no aparecía. El cobro de una PUE
+sí salía —sus renglones llevan el UUID de la factura—, así que el síntoma iba y venía.
+
+**Arreglo.** `asientoPorUuid` resuelve primero los complementos que amparan la factura
+(`repsQueAmparan`) y busca las pólizas de las dos cosas; funciona hacia atrás, sin volver a
+contabilizar. Y el modal acepta un `filtro`: la pestaña de cobros pide el **cobro**, la de
+pagos el **pago**, y si no hay lo dice en vez de enseñar otra póliza.
+
+**Renombres pedidos.** La pestaña «Pagos de ventas» pasa a **«Cobro de ventas»** —eso es: el
+dinero que ENTRA; el pago es el de compras— y el botón deja de decir «(complementos)»,
+porque también contabiliza el cobro directo de las PUE, que no llevan complemento.
+
+**Consecuencia.** 479 pruebas verdes (5 nuevas: el lector de `DoctoRelacionado`, que es el
+único hilo entre una factura y su cobro y no tenía ninguna), `tsc` limpio en los dos lados.
+Toca backend **y** frontend: hay que empujar y volver a subir la carpeta `erp/`.
+Entrada **47** de `docs/ERRORES_Y_SOLUCIONES.md`.

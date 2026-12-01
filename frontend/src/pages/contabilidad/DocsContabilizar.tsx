@@ -394,7 +394,7 @@ export function DocsContabilizar({ modo }: { modo: 'ventas' | 'compras' }) {
       </div>
       <p className="text-[11px] text-gray-400 px-1">
         Orden por fecha y folio. El <b>ojo</b> previsualiza la póliza; el {ventas ? 'cobro' : 'pago'} que cancela la
-        cuenta por {ventas ? 'cobrar' : 'pagar'} se hace en «{ventas ? 'Pagos de ventas' : 'Pago de compras'}».
+        cuenta por {ventas ? 'cobrar' : 'pagar'} se hace en «{ventas ? 'Cobro de ventas' : 'Pago de compras'}».
         <IconoCodificada size={13} /> codificada · <IconoPendiente size={13} /> pendiente.
       </p>
 

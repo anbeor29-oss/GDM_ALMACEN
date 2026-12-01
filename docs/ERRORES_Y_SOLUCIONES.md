@@ -1755,6 +1755,47 @@ SELECT e.folio, e.fecha, e.concepto
 
 ---
 
+## 47. El ojo de «Cobro de ventas» enseñaba la póliza de la VENTA
+
+**Síntoma.** En la pestaña de cobros, el ojo de una factura abría el mismo asiento que ya se
+veía en la pestaña de Ventas —`Venta F-1 · …`, regla `ventas_cfdi_v2`—. La póliza del cobro,
+que en el Libro diario estaba bien hecha, no aparecía por ningún lado. Parecía que la
+codificación se repetía.
+
+**Cómo diagnosticar.** Mirar la regla del asiento que sale en el modal. Si dice `ventas_*`,
+no es el cobro: es la venta.
+
+**Causa raíz.** Dos cosas que se suman:
+1. El modal pedía **todas** las pólizas del CFDI y las pintaba en orden. La primera es
+   siempre la venta.
+2. Un **complemento de pago se contabiliza con SU propio UUID**, no con el de la factura
+   que liquida. El enlace entre los dos vive únicamente dentro del XML del complemento, en
+   los `DoctoRelacionado@IdDocumento`. Buscando por el UUID de la factura, la póliza del
+   cobro **no aparecía nunca**. El cobro de una PUE sí salía (sus renglones llevan el UUID
+   de la factura), lo que hacía el síntoma aún más confuso: a veces estaba y a veces no.
+
+**❌ Lo que NO hay que hacer.** Suponer que la primera póliza del CFDI es la que toca y
+enseñarla sin más. Y tampoco ordenar las pólizas para que el cobro quede primero: el cobro
+seguiría sin existir para la consulta cuando viene de un complemento.
+
+**✅ Solución (commit `pendiente`).** Dos mitades:
+1. `asientoPorUuid` resuelve primero **los complementos que amparan esa factura**
+   (`repsQueAmparan`, que acota con `ILIKE` y confirma leyendo los `DoctoRelacionado`) y
+   busca las pólizas de la factura **y** de sus complementos. Funciona hacia atrás, sin
+   volver a contabilizar nada.
+2. El modal acepta `filtro` (`'cobro'` | `'pago'`) y cada pestaña pide **la suya**. Si no
+   hay, lo dice con todas sus letras en vez de enseñar otra.
+
+De paso: la pestaña se llama **«Cobro de ventas»** —eso es: el dinero que entra; el pago es
+el de compras— y el botón ya no dice «(complementos)», porque también contabiliza el cobro
+directo de las PUE, que no llevan complemento.
+
+**Límite conocido.** `repsQueAmparan` lee los XML de los complementos que mencionan ese
+UUID. Si un complemento no está en la bóveda —no se ha descargado—, su póliza no se puede
+ligar a la factura.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

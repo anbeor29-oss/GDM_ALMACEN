@@ -107,7 +107,7 @@ export function TreasuryPage() {
       <div className="flex gap-1.5 flex-wrap">
         {/* Orden pedido: Bancos · Cuentas por pagar · Pagos programados. «Cobros y
             pagos» se OCULTÓ: era PolizasCobroPago, duplicado de las pestañas
-            «Pagos de ventas»/«Pago de compras» del hub de Pólizas (programa más ligero). */}
+            «Cobro de ventas»/«Pago de compras» del hub de Pólizas (programa más ligero). */}
         {([['bancos', 'Bancos'], ['pagos', 'Cuentas por pagar'],
            ['remesas', 'Pagos programados']] as const).map(([k, label], i) => (
           <button key={k} onClick={() => setTab(k)} className={claseOpcion(i, tab === k)}>

@@ -6,7 +6,7 @@
  *
  *   Ventas          → facturas emitidas (devengo: ingreso + cuenta por cobrar).
  *   Compras         → facturas recibidas (devengo: gasto/activo + IVA + por pagar).
- *   Pagos de ventas → timbres de pago emitidos (REP) y ventas PUE: el COBRO que
+ *   Cobro de ventas → timbres de pago emitidos (REP) y ventas PUE: el COBRO que
  *                     cancela la cuenta por cobrar.
  *   Pago de compras → REP recibidos y compras PUE: el PAGO que cancela el pasivo.
  *   Depreciaciones  → la corrida mensual de depreciación del activo fijo.
@@ -36,7 +36,7 @@ type Tab = 'ventas' | 'compras' | 'cobros' | 'pagos' | 'deprec' | 'nomina' | 'li
 const TABS: Array<[Tab, string, any]> = [
   ['ventas', 'Ventas', TrendingUp],
   ['compras', 'Compras', ShoppingCart],
-  ['cobros', 'Pagos de ventas', Wallet],
+  ['cobros', 'Cobro de ventas', Wallet],
   ['pagos', 'Pago de compras', Coins],
   ['deprec', 'Depreciaciones', Package],
   ['nomina', 'Nómina', Users],

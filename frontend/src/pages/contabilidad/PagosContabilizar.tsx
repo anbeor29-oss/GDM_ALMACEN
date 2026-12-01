@@ -1,7 +1,10 @@
 /**
- * PagosContabilizar — las pestañas «Pagos de ventas» (cobro) y «Pago de compras»
- * (pago) del hub de Pólizas. Worklist de las facturas del periodo con su estado
- * de LIQUIDACIÓN (cobrada/pagada) y el botón para contabilizar los cobros/pagos.
+ * PagosContabilizar — las pestañas «Cobro de ventas» y «Pago de compras» del hub
+ * de Pólizas. Worklist de las facturas del periodo con su estado de LIQUIDACIÓN
+ * (cobrada/pagada) y el botón para contabilizar los cobros/pagos.
+ *
+ * Se llama COBRO y no «pago de ventas» porque eso es: el dinero que ENTRA. El
+ * pago es del otro lado, el de compras.
  *
  * El asiento lo arma el motor existente (generarCobrosPagos, que procesa los
  * complementos de pago REP) — no se inventa IVA aquí:
@@ -116,7 +119,7 @@ export function PagosContabilizar({ modo }: { modo: 'cobros' | 'pagos' }) {
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-wrap items-center gap-3">
         <Icono className={chip} size={22} />
         <div>
-          <h2 className="font-semibold text-gray-900">{cobros ? 'Pagos de ventas (cobro)' : 'Pago de compras'}</h2>
+          <h2 className="font-semibold text-gray-900">{cobros ? 'Cobro de ventas' : 'Pago de compras'}</h2>
           <p className="text-xs text-gray-500">
             {cobros
               ? 'Cargo a Banco · abono al Cliente · IVA de «por pagar» (209) a «pagado» (208).'
@@ -145,7 +148,9 @@ export function PagosContabilizar({ modo }: { modo: 'cobros' | 'pagos' }) {
       <div className="flex flex-wrap items-center gap-3">
         <button onClick={() => contabilizar(false)} disabled={busy}
           className={`inline-flex items-center gap-1.5 border px-3 py-1.5 rounded-lg text-sm font-medium disabled:opacity-40 ${btn}`}>
-          <PlayCircle size={15} /> {busy ? 'Contabilizando…' : `Contabilizar ${cobros ? 'cobros' : 'pagos'} (complementos)`}
+          {/* Sin «(complementos)»: también contabiliza el cobro/pago directo de las
+              PUE, que no llevan complemento. El nombre decía de menos. */}
+          <PlayCircle size={15} /> {busy ? 'Contabilizando…' : `Contabilizar ${cobros ? 'cobros' : 'pagos'}`}
         </button>
         <label className="flex items-center gap-1 text-xs text-gray-500" title="Al abrir el periodo procesa los complementos de pago">
           <input type="checkbox" checked={autoOn} onChange={(e) => setAutoOn(e.target.checked)} /> automático
@@ -220,12 +225,17 @@ export function PagosContabilizar({ modo }: { modo: 'cobros' | 'pagos' }) {
         </table>
       </div>
       <p className="text-[11px] text-gray-400 px-1">
-        El <b>ojo</b> abre la póliza del {cobros ? 'cobro' : 'pago'} (y, si es una factura {cobros ? 'PUE' : 'PUE/PPD'} sin
-        complemento, deja generarlo con el banco). <IconoCodificada size={13} /> {cobros ? 'cobrada' : 'pagada'} ·
+        El <b>ojo</b> abre la póliza del {cobros ? 'cobro' : 'pago'} —no la de la venta/compra, que vive en su
+        pestaña—{cobros ? '' : ' y, si la factura no tiene complemento, deja generarla con el banco'}.
+        {' '}<IconoCodificada size={13} /> {cobros ? 'cobrada' : 'pagada'} ·
         <IconoPendiente size={13} /> por {cobros ? 'cobrar' : 'pagar'}.
       </p>
 
-      {asiento && <AsientoModal uuid={asiento} onClose={() => setAsiento(null)} claveVista={claveVista} />}
+      {/* `filtro`: aquí se viene a ver EL COBRO (o el pago), no la venta. */}
+      {asiento && (
+        <AsientoModal uuid={asiento} onClose={() => setAsiento(null)} claveVista={claveVista}
+          filtro={cobros ? 'cobro' : 'pago'} />
+      )}
     </div>
   );
 }

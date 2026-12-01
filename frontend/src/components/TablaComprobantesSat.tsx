@@ -272,12 +272,21 @@ export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, 
  * Muestra las pólizas que tocan el comprobante (su compra y su pago). Si es una
  * factura PUE con compra pero sin pago, deja elegir el BANCO (de las cuentas
  * activas) y generar el pago aquí mismo. */
-export function AsientoModal({ uuid, onClose, claveVista }: {
+export function AsientoModal({ uuid, onClose, claveVista, filtro }: {
   uuid: string; onClose: () => void; claveVista: any[];
+  /** Deja ver SÓLO la póliza del cobro (o la del pago). Sin él, todas. */
+  filtro?: 'cobro' | 'pago';
 }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['asiento', uuid], queryFn: () => api.getAsientoPorUuid(uuid) });
   const d: any = q.data?.data;
+  /* Cada pestaña enseña SU póliza. El ojo de «Cobro de ventas» traía todas las
+   * del CFDI y la primera era la VENTA: se veía exactamente lo mismo que en la
+   * pestaña de Ventas, y el cobro —que es lo que se venía a revisar— quedaba
+   * debajo o no aparecía. Las reglas del motor llevan el prefijo en el nombre
+   * (`cobro_cfdi_v1`, `cobro_pue_v1`, `pago_cfdi…`, `pago_pue…`). */
+  const asientos: any[] = (d?.asientos || [])
+    .filter((a: any) => !filtro || String(a.regla || '').startsWith(filtro));
   const bancosQ = useQuery({ queryKey: ['bancos-cuentas'], queryFn: () => api.getCuentasBancarias() });
   // Todos los bancos (menos tarjetas). Los que no tienen su cuenta 102 salen
   // deshabilitados con el motivo, para que se vean y se sepa qué les falta.
@@ -339,14 +348,20 @@ export function AsientoModal({ uuid, onClose, claveVista }: {
             </div>
           )}
 
-          {!q.isLoading && (!d?.asientos || d.asientos.length === 0) && (
+          {!q.isLoading && asientos.length === 0 && (
             <p className="text-sm text-gray-500 italic bg-gray-50 border rounded-lg p-4 text-center">
-              Este comprobante todavía no tiene póliza. Genera las <b>pólizas de compra</b>
-              {' '}(Proveedores → Pólizas de compra) y aquí verás su asiento.
+              {filtro === 'cobro'
+                ? <>Esta factura todavía no tiene su <b>cobro</b> contabilizado. Si ya timbraste
+                    su complemento de pago, usa <b>«Contabilizar cobros»</b> aquí arriba.</>
+                : filtro === 'pago'
+                  ? <>Esta factura todavía no tiene su <b>pago</b> contabilizado. Si ya recibiste
+                      el complemento del proveedor, usa <b>«Contabilizar pagos»</b> aquí arriba.</>
+                  : <>Este comprobante todavía no tiene póliza. Genera las <b>pólizas</b> de su
+                      pestaña y aquí verás su asiento.</>}
             </p>
           )}
 
-          {(d?.asientos || []).map((a: any) => {
+          {asientos.map((a: any) => {
             const cargos = a.lineas.reduce((s: number, l: any) => s + Number(l.cargo || 0), 0);
             const abonos = a.lineas.reduce((s: number, l: any) => s + Number(l.abono || 0), 0);
             return (

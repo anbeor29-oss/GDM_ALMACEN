@@ -836,16 +836,37 @@ export async function pagosPuePendientes(companyId: string, anio: number, mes: n
  *  ya tiene su pago. Cierra el punto ciego: sin esto el pago manual (abajo) y el
  *  pago por complemento (`generarCobrosPagosDelMes`) podrían cancelar dos veces el
  *  mismo pasivo. */
-export async function pagadaPorComplemento(companyId: string, uuidFactura: string): Promise<boolean> {
+/**
+ * Los COMPLEMENTOS DE PAGO (REP) que amparan a esta factura.
+ *
+ * Un complemento se contabiliza con SU PROPIO UUID, no con el de la factura que
+ * liquida; el enlace entre los dos vive dentro del XML, en los DoctoRelacionado.
+ * Por eso, para llegar de una factura a su cobro (o a su pago) hay que pasar por
+ * aquí.
+ *
+ * El `ILIKE` acota la lectura a los XML que mencionan ese UUID —antes se traían
+ * TODOS los complementos de la empresa para filtrarlos en memoria—; el filtro
+ * de verdad lo hace `docsRelacionadosDeXml`, que lee los nodos y no se conforma
+ * con que el texto aparezca en cualquier parte.
+ */
+async function repsQueAmparan(
+  companyId: string, uuidFactura: string, direccion: 'emitidos' | 'recibidos',
+): Promise<string[]> {
   const u = String(uuidFactura).toUpperCase();
+  if (!u) return [];
   const reps = (await query<any>(
     `SELECT uuid, xml FROM cfdi_recibidos
-      WHERE company_id=$1 AND direccion='recibidos' AND tipo_comprobante='P' AND xml IS NOT NULL
-        AND (estado_sat IS NULL OR estado_sat <> 'Cancelado')`,
-    [companyId])).rows;
-  const repsRelac = reps
+      WHERE company_id=$1 AND direccion=$2 AND tipo_comprobante='P' AND xml IS NOT NULL
+        AND (estado_sat IS NULL OR estado_sat <> 'Cancelado')
+        AND xml ILIKE '%' || $3 || '%'`,
+    [companyId, direccion, u])).rows;
+  return reps
     .filter((r) => docsRelacionadosDeXml(String(r.xml)).includes(u))
-    .map((r) => r.uuid);
+    .map((r) => String(r.uuid));
+}
+
+export async function pagadaPorComplemento(companyId: string, uuidFactura: string): Promise<boolean> {
+  const repsRelac = await repsQueAmparan(companyId, uuidFactura, 'recibidos');
   if (!repsRelac.length) return false;
   const hit = (await query<any>(
     `SELECT 1 FROM journal_entries WHERE company_id=$1 AND origen_uuid = ANY($2::text[]) LIMIT 1`,
@@ -1242,6 +1263,14 @@ export async function asientoPorUuid(companyId: string, uuid: string) {
             TO_CHAR(fecha_emision,'YYYY-MM-DD') AS fecha
        FROM cfdi_recibidos WHERE company_id=$1 AND uuid=$2 LIMIT 1`, [companyId, uuid])).rows[0];
 
+  /* El COBRO o PAGO por complemento se contabiliza con el UUID DEL COMPLEMENTO,
+   * no con el de la factura, así que buscando sólo por el de la factura nunca
+   * aparecía: el ojo de «Cobro de ventas» enseñaba la póliza de la VENTA —la
+   * misma que ya se ve en Ventas— y el cobro parecía no existir. Se resuelven
+   * primero los complementos que amparan esta factura y se buscan todos juntos. */
+  const claves = [uuid, ...(c ? await repsQueAmparan(
+    companyId, uuid, c.direccion === 'emitidos' ? 'emitidos' : 'recibidos') : [])];
+
   // Busca la póliza por las MISMAS 3 vías que `cfdiYaContabilizado` (el que marca
   // «codificada»): (1) origen_uuid, (2) renglón etiquetado uuid_cfdi, (3) enlace de
   // respaldo journal_entry_cfdi. Antes faltaba la 3ª → la lista decía «codificada»
@@ -1250,10 +1279,10 @@ export async function asientoPorUuid(companyId: string, uuid: string) {
     `SELECT e.id, e.folio, TO_CHAR(e.fecha,'YYYY-MM-DD') AS fecha, e.concepto, e.regla, e.tipo, e.origen_uuid
        FROM journal_entries e
       WHERE e.company_id=$1
-        AND (e.origen_uuid=$2
-             OR e.id IN (SELECT entry_id FROM journal_lines WHERE company_id=$1 AND uuid_cfdi=$2)
-             OR e.id IN (SELECT entry_id FROM journal_entry_cfdi WHERE company_id=$1 AND uuid=$2))
-      ORDER BY e.fecha, e.folio`, [companyId, uuid])).rows;
+        AND (e.origen_uuid = ANY($2::text[])
+             OR e.id IN (SELECT entry_id FROM journal_lines WHERE company_id=$1 AND uuid_cfdi = ANY($2::text[]))
+             OR e.id IN (SELECT entry_id FROM journal_entry_cfdi WHERE company_id=$1 AND uuid = ANY($2::text[])))
+      ORDER BY e.fecha, e.folio`, [companyId, claves])).rows;
 
   const ids = ents.map((e) => e.id);
   const lineas = ids.length ? (await query<any>(
