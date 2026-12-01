@@ -9429,3 +9429,25 @@ porque también contabiliza el cobro directo de las PUE, que no llevan complemen
 único hilo entre una factura y su cobro y no tenía ninguna), `tsc` limpio en los dos lados.
 Toca backend **y** frontend: hay que empujar y volver a subir la carpeta `erp/`.
 Entrada **47** de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-01 (contabilidad) — El alta rápida de cuentas numera con la máscara, no pegando dígitos
+
+**Qué pasaba.** Al crear la cuenta de un proveedor nuevo desde «Crear la cuenta que falta», el
+número propuesto era `2-10-05-000-001`: el mayor completo más tres dígitos pegados. Lo
+correcto es `2-10-05-001`, porque el último segmento de la máscara ES el hueco del tercero.
+
+**Por qué.** Una segunda copia de la regla. El servidor ya numeraba bien —`siguienteCodigoHijo`,
+con endpoint y pruebas que cubren este mismo caso— y el Catálogo de cuentas ya lo usaba; el
+modal lo calculaba aparte, con el formato viejo, y se quedó atrás cuando la regla cambió.
+
+**Arreglo.** El modal pregunta el número al servidor y borra su cálculo. Con eso hereda lo que
+el servidor ya hacía: último segmento de la máscara y **primer hueco libre** —el que dejó un
+tercero dado de baja— en vez de crecer siempre al final. Si no hay número, el botón se apaga
+y se enseña el motivo del servidor en vez de un botón muerto. Aplica igual a clientes y
+proveedores: la regla la pone el mayor del que cuelga, no el tipo de tercero.
+
+**Consecuencia.** Sólo frontend —el backend ya estaba bien— pero hay que **volver a subir la
+carpeta `erp/`**. 479 pruebas verdes, `tsc` y build limpios. Entrada **48** de
+`docs/ERRORES_Y_SOLUCIONES.md`.

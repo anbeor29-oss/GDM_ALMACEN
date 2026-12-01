@@ -4,8 +4,15 @@
  * En vez de guardar un código que no está en el catálogo (y que descuadra la
  * póliza), esta pantallita ofrece CREARLA: muestra la cuenta de MAYOR de la que
  * colgará —adivinada del código o el rubro— y propone la subcuenta con su número
- * (`<mayor>-001`, como los terceros) y un nombre que ya trae puesto (la
- * descripción del producto o el nombre del tercero). Se crea y se asigna sola.
+ * y un nombre que ya trae puesto (la descripción del producto o el nombre del
+ * tercero). Se crea y se asigna sola.
+ *
+ * EL NÚMERO LO DA EL BACKEND. Rellena el último segmento de la máscara
+ * —`2-10-05-000` → `2-10-05-001`— y ocupa el PRIMER hueco libre, que es la misma
+ * regla con la que el motor numera a los terceros. Aquí se calculaba aparte y se
+ * había quedado con el formato viejo `<mayor>-NNN`: proponía `2-10-05-000-001`,
+ * con un segmento de tres dígitos de más. Dos copias de una regla terminan
+ * siempre así, de modo que ahora hay una sola y vive en el servidor.
  */
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -78,24 +85,22 @@ export function ModalCrearSubcuenta({
   // Al cargar/cambiar el catálogo, fija el mayor sugerido si aún no se eligió uno.
   const mayorSel = mayores.find((m) => m.id === mayorId) || sugerido || mayores[0] || null;
 
-  // Código propuesto: <mayor con guiones>-NNN, con NNN = mayor sufijo dash + 1.
-  const propuesto = useMemo(() => {
-    if (!mayorSel) return '';
-    const base = String(mayorSel.codigo).replace(/\./g, '-');
-    const usados = new Set(cuentas.map((c) => c.codigo));
-    let n = 1;
-    for (const c of cuentas) {
-      if (c.parent_id !== mayorSel.id) continue;
-      const m = /-(\d+)\s*$/.exec(String(c.codigo));
-      if (m) n = Math.max(n, Number(m[1]) + 1);
-    }
-    let cod = `${base}-${String(n).padStart(3, '0')}`;
-    while (usados.has(cod)) { n++; cod = `${base}-${String(n).padStart(3, '0')}`; }
-    return cod;
-  }, [mayorSel, cuentas]);
+  // El número lo decide el servidor, con la regla del motor (ver el encabezado).
+  const sigQ = useQuery({
+    queryKey: ['sig-codigo', mayorSel?.id],
+    queryFn: () => api.getSiguienteCodigoCuenta(String(mayorSel!.id)),
+    enabled: !!mayorSel?.id,
+  });
+  const propuesto: string = sigQ.data?.data?.codigo || '';
+  /* Cuando no hay número, el servidor dice POR QUÉ (el padre no está en la
+   * máscara, o la serie se llenó). Sin eso sólo se veía un botón apagado. */
+  const motivoSin: string = propuesto ? '' : (sigQ.data?.data?.motivo || '');
 
   const crear = async () => {
     if (!mayorSel) { setError('Elige la cuenta de mayor de la que colgará.'); return; }
+    // Sin número no se crea nada: mejor un aviso que una cuenta con el código
+    // equivocado, que después hay que renumerar a mano en las pólizas.
+    if (!propuesto) { setError('Todavía no hay número para la subcuenta; espera un momento.'); return; }
     if (!nombre.trim()) { setError('Ponle un nombre a la subcuenta.'); return; }
     setBusy(true); setError('');
     try {
@@ -145,14 +150,19 @@ export function ModalCrearSubcuenta({
             <div className="bg-gray-50 border rounded-lg p-3 space-y-2">
               <div className="flex items-center gap-2 text-sm">
                 <CornerDownRight size={15} className="text-gray-400" />
-                <span className="font-mono text-gray-800">{propuesto ? formatCuenta(propuesto, mascara) : '—'}</span>
-                <span className="text-[11px] text-gray-400">número automático</span>
+                <span className="font-mono text-gray-800">
+                  {propuesto ? formatCuenta(propuesto, mascara) : (sigQ.isFetching ? 'buscando el hueco…' : '—')}
+                </span>
+                <span className="text-[11px] text-gray-400">
+                  {propuesto ? 'primer número libre' : 'número automático'}
+                </span>
               </div>
               <label className="block">
                 <span className="text-xs font-medium text-gray-600">Nombre</span>
                 <input value={nombre} onChange={(e) => setNombre(e.target.value)} autoFocus
                   placeholder="Nombre de la cuenta" className="input w-full mt-1 text-sm" />
               </label>
+              {motivoSin && <p className="text-[11px] text-amber-700">{motivoSin}</p>}
               {mayorSel?.codigo_agrupador && (
                 <p className="text-[11px] text-gray-500">
                   Hereda el agrupador SAT <b className="font-mono">{mayorSel.codigo_agrupador}</b> y el tipo de su mayor.
@@ -166,7 +176,7 @@ export function ModalCrearSubcuenta({
 
         <div className="flex justify-end gap-2 px-5 py-3 border-t">
           <button onClick={onCerrar} className="px-3 py-1.5 text-sm text-gray-600 hover:text-gray-800">Cancelar</button>
-          <button onClick={crear} disabled={busy || ctasQ.isLoading || !mayorSel}
+          <button onClick={crear} disabled={busy || ctasQ.isLoading || !mayorSel || !propuesto}
             className="flex items-center gap-1.5 bg-primary text-white px-4 py-1.5 rounded-lg hover:opacity-90 disabled:opacity-50 text-sm">
             {busy && <Loader2 size={14} className="animate-spin" />} Crear y asignar
           </button>

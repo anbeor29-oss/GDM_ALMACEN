@@ -1796,6 +1796,38 @@ ligar a la factura.
 
 ---
 
+## 48. «Crear la cuenta que falta» proponía un segmento de más (2-10-05-000-001)
+
+**Síntoma.** Al dar de alta un proveedor nuevo y crear su cuenta desde el modal, el número
+automático salía `2-10-05-000-001`: la cuenta de mayor **completa** más otros tres dígitos
+pegados con guion. Lo que toca es `2-10-05-001` — el último segmento de la máscara es
+justamente el hueco del tercero.
+
+**Cómo diagnosticar.** Contar los segmentos contra la máscara de la empresa (`#-##-##-###`,
+cuatro). Si salen cinco, el número no se armó con la máscara: se armó pegando.
+
+**Causa raíz.** Una **segunda copia de la regla**. El servidor ya numeraba bien
+—`siguienteCodigoHijo` en `mascara-cuenta.ts`, con su endpoint
+`GET /accounting/cuentas/siguiente-codigo` y hasta sus pruebas, que incluyen este mismo caso—
+y la pantalla de Catálogo de cuentas ya lo usaba. Pero `ModalCrearSubcuenta` calculaba el
+número **por su cuenta**, con el formato viejo `<mayor>-NNN`, y nadie lo actualizó cuando la
+regla cambió. Dos copias de una regla divergen siempre; la que no se toca se queda atrás.
+
+**❌ Lo que NO hay que hacer.** Arreglar la cuenta de la copia del front. Quedarían dos
+reglas iguales hoy y distintas en la siguiente vuelta.
+
+**✅ Solución (commit `pendiente`).** El modal **pregunta el número al servidor**
+(`api.getSiguienteCodigoCuenta`) y borra su cálculo. Con eso hereda lo que el servidor ya
+sabía hacer: rellena el último segmento de la máscara y ocupa el **primer hueco libre** —el
+que dejó un tercero dado de baja— en vez de crecer siempre al final. Si no hay número, el
+botón se apaga y se enseña el **motivo** que manda el servidor (el padre no está en la
+máscara, o la serie se llenó), en vez de un botón muerto sin explicación. Vale igual para
+clientes y para proveedores: la regla es del mayor del que cuelga, no del tipo de tercero.
+
+**Límite conocido.** No renumera lo que ya se creó con el formato viejo.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …
