@@ -1610,7 +1610,7 @@ justo donde se va a escribir el título.
 ancho de la Helvetica no es fijo, así que el corte queda largo en unos nombres y corto en
 otros. Tampoco medir y bajar el título: el encabezado dejaría de ser igual en todos.
 
-**✅ Solución (commit `pendiente`).** `height` junto a `width` en las dos líneas de arriba
+**✅ Solución (commit `9b35a95`).** `height` junto a `width` en las dos líneas de arriba
 del encabezado de `reporte-pdf.ts`, que es el mismo cuidado que ya tenían las celdas de la
 tabla —y que está comentado ahí desde que se montaron—. El nombre largo ahora se recorta
 con «…» y el título se queda en su renglón.
