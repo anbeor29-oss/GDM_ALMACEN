@@ -9339,3 +9339,32 @@ comprobó que la prueba truena con el defecto puesto de vuelta. Entrada **44** d
 volver a subir la carpeta `erp/`. Queda apuntado en `docs/PENDIENTES.md` que los terceros
 viejos sin rol pueden tronar cualquier UPDATE que los toque, y que no se arreglan
 adivinando.
+
+---
+
+## 2026-12-01 (facturación) — El cobro de una factura de servicios se entera venga de donde venga
+
+**Qué pasaba.** Un renglón de Facturación mensual con su CFDI emitido seguía diciendo
+**«Sin cobrar»** aunque el cliente ya había pagado y el complemento estaba timbrado. La
+pantalla lee `facturacion_mensual.cobrado_mxn`, una **copia** del cobro que sólo escribían
+los botones de esa misma pantalla; el cobro se había capturado por el camino natural
+—Tesorería / Facturas de la emisora—, que escribe en `payments` y no sabe del cargo mensual.
+
+**Las dos mitades del arreglo.** (1) La lista **lee los pagos** de cada factura
+(`cobrosDelPeriodo`, en su propia consulta para que un error ahí no tumbe la pantalla) y se
+queda con el **mayor** entre la copia y los pagos: cada fuente sabe algo que la otra no, y
+así nunca se esconde un cobro que ya ocurrió — que es lo que lleva a cobrarle dos veces a
+quien ya pagó. (2) Al crear un pago, `conciliarCobroDeServicios` pone al día el cargo
+—importe, fecha, complemento, `PAGADO` si quedó cubierto— y **levanta la suspensión** del
+cliente. Vive en su propio archivo, sólo con la base y la bitácora, para que `payments`
+pueda llamarlo sin cerrar un ciclo de imports con facturación.
+
+**Una trampa que casi se cuela.** La fusión del cobro con el renglón se hace con
+`Object.assign`, y la consulta devolvía también el `id` del cargo: habría pisado el `id` de
+la EMPRESA y con él todo el renglón —usuarios, timbres, precio—. El mapa guarda sólo los
+campos del cobro.
+
+**Consecuencia.** 470 pruebas verdes (8 nuevas), `tsc` limpio en los dos lados. **Sólo
+backend**: no hay que volver a subir la carpeta `erp/`. Entrada **45** de
+`docs/ERRORES_Y_SOLUCIONES.md`. **No probado contra la base real** —las consultas nuevas no
+se pueden correr sin Postgres—: hay que mirar el renglón después del deploy.

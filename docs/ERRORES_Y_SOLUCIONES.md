@@ -1662,6 +1662,49 @@ Ver `docs/PENDIENTES.md`.
 
 ---
 
+## 45. La factura de servicios estaba pagada y la lista decía «Sin cobrar»
+
+**Síntoma.** En Súper admin → Facturación mensual, un renglón con su CFDI emitido
+(`F-000001 · $4,292.00`) seguía marcando **«Sin cobrar»** aunque el cliente ya había pagado
+y el **complemento de pago estaba timbrado**. Tampoco aparecía la línea «Complemento …».
+
+**Cómo diagnosticar.** La pregunta es de dónde saca la pantalla ese dato. Sale de
+`facturacion_mensual.cobrado_mxn` — una **copia** del cobro que vive en el cargo mensual. Si
+la copia está en cero, la pantalla dice «Sin cobrar» aunque la factura tenga pagos.
+
+**Causa raíz.** Esa copia la escribían **únicamente los botones de esa pantalla**
+(«Registrar cobro» y «Timbrar complemento»). El cobro se había capturado por el camino
+natural —Tesorería / Facturas de la emisora—, que escribe en `payments` y marca la factura
+`PAID`, pero no sabe nada del cargo mensual. Dos lugares para un mismo hecho, y sólo uno se
+actualizaba.
+
+**❌ Lo que NO hay que hacer.** Pedirle al súper admin que vuelva a «registrar el cobro» en
+su pantalla: eso duplica el dato, y el día que alguien lo haga con un importe distinto no
+habrá forma de saber cuál era el bueno.
+
+**✅ Solución (commit `pendiente`).** Dos mitades:
+1. **La lista LEE los pagos.** `cobrosDelPeriodo()` suma los pagos vigentes de cada factura
+   —por `payment_invoices`, con caída a `payment_amount` para los pagos anteriores a ese
+   desglose— y trae el último complemento timbrado. Entre la copia y los pagos se queda el
+   **mayor**: cada fuente sabe algo que la otra no, y así nunca se esconde un cobro que ya
+   ocurrió. Va en **su propia consulta**, no pegada a la grande, para que un error ahí no
+   tumbe la pantalla entera.
+2. **El cobro avisa al cargo.** `conciliarCobroDeServicios()` corre después de crear un
+   pago: si esa factura es de un cargo de servicios, le pone lo cobrado, la fecha, el
+   complemento, lo marca `PAGADO` si quedó cubierto y **levanta la suspensión** del cliente.
+   Vive en su propio archivo —sólo base y bitácora— para que `payments` pueda llamarlo sin
+   cerrar un ciclo de imports con facturación.
+
+**Una trampa que casi se cuela.** La fusión del cobro con el renglón se hace con
+`Object.assign`, y la consulta devolvía también el `id` del cargo: habría **pisado el `id`
+de la empresa** y con él todo el renglón. El mapa guarda sólo los campos del cobro.
+
+**Límite conocido.** Si se **cancela** un complemento, lo cobrado no baja: la copia del
+cargo se queda como estaba y la regla del mayor la respeta. Es el comportamiento que ya
+había; corregirlo pide decidir qué hacer con el cargo cancelado, no sólo restar.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

@@ -258,6 +258,96 @@ export async function getLista(periodoInput?: string) {
  * de timbres. Es de sólo lectura (no genera cargos); trae el cargo del periodo si
  * ya se generó (para pagar/suspender). Modelo puro $precio/usuario — sin paquetes.
  */
+/**
+ * Lo que REALMENTE se cobró de cada cargo del periodo, leído de los pagos.
+ *
+ * Va en su propio viaje a la base, no pegada a la consulta grande, **a
+ * propósito**: es la parte nueva, y si fallara —una columna que no está en un
+ * despliegue viejo, un tipo que no cuadra— la pantalla entera se caería con
+ * ella. Así, lo peor que pasa es que la lista se dibuje con lo que el cargo
+ * guardó, que es justo como estaba antes.
+ *
+ * Se suma por `payment_invoices` —el desglose de a qué factura va cada peso de
+ * un pago que cubre varias— con caída a `payment_amount` para los pagos
+ * anteriores a ese desglose, que si no contarían cero.
+ */
+async function cobrosDelPeriodo(periodo: string): Promise<Map<string, any>> {
+  const mapa = new Map<string, any>();
+  try {
+    const r = await query<any>(
+      `SELECT fm.id,
+              COALESCE(cob.monto, 0) AS pagos_monto, cob.fecha AS pagos_fecha,
+              rep.id AS rep_pago_id, rep.folio AS rep_pago_folio, rep.uuid AS rep_pago_uuid
+         FROM facturacion_mensual fm
+         LEFT JOIN LATERAL (
+           SELECT COALESCE(SUM(COALESCE(pi.monto, p.payment_amount)), 0) AS monto,
+                  TO_CHAR(MAX(p.payment_date), 'YYYY-MM-DD')             AS fecha
+             FROM payments p
+             LEFT JOIN payment_invoices pi ON pi.payment_id = p.id AND pi.invoice_id = fm.factura_id
+            WHERE p.deleted_at IS NULL
+              AND COALESCE(p.document_status, '') <> 'CANCELLED'
+              AND (pi.invoice_id = fm.factura_id OR p.invoice_id = fm.factura_id)
+         ) cob ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT p.id, p.uuid,
+                  COALESCE(p.serie, 'P') || '-' || LPAD(p.folio::text, 6, '0') AS folio
+             FROM payments p
+             LEFT JOIN payment_invoices pi ON pi.payment_id = p.id AND pi.invoice_id = fm.factura_id
+            WHERE p.deleted_at IS NULL
+              AND COALESCE(p.document_status, '') <> 'CANCELLED' AND p.uuid IS NOT NULL
+              AND (pi.invoice_id = fm.factura_id OR p.invoice_id = fm.factura_id)
+            ORDER BY p.payment_date DESC, p.created_at DESC
+            LIMIT 1
+         ) rep ON TRUE
+        WHERE fm.periodo = $1 AND fm.factura_id IS NOT NULL`, [periodo]);
+    /* Sólo los campos del cobro, NO el renglón entero: el que lo recibe se
+     * fusiona con `Object.assign`, y este `f.id` —el del cargo— le pisaría el
+     * `id` de la EMPRESA. Un campo de más aquí sale caro allá. */
+    for (const f of r.rows) mapa.set(f.id, {
+      pagos_monto: f.pagos_monto, pagos_fecha: f.pagos_fecha,
+      rep_pago_id: f.rep_pago_id, rep_pago_folio: f.rep_pago_folio, rep_pago_uuid: f.rep_pago_uuid,
+    });
+  } catch (e: any) {
+    logger.warn(`[facturacion] no se pudo leer el cobro real de los pagos: ${e?.message}`);
+  }
+  return mapa;
+}
+
+/**
+ * Lo cobrado de un cargo: el MAYOR entre la copia del cargo y los pagos de su
+ * factura.
+ *
+ * No es un empate arbitrario — cada fuente sabe algo que la otra no. La copia
+ * (`cobrado_mxn`) la escriben los botones de la pantalla de súper admin, y
+ * puede existir sin que haya un pago registrado: alguien marcó «ya pagó». Los
+ * pagos (`payments`) son la constancia de que el dinero entró, y pueden existir
+ * sin que la copia se enterara: el cobro se capturó en Tesorería o el
+ * complemento se timbró desde Facturas.
+ *
+ * Quedarse con el mayor nunca esconde un cobro que ya ocurrió, que es el error
+ * que importa: cobrar dos veces a quien ya pagó.
+ */
+export function cobroDelCargo(e: any): { cobrado: number; fecha: string | null } {
+  return {
+    cobrado: Math.max(Number(e.cobrado_mxn || 0), Number(e.pagos_monto || 0)),
+    fecha: e.pago_fecha || e.pagos_fecha || null,
+  };
+}
+
+/**
+ * ¿El cargo está cobrado? Mira el dinero, no la etiqueta.
+ *
+ * Cubierto = lo cobrado (por cualquiera de las dos vías) alcanza el total del
+ * CFDI, con un centavo de tolerancia por el redondeo del Anexo 20. Sin factura
+ * no hay total contra qué comparar, así que sólo vale lo que diga el cargo.
+ */
+export function cargoPagado(e: any): boolean {
+  if (e.cargo_status === 'PAGADO') return true;
+  const total = Number(e.factura_total || 0);
+  if (!(total > 0)) return false;
+  return cobroDelCargo(e).cobrado >= total - 0.01;
+}
+
 export async function resumenConsolidado(periodoInput?: string) {
   const { anio, mes } = primerDia(periodoInput);
   const periodo = iso(new Date(anio, mes, 1));
@@ -292,12 +382,17 @@ export async function resumenConsolidado(periodoInput?: string) {
       WHERE c.deleted_at IS NULL AND c.is_active = TRUE
       ORDER BY c.business_name`, [periodo]);
 
+  const cobros = await cobrosDelPeriodo(periodo);
+
   const prueba: any[] = [], reales: any[] = [];
   for (const e of empresas.rows) {
     const rfc = String(e.rfc || '').toUpperCase();
     // Las EMISORAS de cobro (GHC/SAJ) NO se listan como clientes: son quien factura,
     // no a quién se factura. Sólo son el encabezado del despacho en el árbol.
     if (e.es_emisor_cobro === true) continue;
+
+    // Lo cobrado de verdad (los pagos de su factura), si se pudo leer.
+    Object.assign(e, cobros.get(e.cargo_id) || {});
 
     const cfgE = configDeEmpresa(mapaDesp, e.despacho_id, cfg);
     const usuarios = await usuariosFacturables(e.id);
@@ -345,9 +440,20 @@ export async function resumenConsolidado(periodoInput?: string) {
       factura_total: e.factura_total != null ? Number(e.factura_total) : null,
       factura_metodo: e.factura_metodo || null,
       listo_para_facturar: e.listo_para_facturar === true,
-      cobrado_mxn: Number(e.cobrado_mxn || 0), pago_fecha: e.pago_fecha || null, pago_forma: e.pago_forma || null,
-      rep_id: e.rep_id || null, rep_folio: e.rep_folio || null, rep_uuid: e.rep_uuid || null,
-      status: e.cargo_status || (sinCobro ? 'SIN_COBRO' : 'SIN_GENERAR'),
+      /* Lo cobrado: el MAYOR entre la copia del cargo y los pagos de la factura.
+       * No es un empate arbitrario —cada fuente sabe algo que la otra no—: un
+       * cargo marcado pagado a mano puede no tener pago registrado, y un pago
+       * capturado en Tesorería no actualizaba la copia. Quedarse con el mayor
+       * nunca esconde un cobro que ya ocurrió. */
+      cobrado_mxn: cobroDelCargo(e).cobrado,
+      pago_fecha: cobroDelCargo(e).fecha, pago_forma: e.pago_forma || null,
+      rep_id: e.rep_id || e.rep_pago_id || null,
+      rep_folio: e.rep_folio || e.rep_pago_folio || null,
+      rep_uuid: e.rep_uuid || e.rep_pago_uuid || null,
+      /* Y el estatus sigue al dinero: una factura cubierta está PAGADA aunque
+       * el cargo no se haya enterado. Al revés —decir «Facturado» sobre algo ya
+       * cobrado— manda a cobrar dos veces. */
+      status: cargoPagado(e) ? 'PAGADO' : (e.cargo_status || (sinCobro ? 'SIN_COBRO' : 'SIN_GENERAR')),
       servicio_suspendido: e.servicio_suspendido === true,
     };
     (esPrueba ? prueba : reales).push(fila);

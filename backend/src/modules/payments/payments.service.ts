@@ -19,6 +19,9 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
 import { getExchangeRate } from '../exchange-rates/exchange-rate.service';
 import * as pacService from '../pac/pac.service';
+/* Sólo la base y la bitácora: facturación ya importa a pagos para timbrar
+ * complementos, así que el módulo grande no se puede importar de vuelta. */
+import { conciliarCobroDeServicios } from '../billing/conciliar-cobro.service';
 
 /**
  * Tipo de cambio del día en que entró el dinero.
@@ -179,7 +182,7 @@ export async function createPayment(companyId: string, data: PaymentInput) {
 
   const montoTotalPago = Math.round(documentos.reduce((a, d) => a + d.monto, 0) * 100) / 100;
 
-  return transaction(async (client) => {
+  const hecho = await transaction(async (client) => {
     /* 1) VALIDAR CADA FACTURA Y REUNIR SUS DATOS.
      *
      * Antes esto era una factura y una comprobación; ahora es un ciclo. Se
@@ -645,6 +648,18 @@ export async function createPayment(companyId: string, data: PaymentInput) {
       facturas: estados,
     };
   });
+
+  /* Si alguna de estas facturas es un cargo de servicios del súper admin, su
+   * renglón se entera aquí. Antes sólo se enteraba si el cobro se capturaba en
+   * ESA pantalla: un pago registrado en Tesorería dejaba la factura pagada, el
+   * complemento timbrado ante el SAT, y la lista diciendo «Sin cobrar».
+   *
+   * Va FUERA de la transacción y a prueba de todo: el complemento ya está
+   * timbrado ante el SAT, y poner al día una pantalla de administración no
+   * puede deshacerlo. */
+  await conciliarCobroDeServicios(documentos.map((d) => d.invoiceId));
+
+  return hecho;
 }
 
 /* ─────────────── cancelación ─────────────── */

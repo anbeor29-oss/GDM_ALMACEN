@@ -552,3 +552,13 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   **No se arreglan en masa:** marcar a todos como clientes mete proveedores en la lista de
   clientes. Hay que verlos y decidir, o dejar que cada módulo les ponga el rol que
   corresponde cuando los use (como ya hace el import de CFDI).
+
+## 2026-12-01 (cobro de servicios)
+
+- **Cancelar un complemento de pago no baja lo cobrado** en Facturación mensual. La copia
+  del cargo (`cobrado_mxn`) se queda como estaba y la regla «entre la copia y los pagos,
+  el mayor» la respeta. Arreglarlo no es restar: hay que decidir qué pasa con el cargo
+  —¿vuelve a PENDIENTE?, ¿se vuelve a suspender al cliente?— y eso es una decisión, no un
+  cálculo.
+- **Cotejar un renglón real** después del deploy: que la factura ya pagada muestre
+  «Cobrado … · fecha» y su «Complemento P-…», y que el botón de registrar cobro desaparezca.
