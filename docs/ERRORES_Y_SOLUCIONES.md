@@ -1647,7 +1647,7 @@ toca la rama de «ya existe»: refrescarle el correo a un tercero sin rol tronar
 Un proveedor que nace marcado como cliente se cuela en la lista de clientes y nadie lo
 nota — es el dato inventado que la propia migración se negó a escribir.
 
-**✅ Solución (commit `pendiente`).** `es_cliente = TRUE` en el alta (la empresa que paga
+**✅ Solución (commit `c0cfa9f`).** `es_cliente = TRUE` en el alta (la empresa que paga
 el servicio **es** un cliente de la emisora) y, en la rama de «ya existe», un `UPDATE` que
 se lo asegura sin quitarle los otros roles — las banderas son independientes justamente
 para que un tercero pueda ser cliente y proveedor a la vez.
