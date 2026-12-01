@@ -1571,7 +1571,7 @@ una mentira el día que la zona cambie —México quitó el horario de verano en
 eso fue una decisión, no una ley de la naturaleza—. Tampoco ponerle `TZ` al servicio en
 Render: arregla el reporte y mueve de lugar todo lo demás que use la hora del proceso.
 
-**✅ Solución (commit `0286404`).** La hora se arma con
+**✅ Solución (commit `f99d729`).** La hora se arma con
 `Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hourCycle: 'h23' })`, que
 sabe de husos. Si el Node no trae ICU completo, se cae al comportamiento anterior: más vale
 la hora del servidor que un reporte sin fecha. `fecha-mx.test.ts` fija instantes exactos
