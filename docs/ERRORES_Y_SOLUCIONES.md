@@ -1733,7 +1733,7 @@ nace cobrada: su IVA ya quedó en 208 en la póliza de la venta, y reclasificarl
 saca de donde debe estar. La reclasificación 209→208 es de las **PPD**, cuando llega su
 complemento.
 
-**✅ Solución (commit `pendiente`).** La regla vive en **una** pieza, `lineasIvaCobro()`, que
+**✅ Solución (commit `b430141`).** La regla vive en **una** pieza, `lineasIvaCobro()`, que
 los tres caminos usan: cargo 209, abono 208, con los nombres del catálogo
 («IVA trasladado no cobrado» / «IVA trasladado cobrado»). `generarCobroPue` sólo la aplica
 cuando el CFDI es **PPD**; el auto-cobro de las PUE ya no toca el IVA.
