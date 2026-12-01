@@ -1828,6 +1828,47 @@ clientes y para proveedores: la regla es del mayor del que cuelga, no del tipo d
 
 ---
 
+## 49. «El código "2-10-05-153" no cuelga de "21005000"» — el alta rechazaba su propio número
+
+**Síntoma.** Al crear la cuenta de un proveedor nuevo, el modal proponía
+`2-10-05-153` —el primer hueco libre, correcto— y al apretar «Crear y asignar» salía en
+rojo: *El código "2-10-05-153" no cuelga de "21005000". Una subcuenta tiene que empezar con
+el código de su cuenta padre…*
+
+**Cómo diagnosticar.** El mensaje trae los dos códigos y en formatos distintos: el hijo con
+separadores y el padre sin ellos. Eso es la pista. La comprobación está en `crearCuenta`, y
+es LA MISMA función que acababa de generar ese número.
+
+**Causa raíz.** `cuelgaDe` compara por segmentos —ignorando los ceros finales del padre— pero
+**sólo si el código del padre trae separadores**; si no, no tiene por dónde partirlo y cae al
+prefijo literal. Este catálogo guarda los códigos en puro dígito (`21005000`), así que el
+hijo legítimo `21005153` se comparaba con `startsWith('21005000')` → falso. El padre termina
+en `000` y el hijo en `153`: por prefijo literal no coinciden nunca.
+
+La contradicción estaba servida desde que la numeración pasó a la máscara: **generar el
+número y aceptarlo vivían en reglas separadas**, y una se actualizó sin la otra.
+
+**❌ Lo que NO hay que hacer.** Quitar la validación. Es la que impide colgar un pasivo de un
+activo. Tampoco reescribir los códigos del catálogo a la forma con separadores: son códigos
+que ya viajan en pólizas y en los CFDI asignados.
+
+**✅ Solución (commit `pendiente`).** La comprobación pasa a `puedeColgar()`, que acepta por
+cualquiera de las dos vías: por segmentos escritos (`cuelgaDe`) **o** por la máscara de la
+empresa (`cuelgaDeEnMascara`), que sí sabe dónde termina cada segmento aunque el código venga
+sin separadores.
+
+Y una segunda regla, `comoElPadre()`: **el hijo se escribe como su padre**. Si el catálogo
+guarda `21005000`, el hijo nace `21005153` y no `2-10-05-153`. Un catálogo con los dos
+formatos del mismo número rompe las búsquedas por código exacto, que es como el motor
+encuentra la cuenta asignada a un CFDI. Por lo mismo, el modal asigna al tercero **el código
+que el servidor creó**, no el que propuso.
+
+`colgar-cuenta.test.ts` fija las dos reglas con el caso real.
+
+**Límite conocido.** No renumera ni reescribe lo ya creado.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

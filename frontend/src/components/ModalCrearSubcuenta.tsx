@@ -104,13 +104,17 @@ export function ModalCrearSubcuenta({
     if (!nombre.trim()) { setError('Ponle un nombre a la subcuenta.'); return; }
     setBusy(true); setError('');
     try {
-      await api.crearCuentaContable({
+      const r: any = await api.crearCuentaContable({
         parentId: mayorSel.id,
         codigo: propuesto,
         nombre: nombre.trim(),
         codigoAgrupador: mayorSel.codigo_agrupador || undefined,
       });
-      onHecho(propuesto);
+      /* Se asigna el código que el servidor CREÓ, no el que se propuso: al
+       * guardarlo puede escribirse como sus hermanos —con separadores o sin
+       * ellos— y es ése el que la cuenta tiene de verdad. Asignar el otro deja
+       * al tercero apuntando a un código que no existe. */
+      onHecho(r?.data?.cuenta?.codigo || propuesto);
     } catch (e: any) {
       setError(e?.response?.data?.message || 'No se pudo crear la cuenta.');
     } finally { setBusy(false); }

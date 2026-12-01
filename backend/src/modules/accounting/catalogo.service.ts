@@ -26,7 +26,7 @@ import { construirCatalogoSat, SUBCUENTAS_ARRANQUE, NIVEL2_PENDIENTE, type Codig
 import { esCodigoCuentaValido } from './codigo-cuenta.util';
 import {
   MASCARA_DEFAULT, esFormatoMascara as enFormatoMascara, normalizarAMascara,
-  siguienteCodigoHijo as siguienteHijoEnMascara,
+  siguienteCodigoHijo as siguienteHijoEnMascara, cuelgaDeEnMascara,
 } from './mascara-cuenta';
 import logger from '../../middleware/logger';
 
@@ -532,9 +532,38 @@ export async function sugerirCodigoHijo(
   };
 }
 
+/**
+ * ¿El hijo puede colgar del padre? Basta con que lo cumpla POR UNA de las dos.
+ *
+ * `cuelgaDe` parte los códigos por sus separadores y compara segmentos,
+ * ignorando los ceros finales del padre. Si el catálogo guarda los códigos SIN
+ * separadores —«21005000»— no tiene por dónde partirlos y cae al prefijo
+ * literal, que rechaza al hijo legítimo: «21005153» no empieza con «21005000»,
+ * porque el padre trae «000» al final y el hijo «153». Ahí entra la máscara de
+ * la empresa, que sí sabe dónde termina cada segmento.
+ */
+export function puedeColgar(hijo: string, padre: string, mascara?: string | null): boolean {
+  return cuelgaDe(hijo, padre) || cuelgaDeEnMascara(hijo, padre, mascara);
+}
+
+/**
+ * El hijo se escribe COMO SU PADRE: sin separadores si el padre no los trae.
+ *
+ * Hay catálogos que guardan el código con separadores («1-10-25-000») y otros en
+ * puro dígito («21005000»); los dos son válidos, lo que no vale es mezclarlos
+ * dentro del mismo catálogo. El motor busca por código EXACTO la cuenta que se
+ * le asignó a un CFDI, así que un hijo escrito distinto a sus hermanos deja de
+ * encontrarse.
+ */
+export function comoElPadre(codigo: string, padreCodigo: string): string {
+  return /[.\-\s/]/.test(String(padreCodigo)) ? codigo : codigo.replace(/[.\-\s/]/g, '');
+}
+
 export async function crearCuenta(companyId: string, d: DatosCuenta) {
   let codigo = d.codigo?.trim() || '';
   if (!d.nombre?.trim()) throw new Error('El nombre de la cuenta es obligatorio.');
+
+  const mascara = await mascaraDeEmpresa(companyId);
 
   /* ── El padre manda tipo y naturaleza ──
    * Una subcuenta de '102 Bancos' clasificada como PASIVO descuadra el balance
@@ -552,7 +581,6 @@ export async function crearCuenta(companyId: string, d: DatosCuenta) {
      * escribió ninguno se GENERA (primer hueco libre); si se escribió, se NORMALIZA
      * —da igual que venga `11025001`, `1-10-25-001` o `1.10.25.001`— para que el
      * catálogo no acabe con tres formatos del mismo número. */
-    const mascara = await mascaraDeEmpresa(companyId);
     if (enFormatoMascara(padre.codigo, mascara)) {
       if (!codigo) {
         const sug = siguienteHijoEnMascara(padre.codigo, mascara, await codigosDeEmpresa(companyId));
@@ -572,13 +600,17 @@ export async function crearCuenta(companyId: string, d: DatosCuenta) {
         }
         codigo = norm;
       }
+      codigo = comoElPadre(codigo, padre.codigo);
     }
   }
 
   if (!codigo) throw new Error('El código de la cuenta es obligatorio.');
 
   if (padre) {
-    if (!cuelgaDe(codigo, padre.codigo)) {
+    /* Sin esto, esta misma función generaba «2-10-05-153» bajo «21005000» —el
+     * primer hueco libre, correcto— y acto seguido lo rechazaba, con un error
+     * que parecía del usuario. Ver `puedeColgar`. */
+    if (!puedeColgar(codigo, padre.codigo, mascara)) {
       throw new Error(
         `El código "${codigo}" no cuelga de "${padre.codigo}". Una subcuenta ` +
         `tiene que empezar con el código de su cuenta padre, o el catálogo ` +

@@ -9451,3 +9451,24 @@ proveedores: la regla la pone el mayor del que cuelga, no el tipo de tercero.
 **Consecuencia.** Sólo frontend —el backend ya estaba bien— pero hay que **volver a subir la
 carpeta `erp/`**. 479 pruebas verdes, `tsc` y build limpios. Entrada **48** de
 `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-01 (contabilidad) — El alta de cuentas aceptaba el número que ella misma generaba
+
+**Qué pasaba.** El modal proponía `2-10-05-153` para un proveedor nuevo y, al guardarlo, la
+misma función lo rechazaba: «no cuelga de 21005000».
+
+**Por qué.** La comprobación compara por segmentos ignorando los ceros finales del padre, pero
+**sólo si el código del padre trae separadores**. Este catálogo los guarda en puro dígito, así
+que caía al prefijo literal: `21005153` no empieza con `21005000`. Generar el número y
+aceptarlo vivían en reglas separadas, y una se actualizó sin la otra.
+
+**Arreglo.** `puedeColgar()` acepta por cualquiera de las dos vías —segmentos escritos o
+máscara de la empresa—, y `comoElPadre()` escribe el hijo como sus hermanos: si el catálogo
+guarda `21005000`, el hijo nace `21005153`. Mezclar los dos formatos del mismo número rompe
+las búsquedas por código exacto, que es como el motor encuentra la cuenta asignada a un CFDI.
+Por lo mismo, el modal asigna al tercero el código que el **servidor creó**, no el que propuso.
+
+**Consecuencia.** 486 pruebas verdes (7 nuevas, con el caso real), `tsc` y build limpios.
+Toca backend **y** frontend. Entrada **49** de `docs/ERRORES_Y_SOLUCIONES.md`.
