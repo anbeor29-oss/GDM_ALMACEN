@@ -9226,3 +9226,40 @@ lo corrige en el renderizador común, de una vez para todos los reportes. Entrad
 una sola retención, un formato que no quepa parece correcto. **Sin probar contra una base
 real todavía:** los números hay que cotejarlos contra el papel de trabajo del contador antes
 de declarar.
+
+---
+
+## 2026-11-30 (reportes) — La marca de la casa pasa a membrete, arriba a la derecha
+
+**Qué cambió.** En los Excel, el logo de GDM NEXO y la leyenda «Reporte emitido por GDM
+NEXO» estaban al pie, en gris, debajo de la última fila: se encontraban al final, cuando
+ya nadie estaba mirando. Ahora van **arriba a la derecha**, en la banda del encabezado —el
+logo y debajo la leyenda en **azul marino, negrita y cursiva**—, como el membrete de una
+hoja con papelería. Casi todos los reportes congelan las primeras filas, así que el
+membrete queda a la vista aunque la hoja se recorra.
+
+**Dónde está.** `backend/src/utils/excel-nexo.ts`, que es por donde pasan los veintitantos
+Excel del sistema: el cambio es uno y los cubre a todos. El azul es el de la casa, el
+mismo de la banda INGRESOS de la paleta (`C.ingresos`), no uno nuevo.
+
+**La regla que importa no es el adorno.** El membrete sólo sube cuando **ahí no estorba**:
+la hoja debe tener al menos cuatro columnas de datos y quedar una columna entera libre
+entre lo último escrito en el encabezado y la orilla derecha. El motivo es el derrame —
+Excel extiende un texto largo sobre las celdas vacías de al lado y lo corta en cuanto una
+deja de estarlo—, así que un membrete sin aire le mocharía la cola a un «Generado: …».
+Cuando no cabe (hojas angostas, o con dato hasta la última columna) la marca se queda al
+pie, como estaba. Un membrete encima de una cifra no es un membrete: es una cifra tapada.
+Las plantillas que se vuelven a SUBIR siguen sin leyenda, para que no entre al importador
+como un registro.
+
+**De pasada: la hora de los reportes estaba seis horas adelantada.** El archivo que destapó
+esto decía `Generado: 23:47` y eran las 17:47: `fechaHoraMx()` usaba la hora del servidor
+—Render corre en UTC— en vez de la de México. Ahora la conversión la hace `Intl` con
+`America/Mexico_City`. Afecta al encabezado de todos los Excel y al pie «Elaborado:» de
+todos los PDF. Entrada 42 de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+**Consecuencia.** 459 pruebas verdes (13 nuevas, 2 suites nuevas), `tsc` limpio. El
+cambio es **sólo de backend**: no hay que volver a subir la carpeta `erp/`. Verificado
+abriendo el `.xlsx` generado y leyendo su XML —la leyenda en `M4`, el logo anclado en
+`M2`, la fuente `<b/><i/><color rgb="FF1E3D6E"/>`—; no hay LibreOffice en este equipo
+para renderizarlo, así que **la vista final hay que darle un ojo al abrirlo**.

@@ -21,8 +21,32 @@ export function fechaMx(v: any): string {
   return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
 }
 
-/** Fecha y hora de generación del reporte, en mexicano: 'DD/MM/AAAA HH:MM'. */
+/**
+ * Fecha y hora de generación del reporte, en mexicano: 'DD/MM/AAAA HH:MM'.
+ *
+ * EN HORA DE MÉXICO, no la del servidor. El servidor de producción corre en
+ * UTC, así que `getHours()` sellaba los reportes seis horas adelante: un
+ * estado financiero impreso a las 17:47 decía «Generado: 23:47». Una hora
+ * equivocada en un papel que se archiva y se coteja no es un detalle.
+ *
+ * (Ciudad de México dejó el horario de verano en 2022: es UTC−6 todo el año.
+ * Aun así la conversión la hace Intl, no una resta a mano, por si cambia.)
+ */
 export function fechaHoraMx(d: Date = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  try {
+    const partes = new Intl.DateTimeFormat('es-MX', {
+      timeZone: 'America/Mexico_City',
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(d);
+    const v = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? '';
+    const fecha = `${v('day')}/${v('month')}/${v('year')} ${v('hour')}:${v('minute')}`;
+    if (!/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/.test(fecha)) throw new Error('formato');
+    return fecha;
+  } catch {
+    /* Sin zonas horarias (un Node sin ICU completo), más vale la del servidor
+     * que un reporte sin fecha. */
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
 }

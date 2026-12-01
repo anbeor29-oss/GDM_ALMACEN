@@ -1552,6 +1552,37 @@ mismo filtro.
 
 ---
 
+## 42. «Generado: 23:47» en un reporte impreso a las 17:47
+
+**Síntoma.** El encabezado de un Excel bajado de producción decía
+`Generado:   30/11/2026 23:47`, pero en México eran las 17:47. Seis horas exactas de
+adelanto, en todos los reportes y en el pie «Elaborado:» de los PDF.
+
+**Cómo diagnosticar.** Seis horas clavadas no es un reloj descompuesto: es un huso.
+Render corre en **UTC**; México es UTC−6. El mismo reporte generado en la máquina del
+contador salía bien, que es por lo que podía pasar desapercibido.
+
+**Causa raíz.** `fechaHoraMx()` en `backend/src/utils/fecha-mx.ts` armaba la hora con
+`d.getHours()`, que es la hora **del servidor**, no la de México. El nombre de la función
+decía «Mx» y la fecha salía en DD/MM/AAAA, así que parecía resuelto.
+
+**❌ Lo que NO hay que hacer.** Restarle seis horas a mano. Es una resta correcta hoy y
+una mentira el día que la zona cambie —México quitó el horario de verano en 2022, pero
+eso fue una decisión, no una ley de la naturaleza—. Tampoco ponerle `TZ` al servicio en
+Render: arregla el reporte y mueve de lugar todo lo demás que use la hora del proceso.
+
+**✅ Solución (commit `0286404`).** La hora se arma con
+`Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hourCycle: 'h23' })`, que
+sabe de husos. Si el Node no trae ICU completo, se cae al comportamiento anterior: más vale
+la hora del servidor que un reporte sin fecha. `fecha-mx.test.ts` fija instantes exactos
+—no «ahora»— incluyendo uno de julio, para que nadie lo «arregle» con una tabla de horario
+de verano vieja, y la medianoche, que debe salir `00:00` y no `24:00`.
+
+**Límite conocido.** Sólo el sello de generación. Las fechas que vienen de la base ya se
+guardan y se muestran como fecha sin hora, y los layouts oficiales del SAT no se tocan.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …
