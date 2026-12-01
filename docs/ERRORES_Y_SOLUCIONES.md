@@ -1705,6 +1705,56 @@ había; corregirlo pide decidir qué hacer con el cargo cancelado, no sólo rest
 
 ---
 
+## 46. El IVA del cobro de ventas iba al revés (208 ↔ 209)
+
+**Síntoma.** Ninguno visible. La póliza del cobro **cuadra** —cargos = abonos— así que
+ningún candado la detiene. Lo que pasa está más adelante: el IVA que sí se cobró queda
+registrado como **no cobrado**, y la declaración de IVA sale corta.
+
+**Cómo diagnosticar.** Los nombres del catálogo del SAT dicen qué es cada cuenta:
+**208 = IVA trasladado COBRADO**, **209 = IVA trasladado NO cobrado**. El IVA de una venta
+a crédito nace en 209 y al cobrarse **muda a 208**, que es el saldo que se entera. Entonces,
+al cobrar: **cargo al 209** (cancela lo pendiente) y **abono al 208** (ya se debe).
+
+**Causa raíz.** Dos de los tres caminos que generan el cobro lo hacían al revés —cargo al
+208 y abono al 209—: `generarCobroPue` (el de la pestaña «Pagos de ventas») y el auto-cobro
+de las ventas PUE dentro de `generarVentasDelMes`. El tercero, el de los complementos de
+pago, siempre estuvo bien. El encabezado de `generarCobroPue` **ya describía la regla
+correcta**; el código hacía lo contrario, con un comentario que decía «antes iba invertido».
+
+**De dónde salió la confusión.** De llamarles «IVA por pagar» y «IVA pagado». Suenan al
+revés de lo que son: el 208 —«cobrado»— es el que **se va a pagar** al SAT, y el 209 es el
+que **aún no**. Con esos apodos, el sentido correcto parece el equivocado. El lado de
+compras nunca se equivocó porque ahí los nombres sí ayudan: 118 acreditable **pagado**
+(cargo) / 119 **por acreditar** (abono).
+
+**❌ Lo que NO hay que hacer.** Poner las dos líneas de IVA en TODO cobro. Una venta **PUE**
+nace cobrada: su IVA ya quedó en 208 en la póliza de la venta, y reclasificarlo otra vez lo
+saca de donde debe estar. La reclasificación 209→208 es de las **PPD**, cuando llega su
+complemento.
+
+**✅ Solución (commit `pendiente`).** La regla vive en **una** pieza, `lineasIvaCobro()`, que
+los tres caminos usan: cargo 209, abono 208, con los nombres del catálogo
+(«IVA trasladado no cobrado» / «IVA trasladado cobrado»). `generarCobroPue` sólo la aplica
+cuando el CFDI es **PPD**; el auto-cobro de las PUE ya no toca el IVA.
+`iva-cobro.test.ts` fija el sentido con nombres, porque invertirlo **no desbalancea nada**
+y por eso no lo caza ninguna otra prueba.
+
+**Límite conocido.** Las pólizas que YA se generaron con el sentido invertido se quedan como
+están: una póliza asentada se reversa, no se edita. Para encontrarlas, en el Web Shell de
+Render:
+
+```sql
+SELECT e.folio, e.fecha, e.concepto
+  FROM journal_entries e
+  JOIN journal_lines l ON l.entry_id = e.id
+  JOIN accounting_accounts a ON a.id = l.account_id
+ WHERE e.regla = 'cobro_pue_v1' AND a.codigo_agrupador = '208.01' AND l.cargo > 0
+ ORDER BY e.fecha;
+```
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

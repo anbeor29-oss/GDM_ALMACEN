@@ -562,3 +562,13 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   cálculo.
 - **Cotejar un renglón real** después del deploy: que la factura ya pagada muestre
   «Cobrado … · fecha» y su «Complemento P-…», y que el botón de registrar cobro desaparezca.
+
+## 2026-12-01 (IVA del cobro)
+
+- **Pólizas de cobro ya generadas con el IVA invertido.** El sentido quedó corregido
+  (entrada 46), pero lo ya asentado sigue como estaba: una póliza asentada se reversa, no se
+  edita. La consulta para encontrarlas está en esa misma entrada. Si salen pocas, se
+  reversan y se vuelven a generar; si salen muchas, conviene un botón que lo haga en bloque
+  —y eso hay que decidirlo, no improvisarlo sobre libros ya cerrados.
+- **Cotejar un cobro PPD real** después del deploy: que su póliza traiga cargo al 209 y
+  abono al 208 por el IVA, y que la de una venta PUE **no** traiga líneas de IVA en el cobro.

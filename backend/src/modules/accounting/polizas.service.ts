@@ -294,10 +294,6 @@ export async function generarVentasDelMes(
   // acto): el banco de cobros y pagos (102.01) y la Caja (101, para el efectivo). Una vez.
   const cta102Cobro = await cuentaPorAgrupador(companyId, '102.01');
   const ctaCajaCobro = await cuentaPorAgrupadores(companyId, ['101.01', '101.02', '101']);
-  // Cuentas de IVA para la reclasificación del cobro: Cargo «IVA por pagar» (208.01) /
-  // Abono «IVA pagado» (209.01). Se resuelven una vez.
-  const cta208Cobro = await cuentaPorAgrupador(companyId, '208.01');
-  const cta209Cobro = await cuentaPorAgrupador(companyId, '209.01');
 
   for (const c of r.rows) {
     const folioTxt = [c.serie, c.folio].filter(Boolean).join('-') || String(c.uuid).slice(0, 8);
@@ -401,8 +397,13 @@ export async function generarVentasDelMes(
       creadas++;
 
       // PUE = cobrada en una sola exhibición: además de la venta (el activo/cuenta por
-      // cobrar) se genera SU COBRO que la CANCELA (cargo banco|caja / abono cliente) y
-      // RECLASIFICA el IVA: Cargo «IVA por pagar» (208.01) / Abono «IVA pagado» (209.01).
+      // cobrar) se genera SU COBRO, que la CANCELA: cargo banco|caja / abono cliente.
+      //
+      // SIN LÍNEAS DE IVA, y es la parte importante: en PUE el IVA ya se abonó a
+      // 208 (trasladado COBRADO) en la póliza de la venta, unas líneas más
+      // arriba. Reclasificarlo aquí lo sacaría de 208 —que es el saldo que se
+      // declara— y lo dejaría en 209 como si no se hubiera cobrado. La
+      // reclasificación 209→208 es de las PPD, cuando llega su complemento.
       // Efectivo (forma 01) → Caja (101); el resto → banco 102.01. Idempotente (COBROPUE:uuid).
       // Con retención se omite el auto-cobro (la venta ya quedó; es un caso raro en PUE).
       const metodoPagoV = (String(c.xml).match(/MetodoPago\s*=\s*"([^"]+)"/)?.[1] || c.metodo_pago || '').toUpperCase();
@@ -419,10 +420,6 @@ export async function generarVentasDelMes(
               lineas: [
                 { account_id: destV.id, cargo: total, concepto: `${(efectivoV && ctaCajaCobro) ? 'Caja' : 'Banco'} (cobro PUE)`, uuid_cfdi: c.uuid },
                 { account_id: cli.id, abono: total, concepto: 'Clientes (cobro PUE)', uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
-                ...((iva > 0 && cta208Cobro && cta209Cobro) ? [
-                  { account_id: cta208Cobro.id, cargo: iva, concepto: 'IVA por pagar', uuid_cfdi: c.uuid },
-                  { account_id: cta209Cobro.id, abono: iva, concepto: 'IVA pagado', uuid_cfdi: c.uuid },
-                ] : []),
               ],
             }, userId);
             cobrosPue++;
@@ -625,6 +622,37 @@ export async function generarComprasDelMes(
 }
 
 /**
+ * LAS DOS LÍNEAS DEL IVA CUANDO SE COBRA UNA VENTA. La regla, en un solo lugar.
+ *
+ *   Cargo   209.01  IVA trasladado NO cobrado   (cancela lo pendiente)
+ *   Abono   208.01  IVA trasladado cobrado      (ya se debe al SAT)
+ *
+ * POR QUÉ ESE SENTIDO Y NO EL CONTRARIO
+ * Los nombres son del catálogo del SAT y dicen exactamente qué es cada cuenta:
+ * **208 = trasladado COBRADO**, **209 = trasladado NO cobrado**. El IVA de una
+ * venta a crédito nace en 209 —se causó, pero no se ha cobrado— y al cobrar se
+ * MUDA a 208, que es el saldo que se declara y se entera. Invertirlo deja el
+ * IVA ya cobrado marcado como pendiente: la declaración sale corta y el SAT lo
+ * cobra con actualización y recargos.
+ *
+ * Es el espejo exacto del lado de compras, que ya lo hacía bien: al pagar,
+ * cargo a 118 (acreditable pagado) y abono a 119 (por acreditar).
+ *
+ * SÓLO APLICA SI EL IVA ESTÁ EN 209. Una venta PUE nace cobrada: su IVA ya
+ * quedó en 208 al facturar, y volver a moverlo lo sacaría de donde debe estar.
+ * Por eso quien llama decide, con el método de pago del CFDI.
+ */
+export function lineasIvaCobro(
+  cta209: { id: string }, cta208: { id: string }, iva: number, uuid?: string,
+): LineaPoliza[] {
+  if (!(iva > 0)) return [];
+  return [
+    { account_id: cta209.id, cargo: iva, concepto: 'IVA trasladado no cobrado', uuid_cfdi: uuid },
+    { account_id: cta208.id, abono: iva, concepto: 'IVA trasladado cobrado', uuid_cfdi: uuid },
+  ];
+}
+
+/**
  * Genera las pólizas de COBRO y PAGO del mes, desde los complementos de pago
  * (tipo P) con XML — una por complemento (PLAN_CONTABILIDAD §2.4 C y E):
  *
@@ -695,8 +723,7 @@ export async function generarCobrosPagosDelMes(
         const c209 = await cuentaPorAgrupador(companyId, '209.01');
         const c208 = await cuentaPorAgrupador(companyId, '208.01');
         if (!c209 || !c208) { omitidas.push({ folio: folioTxt, motivo: 'falta cuenta de IVA (208.01 / 209.01)' }); continue; }
-        lineas.push({ account_id: c209.id, cargo: iva, concepto: 'IVA trasladado no cobrado', uuid_cfdi: c.uuid });
-        lineas.push({ account_id: c208.id, abono: iva, concepto: 'IVA trasladado cobrado', uuid_cfdi: c.uuid });
+        lineas.push(...lineasIvaCobro(c209, c208, iva, c.uuid));
       }
       await crearPoliza(companyId, {
         tipo: 'INGRESO', fecha: String(c.fecha_emision).slice(0, 10),
@@ -927,10 +954,12 @@ export async function generarPagosPueDelMes(
 /**
  * COBRO de una factura EMITIDA (el espejo de generarPagoPue, del lado ventas).
  * Es el asiento de la pestaña «Pagos de ventas», DISTINTO de la venta (devengo):
- *   Cargo  Banco (102.01, o el destino que se pase)   total
- *   Abono  Cliente (cuenta capturada o por RFC)        total
- *   Cargo  209.01 IVA por pagar (reclasifica)          iva
- *   Abono  208.01 IVA pagado                           iva
+ *   Cargo  Banco (102.01, o el destino que se pase)        total
+ *   Abono  Cliente (cuenta capturada o por RFC)             total
+ *   Cargo  209.01 IVA trasladado no cobrado   ─ sólo PPD ─  iva
+ *   Abono  208.01 IVA trasladado cobrado      ─ sólo PPD ─  iva
+ * Las dos líneas del IVA son `lineasIvaCobro` y SÓLO van en PPD: una venta PUE
+ * nace cobrada y su IVA ya quedó en 208 al facturar.
  * El banco y el IVA salen de las Asignaciones. Idempotente por COBROPUE:uuid (no
  * choca con la venta, que usa el uuid a secas, ni con el cobro_pue automático).
  */
@@ -940,7 +969,8 @@ export async function generarCobroPue(
 ): Promise<{ ok: true; folio: number } | { error: string }> {
   const c = (await query<any>(
     `SELECT uuid, serie, folio, TO_CHAR(fecha_emision,'YYYY-MM-DD') AS fecha_emision,
-            subtotal, descuento, total, nombre_receptor, rfc_receptor, cuenta_contable, xml, tipo_comprobante
+            subtotal, descuento, total, nombre_receptor, rfc_receptor, cuenta_contable, xml,
+            tipo_comprobante, metodo_pago
        FROM cfdi_recibidos WHERE company_id=$1 AND uuid=$2 AND direccion='emitidos' LIMIT 1`,
     [companyId, uuid])).rows[0];
   if (!c) return { error: 'no se encontró el CFDI' };
@@ -976,14 +1006,20 @@ export async function generarCobroPue(
     { account_id: bancoId, cargo: total, concepto: `${etiquetaBanco} (cobro)`, uuid_cfdi: c.uuid },
     { account_id: cliId, abono: total, concepto: 'Clientes (cobro)', uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
   ];
-  if (iva > 0) {
-    // Al COBRAR: Cargo «IVA por pagar» (208.01, donde lo dejó la venta) / Abono «IVA
-    // pagado» (209.01). Antes iba invertido.
+  /* El IVA SÓLO se reclasifica si la venta lo dejó pendiente, y eso lo dice el
+   * método de pago del comprobante:
+   *   PPD → la venta lo abonó a 209 (no cobrado): al cobrar pasa a 208.
+   *   PUE → la venta lo abonó YA a 208 (cobrado): aquí no se toca. Moverlo otra
+   *         vez lo sacaría del saldo que se declara.
+   * Esto iba al revés —cargo a 208 y abono a 209— y con cualquiera de los dos
+   * métodos terminaba sacando de 208 el IVA que sí se cobró. */
+  const metodoPago = (String(c.xml || '').match(/MetodoPago\s*=\s*"([^"]+)"/)?.[1]
+    || c.metodo_pago || '').toUpperCase();
+  if (iva > 0 && metodoPago === 'PPD') {
     const c208 = await cuentaPorAgrupador(companyId, '208.01');
     const c209 = await cuentaPorAgrupador(companyId, '209.01');
     if (!c208 || !c209) return { error: 'falta cuenta de IVA (208.01 / 209.01)' };
-    lineas.push({ account_id: c208.id, cargo: iva, concepto: 'IVA por pagar', uuid_cfdi: c.uuid });
-    lineas.push({ account_id: c209.id, abono: iva, concepto: 'IVA pagado', uuid_cfdi: c.uuid });
+    lineas.push(...lineasIvaCobro(c209, c208, iva, c.uuid));
   }
   try {
     const pol = await crearPoliza(companyId, {

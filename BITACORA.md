@@ -9368,3 +9368,37 @@ campos del cobro.
 backend**: no hay que volver a subir la carpeta `erp/`. Entrada **45** de
 `docs/ERRORES_Y_SOLUCIONES.md`. **No probado contra la base real** —las consultas nuevas no
 se pueden correr sin Postgres—: hay que mirar el renglón después del deploy.
+
+---
+
+## 2026-12-01 (contabilidad) — El IVA del cobro de ventas: 209 → 208, y en un solo lugar
+
+**La regla, como la dijo el usuario.** Al contabilizar el cobro de una venta (el timbre de
+pago): **cargo a Banco y abono al Cliente por el total**, y **cargo al IVA «por pagar» (209)
+con abono al IVA «pagado» (208) por el importe del IVA** — así el cliente queda saldado y el
+IVA cobrado queda donde se calcula la declaración.
+
+**Lo que se encontró al revisarla.** De los tres caminos que generan un cobro, el de los
+complementos de pago siempre estuvo bien; los otros dos —`generarCobroPue`, que es el de la
+pestaña «Pagos de ventas», y el auto-cobro de las ventas PUE— lo hacían **al revés**: cargo
+al 208 y abono al 209. La póliza cuadra igual, así que ningún candado lo detiene; lo que
+queda mal es el saldo: el IVA ya cobrado se registra como no cobrado y la declaración sale
+corta.
+
+**De dónde salía la confusión.** De los apodos. El catálogo del SAT dice
+**208 = trasladado COBRADO** y **209 = trasladado NO cobrado**, pero en el código se les
+llamaba «IVA por pagar» y «IVA pagado», que suenan al revés de lo que son. El lado de
+compras nunca se equivocó porque ahí los nombres sí ayudan (118 pagado / 119 por acreditar).
+
+**Y una precisión que no estaba.** Las dos líneas del IVA **sólo van en PPD**. Una venta PUE
+nace cobrada: su IVA ya se abonó a 208 en la póliza de la venta, y reclasificarlo en el
+cobro lo sacaría de ahí. El auto-cobro de las PUE ya no toca el IVA.
+
+**Dónde vive ahora.** En `lineasIvaCobro()`, una sola pieza que usan los tres caminos, con
+los nombres del catálogo. `iva-cobro.test.ts` fija el sentido con nombres de cuenta, porque
+invertirlo no desbalancea nada y por eso no lo caza ninguna otra prueba.
+
+**Consecuencia.** 474 pruebas verdes (4 nuevas), `tsc` limpio. **Sólo backend.** Las pólizas
+que ya se generaron invertidas **se quedan como están** —una póliza asentada se reversa, no
+se edita—; la consulta para encontrarlas está en la entrada **46** de
+`docs/ERRORES_Y_SOLUCIONES.md`.
