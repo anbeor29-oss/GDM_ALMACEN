@@ -1682,7 +1682,7 @@ actualizaba.
 su pantalla: eso duplica el dato, y el día que alguien lo haga con un importe distinto no
 habrá forma de saber cuál era el bueno.
 
-**✅ Solución (commit `pendiente`).** Dos mitades:
+**✅ Solución (commit `ac9bed9`).** Dos mitades:
 1. **La lista LEE los pagos.** `cobrosDelPeriodo()` suma los pagos vigentes de cada factura
    —por `payment_invoices`, con caída a `payment_amount` para los pagos anteriores a ese
    desglose— y trae el último complemento timbrado. Entre la copia y los pagos se queda el
