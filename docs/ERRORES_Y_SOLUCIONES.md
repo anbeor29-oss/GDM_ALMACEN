@@ -1816,7 +1816,7 @@ regla cambió. Dos copias de una regla divergen siempre; la que no se toca se qu
 **❌ Lo que NO hay que hacer.** Arreglar la cuenta de la copia del front. Quedarían dos
 reglas iguales hoy y distintas en la siguiente vuelta.
 
-**✅ Solución (commit `pendiente`).** El modal **pregunta el número al servidor**
+**✅ Solución (commit `2e4576a`).** El modal **pregunta el número al servidor**
 (`api.getSiguienteCodigoCuenta`) y borra su cálculo. Con eso hereda lo que el servidor ya
 sabía hacer: rellena el último segmento de la máscara y ocupa el **primer hueco libre** —el
 que dejó un tercero dado de baja— en vez de crecer siempre al final. Si no hay número, el
