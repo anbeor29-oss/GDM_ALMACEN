@@ -1000,7 +1000,10 @@ router.get(
 
 /* ── Cédulas fiscales (papel de trabajo): ISR PF 612 + IVA ── */
 router.get('/cedulas/regimen', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: { regimen: await cedulas.regimenEmpresa(companyId(req)) } });
+  // El año importa: la pantalla decide con esto qué pestañas enseñar, y si la
+  // empresa retuvo algo depende del ejercicio que se esté viendo.
+  const anio = Number(req.query.anio) || new Date().getFullYear();
+  res.json({ success: true, data: await cedulas.regimenCedulas(companyId(req), anio) });
 }));
 router.get('/cedulas/isr-pf/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);

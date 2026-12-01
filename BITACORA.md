@@ -9263,3 +9263,50 @@ cambio es **sólo de backend**: no hay que volver a subir la carpeta `erp/`. Ver
 abriendo el `.xlsx` generado y leyendo su XML —la leyenda en `M4`, el logo anclado en
 `M2`, la fuente `<b/><i/><color rgb="FF1E3D6E"/>`—; no hay LibreOffice en este equipo
 para renderizarlo, así que **la vista final hay que darle un ojo al abrirlo**.
+
+---
+
+## 2026-11-30 (reportes · cédulas) — Membrete también en los PDF, y la pantalla de cédulas enseña sólo lo que le toca
+
+**Membrete en el PDF.** Lo mismo que se hizo en los Excel: el logo de GDM NEXO y la leyenda
+«Reporte emitido por GDM NEXO» pasan a la esquina **superior derecha**, en **azul marino,
+negrita y cursiva**. Va en la **primera hoja**; en las de continuación la marca se queda al
+pie, porque arriba empieza la cinta oscura con los títulos de las columnas y un membrete ahí
+sería un encabezado tapado. El encabezado del reporte reserva 120 pt a la derecha para que
+una razón social larga no se meta por debajo del logo.
+
+**Los COMPROBANTES no se tocan.** La factura, la nota de crédito y el complemento de pago
+siguen con su línea discreta «Sistema de GDM NEXO» al pie, en plata. Un membrete de software
+arriba a la derecha de un CFDI compite con el membrete del emisor, que es de quien es el
+documento.
+
+**De paso, dos defectos.** (1) El nombre de la empresa se **encimaba con el título** cuando
+era largo: `ellipsis` sin `height` no recorta en PDFKit, parte el texto en dos renglones, y
+el encabezado avanza una altura fija. Entrada **43**. (2) El sello de hora iba seis horas
+adelantado en **otros ocho reportes** que armaban su propia fecha con el reloj del servidor
+—balance general, estado de resultados contable, los de nómina, revisión anual, tiempo extra,
+historial de facturas y los PDF de ventas y cobranza—: todos pasaron a `fechaHoraMx()`.
+Amplía la entrada **42**.
+
+**Cédulas fiscales: se esconde lo que no le toca a la empresa.** Hasta hoy la pantalla
+enseñaba las siete cédulas y apagaba las ajenas (decisión del 2026-09-28: «ver el panorama»).
+El usuario la cambió: siete cédulas en fila, seis de ellas ajenas, no son panorama — son seis
+oportunidades de abrir la equivocada y determinar un impuesto que no se debe. Ahora se ven
+la de **IVA** (universal), la de **ISR del régimen propio** y la de **retenciones**; las
+demás se esconden. Una casilla **«Ver todas»** las trae de vuelta: nada queda inalcanzable
+para el contador que revisa otro régimen.
+
+**Y la de retenciones NO va por régimen.** Retener es obligación de quien PAGA. El backend
+(`regimenCedulas`) averigua en la bóveda si la empresa tiene **nómina timbrada** —en todo el
+histórico: quien ya tuvo trabajadores sigue enterando— o **CFDI recibidos con retención** en
+el ejercicio que se está viendo, y la pestaña aparece con el motivo en su globo. Ruta
+`GET /accounting/cedulas/regimen?anio=`.
+
+**El detalle de retenciones abre en el MES EN CURSO.** «De dónde salió cada importe» arrancaba
+con los doce meses juntos; lo que se entera es un mes, y la lista completa obliga a buscar el
+renglón que importa entre los otros once. En un ejercicio cerrado no hay mes en curso y se
+abre con todo el año. El año completo sigue a un clic, en el mismo selector.
+
+**Consecuencia.** 459 pruebas verdes, `tsc` limpio en los dos lados, build limpio. El PDF se
+revisó **mirándolo**: muestra de una y de dos hojas renderizadas a PNG. Toca backend **y**
+frontend: hay que empujar y volver a subir la carpeta `erp/`.

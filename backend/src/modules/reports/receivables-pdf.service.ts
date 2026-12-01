@@ -9,6 +9,7 @@
  */
 
 import PDFDocument from 'pdfkit';
+import { fechaHoraMx } from '../../utils/fecha-mx';
 import * as companiesService from '../companies/companies.service';
 import * as customersService from '../customers/customers.service';
 import { getOptimizedLogo } from '../cfdi/logo-cache';
@@ -70,7 +71,7 @@ export async function generateReceivablesReportPDF(
       .text((company.business_name || '').toUpperCase(), PAGE_LEFT + 82, PAGE_TOP + 22);
     doc.text(`RFC: ${company.rfc || '—'}`, PAGE_LEFT + 82, PAGE_TOP + 34);
     // Fecha de impresión (día + hora)
-    doc.text(`Impreso el: ${new Date().toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
+    doc.text(`Impreso el: ${fechaHoraMx()}`,
       PAGE_LEFT + 82, PAGE_TOP + 46);
     doc.text(`Umbral de saldo: > $${fmtMoney(report.threshold)}`, PAGE_LEFT + 82, PAGE_TOP + 58);
     // Cliente (solo cuando el reporte está filtrado por uno)

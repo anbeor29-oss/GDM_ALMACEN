@@ -1578,8 +1578,45 @@ la hora del servidor que un reporte sin fecha. `fecha-mx.test.ts` fija instantes
 —no «ahora»— incluyendo uno de julio, para que nadie lo «arregle» con una tabla de horario
 de verano vieja, y la medianoche, que debe salir `00:00` y no `24:00`.
 
+**No era un solo lugar.** `fechaHoraMx()` era el caso visible, pero otros **ocho** reportes
+armaban su propio sello con `new Date().toLocaleString('es-MX', …)` **sin zona horaria**:
+balance general, estado de resultados contable, los reportes de nómina, revisión anual,
+tiempo extra, historial de facturas y los PDF de ventas y cobranza. Todos pasaron a
+`fechaHoraMx()`. Buscar el síntoma (`new Date().toLocaleString`) en todo el backend costó
+un minuto y encontró ocho repeticiones del mismo error.
+
 **Límite conocido.** Sólo el sello de generación. Las fechas que vienen de la base ya se
 guardan y se muestran como fecha sin hora, y los layouts oficiales del SAT no se tocan.
+Las fechas de los CFDI (`pdf-helpers`, `pdf.service`) se dejan como están: ésas son la hora
+de emisión que el comprobante declara, no la del servidor.
+
+---
+
+## 43. El nombre de la empresa se encimaba con el título en los PDF de reportes
+
+**Síntoma.** Con una razón social larga, el encabezado del PDF salía con el nombre partido
+en dos renglones y el segundo **escrito encima** del nombre del reporte. Ilegibles los dos.
+
+**Cómo diagnosticar.** Se ve sólo con nombres largos, así que no aparece en las muestras
+de siempre: salió al generar un PDF de prueba con una razón social inventada a propósito
+de 75 caracteres.
+
+**Causa raíz.** El encabezado pedía `{ width, ellipsis: true }` sin `height`. **PDFKit
+sólo recorta con «…» cuando además se le da la altura**; sin ella parte el texto en varios
+renglones. Y como el encabezado avanza una altura FIJA (`y += 19`), el segundo renglón cae
+justo donde se va a escribir el título.
+
+**❌ Lo que NO hay que hacer.** Cortar la cadena a N caracteres antes de dibujarla: el
+ancho de la Helvetica no es fijo, así que el corte queda largo en unos nombres y corto en
+otros. Tampoco medir y bajar el título: el encabezado dejaría de ser igual en todos.
+
+**✅ Solución (commit `pendiente`).** `height` junto a `width` en las dos líneas de arriba
+del encabezado de `reporte-pdf.ts`, que es el mismo cuidado que ya tenían las celdas de la
+tabla —y que está comentado ahí desde que se montaron—. El nombre largo ahora se recorta
+con «…» y el título se queda en su renglón.
+
+**Límite conocido.** Es el renderizador común de reportes. Los PDF que arman su propio
+encabezado (ventas, cobranza, inventario, remesa) no pasan por aquí.
 
 ---
 

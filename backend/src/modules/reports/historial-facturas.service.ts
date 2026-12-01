@@ -9,6 +9,7 @@
  * de crédito (no canceladas). Ver [[pue-ppd-cobranza-regla]]: una PUE ya está pagada.
  */
 import { query } from '../../config/database';
+import { fechaHoraMx } from '../../utils/fecha-mx';
 import { C, titulo, dato, encabezado, celda, totales, anchos, aBuffer, ExcelJS } from '../nomina/estilo-excel';
 
 export interface FilaHistorial {
@@ -111,7 +112,7 @@ export async function historialFacturasExcel(
   dato(ws, 3, 5, `RFC: ${rfc}`);
   const periodo = (filtros.desde || filtros.hasta) ? `${filtros.desde || '…'} a ${filtros.hasta || '…'}` : 'Todo el historial';
   dato(ws, 4, 1, `Periodo: ${periodo}`);
-  dato(ws, 4, 5, `Generado: ${new Date().toLocaleString('es-MX')}`);
+  dato(ws, 4, 5, `Generado: ${fechaHoraMx()}`);
 
   const F = 6;
   encabezado(ws, F, [

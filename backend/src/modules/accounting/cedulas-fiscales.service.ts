@@ -632,3 +632,44 @@ export async function regimenEmpresa(companyId: string): Promise<string> {
   if (!r.rows.length) throw new NotFoundError('Empresa no encontrada');
   return String(r.rows[0].fiscal_regime || '');
 }
+
+/** Qué cédulas tiene sentido enseñarle a ESTA empresa. */
+export interface RegimenCedulas {
+  regimen: string;
+  /** ¿Es retenedora? Hay nómina timbrada o CFDI recibidos con retención. */
+  retiene: boolean;
+  porNomina: boolean;
+  porRetencionesCfdi: boolean;
+}
+
+/**
+ * El régimen de la empresa y si además RETIENE.
+ *
+ * La pantalla esconde las cédulas que no le tocan, y retener no depende del
+ * régimen sino de a quién se le paga: cualquier empresa que le pague a un
+ * RESICO, a un honorario o a un trabajador es retenedora. Por eso la respuesta
+ * no se deduce de `fiscal_regime` sino de lo que hay en la bóveda.
+ *
+ * La NÓMINA se busca en todo el histórico y la retención en CFDI sólo en el año
+ * que se está viendo: un recibo de nómina timbrado una vez vuelve retenedora a
+ * la empresa para siempre —hay que seguir enterando y declarando—, mientras que
+ * una retención a proveedores es del ejercicio. Pararse en un año vacío no debe
+ * esconder la pestaña de quien ya tuvo trabajadores.
+ */
+export async function regimenCedulas(companyId: string, anio: number): Promise<RegimenCedulas> {
+  const regimen = await regimenEmpresa(companyId);
+  const r = await query<any>(
+    `SELECT
+       EXISTS (SELECT 1 FROM cfdi_recibidos
+                WHERE company_id=$1 AND direccion='emitidos' AND tipo_comprobante='N') AS nomina,
+       EXISTS (SELECT 1 FROM cfdi_recibidos
+                WHERE company_id=$1 AND direccion='recibidos'
+                  AND tipo_comprobante IN ('I','P')
+                  AND EXTRACT(YEAR FROM fecha_emision) = $2
+                  AND xml LIKE '%Retencion%') AS retenciones`,
+    [companyId, anio],
+  );
+  const porNomina = r.rows[0]?.nomina === true;
+  const porRetencionesCfdi = r.rows[0]?.retenciones === true;
+  return { regimen, retiene: porNomina || porRetencionesCfdi, porNomina, porRetencionesCfdi };
+}

@@ -265,7 +265,14 @@ function podaCeros(defs: Def[], filas: any[]): Def[] {
 function PanelRetenciones({ anio, mesVigente }: { anio: number; mesVigente: number }) {
   const q = useQuery({ queryKey: ['cedula-retenciones', anio], queryFn: () => api.getCedulaRetenciones(anio) });
   const [soloConCifra, setSoloConCifra] = useState(true);
-  const [mesDetalle, setMesDetalle] = useState(0);   // 0 = todo el año
+  /* Arranca en el MES EN CURSO, no en el año entero: lo que se entera es un
+   * mes, y la lista de los doce obliga a buscar el renglón que importa entre
+   * los otros once. En un ejercicio cerrado no hay «mes en curso» —mesVigente
+   * llega en 0— y ahí sí se abre con todo el año. El año completo sigue a un
+   * clic, en el mismo selector. */
+  const [mesDetalle, setMesDetalle] = useState(mesVigente);   // 0 = todo el año
+  // Al cambiar de año el mes vigente cambia (o desaparece): se reacomoda solo.
+  useEffect(() => { setMesDetalle(mesVigente); }, [mesVigente]);
 
   if (q.isLoading) return <p className="text-sm text-gray-500">Calculando…</p>;
   if (q.error) {
@@ -370,8 +377,18 @@ export function CedulasFiscalesPage() {
   const [coefInput, setCoefInput] = useState('');
   const anios = aniosContables();
 
-  const regQ = useQuery({ queryKey: ['cedula-regimen'], queryFn: () => api.getCedulaRegimen() });
+  /* El año viaja en la consulta: que la empresa RETENGA depende del ejercicio
+   * que se esté viendo (la nómina, en cambio, cuenta de por vida). */
+  const regQ = useQuery({ queryKey: ['cedula-regimen', anio], queryFn: () => api.getCedulaRegimen(anio) });
   const regimen: string = regQ.data?.data?.regimen || '';
+  const retiene: boolean = !!regQ.data?.data?.retiene;
+  const porNomina: boolean = !!regQ.data?.data?.porNomina;
+  const porRetencionesCfdi: boolean = !!regQ.data?.data?.porRetencionesCfdi;
+  /* Escotilla: la pantalla esconde lo que no le toca a la empresa, pero nada
+   * queda inalcanzable. Un contador que revisa otro régimen, o una empresa que
+   * va a empezar a retener y todavía no tiene un CFDI que lo pruebe, prenden
+   * esto y ven las siete. */
+  const [verTodas, setVerTodas] = useState(false);
   const esPF612 = regimen === '612';
   const esRESICO = regimen === '626';
   const esPM601 = regimen === '601';
@@ -391,30 +408,50 @@ export function CedulasFiscalesPage() {
     pmQ.refetch();
   };
 
-  // La cédula de IVA es UNIVERSAL (todos los regímenes). Cada cédula de ISR se
-  // HABILITA solo si es la del régimen de la empresa; las demás se deshabilitan.
-  // Si el régimen no está capturado, se dejan todas (no se puede filtrar aún).
-  const tabs: Array<{ k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx'; label: string; propio: boolean; universal?: boolean }> = [
+  /* QUÉ PESTAÑA SE VE Y POR QUÉ.
+   *
+   * Se ESCONDE lo que no le toca a la empresa, en vez de enseñarlo apagado.
+   * Siete cédulas en fila, seis de ellas ajenas, no son «panorama»: son seis
+   * oportunidades de abrir la equivocada y determinar un impuesto que no se
+   * debe. La de IVA es universal; de las de ISR sólo la del régimen propio.
+   *
+   * La de RETENCIONES no va por régimen: retener es obligación de quien PAGA.
+   * Se enseña cuando la empresa tiene nómina timbrada o CFDI recibidos con
+   * retención, que es lo que el backend averigua en la bóveda. */
+  const tabs: Array<{
+    k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx';
+    label: string; propio: boolean; universal?: boolean; retencion?: boolean; razon?: string;
+  }> = [
     { k: 'isr',    label: 'ISR (PF Act. Emp. 612)',   propio: esPF612 },
     { k: 'resico', label: 'ISR RESICO (626)',         propio: esRESICO },
     { k: 'pm',     label: 'ISR PM (601, coeficiente)', propio: esPM601 },
     { k: 'plat',   label: 'Plataformas (625)',         propio: esPlataformas },
     { k: 'iva',    label: 'Cédula de IVA',             propio: false, universal: true },
-    /* Retener es obligación de quien PAGA, no de un régimen: cualquier empresa
-     * que le pague a un RESICO, a un honorario o a un trabajador retiene. */
-    { k: 'ret',    label: 'Retenciones (como retenedor)', propio: false, universal: true },
+    {
+      k: 'ret', label: 'Retenciones (como retenedor)', propio: false, retencion: true,
+      razon: porNomina && porRetencionesCfdi ? 'Tienes nómina timbrada y CFDI recibidos con retención.'
+        : porNomina ? 'Tienes nómina timbrada: retienes ISR a tus trabajadores.'
+        : porRetencionesCfdi ? 'Hay CFDI recibidos con retención en este ejercicio.'
+        : 'No se detectó nómina ni CFDI con retención en este ejercicio.',
+    },
     /* El Capítulo X es de persona moral del Título II; se muestra junto a la de
      * PM porque es la misma empresa la que lo necesita. */
     { k: 'capx',   label: 'Capítulo X (LISR 2027)',    propio: esPM601 },
   ];
   const regimenConocido = !!regimen;
-  const habilitado = (t: { propio: boolean; universal?: boolean }) => !!t.universal || !regimenConocido || t.propio;
-  // Si el régimen carga y el tab activo quedó deshabilitado, cae a IVA (universal).
+  const leToca = (t: { propio: boolean; universal?: boolean; retencion?: boolean }) => {
+    if (t.universal) return true;
+    if (!regimenConocido) return true;     // sin régimen capturado no hay con qué filtrar
+    if (t.retencion) return retiene;
+    return t.propio;
+  };
+  const visibles = verTodas ? tabs : tabs.filter(leToca);
+  // Si la pestaña abierta deja de verse —cambió el año, cargó el régimen, se
+  // apagó «ver todas»— cae a la de IVA, que la ve cualquiera.
   useEffect(() => {
-    const act = tabs.find((t) => t.k === tab);
-    if (act && !habilitado(act)) setTab('iva');
+    if (!visibles.some((t) => t.k === tab)) setTab('iva');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regimen]);
+  }, [regimen, retiene, verTodas, regQ.isFetching]);
 
   // Mes vigente (hora de México) sólo si se ve el AÑO en curso; para resaltar su columna.
   const mesVigente = (() => {
@@ -439,18 +476,23 @@ export function CedulasFiscalesPage() {
           {anios.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
         <div className="flex gap-1.5 flex-wrap">
-          {tabs.map((t, i) => {
-            const on = habilitado(t);
+          {visibles.map((t, i) => {
+            const ajena = !leToca(t);     // sólo aparece con «Ver todas» prendido
             return (
-              <button key={t.k} onClick={() => on && setTab(t.k)} disabled={!on}
-                title={on ? undefined : `No aplica al régimen ${regimen} de tu empresa`}
-                className={`inline-flex items-center gap-1.5 ${claseOpcion(i, tab === t.k)} ${on ? '' : 'opacity-40 cursor-not-allowed'}`}>
+              <button key={t.k} onClick={() => setTab(t.k)}
+                title={ajena ? `No aplica al régimen ${regimen || '—'} de tu empresa`
+                  : t.retencion ? t.razon : undefined}
+                className={`inline-flex items-center gap-1.5 ${claseOpcion(i, tab === t.k)} ${ajena ? 'opacity-50' : ''}`}>
                 {t.label}
                 {t.propio && <span title="Régimen de tu empresa" className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block shrink-0" />}
               </button>
             );
           })}
         </div>
+        <label className="flex items-center gap-1.5 text-xs text-gray-600 whitespace-nowrap">
+          <input type="checkbox" checked={verTodas} onChange={(e) => setVerTodas(e.target.checked)} />
+          Ver todas
+        </label>
 
         {/* Lo que se ve en pantalla, en archivo. Sale la cédula de la pestaña
             abierta y el año elegido, con el logo y la leyenda de GDM NEXO. */}
@@ -473,9 +515,11 @@ export function CedulasFiscalesPage() {
       )}
 
       <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 flex items-start gap-1.5">
-        <Info size={14} className="mt-0.5 shrink-0" /> Se habilitan solo la <b>Cédula de IVA</b> (universal, todos los regímenes)
-        y la cédula de ISR del <b>régimen de tu empresa</b> ({regimen || 'sin capturar — ponlo en la ficha fiscal para filtrar'});
-        las demás quedan <b>deshabilitadas</b>.
+        <Info size={14} className="mt-0.5 shrink-0" /> Se ven solo las cédulas que le tocan a tu empresa: la <b>de IVA</b>
+        (universal), la de ISR de tu <b>régimen</b> ({regimen || 'sin capturar — ponlo en la ficha fiscal y se filtra solo'})
+        {retiene && <> y la de <b>retenciones</b>, porque {porNomina ? 'tienes nómina timbrada' : 'hay CFDI recibidos con retención'}</>}.
+        Las demás están <b>escondidas</b>, para no determinar un impuesto que no se debe; con <b>«Ver todas»</b> aparecen.
+        {!retiene && regimenConocido && <> Si vas a empezar a retener y todavía no hay un CFDI que lo pruebe, prende «Ver todas».</>}
         Base de <b>flujo de efectivo</b> (lo cobrado/pagado: PUE al emitir, PPD por su complemento de pago). Primera versión —
         coteja los números contra tu papel de trabajo; las deducciones personales, la pérdida fiscal y el desglose por tasa
         del complemento quedan como afinación posterior.

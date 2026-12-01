@@ -14,7 +14,7 @@
 
 import PDFDocument from 'pdfkit';
 import { fechaHoraMx, fechaMx } from './fecha-mx';
-import { pieNexo } from './pie-nexo';
+import { pieNexo, membreteNexo } from './pie-nexo';
 
 export interface ColumnaPdf {
   titulo: string;
@@ -64,6 +64,9 @@ export function textoImprimible(s: any): string {
   return t;
 }
 
+/** Hueco reservado para el membrete en la esquina superior derecha, en pt. */
+const ANCHO_MEMBRETE = 120;
+
 const AZUL_OSCURO = '#162840';
 const AZUL = '#1E3D6E';
 const GRIS = '#666666';
@@ -94,11 +97,18 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
     return y + 16;
   };
 
-  // Encabezado del reporte
+  // Encabezado del reporte. Las dos primeras líneas dejan libre la esquina
+  // derecha: ahí va el membrete de la casa, y una razón social larga se le
+  // metería por debajo. De la tercera línea para abajo ya no estorba.
+  const anchoTitulos = contentW - ANCHO_MEMBRETE;
   let y = M;
-  doc.font('Helvetica-Bold').fontSize(14).fillColor(AZUL_OSCURO).text(textoImprimible(o.empresa || 'Empresa'), M, y, { width: contentW, ellipsis: true });
+  // `height` además de `width`: sin él, `ellipsis` no recorta —PDFKit parte el
+  // texto en dos renglones— y como el encabezado avanza una altura FIJA, la
+  // segunda línea de una razón social larga se encimaba con el título. Es el
+  // mismo cuidado que ya tenían las celdas de la tabla.
+  doc.font('Helvetica-Bold').fontSize(14).fillColor(AZUL_OSCURO).text(textoImprimible(o.empresa || 'Empresa'), M, y, { width: anchoTitulos, height: 17, ellipsis: true });
   y += 19;
-  doc.font('Helvetica-Bold').fontSize(11).fillColor(AZUL).text(textoImprimible(o.titulo), M, y, { width: contentW });
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(AZUL).text(textoImprimible(o.titulo), M, y, { width: anchoTitulos, height: 14, ellipsis: true });
   y += 15;
   doc.font('Helvetica').fontSize(8).fillColor(GRIS);
   // Rango de fechas SOLICITADO (DD/MM/AAAA), si el reporte lo trae.
@@ -180,7 +190,12 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
     doc.font('Helvetica').fontSize(8).fillColor(GRIS)
       .text(`${i + 1}/${paginas.count}`, M, doc.page.height - 26, { width: contentW, align: 'right', lineBreak: false });
     doc.page.margins = margenes;
-    pieNexo(doc);
+    /* Membrete arriba a la derecha SÓLO en la primera hoja. En las de
+     * continuación la cinta oscura de encabezados de la tabla empieza en el
+     * margen superior: un membrete ahí quedaría encima de los títulos de las
+     * columnas, así que en esas hojas la marca se queda al pie. */
+    if (i === 0) membreteNexo(doc, { y: M, x: M, ancho: contentW });
+    else pieNexo(doc);
   }
 
   doc.end();

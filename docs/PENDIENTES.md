@@ -528,3 +528,15 @@ avisa); (b) incapacidades y ausentismos (`Incap.txt`), fuera de alcance. Ver [[s
 Batch de 7 (2026-10-05): notificaciones 6 meses · foto checador→expediente · hub Cumplimiento unificado (IMSS/INFONAVIT
 + punto verde) · rediseño de Pólizas · motor de descarga conmutable a SatGo + Comprobantes unidos · login · logo NEXO.
 Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
+
+## 2026-11-30 (marca de la casa)
+
+- **Los PDF con encabezado propio siguen con la marca al pie.** Ventas, cobranza detallada,
+  inventario, remesa de pago y el balance general arman su propio encabezado y no pasan por
+  `reporte-pdf.ts`; se les cambió el COLOR (azul marino, negrita y cursiva) pero no la
+  POSICIÓN. Para subirles el membrete hay que ver primero qué tienen en la esquina superior
+  derecha, y eso necesita generarlos contra una base real.
+- **El logo sigue siendo el PNG plateado.** La leyenda ya va en azul marino; el glifo no,
+  porque es una imagen. Si se quiere en azul, hay que generar el PNG en ese color.
+- **Cotejar qué pestañas le aparecen a cada empresa** ahora que se esconden las que no le
+  tocan: revisar una PF 612, una RESICO, una PM 601 y una sin régimen capturado.

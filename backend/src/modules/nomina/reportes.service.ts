@@ -23,6 +23,7 @@
  */
 
 import { query } from '../../config/database';
+import { fechaHoraMx } from '../../utils/fecha-mx';
 import { ValidationError } from '../../middleware/errorHandler';
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
 import { MAXIMO_POR_TIPO, TipoPeriodo } from './calendario';
@@ -556,7 +557,7 @@ export async function generarExcel(
   dato(ws, 3, 1, `Empresa:   ${e.business_name || ''}`, true);
   dato(ws, 3, 5, `RFC:   ${e.rfc || ''}`);
   dato(ws, 4, 1, `Reg. Patronal:   ${e.registro_patronal || '(sin capturar)'}`);
-  dato(ws, 4, 5, `Generado:   ${new Date().toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`);
+  dato(ws, 4, 5, `Generado:   ${fechaHoraMx()}`);
   dato(ws, 5, 1, `Períodos:   ${f.tipo} del ${f.desde} al ${f.hasta} de ${f.anio}`);
   dato(ws, 6, 1, 'Sólo periodos CERRADOS, con los importes tal como se pagaron.');
 

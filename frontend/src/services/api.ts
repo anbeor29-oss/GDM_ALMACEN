@@ -1326,8 +1326,10 @@ class APIClient {
   }
 
   /* ── Cédulas fiscales (papel de trabajo): ISR PF 612 + IVA ── */
-  async getCedulaRegimen() {
-    const r = await this.client.get<APIResponse<any>>('/accounting/cedulas/regimen');
+  /** Régimen de la empresa y si además RETIENE (define qué pestañas se ven). */
+  async getCedulaRegimen(anio?: number) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/accounting/cedulas/regimen${anio ? `?anio=${anio}` : ''}`);
     return r.data;
   }
   async getCedulaIsrPF(anio: number) {
