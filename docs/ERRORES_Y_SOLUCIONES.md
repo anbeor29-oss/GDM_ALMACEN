@@ -1852,7 +1852,7 @@ número y aceptarlo vivían en reglas separadas**, y una se actualizó sin la ot
 activo. Tampoco reescribir los códigos del catálogo a la forma con separadores: son códigos
 que ya viajan en pólizas y en los CFDI asignados.
 
-**✅ Solución (commit `pendiente`).** La comprobación pasa a `puedeColgar()`, que acepta por
+**✅ Solución (commit `a918799`).** La comprobación pasa a `puedeColgar()`, que acepta por
 cualquiera de las dos vías: por segmentos escritos (`cuelgaDe`) **o** por la máscara de la
 empresa (`cuelgaDeEnMascara`), que sí sabe dónde termina cada segmento aunque el código venga
 sin separadores.
