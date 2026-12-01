@@ -83,22 +83,38 @@ export async function upsertPlatformCustomer(
     [platformCompanyId, client.rfc]
   );
   if (existing.rows.length > 0) {
-    // Refresca email si cambió (para que el envío llegue al contacto actual)
-    if (client.contact_email) {
-      await query(
-        `UPDATE customers SET email = COALESCE($3, email), updated_at = NOW()
-          WHERE id = $1 AND company_id = $2`,
-        [existing.rows[0].id, platformCompanyId, client.contact_email]
-      );
-    }
+    /* Se asegura el ROL y, de paso, se refresca el correo para que el envío
+     * llegue al contacto actual.
+     *
+     * El rol va SIEMPRE, no sólo al crear: un tercero que ya existía en el
+     * catálogo de la emisora puede estar ahí sólo como PROVEEDOR, o venir de
+     * antes de que existieran las banderas y no tener ninguna. Sin esto, el
+     * propio UPDATE de abajo chocaría con `chk_tercero_con_rol`, que se aplica
+     * a cada renglón que se toca aunque la restricción sea NOT VALID.
+     *
+     * Marcarlo cliente no le quita lo de proveedor: las banderas son
+     * independientes justamente para que un tercero pueda ser las dos cosas. */
+    await query(
+      `UPDATE customers
+          SET es_cliente = TRUE,
+              email      = COALESCE($3, email),
+              updated_at = NOW()
+        WHERE id = $1 AND company_id = $2`,
+      [existing.rows[0].id, platformCompanyId, client.contact_email || null]
+    );
     return existing.rows[0].id;
   }
 
+  /* `es_cliente` es OBLIGATORIO: desde la migración 2026-08-20c un tercero
+   * tiene que tener al menos un rol (`chk_tercero_con_rol`), y el alta que no
+   * lo ponía reventaba el timbrado de servicios con el nombre de la
+   * restricción en la cara del usuario. Y es el rol correcto: la empresa que
+   * paga el servicio es, para la emisora, un cliente. */
   const ins = await query<{ id: string }>(
     `INSERT INTO customers
        (company_id, rfc, business_name, fiscal_regime, default_cfdi_use,
-        postal_code, email, is_active)
-     VALUES ($1, $2, $3, $4, 'G03', $5, $6, true)
+        postal_code, email, es_cliente, is_active)
+     VALUES ($1, $2, $3, $4, 'G03', $5, $6, TRUE, true)
      RETURNING id`,
     [
       platformCompanyId,

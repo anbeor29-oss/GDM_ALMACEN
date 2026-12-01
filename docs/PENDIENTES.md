@@ -540,3 +540,15 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   porque es una imagen. Si se quiere en azul, hay que generar el PNG en ese color.
 - **Cotejar qué pestañas le aparecen a cada empresa** ahora que se esconden las que no le
   tocan: revisar una PF 612, una RESICO, una PM 601 y una sin régimen capturado.
+
+## 2026-12-01 (terceros sin rol)
+
+- **Terceros viejos sin ninguna bandera de rol.** La migración `2026-08-20c` creó
+  `chk_tercero_con_rol` como `NOT VALID` para no tumbar el despliegue, así que los
+  renglones anteriores pudieron quedarse sin rol. Cualquier `UPDATE` que los toque
+  (consumir línea de crédito al comprar, cambiarles los días de crédito) revienta con el
+  mismo error que la entrada 44. Para ver cuántos hay, en el Web Shell de Render:
+  `SELECT company_id, count(*) FROM customers WHERE NOT (es_cliente OR es_proveedor OR es_acreedor OR es_deudor) AND deleted_at IS NULL GROUP BY 1;`
+  **No se arreglan en masa:** marcar a todos como clientes mete proveedores en la lista de
+  clientes. Hay que verlos y decidir, o dejar que cada módulo les ponga el rol que
+  corresponde cuando los use (como ya hace el import de CFDI).

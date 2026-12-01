@@ -1620,6 +1620,48 @@ encabezado (ventas, cobranza, inventario, remesa) no pasan por aquí.
 
 ---
 
+## 44. «violates check constraint "chk_tercero_con_rol"» al timbrar una factura de servicios
+
+**Síntoma.** En Súper admin → Facturación mensual → **Generar factura de servicios**, al
+apretar «Timbrar CFDI» salía en rojo, dentro del modal:
+`new row for relation "customers" violates check constraint "chk_tercero_con_rol"`.
+No se timbraba nada. Pasaba sólo con clientes **nuevos** para la emisora.
+
+**Cómo diagnosticar.** El mensaje trae el nombre de la restricción, que es la mitad del
+trabajo: `chk_tercero_con_rol` vive en la migración `2026-08-20c_tercero_varios_roles` y
+dice `CHECK (es_cliente OR es_proveedor OR es_acreedor OR es_deudor)`. La otra mitad es
+buscar **qué INSERT a `customers`** no pone ninguna bandera.
+
+**Causa raíz.** `upsertPlatformCustomer` —el alta del cliente dentro del catálogo de la
+emisora, en `billing/issue-invoice.service.ts`— daba de alta al tercero **sin rol**. Las
+cuatro banderas nacen en `FALSE`, así que el renglón no pasaba el CHECK. El alta es de
+antes de aquella migración y nadie la revisó al agregar la restricción; se notó hasta que
+alguien facturó a un cliente que todavía no estaba en el catálogo de esa emisora.
+
+**OJO con `NOT VALID`.** La restricción se creó así para no tumbar el despliegue con los
+renglones viejos, y eso confunde: `NOT VALID` sólo quiere decir que **lo que ya estaba no
+se revisó**. Cada `INSERT` **y cada `UPDATE`** sí se revisan. Por eso el arreglo también
+toca la rama de «ya existe»: refrescarle el correo a un tercero sin rol tronaría igual.
+
+**❌ Lo que NO hay que hacer.** Quitar la restricción, o ponerla `es_cliente DEFAULT TRUE`.
+Un proveedor que nace marcado como cliente se cuela en la lista de clientes y nadie lo
+nota — es el dato inventado que la propia migración se negó a escribir.
+
+**✅ Solución (commit `pendiente`).** `es_cliente = TRUE` en el alta (la empresa que paga
+el servicio **es** un cliente de la emisora) y, en la rama de «ya existe», un `UPDATE` que
+se lo asegura sin quitarle los otros roles — las banderas son independientes justamente
+para que un tercero pueda ser cliente y proveedor a la vez.
+`modules/customers/terceros-con-rol.test.ts` recorre TODAS las fuentes y falla si algún
+`INSERT INTO customers` se olvida de la bandera: se comprobó que la prueba truena si se
+vuelve a poner el defecto.
+
+**Límite conocido.** Quedan renglones viejos **sin ningún rol** (los que la migración contó
+y dejó pasar). Cualquier `UPDATE` que los toque —consumir línea de crédito, cambiarles los
+días— va a dar este mismo error. No se arreglan adivinando: hay que decidir uno por uno.
+Ver `docs/PENDIENTES.md`.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

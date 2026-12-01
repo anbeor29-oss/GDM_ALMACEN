@@ -9310,3 +9310,32 @@ abre con todo el año. El año completo sigue a un clic, en el mismo selector.
 **Consecuencia.** 459 pruebas verdes, `tsc` limpio en los dos lados, build limpio. El PDF se
 revisó **mirándolo**: muestra de una y de dos hojas renderizadas a PNG. Toca backend **y**
 frontend: hay que empujar y volver a subir la carpeta `erp/`.
+
+---
+
+## 2026-12-01 (facturación) — No se podía timbrar la factura de servicios a un cliente nuevo
+
+**Qué pasaba.** En Súper admin → Facturación mensual → «Generar factura de servicios», al
+apretar «Timbrar CFDI» con un cliente que todavía no estaba en el catálogo de la emisora,
+salía en rojo `violates check constraint "chk_tercero_con_rol"` y no se timbraba nada.
+
+**Por qué.** `upsertPlatformCustomer` daba de alta al tercero **sin rol**, y desde la
+migración `2026-08-20c` un tercero tiene que ser al menos una cosa —cliente, proveedor,
+acreedor o deudor—. El alta es anterior a esa restricción y nadie la revisó al ponerla.
+
+**Arreglo.** `es_cliente = TRUE` al crear —la empresa que paga el servicio es un cliente de
+la emisora— y, cuando el tercero ya existía, un `UPDATE` que se lo **asegura** sin quitarle
+los otros roles. Esa segunda mitad importa más de lo que parece: `chk_tercero_con_rol` es
+`NOT VALID`, lo que sólo significa que los renglones viejos no se revisaron al crearla;
+cada INSERT **y cada UPDATE** sí se revisan, así que refrescarle el correo a un tercero sin
+rol tronaba igual.
+
+**Para que no vuelva.** `modules/customers/terceros-con-rol.test.ts` recorre todas las
+fuentes y falla si algún `INSERT INTO customers` se olvida de la bandera de rol. Se
+comprobó que la prueba truena con el defecto puesto de vuelta. Entrada **44** de
+`docs/ERRORES_Y_SOLUCIONES.md`.
+
+**Consecuencia.** 462 pruebas verdes (3 nuevas), `tsc` limpio. **Sólo backend**: no hay que
+volver a subir la carpeta `erp/`. Queda apuntado en `docs/PENDIENTES.md` que los terceros
+viejos sin rol pueden tronar cualquier UPDATE que los toque, y que no se arreglan
+adivinando.
