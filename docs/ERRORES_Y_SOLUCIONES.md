@@ -1893,7 +1893,7 @@ Callejón sin salida por los dos lados.
 **❌ Lo que NO hay que hacer.** Renumerar el catálogo para que quepa en la máscara de
 omisión. Son códigos que ya viajan en pólizas, en la balanza y en los CFDI asignados.
 
-**✅ Solución (commit `pendiente`), en tres partes:**
+**✅ Solución (commit `95baf76`), en tres partes:**
 1. **El aviso dice qué pasa y dónde se arregla**: «tiene 9 dígitos y la máscara de la empresa
    (#-##-##-###) es de 8. Ajústala en Catálogo de cuentas…». El anterior mandaba a hacer algo
    que la pantalla no permitía y callaba lo único que importaba.
