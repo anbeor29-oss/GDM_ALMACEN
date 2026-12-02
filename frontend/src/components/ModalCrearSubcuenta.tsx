@@ -79,6 +79,10 @@ export function ModalCrearSubcuenta({
 
   const [mayorId, setMayorId] = useState('');
   const [nombre, setNombre] = useState(sugerirNombre || '');
+  /* Válvula: cuando el servidor no puede proponer número —el catálogo no cuadra
+   * con la máscara de la empresa— se escribe a mano. Antes el aviso decía
+   * justamente eso y la pantalla no tenía dónde: callejón sin salida. */
+  const [codigoManual, setCodigoManual] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -95,18 +99,20 @@ export function ModalCrearSubcuenta({
   /* Cuando no hay número, el servidor dice POR QUÉ (el padre no está en la
    * máscara, o la serie se llenó). Sin eso sólo se veía un botón apagado. */
   const motivoSin: string = propuesto ? '' : (sigQ.data?.data?.motivo || '');
+  const aMano = !propuesto && !sigQ.isFetching && !!mayorSel;
+  const codigoFinal = propuesto || codigoManual.trim();
 
   const crear = async () => {
     if (!mayorSel) { setError('Elige la cuenta de mayor de la que colgará.'); return; }
     // Sin número no se crea nada: mejor un aviso que una cuenta con el código
     // equivocado, que después hay que renumerar a mano en las pólizas.
-    if (!propuesto) { setError('Todavía no hay número para la subcuenta; espera un momento.'); return; }
+    if (!codigoFinal) { setError('Escribe el código de la subcuenta.'); return; }
     if (!nombre.trim()) { setError('Ponle un nombre a la subcuenta.'); return; }
     setBusy(true); setError('');
     try {
       const r: any = await api.crearCuentaContable({
         parentId: mayorSel.id,
-        codigo: propuesto,
+        codigo: codigoFinal,
         nombre: nombre.trim(),
         codigoAgrupador: mayorSel.codigo_agrupador || undefined,
       });
@@ -114,7 +120,7 @@ export function ModalCrearSubcuenta({
        * guardarlo puede escribirse como sus hermanos —con separadores o sin
        * ellos— y es ése el que la cuenta tiene de verdad. Asignar el otro deja
        * al tercero apuntando a un código que no existe. */
-      onHecho(r?.data?.cuenta?.codigo || propuesto);
+      onHecho(r?.data?.cuenta?.codigo || codigoFinal);
     } catch (e: any) {
       setError(e?.response?.data?.message || 'No se pudo crear la cuenta.');
     } finally { setBusy(false); }
@@ -167,6 +173,14 @@ export function ModalCrearSubcuenta({
                   placeholder="Nombre de la cuenta" className="input w-full mt-1 text-sm" />
               </label>
               {motivoSin && <p className="text-[11px] text-amber-700">{motivoSin}</p>}
+              {aMano && (
+                <label className="block">
+                  <span className="text-xs font-medium text-gray-600">Código de la subcuenta</span>
+                  <input value={codigoManual} onChange={(e) => setCodigoManual(e.target.value)}
+                    placeholder={`como sus hermanas (p. ej. ${String(mayorSel.codigo).replace(/0(?=0*$)/, '1')})`}
+                    className="input w-full mt-1 text-sm font-mono" />
+                </label>
+              )}
               {mayorSel?.codigo_agrupador && (
                 <p className="text-[11px] text-gray-500">
                   Hereda el agrupador SAT <b className="font-mono">{mayorSel.codigo_agrupador}</b> y el tipo de su mayor.
@@ -180,7 +194,7 @@ export function ModalCrearSubcuenta({
 
         <div className="flex justify-end gap-2 px-5 py-3 border-t">
           <button onClick={onCerrar} className="px-3 py-1.5 text-sm text-gray-600 hover:text-gray-800">Cancelar</button>
-          <button onClick={crear} disabled={busy || ctasQ.isLoading || !mayorSel || !propuesto}
+          <button onClick={crear} disabled={busy || ctasQ.isLoading || !mayorSel || !codigoFinal}
             className="flex items-center gap-1.5 bg-primary text-white px-4 py-1.5 rounded-lg hover:opacity-90 disabled:opacity-50 text-sm">
             {busy && <Loader2 size={14} className="animate-spin" />} Crear y asignar
           </button>

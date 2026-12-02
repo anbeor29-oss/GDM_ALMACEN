@@ -34,6 +34,18 @@ describe('puedeColgar', () => {
     expect(puedeColgar('21005153', '11025000', M)).toBe(false);
   });
 
+  it('acepta al hermano cuando el catálogo NO cuadra con la máscara', () => {
+    /* Catálogo de 9 dígitos con la máscara de la empresa en 8: la comparación
+     * por máscara no aplica y la de segmentos no tiene separadores por donde
+     * partir. Queda el prefijo SIGNIFICATIVO del padre —«11025», sin sus ceros
+     * finales—, que es lo que de verdad comparten padre e hijo. */
+    expect(puedeColgar('110252193', '110250000', M)).toBe(true);
+    // Mismo largo, otra familia: sigue fuera.
+    expect(puedeColgar('110262193', '110250000', M)).toBe(false);
+    // Otro largo: no es hermano de éstas.
+    expect(puedeColgar('11025219', '110250000', M)).toBe(false);
+  });
+
   it('el mayor no cuelga de su propia subcuenta', () => {
     expect(puedeColgar('21005000', '21005153', M)).toBe(false);
   });

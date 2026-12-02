@@ -1869,6 +1869,58 @@ que el servidor creó**, no el que propuso.
 
 ---
 
+## 50. «1-10-25-0000 no está en la máscara»: el catálogo tiene 9 dígitos y la máscara 8
+
+**Síntoma.** Al crear la cuenta de un CLIENTE nuevo, el número automático salía vacío y el
+aviso decía: *«1-10-25-0000» no está en la máscara #-##-##-###; captura el código a mano* —
+en una pantalla que **no tenía dónde capturarlo**.
+
+**Cómo diagnosticar.** Contar los dígitos de lo que se ve. `1-10-25-0000` son **nueve**
+(1+2+2+4) y la máscara `#-##-##-###` es de **ocho**. `formatCuenta` reparte los dígitos que
+caben y **pega al final los que sobran**: por eso el mayor `110250000` se ve como
+`1-10-25-0000` en vez de `1-10-25-000`. Ese cero de más al final es la pista.
+
+**Causa raíz.** La **máscara de la empresa no coincide con sus propias cuentas**. El catálogo
+de clientes está numerado `1-10-25-####` (nueve dígitos; en pantalla se ven terceros como
+`1-10-25-2192`) y la empresa no tiene máscara fijada, así que NEXO usa la de omisión, de
+ocho. Sin máscara que cuadre:
+- no hay número automático —`sugerirCodigoHijo` no sabe qué segmento numerar—, y
+- la comprobación de «cuelga de su padre» tampoco tenía por dónde: los códigos se guardan
+  sin separadores, y por prefijo literal `110252193` no empieza con `110250000`.
+
+Callejón sin salida por los dos lados.
+
+**❌ Lo que NO hay que hacer.** Renumerar el catálogo para que quepa en la máscara de
+omisión. Son códigos que ya viajan en pólizas, en la balanza y en los CFDI asignados.
+
+**✅ Solución (commit `pendiente`), en tres partes:**
+1. **El aviso dice qué pasa y dónde se arregla**: «tiene 9 dígitos y la máscara de la empresa
+   (#-##-##-###) es de 8. Ajústala en Catálogo de cuentas…». El anterior mandaba a hacer algo
+   que la pantalla no permitía y callaba lo único que importaba.
+2. **El modal deja escribir el código** cuando no hay número automático. Es la válvula, no la
+   recomendación.
+3. **`cuelgaDe` acepta al hermano legítimo**: sin separadores compara los dígitos ignorando
+   los **ceros finales** del padre («11025»), exigiendo el mismo largo. Sin eso, el código
+   escrito a mano se rechazaba igual y la válvula no servía de nada.
+
+**El arreglo de fondo es la máscara.** Con `#-##-##-####` puesta en Catálogo de cuentas,
+vuelve a haber número automático, el primer hueco libre y la validación por segmentos.
+
+**Para saber qué máscara toca**, en el Web Shell de Render:
+
+```sql
+SELECT c.rfc, c.mascara_cuenta,
+       LENGTH(regexp_replace(a.codigo,'\D','','g')) AS digitos, COUNT(*) AS cuentas
+  FROM accounting_accounts a JOIN companies c ON c.id = a.company_id
+ GROUP BY 1,2,3 ORDER BY 1,3;
+```
+
+**Límite conocido.** Si un segmento del padre TERMINA en cero («1-10-20-000»), el recorte de
+ceros finales se come ese cero y la validación acepta de más («1-10-21-001»). Con la máscara
+puesta no pasa, porque ahí sí se sabe dónde corta cada segmento.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

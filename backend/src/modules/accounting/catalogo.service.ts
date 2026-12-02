@@ -69,8 +69,24 @@ function cuelgaDe(hijo: string, padre: string): boolean {
     if (sig >= 3 && coincideHasta(sig - 1)) return true;
     return false;
   }
+  /* SIN SEPARADORES no hay segmentos que partir, así que se comparan los
+   * DÍGITOS ignorando los CEROS FINALES del padre: «110250000» y «110252193»
+   * comparten «11025», que es lo que el padre tiene de significativo. El
+   * prefijo literal rechazaba al hijo legítimo —el padre termina en ceros y el
+   * hijo no— y en un catálogo cuyos códigos no cuadran con la máscara de la
+   * empresa no quedaba ninguna vía: ni la automática ni escribiéndolo a mano.
+   * Se exige además el MISMO LARGO: un código de otro nivel no es hermano.
+   *
+   * Límite conocido: si un segmento del padre TERMINA en cero —«1-10-20-000»—
+   * el recorte se come ese cero y acepta de más («1-10-21-001»). Con la máscara
+   * de la empresa bien puesta eso no ocurre, porque `cuelgaDeEnMascara` sabe
+   * dónde corta cada segmento. Aquí se prefiere dejar pasar a bloquear un alta
+   * legítima: el árbol lo sostiene `parent_id`, no el prefijo. */
   const soloDig = (s: string) => String(s).replace(/[.\-\s/]/g, '');
-  return soloDig(hijo).startsWith(soloDig(padre));
+  const h = soloDig(hijo), pd = soloDig(padre);
+  if (h.startsWith(pd)) return true;
+  const sig = pd.replace(/0+$/, '');
+  return sig.length > 0 && h.length === pd.length && h.startsWith(sig);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -522,8 +538,16 @@ export async function sugerirCodigoHijo(
     'SELECT codigo FROM accounting_accounts WHERE company_id=$1 AND id=$2', [companyId, parentId])).rows[0];
   if (!p) return { codigo: null, mascara, motivo: 'La cuenta padre no existe en esta empresa.' };
   if (!enFormatoMascara(p.codigo, mascara)) {
+    /* El mensaje tiene que decir QUÉ no cuadra y DÓNDE se arregla. El anterior
+     * —«no está en la máscara; captura el código a mano»— mandaba a capturar a
+     * una pantalla que no tenía dónde, y no decía lo único que importa: que la
+     * máscara de la empresa no coincide con el largo de sus propias cuentas. */
+    const dig = String(p.codigo).replace(/\D/g, '').length;
+    const dm = (mascara.match(/#/g) || []).length;
     return { codigo: null, mascara, padre: p.codigo,
-      motivo: `«${p.codigo}» no está en la máscara ${mascara}; captura el código a mano.` };
+      motivo: `«${p.codigo}» tiene ${dig} dígitos y la máscara de la empresa (${mascara}) `
+        + `es de ${dm}. Ajusta la máscara en Catálogo de cuentas y NEXO vuelve a numerar `
+        + `solo; mientras tanto, escribe el código a mano.` };
   }
   const codigo = siguienteHijoEnMascara(p.codigo, mascara, await codigosDeEmpresa(companyId));
   return {

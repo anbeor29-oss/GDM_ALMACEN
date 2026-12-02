@@ -9472,3 +9472,30 @@ Por lo mismo, el modal asigna al tercero el código que el **servidor creó**, n
 
 **Consecuencia.** 486 pruebas verdes (7 nuevas, con el caso real), `tsc` y build limpios.
 Toca backend **y** frontend. Entrada **49** de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-02 (contabilidad) — Catálogo de 9 dígitos con máscara de 8: el alta de clientes no tenía salida
+
+**Qué pasaba.** Al crear la cuenta de un cliente nuevo no salía número automático y el aviso
+decía «no está en la máscara; captura el código a mano» en una pantalla sin dónde capturarlo.
+
+**Por qué.** La máscara de la empresa no coincide con sus propias cuentas: el catálogo de
+clientes va `1-10-25-####` (nueve dígitos) y, al no haber máscara fijada, NEXO usa la de
+omisión, de ocho. Lo que se ve como `1-10-25-0000` es `110250000` repartido en una máscara
+que no le queda: `formatCuenta` pega al final los dígitos que sobran. Sin máscara que cuadre
+no hay número automático **ni** validación de «cuelga de su padre» —los códigos se guardan sin
+separadores y por prefijo literal `110252193` no empieza con `110250000`—.
+
+**Arreglo, en tres partes.** El aviso dice los dos largos y manda a Catálogo de cuentas; el
+modal deja escribir el código cuando no hay automático; y la comprobación acepta al hermano
+legítimo comparando los dígitos sin los ceros finales del padre. Sin la tercera, la segunda no
+servía: el código escrito a mano se rechazaba igual.
+
+**El arreglo de fondo sigue siendo la máscara**, y es decisión del usuario: con
+`#-##-##-####` puesta vuelve el número automático, el primer hueco libre y la validación por
+segmentos. Queda apuntado en `docs/PENDIENTES.md`, junto con revisar las cuentas que NEXO
+creó con la máscara equivocada.
+
+**Consecuencia.** 487 pruebas verdes, `tsc` y build limpios. Toca backend **y** frontend.
+Entrada **50** de `docs/ERRORES_Y_SOLUCIONES.md`.

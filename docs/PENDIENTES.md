@@ -572,3 +572,16 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   —y eso hay que decidirlo, no improvisarlo sobre libros ya cerrados.
 - **Cotejar un cobro PPD real** después del deploy: que su póliza traiga cargo al 209 y
   abono al 208 por el IVA, y que la de una venta PUE **no** traiga líneas de IVA en el cobro.
+
+## 2026-12-02 (máscara del catálogo)
+
+- **Fijar la máscara de cada empresa a la de SU catálogo.** Hay al menos una con cuentas de
+  9 dígitos (`1-10-25-2192`) y sin máscara fijada, así que NEXO usa la de omisión, de 8. La
+  consulta para ver el largo real de los códigos por empresa está en la entrada 50 de
+  `docs/ERRORES_Y_SOLUCIONES.md`.
+- **Revisar las cuentas que NEXO creó con la máscara equivocada.** Si el catálogo es de 9
+  dígitos, las que se dieron de alta con 8 —el mayor `21005000` y lo que cuelgue de él—
+  quedaron cortas. Hay que verlas antes de que acumulen movimientos.
+- **El agrupador del mayor de PROVEEDORES es 206 (Anticipo de clientes)**; proveedores es
+  **201**. Con 206, el motor no encuentra ese control y lo que cuelgue hereda el agrupador
+  equivocado, que es el que se reporta en la Contabilidad Electrónica.
