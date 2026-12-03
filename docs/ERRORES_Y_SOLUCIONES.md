@@ -1947,7 +1947,7 @@ Ojo con la diferencia con la **[#50](#50-1-10-25-0000-no-está-en-la-máscara-el
 allá **sobraban** dígitos (9 en una máscara de 8) y eso sí es una máscara mal puesta.
 Aquí **faltan**, y eso tiene una sola lectura posible.
 
-**✅ Solución (commit `pendiente`).** Una regla, `digitosEnMascara`, en
+**✅ Solución (commit `cb53a0a`).** Una regla, `digitosEnMascara`, en
 `mascara-cuenta.ts`: *un código más corto que la máscara es el mismo código con ceros
 a la derecha*. La usan `normalizarAMascara`, `nivelDeSegmento`, `siguienteCodigoHijo`
 —también para los códigos YA ocupados, porque «201.01» ocupa el `20101000`— y
