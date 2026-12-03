@@ -26,12 +26,25 @@ function anchosDeMascara(m?: string): number[] | null {
   const a = (m.match(/#+/g) || []).map((g) => g.length);
   return a.length >= 2 ? a : null;
 }
-/** Ancestros de un código, del más cercano al más lejano (para adivinar el mayor). */
+/** Los dígitos del código llevados a la máscara: corto = ceros a la derecha. */
+function enMascara(codigo: string, anchos: number[] | null): string {
+  const d = String(codigo || '').replace(/\D/g, '');
+  const total = anchos ? anchos.reduce((x, y) => x + y, 0) : 0;
+  return total && d.length > 0 && d.length <= total ? d.padEnd(total, '0') : d;
+}
+
+/**
+ * Ancestros de un código, del más cercano al más lejano (para adivinar el mayor),
+ * en DÍGITOS. Van en dígitos porque el catálogo escribe el mismo número de varias
+ * formas —«201.01», «201-01», «20101000»— y comparándolos como texto no se
+ * encontraba al padre: la pantalla ofrecía entonces el primer mayor de la lista,
+ * que es cómo una cuenta nueva acaba colgada de donde no va.
+ */
 function ancestrosDe(codigo: string, anchos: number[] | null): string[] {
   const base = codigo.replace(/-\d+$/, '');            // si es <base>-NNN, el mayor es <base>
   const out: string[] = [];
-  if (base !== codigo) out.push(base);
-  const c = base;
+  if (base !== codigo) out.push(enMascara(base, anchos));
+  const c = enMascara(base, anchos);
   if (anchos && anchos.reduce((x, y) => x + y, 0) === c.length) {
     const segs: Array<[number, number]> = [];
     let i = 0;
@@ -69,9 +82,14 @@ export function ModalCrearSubcuenta({
 
   // Mayor sugerido: el ancestro EXISTENTE más cercano al código tecleado.
   const sugerido = useMemo(() => {
-    const porCodigo = new Map<string, any>(cuentas.map((c) => [c.codigo, c]));
-    for (const anc of ancestrosDe(codigo, anchosDeMascara(mascara))) {
-      const c = porCodigo.get(anc);
+    const anchos = anchosDeMascara(mascara);
+    const porCodigo = new Map<string, any>();
+    for (const c of cuentas) {
+      const k = enMascara(c.codigo, anchos);
+      if (!porCodigo.has(k)) porCodigo.set(k, c);
+    }
+    for (const anc of ancestrosDe(codigo, anchos)) {
+      const c = porCodigo.get(enMascara(anc, anchos));
       if (c) return c;
     }
     return null;

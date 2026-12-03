@@ -11,7 +11,7 @@
  * Son dos reglas chicas y sueltas a propósito: generar el número y aceptarlo
  * vivían separadas, y por eso pudieron contradecirse sin que nada avisara.
  */
-import { puedeColgar, comoElPadre } from './catalogo.service';
+import { puedeColgar, comoElCatalogo } from './catalogo.service';
 import { MASCARA_DEFAULT } from './mascara-cuenta';
 
 const M = MASCARA_DEFAULT;   // '#-##-##-###'
@@ -50,23 +50,41 @@ describe('puedeColgar', () => {
     expect(puedeColgar('21005000', '21005153', M)).toBe(false);
   });
 
+  it('acepta al hijo de un padre ABREVIADO (catálogo del SAT)', () => {
+    const S = '###-##-###';
+    expect(puedeColgar('201-01-001', '201-01', S)).toBe(true);
+    expect(puedeColgar('201-01', '201', S)).toBe(true);
+    expect(puedeColgar('201-01-001', '202-01', S)).toBe(false);   // otro mayor
+  });
+
   /* Que un código IGUAL al del padre pase por aquí no es un hueco: lo detiene el
    * UNIQUE del catálogo, con un error que además dice lo que pasa («el código ya
    * existe»). Esta función decide de QUIÉN cuelga, no si ya está ocupado. */
 });
 
-describe('comoElPadre', () => {
-  it('sin separadores en el padre, el hijo también va sin ellos', () => {
+describe('comoElCatalogo', () => {
+  it('sin separadores en el catálogo, el hijo también va sin ellos', () => {
     // Un catálogo con «21005001» y «2-10-05-002» mezclados rompe las búsquedas
     // por código exacto, que es como el motor halla la cuenta de un CFDI.
-    expect(comoElPadre('2-10-05-153', '21005000')).toBe('21005153');
+    expect(comoElCatalogo('2-10-05-153', '21005000', M)).toBe('21005153');
   });
 
-  it('con separadores en el padre, se respetan', () => {
-    expect(comoElPadre('1-10-25-001', '1-10-25-000')).toBe('1-10-25-001');
+  it('con separadores en el catálogo, se respetan', () => {
+    expect(comoElCatalogo('1-10-25-001', '1-10-25-000', M)).toBe('1-10-25-001');
   });
 
-  it('no inventa separadores que el hijo no traía', () => {
-    expect(comoElPadre('11025001', '1-10-25-000')).toBe('11025001');
+  it('manda el CATÁLOGO, no cómo venga escrito el código', () => {
+    // Guardar «11025001» junto a sus hermanas «1-10-25-00X» es justo la mezcla que
+    // esta regla existe para evitar: se escribe como ellas.
+    expect(comoElCatalogo('11025001', '1-10-25-000', M)).toBe('1-10-25-001');
+  });
+
+  it('un catálogo ABREVIADO (el del SAT) se sigue escribiendo abreviado', () => {
+    const S = '###-##-###';
+    // El hermano «201.01» dice las dos cosas: punto, y sin los ceros del final.
+    expect(comoElCatalogo('201-01-001', '201.01', S)).toBe('201.01.001');
+    expect(comoElCatalogo('201-02-000', '201.01', S)).toBe('201.02');
+    // Pero nunca se recorta por debajo de su propio último segmento significativo.
+    expect(comoElCatalogo('201-02-003', '201.01', S)).toBe('201.02.003');
   });
 });

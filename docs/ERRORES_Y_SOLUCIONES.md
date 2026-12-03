@@ -1921,6 +1921,59 @@ puesta no pasa, porque ahí sí se sabe dónde corta cada segmento.
 
 ---
 
+## 51. El catálogo del SAT se veía «200---01» y no tenía número automático
+
+**Síntoma.** En una empresa con el catálogo numerado como el agrupador del SAT, al
+fijar la máscara `###-##-###` la cuenta de mayor salía escrita **`200---01`** (tres
+guiones) y el alta de subcuentas no proponía número: *«200-01» tiene 5 dígitos y la
+máscara de la empresa (###-##-###) es de 8*. Lo que toca ver es `200-01-000`, y lo
+que toca proponer, `200-01-001`.
+
+**Causa raíz.** Un catálogo con la numeración del SAT se escribe **abreviado**:
+«201-01 Proveedores nacionales», no `201-01-000`. Los segmentos que no se escriben
+son **ceros**, no segmentos que falten. El motor no conocía esa abreviatura y exigía
+el largo exacto de la máscara, así que trataba un código legítimo como roto, en los
+dos lados:
+
+- **Despliegue.** `formatCuenta` tiene una regla para las subcuentas de tercero
+  (`11002074-001` = base + sufijo). `200-01` encaja en ese patrón, así que formateaba
+  el «200» solo —soltando los separadores de la máscara sin dígitos entre ellos,
+  `200--`— y le pegaba el «-01»: **`200---01`**.
+- **Numeración.** `siguienteCodigoHijo` pedía `digitos.length === total`, así que no
+  sabía qué segmento le tocaba al hijo y devolvía null. Lo mismo `nivelDeSegmento` y
+  `cuelgaDeEnMascara`.
+
+Ojo con la diferencia con la **[#50](#50-1-10-25-0000-no-está-en-la-máscara-el-catálogo-tiene-9-dígitos-y-la-máscara-8)**:
+allá **sobraban** dígitos (9 en una máscara de 8) y eso sí es una máscara mal puesta.
+Aquí **faltan**, y eso tiene una sola lectura posible.
+
+**✅ Solución (commit `pendiente`).** Una regla, `digitosEnMascara`, en
+`mascara-cuenta.ts`: *un código más corto que la máscara es el mismo código con ceros
+a la derecha*. La usan `normalizarAMascara`, `nivelDeSegmento`, `siguienteCodigoHijo`
+—también para los códigos YA ocupados, porque «201.01» ocupa el `20101000`— y
+`cuelgaDeEnMascara`. Lo que **sobra** sigue siendo null: eso no se adivina.
+
+Y tres consecuencias:
+
+1. `esFormatoMascara` (largo exacto) deja de ser la pregunta en el alta; la pregunta
+   es `cabeEnMascara` (exacto **o** abreviado).
+2. `comoElPadre` pasa a **`comoElCatalogo(codigo, ejemplo, mascara)`**: el hijo se
+   escribe como escribe este catálogo —mismo separador y, si el catálogo abrevia,
+   también abreviado—. El `ejemplo` es un **hermano** si ya hay, y si no el padre.
+   Sin esto, bajo «201.01» nacía «201-01-001» y el catálogo quedaba con dos formatos
+   del mismo número, que es justo lo que rompe las búsquedas por código exacto.
+3. `formatCuenta` (frontend) sólo aplica la regla del tercero cuando la base **ya
+   llena** la máscara, y rellena con ceros a la derecha lo que venga corto. El modal
+   de alta rápida adivina el mayor comparando **dígitos** y no texto, porque el mismo
+   número se escribe «201.01», «201-01» o «20101000» según el catálogo.
+
+**Pruebas.** `mascara-cuenta.test.ts` y `colgar-cuenta.test.ts` fijan el catálogo
+abreviado con los casos reales. `formatCuenta` vive en el frontend, que no tiene
+runner de pruebas: se comprobó transpilando la función tal cual y corriendo los 12
+casos (incluido el `200---01` del usuario), no por inspección.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

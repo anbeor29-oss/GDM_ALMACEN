@@ -24,6 +24,12 @@
  * SIEMPRE conserva los segmentos del padre y sólo mueve el suyo: por construcción no
  * se puede colgar un pasivo de un activo.
  *
+ * ABREVIATURA. Un código más corto que la máscara es el mismo código con ceros a
+ * la derecha: el catálogo del SAT escribe `201-01` donde la máscara `###-##-###`
+ * dice `201-01-000`. Es la única lectura posible —los segmentos que no se
+ * escriben no pueden valer otra cosa— y la hace `digitosEnMascara`, una sola vez,
+ * para numerar, para ubicar el nivel y para ver de quién cuelga una cuenta.
+ *
  * Es lógica PURA (sin base de datos) para poder probarla; quien la llama le pasa los
  * códigos ya ocupados. La numeración de clientes/proveedores vive en
  * catalogo-terceros.service y sigue esta misma regla bajo su cuenta de control.
@@ -78,12 +84,38 @@ export function esFormatoMascara(codigo: string, mascara?: string | null): boole
  * Devuelve null si sobran dígitos (no cabe en la máscara) o si no hay máscara.
  */
 export function normalizarAMascara(codigo: string, mascara?: string | null): string | null {
+  const d = digitosEnMascara(codigo, mascara);
+  return d === null ? null : conMascara(d, mascara);
+}
+
+/**
+ * Los DÍGITOS del código llevados a la máscara: un código CORTO es el mismo
+ * código con CEROS A LA DERECHA.
+ *
+ * Un catálogo con la numeración del SAT se escribe ABREVIADO: «201-01
+ * Proveedores nacionales» es `201-01-000` en la máscara `###-##-###`. Los
+ * segmentos que no se escriben son CEROS, no segmentos que falten.
+ *
+ * Sin esta regla el motor tomaba esa abreviatura por un código roto: no proponía
+ * número para sus hijas —no sabía qué segmento le tocaba al hijo— y la pantalla
+ * las mostraba como «201---01».
+ *
+ * Devuelve null si no hay máscara, si no hay dígitos, o si SOBRAN dígitos. Eso
+ * último no se adivina: significa que la máscara de la empresa no es la de su
+ * catálogo, y eso se arregla en el Catálogo de cuentas.
+ */
+export function digitosEnMascara(codigo: string, mascara?: string | null): string | null {
   const anchos = anchosDeMascara(mascara);
   if (!anchos) return null;
   const total = anchos.reduce((a, b) => a + b, 0);
   const d = soloDigitos(codigo);
   if (!d || d.length > total) return null;
-  return conMascara(d.padEnd(total, '0'), mascara);
+  return d.padEnd(total, '0');
+}
+
+/** ¿Cabe en la máscara? Exacto o abreviado. Lo que no cabe es lo que se pasa de largo. */
+export function cabeEnMascara(codigo: string, mascara?: string | null): boolean {
+  return digitosEnMascara(codigo, mascara) !== null;
 }
 
 /**
@@ -92,8 +124,8 @@ export function normalizarAMascara(codigo: string, mascara?: string | null): str
  */
 export function nivelDeSegmento(codigo: string, mascara?: string | null): number {
   const anchos = anchosDeMascara(mascara);
-  const d = soloDigitos(codigo);
-  if (!anchos || d.length !== anchos.reduce((a, b) => a + b, 0)) return -1;
+  const d = digitosEnMascara(codigo, mascara);          // «201-01» cuenta como `201-01-000`
+  if (!anchos || !d) return -1;
   let i = 0, ultimo = -1;
   for (let s = 0; s < anchos.length; s++) {
     if (!/^0+$/.test(d.slice(i, i + anchos[s]))) ultimo = s;
@@ -119,9 +151,11 @@ export function siguienteCodigoHijo(
 ): string | null {
   const anchos = anchosDeMascara(mascara);
   if (!anchos) return null;
-  const total = anchos.reduce((a, b) => a + b, 0);
-  const padre = soloDigitos(padreCodigo);
-  if (padre.length !== total) return null;
+  /* El padre puede venir ABREVIADO —«201-01» es `201-01-000`—, que es como se
+   * escribe un catálogo con la numeración del SAT. Antes se exigía el largo
+   * exacto de la máscara y esos catálogos se quedaban sin número automático. */
+  const padre = digitosEnMascara(padreCodigo, mascara);
+  if (!padre) return null;
 
   const nivelPadre = nivelDeSegmento(padre, mascara);
   const nivelHijo = nivelPadre + 1;                   // el segmento que le toca numerar
@@ -130,7 +164,8 @@ export function siguienteCodigoHijo(
   const ini = anchos.slice(0, nivelHijo).reduce((a, b) => a + b, 0);
   const W = anchos[nivelHijo];
   const ocupados = new Set<string>();
-  for (const u of usados) ocupados.add(soloDigitos(u));
+  // Lo ya ocupado también puede estar abreviado: «201.01» ocupa el `20101000`.
+  for (const u of usados) ocupados.add(digitosEnMascara(u, mascara) ?? soloDigitos(u));
 
   const maxN = Math.pow(10, W) - 1;
   for (let n = 1; n <= maxN; n++) {
@@ -151,9 +186,8 @@ export function rubroDe(codigo: string, mascara?: string | null): string {
 /** ¿El hijo conserva los segmentos significativos del padre? (no cuelga un pasivo de un activo) */
 export function cuelgaDeEnMascara(hijo: string, padre: string, mascara?: string | null): boolean {
   const anchos = anchosDeMascara(mascara);
-  const h = soloDigitos(hijo), p = soloDigitos(padre);
-  const total = anchos ? anchos.reduce((a, b) => a + b, 0) : 0;
-  if (!anchos || h.length !== total || p.length !== total) return false;
+  const h = digitosEnMascara(hijo, mascara), p = digitosEnMascara(padre, mascara);
+  if (!anchos || !h || !p) return false;
   const nivelPadre = nivelDeSegmento(p, mascara);
   if (nivelPadre < 0) return true;                    // padre todo ceros: raíz, cuelga cualquiera
   const hasta = anchos.slice(0, nivelPadre + 1).reduce((a, b) => a + b, 0);

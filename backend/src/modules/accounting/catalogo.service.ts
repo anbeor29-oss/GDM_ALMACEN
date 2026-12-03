@@ -25,8 +25,9 @@ import { NIF_NORMAS } from './nif-normas.data';
 import { construirCatalogoSat, SUBCUENTAS_ARRANQUE, NIVEL2_PENDIENTE, type CodigoSat } from './catalogo-sat.data';
 import { esCodigoCuentaValido } from './codigo-cuenta.util';
 import {
-  MASCARA_DEFAULT, esFormatoMascara as enFormatoMascara, normalizarAMascara,
+  MASCARA_DEFAULT, cabeEnMascara, normalizarAMascara, anchosDeMascara,
   siguienteCodigoHijo as siguienteHijoEnMascara, cuelgaDeEnMascara,
+  digitosEnMascara, nivelDeSegmento, soloDigitos,
 } from './mascara-cuenta';
 import logger from '../../middleware/logger';
 
@@ -537,7 +538,7 @@ export async function sugerirCodigoHijo(
   const p = (await query<any>(
     'SELECT codigo FROM accounting_accounts WHERE company_id=$1 AND id=$2', [companyId, parentId])).rows[0];
   if (!p) return { codigo: null, mascara, motivo: 'La cuenta padre no existe en esta empresa.' };
-  if (!enFormatoMascara(p.codigo, mascara)) {
+  if (!cabeEnMascara(p.codigo, mascara)) {
     /* El mensaje tiene que decir QUÉ no cuadra y DÓNDE se arregla. El anterior
      * —«no está en la máscara; captura el código a mano»— mandaba a capturar a
      * una pantalla que no tenía dónde, y no decía lo único que importa: que la
@@ -549,7 +550,13 @@ export async function sugerirCodigoHijo(
         + `es de ${dm}. Ajusta la máscara en Catálogo de cuentas y NEXO vuelve a numerar `
         + `solo; mientras tanto, escribe el código a mano.` };
   }
-  const codigo = siguienteHijoEnMascara(p.codigo, mascara, await codigosDeEmpresa(companyId));
+  const crudo = siguienteHijoEnMascara(p.codigo, mascara, await codigosDeEmpresa(companyId));
+  /* Se PROPONE ya escrito como el catálogo, que es como se va a guardar: si la
+   * pantalla ofrece «201-01-001» y el alta graba «201.01.001», el usuario ve un
+   * número y acaba con otro. */
+  const codigo = crudo
+    ? comoElCatalogo(crudo, await ejemploDeEscritura(companyId, parentId, p.codigo), mascara)
+    : null;
   return {
     codigo, mascara, padre: p.codigo,
     motivo: codigo ? undefined : `Ya no hay números libres bajo «${p.codigo}» en la máscara ${mascara}.`,
@@ -571,16 +578,51 @@ export function puedeColgar(hijo: string, padre: string, mascara?: string | null
 }
 
 /**
- * El hijo se escribe COMO SU PADRE: sin separadores si el padre no los trae.
+ * El hijo se escribe COMO SE ESCRIBE ESTE CATÁLOGO, no como venga.
  *
- * Hay catálogos que guardan el código con separadores («1-10-25-000») y otros en
- * puro dígito («21005000»); los dos son válidos, lo que no vale es mezclarlos
- * dentro del mismo catálogo. El motor busca por código EXACTO la cuenta que se
- * le asignó a un CFDI, así que un hijo escrito distinto a sus hermanos deja de
- * encontrarse.
+ * Hay catálogos que guardan el código con separadores («1-10-25-000»), otros en
+ * puro dígito («21005000») y otros ABREVIADOS, sin los segmentos finales en cero
+ * («201.01» por `201.01.000`, que es como se escribe la numeración del SAT). Los
+ * tres son válidos; lo que no vale es mezclarlos dentro del mismo catálogo,
+ * porque el motor busca por código EXACTO la cuenta que se le asignó a un CFDI y
+ * un hijo escrito distinto a sus hermanos deja de encontrarse.
+ *
+ * `ejemplo` es cómo escribe el catálogo: un HERMANO si ya hay, y si no el padre.
+ * De ahí salen las dos decisiones —qué separador usar y si se abrevia— en vez de
+ * imponer el de la máscara.
  */
-export function comoElPadre(codigo: string, padreCodigo: string): string {
-  return /[.\-\s/]/.test(String(padreCodigo)) ? codigo : codigo.replace(/[.\-\s/]/g, '');
+export function comoElCatalogo(
+  codigo: string, ejemplo: string, mascara?: string | null,
+): string {
+  const sep = (String(ejemplo).match(/[.\-\s/]/) || [''])[0];
+  if (!sep) return codigo.replace(/[.\-\s/]/g, '');     // catálogo en puro dígito
+
+  const anchos = anchosDeMascara(mascara);
+  const d = digitosEnMascara(codigo, mascara);
+  if (!anchos || !d) return codigo;                     // sin máscara utilizable, tal cual
+
+  const partes: string[] = [];
+  let i = 0;
+  for (const w of anchos) { partes.push(d.slice(i, i + w)); i += w; }
+
+  /* ¿Este catálogo abrevia? Lo dice el ejemplo: trae menos dígitos de los que pide
+   * la máscara. Entonces el hijo tampoco arrastra los ceros del final —pero nunca
+   * se recorta por debajo de su propio último segmento significativo—. */
+  if (soloDigitos(ejemplo).length < d.length) {
+    const minimo = Math.max(nivelDeSegmento(d, mascara) + 1, 1);
+    while (partes.length > minimo && /^0+$/.test(partes[partes.length - 1])) partes.pop();
+  }
+  return partes.join(sep);
+}
+
+/** Cómo escribe este catálogo: un hermano si ya hay, si no el padre. */
+async function ejemploDeEscritura(
+  companyId: string, parentId: string, padreCodigo: string,
+): Promise<string> {
+  const r = await query<any>(
+    'SELECT codigo FROM accounting_accounts WHERE company_id=$1 AND parent_id=$2 ' +
+    'ORDER BY codigo LIMIT 1', [companyId, parentId]);
+  return r.rows[0]?.codigo ? String(r.rows[0].codigo) : String(padreCodigo);
 }
 
 export async function crearCuenta(companyId: string, d: DatosCuenta) {
@@ -605,7 +647,7 @@ export async function crearCuenta(companyId: string, d: DatosCuenta) {
      * escribió ninguno se GENERA (primer hueco libre); si se escribió, se NORMALIZA
      * —da igual que venga `11025001`, `1-10-25-001` o `1.10.25.001`— para que el
      * catálogo no acabe con tres formatos del mismo número. */
-    if (enFormatoMascara(padre.codigo, mascara)) {
+    if (cabeEnMascara(padre.codigo, mascara)) {
       if (!codigo) {
         const sug = siguienteHijoEnMascara(padre.codigo, mascara, await codigosDeEmpresa(companyId));
         if (!sug) {
@@ -624,7 +666,8 @@ export async function crearCuenta(companyId: string, d: DatosCuenta) {
         }
         codigo = norm;
       }
-      codigo = comoElPadre(codigo, padre.codigo);
+      codigo = comoElCatalogo(
+        codigo, await ejemploDeEscritura(companyId, padre.id, padre.codigo), mascara);
     }
   }
 

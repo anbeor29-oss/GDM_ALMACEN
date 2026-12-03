@@ -9499,3 +9499,34 @@ creó con la máscara equivocada.
 
 **Consecuencia.** 487 pruebas verdes, `tsc` y build limpios. Toca backend **y** frontend.
 Entrada **50** de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-02 (contabilidad) — El catálogo del SAT, abreviado: «200---01» y sin número automático
+
+**Qué pasaba.** En la empresa cuyo catálogo usa la numeración del SAT, al fijar la
+máscara `###-##-###` el mayor se veía `200---01` y el alta de subcuentas no proponía
+número. Debía verse `200-01-000` y proponer `200-01-001`.
+
+**Por qué.** Ese catálogo se escribe **abreviado** —«201-01 Proveedores nacionales»,
+no `201-01-000`— y los segmentos que no se escriben son **ceros**, no segmentos que
+falten. El motor exigía el largo exacto de la máscara, así que tomaba un código
+legítimo por uno roto: en el despliegue, la regla de las subcuentas de tercero
+(«base + sufijo») se tragó el `200-01` y soltó los separadores de la máscara sin nada
+entre ellos; en la numeración, `siguienteCodigoHijo` no sabía qué segmento le tocaba
+al hijo.
+
+Es el reverso de lo de ayer (ERRORES #50): allá **sobraban** dígitos —una máscara mal
+puesta, que se arregla y no se adivina—; aquí **faltan**, y eso tiene una sola lectura.
+
+**Arreglo.** Una regla, `digitosEnMascara`: *un código más corto que la máscara es el
+mismo código con ceros a la derecha*, usada para numerar, para ubicar el nivel y para
+ver de quién cuelga una cuenta. Lo que sobra sigue devolviendo null. Además,
+`comoElPadre` pasó a `comoElCatalogo`: el hijo se escribe como escribe el catálogo
+—separador de sus hermanos y, si el catálogo abrevia, también abreviado—, en vez de
+imponer el formato de la máscara y dejar dos escrituras del mismo número.
+
+**Consecuencia.** 495 pruebas verdes (31 suites), `tsc` y build limpios. Los 12 casos
+de despliegue se comprobaron transpilando `formatCuenta` tal cual, porque el frontend
+no tiene runner. Toca backend **y** frontend. Entrada **51** de
+`docs/ERRORES_Y_SOLUCIONES.md`.

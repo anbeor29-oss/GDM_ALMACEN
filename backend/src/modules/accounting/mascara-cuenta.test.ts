@@ -8,6 +8,7 @@
 import {
   anchosDeMascara, separadorDeMascara, conMascara, esFormatoMascara, normalizarAMascara,
   nivelDeSegmento, siguienteCodigoHijo, rubroDe, cuelgaDeEnMascara, MASCARA_DEFAULT,
+  digitosEnMascara, cabeEnMascara,
 } from './mascara-cuenta';
 
 const M = MASCARA_DEFAULT;   // '#-##-##-###'
@@ -111,5 +112,56 @@ describe('cuelgaDeEnMascara', () => {
 
   it('la cuenta no cuelga de sí misma', () => {
     expect(cuelgaDeEnMascara('1-10-25-000', '1-10-25-000', M)).toBe(false);
+  });
+});
+
+/**
+ * El catálogo con la numeración del SAT se escribe ABREVIADO: «201-01 Proveedores
+ * nacionales», no `201-01-000`. Los segmentos que no se escriben son CEROS.
+ *
+ * El motor exigía el largo exacto de la máscara, así que con ese catálogo no
+ * proponía número para ninguna subcuenta —y la pantalla, que tampoco entendía la
+ * abreviatura, mostraba el mayor como «200---01»—.
+ */
+describe('catálogo abreviado (la numeración del SAT)', () => {
+  const S = '###-##-###';                    // 201-01-000: rubro, subcuenta, detalle
+
+  it('un código corto es el mismo código con ceros a la derecha', () => {
+    expect(digitosEnMascara('201-01', S)).toBe('20101000');
+    expect(digitosEnMascara('201.01', S)).toBe('20101000');   // da igual el separador
+    expect(digitosEnMascara('201', S)).toBe('20100000');
+    expect(cabeEnMascara('201-01', S)).toBe(true);
+  });
+
+  it('lo que SOBRA no se adivina', () => {
+    // Nueve dígitos en una máscara de ocho: la máscara de la empresa no es la de
+    // su catálogo, y eso se arregla en el Catálogo de cuentas (ERRORES #50).
+    expect(digitosEnMascara('201-01-0011', S)).toBeNull();
+    expect(cabeEnMascara('201-01-0011', S)).toBe(false);
+    expect(digitosEnMascara('', S)).toBeNull();
+  });
+
+  it('ubica el nivel aunque el código venga abreviado', () => {
+    expect(nivelDeSegmento('201', S)).toBe(0);
+    expect(nivelDeSegmento('201-01', S)).toBe(1);
+    expect(nivelDeSegmento('201-01-005', S)).toBe(2);
+  });
+
+  it('numera bajo un padre abreviado', () => {
+    expect(siguienteCodigoHijo('201-01', S, [])).toBe('201-01-001');
+    expect(siguienteCodigoHijo('201', S, [])).toBe('201-01-000');
+  });
+
+  it('lo ya ocupado también cuenta abreviado', () => {
+    // «201.01» ocupa el 201-01-000: la siguiente subcuenta de 201 es la 02, no la 01.
+    expect(siguienteCodigoHijo('201', S, ['201.01'])).toBe('201-02-000');
+    expect(siguienteCodigoHijo('201-01', S, ['201-01-001', '201.01.002'])).toBe('201-01-003');
+  });
+
+  it('el hijo abreviado cuelga de su padre abreviado', () => {
+    expect(cuelgaDeEnMascara('201-01-001', '201-01', S)).toBe(true);
+    expect(cuelgaDeEnMascara('201-01', '201', S)).toBe(true);
+    expect(cuelgaDeEnMascara('202-01-001', '201-01', S)).toBe(false);   // otro mayor
+    expect(cuelgaDeEnMascara('201-01', '201-01', S)).toBe(false);       // ni de sí misma
   });
 });
