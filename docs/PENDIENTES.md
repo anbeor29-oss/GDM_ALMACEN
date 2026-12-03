@@ -586,6 +586,20 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   **201**. Con 206, el motor no encuentra ese control y lo que cuelgue hereda el agrupador
   equivocado, que es el que se reporta en la Contabilidad Electrónica.
 
+## 2026-12-02 (agrupadores del catálogo migrado)
+
+- **Rellenar los agrupadores SAT que faltan.** Sin agrupador, una cuenta con saldo
+  no entra en el balance, el estado de resultados ni los NIF —aunque la balanza la
+  muestre—. La balanza ya lo avisa en ámbar y la columna «SAT» dice «falta». Se
+  rellenan en Contabilidad → Catálogo de cuentas con **«Proponer agrupador (SAT)»**,
+  que ahora lee también el código de la propia cuenta cuando el catálogo ya viene
+  numerado como el Anexo 24 (`401-01` → `401.01`). **Sigue siendo propuesta: hay que
+  confirmarla cuenta por cuenta.**
+- **Revisar los agrupadores que YA están puestos pero mal.** La propuesta sólo toca
+  las cuentas que no tienen ninguno, así que un agrupador equivocado se queda. El
+  caso conocido es el mayor de PROVEEDORES con 206 (ver arriba): corregirlo a mano
+  en el catálogo, o borrarle el agrupador y volver a proponer.
+
 ## 2026-12-02 (IVA de ventas migradas)
 
 - **Rehacer los cobros que no cancelaron el IVA.** Los cobros generados antes del
