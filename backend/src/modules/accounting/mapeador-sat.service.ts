@@ -263,6 +263,39 @@ function porNombre(nombre: string): Sinonimo | null {
   return null;
 }
 
+/**
+ * ¿El CÓDIGO de la cuenta ES, ya, un código agrupador del Anexo 24?
+ *
+ * Un catálogo armado sobre el propio Anexo 24 —lo normal en cualquier despacho
+ * que arrancó del formato del SAT— trae la respuesta escrita en el número: la
+ * cuenta `401-01` ES la `401.01` del SAT. Es el dato más firme que hay para
+ * mapear, y era justo el que el motor no miraba: resolvía por NOMBRE y dejaba que
+ * las hojas heredaran del padre, así que las cinco hojas de `401` —tasa general,
+ * crédito, tasa 0, exentos, exportación— caían TODAS en `401.01` por el atajo
+ * `hijos`. Cuatro al renglón equivocado del Anexo 24, sin una sola queja.
+ *
+ * NO SE ADIVINA LA NUMERACIÓN DEL SAT. El Anexo 24 tiene exactamente dos formas
+ * —`###` (136 cuentas mayores) y `###.##` (543 subcuentas)— y el candidato se
+ * confirma contra `sat_codigos_agrupadores`, la tabla de la base. Un catálogo con
+ * otra numeración no saca nada de aquí:
+ *
+ *   `401-01`      -> `401.01`  el código ES el agrupador
+ *   `105-01-005`  -> `105.01`  el cliente cuelga de Clientes nacionales
+ *   `1-10-25-001` -> nada      el primer segmento no tiene 3 dígitos
+ *   `21005000`    -> nada      sin separadores no hay segmentos que leer, y
+ *                              partirlo a mano sería adivinar
+ */
+export function agrupadorPorCodigoPropio(codigo: string, validos: Set<string>): string | null {
+  const segs = String(codigo || '').trim().split(/[.\-\s/]+/).filter(Boolean);
+  if (!segs.length || segs.some((x) => !/^\d+$/.test(x))) return null;
+  if (segs[0].length !== 3) return null;   // ningún agrupador del SAT es más corto
+  if (segs.length >= 2 && segs[1].length === 2) {
+    const sub = `${segs[0]}.${segs[1]}`;
+    if (validos.has(sub)) return sub;
+  }
+  return validos.has(segs[0]) ? segs[0] : null;
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    3. LA PROPUESTA
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -364,6 +397,30 @@ export function proponerMapeo(
           `El código dice ${tCod} (empieza con ${f.cuenta[0]}) y el nombre dice ` +
           `${tNom}. Uno de los dos está mal, y elegir por nuestra cuenta movería ` +
           `el saldo de lado del balance.`,
+      });
+      continue;
+    }
+
+    /* ── El CÓDIGO PROPIO, cuando el catálogo ya viene numerado como el Anexo 24 ──
+     * Le gana al nombre y a la herencia porque es EXACTO: `401-02` es `401.02`, no
+     * `401.01` —que es lo que daba el atajo `hijos` del padre—. Se confirma contra
+     * la tabla del SAT, así que un catálogo con otra numeración no entra aquí.
+     *
+     * Va DESPUÉS del aviso de conflicto a propósito: si el nombre contradice al
+     * código, eso lo tiene que ver una persona antes que nada. */
+    const delCodigo = validos ? agrupadorPorCodigoPropio(f.cuenta, validos) : null;
+    if (delCodigo) {
+      const exacto = delCodigo.includes('.');
+      salida.push({
+        cuenta: f.cuenta, nombre: f.nombre, naturaleza: f.naturaleza,
+        hoja: !!f.hoja, padre: f.padre ?? null,
+        tipoPorCodigo: tCod, tipoPorNombre: tNom,
+        agrupador: delCodigo,
+        confianza: exacto ? 'ALTA' : 'MEDIA',
+        razon: exacto
+          ? `Su propio código ES el agrupador ${delCodigo} del Anexo 24: este ` +
+            `catálogo ya viene numerado como el SAT.`
+          : `Su propio código coincide con la cuenta mayor ${delCodigo} del Anexo 24.`,
       });
       continue;
     }
@@ -492,5 +549,6 @@ export function resumenMapeo(props: PropuestaCuenta[]) {
 
 export default {
   proponerMapeo, conNombresDelSat, agrupadoresValidos, resumenMapeo,
+  agrupadorPorCodigoPropio,
   normalizar, CONVENCION_MX,
 };

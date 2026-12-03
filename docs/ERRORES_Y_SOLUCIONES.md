@@ -2118,6 +2118,69 @@ tablas y columnas de verdad.
 
 ---
 
+## 54. El ingreso estaba en la balanza y no se acumulaba en ningún estado financiero
+
+**Síntoma.** Arreglado ya el IVA del cobro (#52), la póliza de la venta se veía
+completa —`401-01 Ventas y/o servicios gravados a la tasa general` por
+$11,129.10— y ese ingreso **no se acumulaba**.
+
+**Causa raíz.** Dos cosas distintas, y las dos invisibles en pantalla:
+
+1. **Los estados financieros suman por AGRUPADOR SAT, no por cuenta.**
+   `contextoDelPeriodo` filtra `s.agrupador && …`: una cuenta **sin** agrupador es
+   invisible para el balance, el estado de resultados y los NIF, aunque la balanza
+   de comprobación la muestre perfecta. La balanza ya traía la columna «SAT» con un
+   «—» en gris de 10 px; nadie lee eso como *«este ingreso no llega a ninguna
+   parte»*.
+
+2. **El catálogo importado no trae agrupador.** Los tres importadores
+   (CPQ, CPQ TXT, Contalink) sólo lo ponen *si el respaldo lo traía*; si no, queda
+   en null y lo cuentan en `rep.sinAgrupador`. Un catálogo migrado normalmente no
+   tiene ninguno.
+
+Y el motor que debía rellenarlos **no miraba el dato más firme que hay**:
+`proponerMapeo` resolvía por NOMBRE (sumarias contra el Anexo 24, hojas heredando
+del padre) y usaba el código sólo como veto de tipo (su primer dígito). Pero este
+catálogo **está numerado como el Anexo 24**: la cuenta `401-01` **ES** la `401.01`
+del SAT. Peor aún, por el atajo `hijos` del padre, las cinco hojas de `401`
+—tasa general, crédito, tasa 0, exentos, exportación— caían **todas** en `401.01`:
+cuatro al renglón equivocado del Anexo 24 y de la DIOT, sin una sola queja.
+
+**✅ Solución (commit `pendiente`).**
+
+1. **`agrupadorPorCodigoPropio(codigo, validos)`** en el mapeador: si el código de
+   la cuenta ya es un agrupador del Anexo 24, ése es el agrupador. Como **pasada 0**
+   de `proponerMapeo`, le gana al nombre y a la herencia porque es exacto, y va
+   **después** del aviso de conflicto (si el nombre contradice al código, eso lo ve
+   una persona primero). Lo aprovechan las cuatro entradas que ya usaban el
+   mapeador: «Proponer agrupador (SAT)» del catálogo y los tres importadores.
+2. **La numeración del SAT NO se adivina.** El Anexo 24 tiene exactamente dos
+   formas —`###` (136 mayores) y `###.##` (543 subcuentas)— y el candidato se
+   confirma contra `sat_codigos_agrupadores`. Un catálogo con otra numeración no
+   saca nada: `1-10-25-001` no da nada (el primer segmento no tiene 3 dígitos) y
+   `21005000` tampoco (sin separadores, partirlo sería adivinar).
+3. **La balanza lo dice.** Aviso ámbar con las cuentas que tienen saldo y no llegan
+   a ningún rubro, con botón al catálogo; y la columna «SAT» pone **«falta»** en
+   ámbar en vez del guion gris.
+
+**Cómo se verificó.** 13 pruebas nuevas, incluida una que fija que el mapeo por
+nombre y herencia **sigue igual** en un catálogo que no es del SAT. Y la regla
+corrida contra la **tabla real** de 679 códigos de la base local:
+
+```
+401-01  -> 401.01  Ventas y/o servicios gravados a la tasa general de contado
+401-03  -> 401.03  Ventas y/o servicios gravados al 0% de contado
+401-05  -> 401.05  Ventas y/o servicios exentos de contado
+201-01  -> 201.01  Proveedores nacionales
+105-01-005 -> 105.01  Clientes nacionales
+1-10-25-001 / 21005000 -> (nada)
+```
+
+**Lo que sigue siendo del usuario.** La propuesta **sólo propone**: cada agrupador
+se confirma antes de aplicarse. Nada se escribe a ciegas.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

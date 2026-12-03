@@ -1017,9 +1017,14 @@ export async function asignarAgrupadorFaltante(companyId: string): Promise<{ rel
 /**
  * PROPONE el agrupador SAT de las cuentas que hoy NO lo tienen, comparando el
  * catálogo con el Anexo 24 (paso 2 del flujo: subir catálogo → asignar agrupador →
- * subir respaldo). Reusa el mapeador por nombre (`proponerMapeo`): resuelve las
- * cuentas SUMARIAS por su nombre contra el Anexo 24 y las hojas HEREDAN de su padre
- * (una subcuenta de cliente no se llama como un rubro del SAT, pero su mayor sí).
+ * subir respaldo). Reusa el mapeador (`proponerMapeo`), que mira, en este orden:
+ *
+ *   1. El CÓDIGO de la propia cuenta, si el catálogo ya viene numerado como el
+ *      Anexo 24: la cuenta `401-01` ES la `401.01` del SAT. Es el dato más firme
+ *      que hay, y se confirma contra la tabla de agrupadores de la base.
+ *   2. El NOMBRE de las cuentas SUMARIAS contra el Anexo 24.
+ *   3. Las hojas HEREDAN de su sumaria (una subcuenta de cliente no se llama como
+ *      un rubro del SAT, pero su mayor sí).
  *
  * Sólo PROPONE, con su grado de confianza y su razón; el usuario confirma antes de
  * aplicar (lo pidió así, escaldado por deducciones a ciegas). Los códigos propios

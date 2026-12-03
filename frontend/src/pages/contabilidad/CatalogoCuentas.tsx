@@ -305,7 +305,7 @@ export function CatalogoCuentasPage() {
                 <Tag size={14} /> {herr === 'agrup' ? 'Asignando…' : 'Asignar agrupador'}
               </button>
               <button onClick={() => setProponer(true)} disabled={!!herr}
-                title="Compara el catálogo con el Anexo 24 (por nombre y herencia del padre) y PROPONE el agrupador de las cuentas que no lo tienen, para que lo confirmes"
+                title="Compara el catálogo con el Anexo 24 —por el código de la propia cuenta cuando ya viene numerada como el SAT, y si no por nombre y herencia del padre— y PROPONE el agrupador de las cuentas que no lo tienen, para que lo confirmes"
                 className="border border-teal-300 text-teal-700 px-3 py-1.5 rounded-lg text-sm hover:bg-teal-50 disabled:opacity-50 flex items-center gap-1.5">
                 <Layers size={14} /> Proponer agrupador (SAT)
               </button>

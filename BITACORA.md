@@ -9590,3 +9590,29 @@ usuario. Ese es el método a partir de ahora para cualquier SQL nuevo.
 
 **Consecuencia.** 508 pruebas verdes (6 nuevas), 32 suites, `tsc` limpio.
 Entrada **53** de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-02 (contabilidad) — el ingreso que no llegaba a ningún estado financiero
+
+**Qué pasaba.** Con el IVA ya arreglado, el `401-01` de la venta aparecía en su
+póliza y en la balanza, y el ingreso no se acumulaba.
+
+**Por qué.** Los estados financieros suman por **agrupador SAT**, no por cuenta:
+sin agrupador, la cuenta es invisible para el balance, el estado de resultados y
+los NIF. Y un catálogo importado no trae agrupadores —los importadores sólo los
+ponen si el respaldo los traía—. El motor que debía rellenarlos resolvía por
+NOMBRE y no miraba el dato más firme: este catálogo **está numerado como el
+Anexo 24**, así que `401-01` ES la `401.01` del SAT. Por el atajo del padre, las
+cinco hojas de `401` caían todas en `401.01`: cuatro al renglón equivocado.
+
+**Arreglo.** `agrupadorPorCodigoPropio` como pasada 0 del mapeador, confirmada
+contra `sat_codigos_agrupadores` —el Anexo 24 tiene dos formas, `###` y `###.##`,
+y lo que no encaje no saca nada: la numeración del SAT no se adivina—. Más el
+aviso en la balanza (cuentas con saldo que no llegan a ningún rubro, con botón al
+catálogo) y la columna «SAT» diciendo **«falta»** en vez de un guion gris.
+
+**Consecuencia.** 521 pruebas verdes (13 nuevas), 33 suites, `tsc` limpio en
+backend y frontend, build de producción con los textos nuevos. La propuesta sigue
+siendo propuesta: el usuario confirma cada agrupador. Entrada **54** de
+`docs/ERRORES_Y_SOLUCIONES.md`.

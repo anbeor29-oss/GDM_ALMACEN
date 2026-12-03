@@ -110,6 +110,10 @@ export function BalanzaPage() {
     queryFn: () => api.getBalanzaDelPeriodo(anio, mes),
   });
   const d: any = q.data?.data;
+  /* Con saldo o movimiento, y sin agrupador: las que los estados financieros no ven. */
+  const sinAgrupador: any[] = (d?.filas || []).filter(
+    (f: any) => !f.codigo_agrupador &&
+      (Math.abs(f.saldo_final) >= 0.005 || Math.abs(f.cargos) >= 0.005 || Math.abs(f.abonos) >= 0.005));
 
   const actualizar = async () => {
     setBusy(true); setMsg(''); setAviso('');
@@ -209,6 +213,28 @@ export function BalanzaPage() {
           </span>
         </div>
       )}
+      {/* ── El saldo está en la balanza y NO llega a ningún estado financiero ──
+          Los estados (balance, resultados, NIF) SUMAN POR AGRUPADOR SAT: una cuenta
+          sin agrupador es invisible para todos ellos, aunque aquí se vea perfecta.
+          La columna «SAT» ya mostraba un «—», en gris de 10px: nadie lee eso como
+          «este ingreso no se acumula en ninguna parte». Ahora se dice. */}
+      {!!sinAgrupador.length && !q.isLoading && (
+        <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <span>
+            {sinAgrupador.length === 1
+              ? <>La cuenta <b className="font-mono">{formatCuenta(sinAgrupador[0].codigo, mascara)} {sinAgrupador[0].nombre}</b> tiene saldo pero <b>no llega a ningún rubro</b> de los estados financieros</>
+              : <><b>{sinAgrupador.length} cuentas</b> con saldo <b>no llegan a ningún rubro</b> de los estados financieros</>}
+            : les falta el código agrupador del SAT, y el balance y el estado de
+            resultados suman por ese código.{' '}
+            <button type="button" onClick={() => navigate('/contabilidad/cuentas')}
+              className="font-semibold underline hover:text-amber-900">
+              Asignarlo en el catálogo
+            </button>{' '}
+            (ahí está «Proponer agrupador (SAT)»).
+          </span>
+        </div>
+      )}
       {q.isLoading && <p className="text-gray-500">Cargando…</p>}
 
       {(!d || d?.vacio) && !q.isLoading && (
@@ -255,9 +281,12 @@ export function BalanzaPage() {
                     <td className="px-3 py-1 text-right tabular-nums">{mx(f.cargos)}</td>
                     <td className="px-3 py-1 text-right tabular-nums">{mx(f.abonos)}</td>
                     <CeldaSaldoEditable anio={anio} mes={mes} codigo={f.codigo} campo="final" valor={f.saldo_final} negativoRojo />
-                    <td className="px-3 py-1 font-mono text-[10px] text-gray-400">
-                      {f.codigo_agrupador || '—'}
-                    </td>
+                    {f.codigo_agrupador
+                      ? <td className="px-3 py-1 font-mono text-[10px] text-gray-400">{f.codigo_agrupador}</td>
+                      : <td className="px-3 py-1 font-mono text-[10px] text-amber-700 font-semibold"
+                          title="Sin código agrupador del SAT: esta cuenta no entra en el balance ni en el estado de resultados">
+                          falta
+                        </td>}
                   </tr>
                 ))}
                 <tr className="bg-gray-100 font-semibold">
