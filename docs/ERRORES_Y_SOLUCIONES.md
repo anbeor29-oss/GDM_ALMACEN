@@ -2225,7 +2225,7 @@ Había **once** copias privadas de la misma función mal escrita, cada una en su
 archivo, mientras `utils/fecha.ts` —que parte la cadena ISO a mano y es inmune—
 llevaba ahí desde el principio.
 
-**✅ Solución (commit `pendiente`).**
+**✅ Solución (commit `2b35a21`).**
 
 1. **`fechaHoraMx` lee los dígitos** en vez de convertir, igual que ya hacía
    `fechaMx`. Hora de pared: lo que la base mandó es lo que el SAT registró.
