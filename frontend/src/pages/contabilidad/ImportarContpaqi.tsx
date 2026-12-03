@@ -15,6 +15,7 @@ import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { BarraProgreso } from '@/components/BarraProgreso';
 import { ModalProponerAgrupador } from './CatalogoCuentas';
 import { extraerCfdisDeZip } from '@/utils/recuperarCfdi';
+import { fechaMx } from '@/utils/fecha';
 
 const ARCHIVOS = ['empresa', 'cuentas', 'polizas', 'movimientos', 'poliza_cfdi', 'cfdi', 'saldos'] as const;
 type Archivo = typeof ARCHIVOS[number];
@@ -203,7 +204,7 @@ export function ImportarContpaqiPage() {
         <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-4 py-3 text-sm space-y-1">
           <p className="font-semibold flex items-center gap-1.5"><ShieldAlert size={15} /> Falta la e.firma para importar</p>
           {efirma.cargada && efirma.vencida ? (
-            <p>Tu e.firma venció{efirma.vto ? ` el ${new Date(efirma.vto).toLocaleDateString('es-MX')}` : ''} y ya no autentica ante el SAT. Renuévala en <b>XML del SAT → Descargar del SAT</b> antes de importar.</p>
+            <p>Tu e.firma venció{efirma.vto ? ` el ${fechaMx(efirma.vto)}` : ''} y ya no autentica ante el SAT. Renuévala en <b>XML del SAT → Descargar del SAT</b> antes de importar.</p>
           ) : (
             <p>Al importar, el respaldo solicita al SAT <b>todos sus XML</b>, así que la e.firma es requisito. Cárgala en <b>XML del SAT → Descargar del SAT</b> y regresa aquí.</p>
           )}

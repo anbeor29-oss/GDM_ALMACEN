@@ -19,6 +19,7 @@ import {
 import api from '@/services/api';
 import { SelectorPeriodo } from '@/components/SelectorPeriodo';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
+import { momentoMx } from '@/utils/fecha';
 
 export const mx = (n: number) =>
   Number(n ?? 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -92,7 +93,7 @@ export function MarcoEstado({ titulo, norma, descripcion, children, descargas }:
       {d?.periodo?.estado === 'CERRADO' && (
         <p className="text-xs text-gray-600 bg-gray-100 border rounded px-3 py-1.5 inline-flex items-center gap-1.5">
           <Lock size={13} /> Mes cerrado el{' '}
-          {d.periodo.cerradoAt ? new Date(d.periodo.cerradoAt).toLocaleDateString('es-MX') : '—'}.
+          {d.periodo.cerradoAt ? momentoMx(d.periodo.cerradoAt) : '—'}.
           Sus saldos están congelados.
         </p>
       )}

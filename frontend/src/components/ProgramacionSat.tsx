@@ -22,6 +22,7 @@ import {
   Loader2, Play, Settings2, Info, RotateCcw, RefreshCw, Stethoscope, Eraser,
 } from 'lucide-react';
 import api from '@/services/api';
+import { fechaMx } from '@/utils/fecha';
 
 const n = (x: number) => Number(x ?? 0).toLocaleString('es-MX');
 
@@ -162,8 +163,8 @@ export function ProgramacionSat() {
                 {d.problemas.map((x: any, i: number) => (
                   <p key={i} className="text-sm text-rose-800 bg-rose-50 border border-rose-100
                     rounded px-3 py-2">
-                    <b>{x.direccion} {new Date(x.desde).toLocaleDateString('es-MX')} →{' '}
-                      {new Date(x.hasta).toLocaleDateString('es-MX')}</b>
+                    <b>{x.direccion} {fechaMx(x.desde)} →{' '}
+                      {fechaMx(x.hasta)}</b>
                     {x.veces > 1 && ` (${x.veces} veces)`}
                     {x.codigo_sat && <span className="font-mono text-xs ml-2">[{x.codigo_sat}]</span>}
                     <br />
@@ -204,8 +205,8 @@ export function ProgramacionSat() {
             Último trabajo automático:{' '}
             {new Date(d.ultimoDiario.created_at).toLocaleString('es-MX')} ·{' '}
             {d.ultimoDiario.direccion} ·{' '}
-            {new Date(d.ultimoDiario.fecha_desde).toLocaleDateString('es-MX')} →{' '}
-            {new Date(d.ultimoDiario.fecha_hasta).toLocaleDateString('es-MX')}
+            {fechaMx(d.ultimoDiario.fecha_desde)} →{' '}
+            {fechaMx(d.ultimoDiario.fecha_hasta)}
           </p>
         ) : (
           <p className="mt-3 text-xs text-amber-800">

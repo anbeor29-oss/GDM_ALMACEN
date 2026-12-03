@@ -11,10 +11,11 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, PlayCircle, AlertTriangle, Wallet } from 'lucide-react';
 import { api } from '@/services/api';
+import { fechaMx } from '@/utils/fecha';
 
 const money = (n: any, m = 'MXN') =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: (m || 'MXN').trim() || 'MXN' }).format(Number(n) || 0);
-const fecha = (s?: string) => s ? new Date(s).toLocaleDateString('es-MX') : '—';
+const fecha = (s?: string) => fechaMx(s);
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 

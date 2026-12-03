@@ -24,13 +24,13 @@ import api from '@/services/api';
 import { AsientoModal } from '@/components/TablaComprobantesSat';
 import { IconoCodificada, IconoPendiente } from './DocsContabilizar';
 import { aniosContables } from '@/utils/anios';
+import { fechaMx } from '@/utils/fecha';
 
 const money = (n: any, moneda = 'MXN') =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: (moneda || 'MXN').trim() || 'MXN' })
     .format(Number(n) || 0);
 const round2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
-const fechaCorta = (s?: string) =>
-  s ? new Date(s).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+const fechaCorta = (s?: string) => fechaMx(s);
 const folioDe = (c: any) => [c.serie, c.folio].filter(Boolean).join('-') || '—';
 const MESES = ['Todo el año', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];

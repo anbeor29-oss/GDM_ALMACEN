@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
+import { horaMx } from '@/utils/fecha';
 
 interface CartLine {
   productId: string;
@@ -435,7 +436,7 @@ export function PointOfSalePage() {
                 <div key={s.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
                   <span className="font-mono font-semibold text-sm w-14">#{s.folio}</span>
                   <span className="text-xs text-gray-500 w-14">
-                    {new Date(s.sold_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
+                    {horaMx(s.sold_at)}
                   </span>
                   <span className="text-xs text-gray-500 w-20">
                     {s.items_count} art · {PAYMENT_FORMS[s.payment_form] || s.payment_form}

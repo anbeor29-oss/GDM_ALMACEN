@@ -22,6 +22,28 @@
  * pasa por `new Date()`. Ese constructor la interpreta como medianoche UTC, y
  * en México —seis horas atrás— la convierte en el 18. Un vencimiento, una fecha
  * de ingreso o una baja se recorrerían un día entero.
+ *
+ * LA ZONA HORARIA: POR QUÉ ESTAS FECHAS NO SE «CONVIERTEN»
+ * El servidor corre en UTC (Render) y la base guarda las fechas fiscales SIN
+ * zona —`date` y `timestamp without time zone`—: son HORA DE PARED de México,
+ * no instantes. Al salir por JSON el driver les pega una «Z» que no significa
+ * nada: la póliza del 3 de noviembre viaja como "2026-11-03T00:00:00.000Z".
+ *
+ * Pasar eso por `new Date(s).toLocaleDateString('es-MX')` lo CONVIERTE a la zona
+ * del navegador, y en México —seis horas atrás— lo retrasa un día:
+ *
+ *   póliza del 03/11 ................. se ve 02/11
+ *   CFDI timbrado 03/11 01:02 a.m. ... se ve 02/11 07:02 p.m.
+ *
+ * Al cruzar fin de mes eso cambia el MES de un ingreso, y entonces la
+ * declaración y la contabilidad dejan de cuadrar. Pasó de verdad: la misma
+ * factura se veía del 3 de noviembre en la previsualización del XML —que lee el
+ * atributo tal cual— y del 2 en su póliza.
+ *
+ * Por eso aquí NO se convierte nada: se leen los dígitos que la base mandó, que
+ * son los que el SAT registró. Para lo que SÍ es un instante —un `created_at`,
+ * un mensaje, un checado— está `momentoMx`, que convierte a hora de México
+ * explícitamente (y no a la del navegador, que puede ser cualquiera).
  */
 
 const MESES = [
@@ -50,13 +72,50 @@ export function fechaMx(v: any, vacio = '—'): string {
          `${d.getFullYear()}`;
 }
 
-/** DD/MM/AAAA HH:MM — para lo que sí es un instante: un timbrado, un envío. */
+/**
+ * DD/MM/AAAA HH:MM de una fecha con hora de la BASE: un timbrado, una emisión.
+ * HORA DE PARED, sin convertir — ver el apartado de zona horaria de arriba.
+ */
 export function fechaHoraMx(v: any, vacio = '—'): string {
   if (v === null || v === undefined || v === '') return vacio;
-  const d = v instanceof Date ? v : new Date(String(v));
+  const s = String(v);
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(s);
+  if (m) return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
+  const d = v instanceof Date ? v : new Date(s);
   if (Number.isNaN(d.getTime())) return vacio;
   return `${fechaMx(d)} ${String(d.getHours()).padStart(2, '0')}:` +
          `${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** HH:MM de una hora de la BASE (hora de pared). Para tickets y listados. */
+export function horaMx(v: any, vacio = '—'): string {
+  const t = fechaHoraMx(v, '');
+  return t ? t.slice(-5) : vacio;
+}
+
+/**
+ * DD/MM/AAAA HH:MM de un INSTANTE de verdad: un `created_at`, un mensaje, un
+ * checado —columnas `timestamp with time zone`, donde la «Z» sí significa algo—.
+ *
+ * Convierte a hora de México EXPLÍCITAMENTE, no a la del navegador: una laptop
+ * con el reloj en otro huso no debe cambiar la hora de un registro fiscal.
+ */
+export function momentoMx(v: any, vacio = '—'): string {
+  if (v === null || v === undefined || v === '') return vacio;
+  const d = v instanceof Date ? v : new Date(String(v));
+  if (Number.isNaN(d.getTime())) return vacio;
+  try {
+    const partes = new Intl.DateTimeFormat('es-MX', {
+      timeZone: 'America/Mexico_City',
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(d);
+    const x = (t: string) => partes.find((p) => p.type === t)?.value ?? '';
+    return `${x('day')}/${x('month')}/${x('year')} ${x('hour')}:${x('minute')}`;
+  } catch {
+    return `${fechaMx(d)} ${String(d.getHours()).padStart(2, '0')}:` +
+           `${String(d.getMinutes()).padStart(2, '0')}`;
+  }
 }
 
 /**

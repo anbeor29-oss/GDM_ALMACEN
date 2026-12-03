@@ -19,12 +19,13 @@ import { Tag, Check, Users, RefreshCw, FileText, PlayCircle, Trash2, X } from 'l
 import { api } from '@/services/api';
 import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
+import { fechaMx } from '@/utils/fecha';
 
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const money = (n: any, m = 'MXN') =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: (m || 'MXN').trim() || 'MXN' }).format(Number(n) || 0);
-const fecha = (s?: string) => s ? new Date(s).toLocaleDateString('es-MX') : '—';
+const fecha = (s?: string) => fechaMx(s);
 
 export function AsignacionCuentaPage() {
   const hoy = new Date();

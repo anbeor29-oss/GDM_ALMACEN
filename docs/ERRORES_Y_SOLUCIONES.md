@@ -2181,6 +2181,89 @@ se confirma antes de aplicarse. Nada se escribe a ciegas.
 
 ---
 
+## 55. Toda fecha fiscal se veía UN DÍA ANTES (servidor en UTC, navegador en México)
+
+**Síntoma.** La misma factura con dos fechas distintas según la pantalla:
+
+| Pantalla | Mostraba | De verdad era |
+|---|---|---|
+| Previsualización del XML | 3 nov 2026, 1:02 a.m. | 3 nov 2026, 1:02 a.m. ✔ |
+| Póliza del cobro | 02/11/2026 | 03/11/2026 |
+| Póliza de la venta | 30/10/2026 | 31/10/2026 |
+
+**Causa raíz.** El servidor corre en **UTC** (Render) y la base guarda las fechas
+fiscales **sin zona**: `journal_entries.fecha` es `date` y
+`cfdi_recibidos.fecha_emision` es `timestamp without time zone`. Son **hora de
+pared** de México, no instantes. Al salir por JSON, el driver les pega una «Z»
+que no significa nada:
+
+```
+date       2026-11-03         ->  "2026-11-03T00:00:00.000Z"
+timestamp  2026-11-03 01:02   ->  "2026-11-03T01:02:00.000Z"
+```
+
+Y en pantalla eso pasaba por `new Date(s).toLocaleDateString('es-MX')`, que
+**convierte a la zona del navegador**. En México —seis horas atrás— retrocede un
+día:
+
+```
+poliza del 31/10  -> se veía 30/10
+poliza del 03/11  -> se veía 02/11
+CFDI 03/11 01:02  -> se veía 2 nov, 7:02 p.m.
+```
+
+La previsualización del XML no fallaba porque lee el atributo `Fecha` **tal cual**
+—una cadena sin zona, que al parsearse y formatearse como local se cancela sola—.
+De ahí las dos fechas para la misma factura.
+
+**Por qué importa más de lo que parece.** Al cruzar fin de mes, el día de menos
+cambia el **MES**: un CFDI timbrado a la 1 a.m. del día 1 se ve del último día del
+mes anterior. La declaración y la contabilidad dejan de cuadrar, y nadie sospecha
+de la pantalla.
+
+Había **once** copias privadas de la misma función mal escrita, cada una en su
+archivo, mientras `utils/fecha.ts` —que parte la cadena ISO a mano y es inmune—
+llevaba ahí desde el principio.
+
+**✅ Solución (commit `pendiente`).**
+
+1. **`fechaHoraMx` lee los dígitos** en vez de convertir, igual que ya hacía
+   `fechaMx`. Hora de pared: lo que la base mandó es lo que el SAT registró.
+2. **`momentoMx`** para lo que SÍ es un instante (`timestamp with time zone`:
+   `created_at`, un mensaje, un checado): convierte a `America/Mexico_City`
+   **explícitamente**, no a la del navegador —una laptop con el reloj en otro
+   huso no debe cambiar la hora de un registro fiscal—.
+3. **`horaMx`** para el ticket del punto de venta (`pos_sales.sold_at` también es
+   `timestamp` sin zona: una venta de las 10:00 se veía a las 4:00).
+4. Las **once copias privadas** se borraron; las pantallas importan el helper
+   compartido: `TablaComprobantesSat`, `PolizasCobroPago`, `AsignacionCuenta`,
+   `DocsContabilizar`, `PagosContabilizar`, `PolizasCompra`, `PolizasVenta`,
+   `ProgramacionSat` (4 fechas), `piezas`, `ImportarContpaqi` y `PointOfSale`.
+5. El **porqué quedó escrito en `utils/fecha.ts`**, que es donde se va a buscar:
+   convertir una fecha fiscal es el error, no la solución.
+
+**Cómo se verificó.** Ejecutando los helpers de verdad (esbuild → node) con
+`TZ=America/Mexico_City` y los valores que un servidor en UTC manda. La columna
+«antes» reproduce el reporte del usuario dígito por dígito:
+
+```
+poliza de venta (31/10)      antes: 30/10/2026            ahora: 31/10/2026
+poliza de cobro (03/11)      antes: 02/11/2026            ahora: 03/11/2026
+CFDI emitido 03/11 01:02     antes: 2 nov 2026, 7:02 p.m. ahora: 03/11/2026 01:02
+created_at (instante real)   antes: 2 nov 2026, 7:02 p.m. ahora: 02/11/2026 19:02
+```
+
+**Lo que NO era.** El `Fecha` que NEXO pone al timbrar está bien: `fmtFechaSAT`
+convierte a `America/Mexico_City` a propósito (si no, el PAC rechaza por fecha
+fuera de rango). Esto era sólo de pantalla — ningún dato guardado estaba mal.
+
+**Queda aparte, y es contable, no técnico:** esa venta está devengada el 31/10 y su
+CFDI es del 03/11 (factura global de octubre, timbrada en noviembre). La póliza
+vino del respaldo del sistema anterior (`ventas_migrado`), y NEXO respeta su
+fecha. Decidir si el ingreso va en octubre o en noviembre es del usuario.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

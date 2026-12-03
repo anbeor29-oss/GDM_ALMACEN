@@ -21,6 +21,7 @@ import { api } from '@/services/api';
 import { useEjercicios } from '@/components/SelectorPeriodo';
 import { aniosContables } from '@/utils/anios';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { fechaMx, fechaHoraMx } from '@/utils/fecha';
 
 type Direccion = 'emitidos' | 'recibidos';
 type Modo = 'representacion' | 'pago' | 'cancelacion' | 'ficha';
@@ -39,11 +40,12 @@ const money = (n: any, moneda = 'MXN') =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: (moneda || 'MXN').trim() || 'MXN' })
     .format(Number(n) || 0);
 
-const fechaCorta = (s?: string) =>
-  s ? new Date(s).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
-
-const fechaLarga = (s?: string) =>
-  s ? new Date(s).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+/* Fechas FISCALES: hora de pared, sin convertir a la zona del navegador. Ver
+ * `utils/fecha`. El atributo `Fecha` del XML y la columna `fecha_emision` de la
+ * bóveda son el mismo dato; conviritiendo, la misma factura se veía del 3 de
+ * noviembre en la previsualización y del 2 en su póliza. */
+const fechaCorta = (s?: string) => fechaMx(s);
+const fechaLarga = (s?: string) => fechaHoraMx(s);
 
 const folioDe = (c: any) => [c.serie, c.folio].filter(Boolean).join('-');
 

@@ -9616,3 +9616,32 @@ catálogo) y la columna «SAT» diciendo **«falta»** en vez de un guion gris.
 backend y frontend, build de producción con los textos nuevos. La propuesta sigue
 siendo propuesta: el usuario confirma cada agrupador. Entrada **54** de
 `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-02 (fechas) — toda fecha fiscal se veía un día antes
+
+**Qué pasaba.** La misma factura con dos fechas: 3 nov en la previsualización del
+XML, 2 nov en su póliza; y la venta del 31/10 mostrada como 30/10.
+
+**Por qué.** El servidor corre en UTC y las fechas fiscales se guardan **sin
+zona** (`date` y `timestamp without time zone`): son hora de pared de México. Al
+viajar por JSON el driver les pega una «Z» falsa, y en pantalla
+`new Date(s).toLocaleDateString('es-MX')` las **convertía** a la zona del
+navegador: seis horas atrás, un día menos. Había once copias privadas de esa
+función mal escrita, mientras `utils/fecha.ts` —inmune, porque parte la cadena a
+mano— llevaba ahí desde el principio. Al cruzar fin de mes el día de menos cambia
+el MES de un ingreso: ahí es donde rompe la declaración.
+
+**Arreglo.** `fechaHoraMx` lee los dígitos; `momentoMx` para lo que sí es un
+instante (`timestamptz`), convirtiendo a hora de México explícitamente; `horaMx`
+para el ticket del POS (`sold_at` también es sin zona: una venta de las 10:00 se
+veía a las 4:00). Las once copias borradas, todas importan el helper.
+
+**Verificado** ejecutando los helpers con `TZ=America/Mexico_City` y los valores
+que manda un servidor en UTC: la columna «antes» reproduce el reporte del usuario
+dígito por dígito. `tsc` limpio y build de producción.
+
+**No era** el timbrado: `fmtFechaSAT` ya convierte a hora de México a propósito.
+Ningún dato guardado estaba mal; era sólo de pantalla.
+Entrada **55** de `docs/ERRORES_Y_SOLUCIONES.md`.
