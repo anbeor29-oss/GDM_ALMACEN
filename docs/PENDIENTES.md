@@ -609,3 +609,26 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 - **Revisar el lado compras con el mismo ojo**: si algún respaldo cargó el IVA
   directo a 118, los pagos ya generados lo duplicaron (118 de más, 119 en
   negativo). El arreglo evita que vuelva a pasar, no corrige lo hecho.
+
+## 2026-12-02 (fechas) — acordado para el 03/12
+
+- **Avisar cuando la póliza y su CFDI caen en MESES distintos.** Es el caso que
+  descuadra la declaración contra la contabilidad, y hoy nadie lo ve. El ejemplo
+  real: la factura global de octubre de **LOGJ9010071V0** (`EWNZYE-I-14`, UUID
+  `CD75A389-14D5-5BA9-81E0-F2290D43F88C`) está devengada el **31/10/2026** y su
+  CFDI es del **03/11/2026**; el cobro, del 03/11. La venta vino del respaldo
+  (`ventas_migrado`), así que NEXO respeta su fecha —correcto— pero el ingreso y
+  su IVA quedan declarados en noviembre y asentados en octubre.
+  Dónde: el asiento ya se arma en `TablaComprobantesSat` (modal «Asiento
+  contable»), que tiene a la mano `a.fecha` de la póliza y `fecha_emision` del
+  CFDI; comparar sólo AÑO+MES y marcarlo. Pensar también si conviene en la
+  pantalla de validación (`/contabilidad/validacion`), que es donde se revisa el
+  mes completo.
+  **Es un AVISO, no una corrección automática**: mover la fecha de un asiento es
+  decisión contable del usuario (¿el ingreso de la global de octubre va en
+  octubre, cuando se vendió, o en noviembre, cuando se facturó?).
+
+- **Ya hecho hoy, para contexto** (ERRORES #55, commit `2b35a21`): las fechas
+  fiscales se veían **un día antes** porque el servidor corre en UTC y la
+  pantalla las convertía a la zona del navegador. Si mañana algo de fechas se ve
+  raro, primero confirmar que el despliegue ya trae ese commit.
