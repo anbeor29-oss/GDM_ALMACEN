@@ -2021,24 +2021,20 @@ devengo**.
 
 **Lo ya contabilizado no se arregla solo.** Los cobros que se generaron sin las
 líneas de IVA siguen así: hay que **descontabilizar y volver a contabilizar** esos
-cobros. Para saber a quiénes les pasa, en el Web Shell de Render:
+cobros. Para saber a quiénes les pasa, en el **Web Shell de Render**:
 
-```sql
-SELECT c.serie, c.folio, c.uuid, c.metodo_pago, SUM(l.abono - l.cargo) AS iva_atorado
-  FROM cfdi_recibidos c
-  JOIN journal_entries e ON e.company_id = c.company_id
-   AND e.origen_uuid IN (c.uuid, 'COBROPUE:'||c.uuid)
-  JOIN journal_lines l ON l.entry_id = e.id
-  JOIN accounting_accounts a ON a.id = l.account_id
- WHERE c.company_id = (SELECT id FROM companies WHERE rfc = 'RFC_AQUI')
-   AND c.direccion = 'emitidos'
-   AND (COALESCE(a.codigo_agrupador,'') LIKE '209%' OR a.codigo LIKE '209%')
-   AND EXISTS (SELECT 1 FROM journal_entries x
-                WHERE x.company_id = c.company_id AND x.origen_uuid = 'COBROPUE:'||c.uuid)
- GROUP BY c.serie, c.folio, c.uuid, c.metodo_pago
-HAVING SUM(l.abono - l.cargo) > 0.02
- ORDER BY 1, 2;
 ```
+node scripts/iva-atorado.js LOGJ9010071V0
+```
+
+Lista, por empresa y por mes, las facturas ya cobradas cuyo IVA sigue acreedor en
+209, y —del lado compras— las que dejaron el 119 en negativo. No toca nada: sólo
+lista y dice qué meses rehacer.
+
+> **Ojo con dónde se pega.** El Web Shell de Render es **bash**, no un cliente de
+> base de datos: pegar un `SELECT` ahí da `syntax error near unexpected token '('`.
+> Por eso el diagnóstico es un script de node y no un SQL suelto —además de que
+> así queda guardado y se puede volver a correr—.
 
 ### B) La balanza no mostraba los ingresos recién contabilizados
 

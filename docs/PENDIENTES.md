@@ -590,8 +590,8 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 
 - **Rehacer los cobros que no cancelaron el IVA.** Los cobros generados antes del
   arreglo no traen las líneas 209 → 208: hay que **descontabilizar y volver a
-  contabilizar** esos cobros para que se generen bien. La consulta que los lista
-  está en la entrada 52 de `docs/ERRORES_Y_SOLUCIONES.md`.
+  contabilizar** esos cobros para que se generen bien. Los lista
+  `node scripts/iva-atorado.js <RFC>` en el Web Shell de Render (no toca nada).
 - **Revisar el lado compras con el mismo ojo**: si algún respaldo cargó el IVA
   directo a 118, los pagos ya generados lo duplicaron (118 de más, 119 en
   negativo). El arreglo evita que vuelva a pasar, no corrige lo hecho.
