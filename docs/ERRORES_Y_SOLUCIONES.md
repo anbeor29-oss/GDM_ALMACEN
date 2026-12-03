@@ -2000,7 +2000,7 @@ cuadra igual**: no hay candado que lo cace. Sólo se ve en la declaración, cort
 Es el mismo error del #43 (el IVA invertido) por la otra puerta: deducir dónde
 está el IVA en vez de mirarlo.
 
-**✅ Solución (commit `pendiente`).** Se deja de deducir: se **LEE la póliza del
+**✅ Solución (commit `fcfb072`).** Se deja de deducir: se **LEE la póliza del
 devengo**.
 
 - `ivaPendienteDelCfdi(companyId, uuid, '209' | '119')` busca las pólizas del
