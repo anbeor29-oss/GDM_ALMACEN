@@ -2059,6 +2059,65 @@ aviso ámbar con el botón a la mano.
 
 ---
 
+## 53. `journal_lines.company_id` no existe, y filtrar por él no siempre falla
+
+**Síntoma.** El script de diagnóstico del IVA atorado reventó en el shell de Render:
+
+```
+Falló la consulta: column reference "company_id" is ambiguous
+```
+
+**Causa raíz.** `journal_lines` **no tiene** `company_id`. Sus columnas son `id`,
+`entry_id`, `orden`, `account_id`, `cargo`, `abono`, `concepto`, `uuid_cfdi` y
+`party_rfc`: la empresa se hereda de la póliza (`journal_entries.company_id`).
+
+Varias consultas filtraban igual por `journal_lines.company_id`, y eso es **peor
+que un error de escritura**:
+
+- Un nombre sin calificar que no existe en la tabla de adentro **no falla**: se
+  **escapa al ámbito de afuera**. Si allá hay UNA sola tabla con `company_id`
+  —el caso de `asientoPorUuid`— resuelve a ésa y la condición queda **siempre
+  cierta**: la consulta corre, se ve correcta y no filtra nada. Llevaba meses así.
+- Si afuera hay **DOS** —`journal_entries e` y `accounting_accounts a`, el caso de
+  `ivaPendienteDelCfdi`— Postgres tira *ambiguous* y la consulta revienta.
+
+Lo segundo es lo que vio el usuario. Y era más grave de lo que parecía: esa
+consulta la llaman `generarCobroPue` y `generarPagoPueDirecto`, así que **todo
+cobro o pago habría fallado** en cuanto se intentara (ERRORES #52, mismo día).
+
+El origen es el de siempre: las tres vías por las que una póliza se liga a un CFDI
+ya estaban escritas UNA vez, bien, en `cfdiYaContabilizado` —que une
+`journal_lines jl JOIN journal_entries je` y filtra `je.company_id`—. Pero esa
+función contesta «¿este CFDI tiene póliza?» y aquí hacía falta «¿qué pólizas son
+de este CFDI?». Al no existir esa segunda forma, cada consulta se copió la regla
+—y la copia salió mal—.
+
+**✅ Solución (commit `pendiente`).**
+
+1. **`polizaDeCfdi(alias, comparacion)`**, junto a `cfdiYaContabilizado`: la misma
+   regla mirada desde la póliza. **No lleva company_id** —la póliza ya viene
+   acotada por el WHERE de afuera y `jl.entry_id = e.id` hereda ese acotamiento—.
+   El parámetro `comparacion` (`= $2`, `= ANY($2::text[])`) la hace servir igual
+   con un uuid que con una lista.
+2. La usan `ivaPendienteDelCfdi`, `asientoPorUuid` y el script `iva-atorado.js`
+   (que la carga de `dist/`). Tres copias menos.
+3. `poliza-del-cfdi.test.ts` fija que la regla **no menciona `company_id`** y que
+   acota por `entry_id`.
+
+**Cómo se verificó.** Con `EXPLAIN` contra el esquema real (la base de desarrollo
+local): EXPLAIN obliga al planificador a resolver todos los nombres sin ejecutar
+nada. Las cinco consultas tocadas pasan; la versión anterior de
+`ivaPendienteDelCfdi`, pasada por el mismo EXPLAIN, devuelve *la referencia a la
+columna «company_id» es ambigua*. El script de verificación vive en el
+scratchpad de la sesión; lo que queda en el repo es la prueba unitaria.
+
+**La lección operativa.** Revisar SQL leyendo no basta —esto se me escapó dos
+veces seguidas—. Hay una base local (`localhost/gdmnexo_dev`) con el mismo
+esquema: pasarle `EXPLAIN` a cualquier consulta nueva cuesta segundos y resuelve
+tablas y columnas de verdad.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

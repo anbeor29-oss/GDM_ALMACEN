@@ -27,7 +27,19 @@
  *   node scripts/iva-atorado.js LOGJ9010071V0      (una)
  */
 
+const path = require('path');
 const { Pool } = require('pg');
+
+/* «¿Qué pólizas son de este CFDI?» se define UNA vez, en el motor. Copiarla aquí
+ * fue justo lo que hizo fallar la primera versión de este script. */
+let polizaDeCfdi;
+try {
+  ({ polizaDeCfdi } = require(
+    path.join(__dirname, '..', 'dist', 'modules', 'accounting', 'cfdi-contabilizado')));
+} catch (e) {
+  console.error('\nNo encontré dist/: compila primero (npm run build) y vuelve a correrlo.\n');
+  process.exit(1);
+}
 
 const RFC = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : null;
 
@@ -43,10 +55,10 @@ const mx = (n) => Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, 
 /**
  * El saldo que las pólizas de CADA CFDI dejaron en las cuentas de un rubro de IVA.
  *
- * Las pólizas del CFDI se buscan por las MISMAS tres vías que usa el motor
- * (`asientoPorUuid`): el uuid en `origen_uuid`, el renglón etiquetado con
- * `uuid_cfdi`, y el enlace `journal_entry_cfdi` de los respaldos — una venta
- * migrada no siempre trae las tres.
+ * Las pólizas del CFDI las decide `polizaDeCfdi`, la MISMA regla del motor —uuid
+ * en `origen_uuid`, renglón etiquetado con `uuid_cfdi`, o el enlace
+ * `journal_entry_cfdi` de los respaldos—, más la del cobro/pago (`COBROPUE:uuid`),
+ * que lleva su propio origen.
  *
  * La cuenta se reconoce por el AGRUPADOR del Anexo 24 y, como red, por el código:
  * hay catálogos migrados a los que el respaldo no les trajo agrupador.
@@ -60,12 +72,7 @@ const SQL = `
     FROM cfdi_recibidos c
     JOIN journal_entries e
       ON e.company_id = c.company_id
-     AND (e.origen_uuid = c.uuid
-          OR e.origen_uuid = $4::text || c.uuid
-          OR e.id IN (SELECT entry_id FROM journal_lines
-                       WHERE company_id = c.company_id AND uuid_cfdi = c.uuid)
-          OR e.id IN (SELECT entry_id FROM journal_entry_cfdi
-                       WHERE company_id = c.company_id AND uuid = c.uuid))
+     AND (${polizaDeCfdi('e', '= c.uuid')} OR e.origen_uuid = $4::text || c.uuid)
     JOIN journal_lines l       ON l.entry_id   = e.id
     JOIN accounting_accounts a ON a.id         = l.account_id
    WHERE c.company_id = $1

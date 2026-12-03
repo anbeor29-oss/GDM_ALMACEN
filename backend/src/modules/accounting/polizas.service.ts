@@ -20,7 +20,7 @@ import { query, transaction } from '../../config/database';
 import { resolverOCrearSubcuentaTercero } from './catalogo-terceros.service';
 import { conceptosDeXml, complementoDeXml, docsRelacionadosDeXml, mapaProductoCuenta } from './ventas-cuentas.service';
 import { mapaProductoCuentaCompra } from './compras-cuentas.service';
-import { cfdiSinPoliza, cfdiYaContabilizado } from './cfdi-contabilizado';
+import { cfdiSinPoliza, cfdiYaContabilizado, polizaDeCfdi } from './cfdi-contabilizado';
 import { cargarContexto as cargarContextoCodificacion, cuentaEfectiva } from './codificacion-rfc.service';
 
 export interface LineaPoliza {
@@ -703,10 +703,7 @@ export async function ivaPendienteDelCfdi(
        FROM journal_lines l
        JOIN journal_entries e ON e.id = l.entry_id
        JOIN accounting_accounts a ON a.id = l.account_id
-      WHERE e.company_id=$1
-        AND (e.origen_uuid = $2
-             OR e.id IN (SELECT entry_id FROM journal_lines WHERE company_id=$1 AND uuid_cfdi = $2)
-             OR e.id IN (SELECT entry_id FROM journal_entry_cfdi WHERE company_id=$1 AND uuid = $2))
+      WHERE e.company_id=$1 AND ${polizaDeCfdi('e', '= $2')}
       GROUP BY a.id, a.codigo, a.codigo_agrupador`, [companyId, uuid]);
   if (!r.rows.length) return { hayPoliza: false, accountId: null, saldo: 0 };
   /* La cuenta se reconoce por el AGRUPADOR del Anexo 24 —que es lo que el motor
@@ -1368,10 +1365,7 @@ export async function asientoPorUuid(companyId: string, uuid: string) {
   const ents = (await query<any>(
     `SELECT e.id, e.folio, TO_CHAR(e.fecha,'YYYY-MM-DD') AS fecha, e.concepto, e.regla, e.tipo, e.origen_uuid
        FROM journal_entries e
-      WHERE e.company_id=$1
-        AND (e.origen_uuid = ANY($2::text[])
-             OR e.id IN (SELECT entry_id FROM journal_lines WHERE company_id=$1 AND uuid_cfdi = ANY($2::text[]))
-             OR e.id IN (SELECT entry_id FROM journal_entry_cfdi WHERE company_id=$1 AND uuid = ANY($2::text[])))
+      WHERE e.company_id=$1 AND ${polizaDeCfdi('e', '= ANY($2::text[])')}
       ORDER BY e.fecha, e.folio`, [companyId, claves])).rows;
 
   const ids = ents.map((e) => e.id);

@@ -34,6 +34,36 @@ export function cfdiYaContabilizado(alias = 'c'): string {
   )`;
 }
 
+/**
+ * ¿Esta PÓLIZA es de este CFDI? Las mismas tres vías, vistas desde la póliza.
+ *
+ * `cfdiYaContabilizado` contesta «¿este CFDI tiene póliza?»; ésta contesta «¿qué
+ * pólizas son de este CFDI?». Son la misma regla mirada al revés, y por no tenerla
+ * escrita de este lado cada consulta que la necesitaba se la copiaba —y la copia
+ * salió mal: filtraba `journal_lines.company_id`, columna que NO EXISTE—.
+ *
+ * Esa columna ausente es peor que un error: el nombre sin calificar se escapa al
+ * ámbito de afuera. Con una sola tabla que tenga `company_id` ahí, resuelve a la
+ * de afuera y la condición queda siempre cierta (se veía bien y no filtraba
+ * nada); con dos, Postgres tira *column reference «company_id» is ambiguous* y la
+ * consulta revienta.
+ *
+ * Aquí NO hace falta company_id: la póliza ya viene acotada a la empresa por el
+ * WHERE de afuera, y `jl.entry_id = e.id` hereda ese acotamiento.
+ *
+ * `comparacion` es el lado derecho CON su operador —`= $2`, `= ANY($2::text[])`—
+ * para que sirva igual con un uuid que con una lista.
+ */
+export function polizaDeCfdi(e = 'e', comparacion = '= $2'): string {
+  return `(
+    ${e}.origen_uuid ${comparacion}
+    OR EXISTS (SELECT 1 FROM journal_lines jl
+                WHERE jl.entry_id = ${e}.id AND jl.uuid_cfdi ${comparacion})
+    OR EXISTS (SELECT 1 FROM journal_entry_cfdi jec
+                WHERE jec.entry_id = ${e}.id AND jec.uuid ${comparacion})
+  )`;
+}
+
 /** La negación: el CFDI AÚN no tiene póliza por ninguna vía. */
 export function cfdiSinPoliza(alias = 'c'): string {
   return `NOT ${cfdiYaContabilizado(alias)}`;

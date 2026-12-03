@@ -9563,3 +9563,30 @@ encontrarlos está en la entrada **52** de `docs/ERRORES_Y_SOLUCIONES.md`.
 
 **Consecuencia.** 502 pruebas verdes (7 nuevas), `tsc` y build limpios. Toca
 backend **y** frontend. Nada probado contra la base real.
+
+---
+
+## 2026-12-02 (contabilidad) — `journal_lines.company_id` no existe
+
+**Qué pasaba.** El script de diagnóstico del IVA atorado falló en Render con
+*column reference «company_id» is ambiguous*.
+
+**Por qué.** `journal_lines` no tiene `company_id`: la empresa se hereda de la
+póliza. Un nombre sin calificar que no existe en la tabla de adentro no falla, se
+**escapa al ámbito de afuera**: con una sola tabla que lo tenga allá, la condición
+queda siempre cierta y nadie lo nota (así llevaba meses `asientoPorUuid`); con dos,
+revienta. Lo segundo le pasó a `ivaPendienteDelCfdi` —la consulta del arreglo del
+IVA del mismo día—, y la llaman el cobro y el pago: **todo cobro habría fallado**
+al intentarlo.
+
+**Arreglo.** `polizaDeCfdi(alias, comparacion)` junto a `cfdiYaContabilizado`: la
+misma regla de las tres vías, mirada desde la póliza y sin company_id (lo hereda
+de `jl.entry_id = e.id`). La usan `ivaPendienteDelCfdi`, `asientoPorUuid` y el
+script. Prueba que fija que la regla no menciona `company_id`.
+
+**Verificado con `EXPLAIN` contra el esquema real**, no leyendo: las cinco
+consultas tocadas pasan y la versión anterior falla con el mismo mensaje del
+usuario. Ese es el método a partir de ahora para cualquier SQL nuevo.
+
+**Consecuencia.** 508 pruebas verdes (6 nuevas), 32 suites, `tsc` limpio.
+Entrada **53** de `docs/ERRORES_Y_SOLUCIONES.md`.
