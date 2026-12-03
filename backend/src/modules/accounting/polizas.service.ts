@@ -642,6 +642,87 @@ export async function generarComprasDelMes(
  * quedó en 208 al facturar, y volver a moverlo lo sacaría de donde debe estar.
  * Por eso quien llama decide, con el método de pago del CFDI.
  */
+export interface IvaDelDevengo {
+  /** ¿Se encontró la póliza del devengo (la venta o la compra) de este CFDI? */
+  hayPoliza: boolean;
+  /** La cuenta donde el devengo dejó el IVA pendiente (209 en ventas, 119 en compras). */
+  accountId: string | null;
+  /** Saldo que sigue pendiente ahí (abonos − cargos). */
+  saldo: number;
+}
+
+/**
+ * ¿Cuánto IVA hay que reclasificar al cobrar/pagar, y en qué cuenta?
+ *
+ * LO DICE LA PÓLIZA DEL DEVENGO, NO EL MÉTODO DE PAGO. El método de pago sólo
+ * predice dónde habría puesto NEXO el IVA al facturar —PUE a 208, PPD a 209—, y
+ * esa predicción falla con todo lo que NO asentó NEXO: una venta traída de un
+ * respaldo (`ventas_migrado`) la asentó el sistema anterior, y los hay que abonan
+ * el IVA a 209 aunque la factura sea PUE.
+ *
+ * Con la predicción, ese cobro no tocaba el IVA y se quedaba en 209 PARA SIEMPRE:
+ * la póliza cuadra, la cuenta por cobrar se cancela, todo se ve bien —y la
+ * declaración sale corta por un IVA que sí se cobró—. Es justo el error que esta
+ * misma regla evitaba en un sentido y abría en el otro.
+ *
+ * Leyendo el devengo las dos salen bien, y además:
+ *  - nunca se mueve MÁS de lo que quedó pendiente (`Math.min`), y
+ *  - si ya se reclasificó, el saldo neto es 0 y no se vuelve a mover.
+ *
+ * `reclasificarSinPoliza` es qué hacer cuando NO hay devengo que leer (el cobro
+ * se capturó antes que la venta): ahí sí queda el pronóstico de quien llama.
+ */
+export function reclasificacionIva(
+  devengo: IvaDelDevengo, iva: number, reclasificarSinPoliza: boolean,
+): { monto: number; accountId: string | null } {
+  const nada = { monto: 0, accountId: null };
+  if (!(iva > 0)) return nada;
+  if (!devengo.hayPoliza) {
+    return reclasificarSinPoliza ? { monto: round2(iva), accountId: null } : nada;
+  }
+  const monto = round2(Math.min(iva, devengo.saldo));
+  return monto > 0.005 ? { monto, accountId: devengo.accountId } : nada;
+}
+
+/**
+ * Lee del libro diario cuánto IVA dejó PENDIENTE el devengo de este CFDI.
+ *
+ * Busca su póliza por las MISMAS tres vías que `asientoPorUuid` —origen_uuid,
+ * renglón etiquetado con el uuid, y el enlace `journal_entry_cfdi` de los
+ * respaldos—, porque una venta migrada no siempre trae las tres.
+ *
+ * Toma TODAS las pólizas del CFDI, la del cobro incluida: así el saldo es el NETO
+ * y una factura ya reclasificada da 0.
+ */
+export async function ivaPendienteDelCfdi(
+  companyId: string, uuid: string, prefijo: '209' | '119',
+): Promise<IvaDelDevengo> {
+  const r = await query<any>(
+    `SELECT a.id AS account_id, a.codigo, COALESCE(a.codigo_agrupador,'') AS agrupador,
+            SUM(l.abono - l.cargo)::float AS saldo
+       FROM journal_lines l
+       JOIN journal_entries e ON e.id = l.entry_id
+       JOIN accounting_accounts a ON a.id = l.account_id
+      WHERE e.company_id=$1
+        AND (e.origen_uuid = $2
+             OR e.id IN (SELECT entry_id FROM journal_lines WHERE company_id=$1 AND uuid_cfdi = $2)
+             OR e.id IN (SELECT entry_id FROM journal_entry_cfdi WHERE company_id=$1 AND uuid = $2))
+      GROUP BY a.id, a.codigo, a.codigo_agrupador`, [companyId, uuid]);
+  if (!r.rows.length) return { hayPoliza: false, accountId: null, saldo: 0 };
+  /* La cuenta se reconoce por el AGRUPADOR del Anexo 24 —que es lo que el motor
+   * usa en todas partes— y, como red, por el código: hay catálogos migrados a los
+   * que el respaldo no les trajo agrupador, y ahí el código (209-01) es lo único
+   * que queda. */
+  const esLaCuenta = (x: any) => String(x.agrupador).startsWith(prefijo)
+    || String(x.codigo || '').replace(/\D/g, '').startsWith(prefijo);
+  const cand = r.rows.filter(esLaCuenta).sort((a: any, b: any) => b.saldo - a.saldo)[0];
+  return {
+    hayPoliza: true,
+    accountId: cand ? String(cand.account_id) : null,
+    saldo: cand ? Number(cand.saldo) : 0,
+  };
+}
+
 export function lineasIvaCobro(
   cta209: { id: string }, cta208: { id: string }, iva: number, uuid?: string,
 ): LineaPoliza[] {
@@ -1027,20 +1108,22 @@ export async function generarCobroPue(
     { account_id: bancoId, cargo: total, concepto: `${etiquetaBanco} (cobro)`, uuid_cfdi: c.uuid },
     { account_id: cliId, abono: total, concepto: 'Clientes (cobro)', uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
   ];
-  /* El IVA SÓLO se reclasifica si la venta lo dejó pendiente, y eso lo dice el
-   * método de pago del comprobante:
-   *   PPD → la venta lo abonó a 209 (no cobrado): al cobrar pasa a 208.
-   *   PUE → la venta lo abonó YA a 208 (cobrado): aquí no se toca. Moverlo otra
-   *         vez lo sacaría del saldo que se declara.
-   * Esto iba al revés —cargo a 208 y abono a 209— y con cualquiera de los dos
-   * métodos terminaba sacando de 208 el IVA que sí se cobró. */
+  /* El IVA se reclasifica 209 → 208 sólo si la VENTA lo dejó pendiente, y eso se
+   * LEE de su póliza (ver `reclasificacionIva`). Antes se deducía del método de
+   * pago —PPD sí, PUE no—, que sólo acierta cuando la venta la asentó NEXO: una
+   * venta migrada PUE que el sistema anterior abonó a 209 se quedaba ahí para
+   * siempre, con la declaración corta y la póliza cuadrada. */
   const metodoPago = (String(c.xml || '').match(/MetodoPago\s*=\s*"([^"]+)"/)?.[1]
     || c.metodo_pago || '').toUpperCase();
-  if (iva > 0 && metodoPago === 'PPD') {
+  const rec = reclasificacionIva(
+    await ivaPendienteDelCfdi(companyId, c.uuid, '209'), iva, metodoPago === 'PPD');
+  if (rec.monto > 0) {
     const c208 = await cuentaPorAgrupador(companyId, '208.01');
-    const c209 = await cuentaPorAgrupador(companyId, '209.01');
+    // La 209 es LA QUE USÓ LA VENTA (un catálogo migrado puede tener varias); si no
+    // se pudo leer, la del agrupador.
+    const c209 = rec.accountId ? { id: rec.accountId } : await cuentaPorAgrupador(companyId, '209.01');
     if (!c208 || !c209) return { error: 'falta cuenta de IVA (208.01 / 209.01)' };
-    lineas.push(...lineasIvaCobro(c209, c208, iva, c.uuid));
+    lineas.push(...lineasIvaCobro(c209, c208, rec.monto, c.uuid));
   }
   try {
     const pol = await crearPoliza(companyId, {
@@ -1136,12 +1219,19 @@ export async function generarPagoPueDirecto(
     { account_id: provId, cargo: total, concepto: 'Proveedores (pago)', uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor },
     { account_id: bancoId, abono: total, concepto: `${etiquetaBanco} (pago)`, uuid_cfdi: c.uuid },
   ];
-  if (iva > 0) {
+  /* Mismo criterio que el cobro, del lado compras: se LEE cuánto dejó pendiente la
+   * compra en 119, en vez de reclasificar siempre. Una compra migrada que el
+   * sistema anterior cargó directo a 118 (ya acreditable) se volvía a mover aquí:
+   * 118 duplicado y 119 en negativo. Sin póliza de compra que leer se conserva lo
+   * de antes —reclasificar—, porque la compra de NEXO siempre nace en 119. */
+  const recP = reclasificacionIva(
+    await ivaPendienteDelCfdi(companyId, c.uuid, '119'), iva, true);
+  if (recP.monto > 0) {
     const c118 = await cuentaPorAgrupador(companyId, '118.01');
-    const c119 = await cuentaPorAgrupador(companyId, '119.01');
+    const c119 = recP.accountId ? { id: recP.accountId } : await cuentaPorAgrupador(companyId, '119.01');
     if (!c118 || !c119) return { error: 'falta cuenta de IVA (118.01 / 119.01)' };
-    lineas.push({ account_id: c118.id, cargo: iva, concepto: 'IVA acreditable (pagado)', uuid_cfdi: c.uuid });
-    lineas.push({ account_id: c119.id, abono: iva, concepto: 'IVA por acreditar', uuid_cfdi: c.uuid });
+    lineas.push({ account_id: c118.id, cargo: recP.monto, concepto: 'IVA acreditable (pagado)', uuid_cfdi: c.uuid });
+    lineas.push({ account_id: c119.id, abono: recP.monto, concepto: 'IVA por acreditar', uuid_cfdi: c.uuid });
   }
   try {
     const pol = await crearPoliza(companyId, {

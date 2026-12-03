@@ -193,6 +193,22 @@ export function BalanzaPage() {
           </span>
         </div>
       )}
+      {/* La balanza es una FOTO: contabilizar no la mueve. Sin este aviso, quien
+          contabilizaba un cobro y venía aquí veía las cifras de antes y concluía
+          que el motor no había hecho nada. */}
+      {d?.desactualizada && !q.isLoading && (
+        <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <span>
+            Hay pólizas de {MESES[mes]} que esta balanza todavía no recoge: es una
+            foto, y contabilizar no la mueve sola.{' '}
+            <button type="button" onClick={actualizar} disabled={busy}
+              className="font-semibold underline hover:text-amber-900 disabled:opacity-50">
+              Actualizar desde pólizas
+            </button>.
+          </span>
+        </div>
+      )}
       {q.isLoading && <p className="text-gray-500">Cargando…</p>}
 
       {(!d || d?.vacio) && !q.isLoading && (

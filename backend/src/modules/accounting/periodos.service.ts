@@ -267,6 +267,48 @@ export async function balanzaDelPeriodo(companyId: string, anio: number, mes: nu
 }
 
 /**
+ * ¿La balanza del mes se quedó ATRÁS de las pólizas?
+ *
+ * `accounting_period_balances` es una FOTO, no una vista: contabilizar una
+ * póliza NO la mueve. Es a propósito —un mes puede venir de una balanza externa
+ * y re-derivarlo la borraría—, pero la pantalla no lo decía: quien contabilizaba
+ * un cobro y se iba a la balanza veía las cifras de antes y concluía, con razón,
+ * que el motor no había hecho nada.
+ *
+ * Se comparan TOTALES, no fechas: lo que la última corrida de «Actualizar desde
+ * pólizas» dejó anotado contra lo que las pólizas del mes suman HOY. Así se nota
+ * igual una póliza nueva, una corregida y una descontabilizada —tres cosas que
+ * una marca de tiempo no distingue—.
+ *
+ * NO avisa cuando el mes no tiene pólizas: una apertura cargada de un respaldo no
+ * está «desactualizada», es de otra fuente.
+ */
+export async function balanzaDesactualizada(
+  companyId: string, anio: number, mes: number,
+): Promise<{ desactualizada: boolean; polizasCargos: number; balanzaCargos: number | null }> {
+  const p = await periodoDe(companyId, anio, mes);
+  if (!p) return { desactualizada: false, polizasCargos: 0, balanzaCargos: null };
+  const r = await query<any>(
+    `SELECT
+       (SELECT COALESCE(SUM(l.cargo),0) FROM journal_lines l
+          JOIN journal_entries e ON e.id = l.entry_id
+         WHERE e.company_id=$1 AND e.fecha >= $2::date AND e.fecha <= $3::date
+           AND COALESCE(e.regla,'') NOT LIKE 'cierre%')::float AS polizas,
+       (SELECT s.total_cargos FROM accounting_period_sources s
+         WHERE s.periodo_id=$4 AND s.fuente='POLIZAS'
+         ORDER BY s.created_at DESC LIMIT 1)::float AS balanza`,
+    [companyId, p.fecha_inicio, p.fecha_fin, p.id]);
+  const polizasCargos = Number(r.rows[0]?.polizas || 0);
+  const balanzaCargos = r.rows[0]?.balanza == null ? null : Number(r.rows[0].balanza);
+  if (polizasCargos < 0.005) return { desactualizada: false, polizasCargos, balanzaCargos };
+  return {
+    // Sin corrida de pólizas y CON pólizas: la balanza no las ha visto nunca.
+    desactualizada: balanzaCargos == null || Math.abs(polizasCargos - balanzaCargos) > 0.02,
+    polizasCargos, balanzaCargos,
+  };
+}
+
+/**
  * Captura MANUAL del saldo inicial y/o final de UNA cuenta en el periodo (p. ej. para
  * registrar la apertura cuando no viene de un respaldo). Upsert en
  * `accounting_period_balances`; conserva cargos/abonos. OJO: «Actualizar desde pólizas»

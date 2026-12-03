@@ -1974,6 +1974,95 @@ casos (incluido el `200---01` del usuario), no por inspección.
 
 ---
 
+## 52. El cobro no cancelaba el IVA de una venta MIGRADA (y la balanza no se movía)
+
+Dos cosas distintas en la misma pantalla. La primera es un error de verdad; la
+segunda, una foto que no decía que era vieja.
+
+### A) El IVA se quedaba clavado en 209
+
+**Síntoma.** Factura `EWNZYE-I-14` (PUE, $12,909.76). La venta —regla
+`ventas_migrado`— abonó el IVA de $1,780.66 a **209-01 IVA trasladado NO
+cobrado**. El cobro, `cobro_pue_v1`, sólo hizo *cargo banco / abono cliente*: el
+IVA se quedó en 209 **para siempre**.
+
+**Causa raíz.** `generarCobroPue` decidía si reclasificar **por el MÉTODO DE
+PAGO** del comprobante:
+
+- PPD → la venta lo dejó en 209, al cobrar pasa a 208.
+- PUE → la venta ya lo puso en 208, no se toca.
+
+Ese razonamiento vale **sólo si la venta la asentó NEXO**. Una venta traída de un
+respaldo la asentó el sistema anterior, y los hay que abonan a 209 aunque la
+factura sea PUE. Ahí la deducción falla, el cobro no toca el IVA y **la póliza
+cuadra igual**: no hay candado que lo cace. Sólo se ve en la declaración, corta.
+
+Es el mismo error del #43 (el IVA invertido) por la otra puerta: deducir dónde
+está el IVA en vez de mirarlo.
+
+**✅ Solución (commit `pendiente`).** Se deja de deducir: se **LEE la póliza del
+devengo**.
+
+- `ivaPendienteDelCfdi(companyId, uuid, '209' | '119')` busca las pólizas del
+  CFDI por las mismas tres vías que `asientoPorUuid` —`origen_uuid`, renglón con
+  `uuid_cfdi`, y el enlace `journal_entry_cfdi` de los respaldos— y devuelve
+  **en qué cuenta** quedó el IVA pendiente y **cuánto**. El saldo es NETO
+  (abonos − cargos) e incluye el propio cobro, así que una factura ya
+  reclasificada da 0 y no se vuelve a mover.
+- `reclasificacionIva(devengo, iva, reclasificarSinPoliza)` es la decisión, pura
+  y probada: nunca mueve más de lo pendiente, y si no hay devengo que leer
+  conserva el pronóstico de quien llama (ventas: sólo PPD; compras: siempre).
+- Se carga **la cuenta 209 que usó la venta**, no la del agrupador: un catálogo
+  migrado puede tener varias y cargar otra dejaría una con saldo y la otra en
+  negativo.
+- Mismo criterio del lado **compras** (`generarPagoPueDirecto`, 119 → 118), que
+  reclasificaba **siempre**: una compra migrada cargada directo a 118 se volvía a
+  mover y dejaba 118 duplicado y 119 en negativo.
+
+**Lo ya contabilizado no se arregla solo.** Los cobros que se generaron sin las
+líneas de IVA siguen así: hay que **descontabilizar y volver a contabilizar** esos
+cobros. Para saber a quiénes les pasa, en el Web Shell de Render:
+
+```sql
+SELECT c.serie, c.folio, c.uuid, c.metodo_pago, SUM(l.abono - l.cargo) AS iva_atorado
+  FROM cfdi_recibidos c
+  JOIN journal_entries e ON e.company_id = c.company_id
+   AND e.origen_uuid IN (c.uuid, 'COBROPUE:'||c.uuid)
+  JOIN journal_lines l ON l.entry_id = e.id
+  JOIN accounting_accounts a ON a.id = l.account_id
+ WHERE c.company_id = (SELECT id FROM companies WHERE rfc = 'RFC_AQUI')
+   AND c.direccion = 'emitidos'
+   AND (COALESCE(a.codigo_agrupador,'') LIKE '209%' OR a.codigo LIKE '209%')
+   AND EXISTS (SELECT 1 FROM journal_entries x
+                WHERE x.company_id = c.company_id AND x.origen_uuid = 'COBROPUE:'||c.uuid)
+ GROUP BY c.serie, c.folio, c.uuid, c.metodo_pago
+HAVING SUM(l.abono - l.cargo) > 0.02
+ ORDER BY 1, 2;
+```
+
+### B) La balanza no mostraba los ingresos recién contabilizados
+
+**No era un error del motor.** `accounting_period_balances` es una **FOTO**, no una
+vista: contabilizar una póliza **no la mueve**. Se re-deriva con «Actualizar desde
+pólizas» (`alimentarDesdePolizas`), que también corren los hubs de NIF/Estados al
+entrar, el importador de CPQ y «Reconstruir año» —pero **no** la pantalla de
+Balanza, que conserva su botón manual—.
+
+Eso es deliberado: re-derivar **REEMPLAZA** una balanza externa cargada, así que
+hacerlo solo al entrar borraría la apertura de un respaldo en los meses con
+pólizas incompletas. Lo que faltaba no era automatismo: era **decirlo**.
+
+**✅ Solución.** `balanzaDesactualizada()` compara **totales, no fechas**: lo que la
+última corrida de «Actualizar desde pólizas» dejó anotado en
+`accounting_period_sources` contra lo que las pólizas del mes suman hoy. Así se
+nota igual una póliza nueva, una corregida y una descontabilizada —tres cosas que
+una marca de tiempo no distingue—. No avisa en meses sin pólizas (una apertura de
+respaldo no está «desactualizada»: es de otra fuente). Viaja sólo en la ruta de la
+pantalla, no en los bucles de 12 meses de los reportes. La Balanza muestra un
+aviso ámbar con el botón a la mano.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …

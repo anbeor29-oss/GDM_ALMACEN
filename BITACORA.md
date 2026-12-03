@@ -9530,3 +9530,36 @@ imponer el formato de la máscara y dejar dos escrituras del mismo número.
 de despliegue se comprobaron transpilando `formatCuenta` tal cual, porque el frontend
 no tiene runner. Toca backend **y** frontend. Entrada **51** de
 `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-02 (contabilidad) — El cobro no cancelaba el IVA de una venta migrada
+
+**Qué pasaba.** La factura `EWNZYE-I-14` (PUE) tenía su venta migrada con el IVA
+abonado a **209** (trasladado NO cobrado) y su cobro sólo hacía *cargo banco /
+abono cliente*: $1,780.66 clavados en 209 para siempre.
+
+**Por qué.** El cobro deducía dónde estaba el IVA **por el método de pago** —PUE
+→ «ya está en 208, no se toca»—, y eso sólo vale si la venta la asentó NEXO. Una
+venta traída de un respaldo la asentó el sistema anterior. La póliza cuadra igual,
+así que ningún candado lo caza: se ve en la declaración, corta.
+
+**Arreglo.** Se deja de deducir y se LEE la póliza del devengo:
+`ivaPendienteDelCfdi` dice en qué cuenta quedó el IVA pendiente y cuánto (saldo
+neto, así que lo ya reclasificado da 0), y `reclasificacionIva` decide —nunca
+mueve más de lo pendiente—. Se carga la cuenta 209 **que usó la venta**, no la del
+agrupador. Mismo criterio del lado compras (119 → 118), que reclasificaba siempre
+y duplicaba el 118 de las compras migradas.
+
+**Y la balanza.** No era un error del motor: `accounting_period_balances` es una
+FOTO y contabilizar no la mueve. Re-derivarla automáticamente borraría las
+balanzas externas cargadas, así que en vez de automatizarlo se **avisa**:
+`balanzaDesactualizada` compara totales (no fechas, para que cuente también lo
+corregido y lo descontabilizado) y la pantalla muestra el aviso con el botón.
+
+**Pendiente del usuario.** Los cobros ya generados sin las líneas de IVA siguen
+así: hay que descontabilizar y volver a contabilizar esos cobros. La consulta para
+encontrarlos está en la entrada **52** de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+**Consecuencia.** 502 pruebas verdes (7 nuevas), `tsc` y build limpios. Toca
+backend **y** frontend. Nada probado contra la base real.

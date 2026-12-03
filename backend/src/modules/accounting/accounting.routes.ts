@@ -1552,9 +1552,16 @@ router.get(
 router.get(
   '/estados/:anio/:mes/balanza',
   asyncHandler(async (req: Request, res: Response) => {
-    const data = await periodos.balanzaDelPeriodo(
-      companyId(req), Number(req.params.anio), Number(req.params.mes));
-    res.json({ success: true, data: data ?? { vacio: true } });
+    const cid = companyId(req);
+    const anio = Number(req.params.anio), mes = Number(req.params.mes);
+    /* `desactualizada` viaja SÓLO en esta ruta (la de la pantalla): los reportes
+     * llaman a `balanzaDelPeriodo` en bucle de 12 meses y no deben pagar dos
+     * consultas más por mes para algo que no muestran. */
+    const [data, estado] = await Promise.all([
+      periodos.balanzaDelPeriodo(cid, anio, mes),
+      periodos.balanzaDesactualizada(cid, anio, mes),
+    ]);
+    res.json({ success: true, data: { ...(data ?? { vacio: true }), ...estado } });
   })
 );
 
