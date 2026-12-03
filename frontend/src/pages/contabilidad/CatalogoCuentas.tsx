@@ -23,6 +23,7 @@ import {
   Users, Tag, Download, Eye, PlayCircle,
 } from 'lucide-react';
 import api from '@/services/api';
+import { ComboAgrupadorSat } from '@/components/ComboAgrupadorSat';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { aniosContables } from '@/utils/anios';
@@ -85,8 +86,6 @@ export function CatalogoCuentasPage() {
     queryKey: ['cuentas-revision'],
     queryFn: () => api.getRevisionCatalogo(),
   });
-  const agrupQ = useQuery({ queryKey: ['agrupadores-sat'], queryFn: () => api.getAgrupadoresSat() });
-  const agrupadores: any[] = agrupQ.data?.data?.agrupadores || [];
 
   const arbol: any[] = arbolQ.data?.data?.arbol || [];
   const revision: any = revisionQ.data?.data;
@@ -247,12 +246,6 @@ export function CatalogoCuentasPage() {
 
   return (
     <div className="p-6 space-y-4 max-w-[1500px]">
-      {/* Desplegable de agrupadores del Anexo 24 (lo usan el alta y la edición). */}
-      <datalist id="agrup-sat">
-        {agrupadores.map((a) => (
-          <option key={a.codigo} value={a.codigo}>{a.codigo} — {a.nombre}</option>
-        ))}
-      </datalist>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
@@ -1026,8 +1019,9 @@ function PanelCuenta({ id, onCerrar, puedeEditar, onListo, onAgregarHija }: any)
                   </label>
                   <label className="block">
                     <span className="text-[11px] text-gray-600">Agrupador SAT</span>
-                    <input list="agrup-sat" value={form.codigoAgrupador} onChange={(e) => setForm({ ...form, codigoAgrupador: e.target.value })}
-                      className="input w-full text-sm font-mono" placeholder="opcional" />
+                    <ComboAgrupadorSat value={form.codigoAgrupador} placeholder="opcional"
+                      className="text-sm font-mono"
+                      onChange={(v) => setForm({ ...form, codigoAgrupador: v })} />
                   </label>
                 </div>
                 <p className="text-[11px] text-gray-500">El tipo y la naturaleza no se editan: los hereda del padre y cambiarlos descuadraría la balanza.</p>
@@ -1244,8 +1238,8 @@ export function ModalProponerAgrupador({ mascara, onCerrar, onListo }: any) {
                         <td className="px-2 py-1.5 font-mono text-xs whitespace-nowrap">{formatCuenta(r.codigo, mascara)}</td>
                         <td className="px-2 py-1.5 text-xs">{r.nombre}</td>
                         <td className="px-2 py-1.5">
-                          <input list="agrup-sat" value={r.agr} onChange={(e) => editar(i, e.target.value)}
-                            className="input text-xs font-mono w-28" />
+                          <ComboAgrupadorSat value={r.agr} ancho="w-28" placeholder=""
+                            className="text-xs font-mono" onChange={(v) => editar(i, v)} />
                           {r.agrupadorNombre && <span className="text-[10px] text-gray-400 ml-1.5">{r.agrupadorNombre}</span>}
                         </td>
                         <td className="px-2 py-1.5">
@@ -1374,9 +1368,8 @@ function ModalNuevaCuenta({ datos, onCerrar, onListo }: any) {
           <div className="grid grid-cols-[1fr_5rem] gap-2">
             <label className="block">
               <span className="text-xs text-gray-600">Código agrupador SAT</span>
-              <input list="agrup-sat" value={f.codigoAgrupador}
-                onChange={(e) => setF({ ...f, codigoAgrupador: e.target.value })}
-                className="input w-full font-mono" placeholder="102.01" />
+              <ComboAgrupadorSat value={f.codigoAgrupador} placeholder="102.01"
+                className="font-mono" onChange={(v) => setF({ ...f, codigoAgrupador: v })} />
             </label>
             <label className="block">
               <span className="text-xs text-gray-600">Moneda</span>

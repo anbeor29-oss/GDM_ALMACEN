@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, FileKey, Trash2, X, ShieldCheck, ScanText, Upload, AlertTriangle, Loader2, Pencil, Save, LogIn, UserPlus, KeyRound, ChevronRight, ChevronDown, Eraser, Calculator } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '@/services/api';
+import { ComboBuscable } from '@/components/ComboBuscable';
 import { useAuthStore } from '@/store/auth';
 import { MODULE_LABELS } from '@/utils/permissions';
 
@@ -1314,17 +1315,15 @@ function CreateCompanyModal({ onClose, onDone }: any) {
                 <input className="input w-full" value={form.state}
                   onChange={(e)=>setForm({...form,state:e.target.value})}/></label>
               <label className="block"><span className="text-sm font-medium block mb-1">Municipio / Alcaldía</span>
-                <input className="input w-full" list="cc-municipios" value={form.municipality}
-                  onChange={(e)=>setForm({...form,municipality:e.target.value})}/>
-                <datalist id="cc-municipios">
-                  {municipios.map((m) => <option key={m.clave} value={m.descripcion} />)}
-                </datalist></label>
+                <ComboBuscable libre textoElegido={(v) => v} placeholder="Municipio / alcaldía"
+                  opciones={municipios.map((m: any) => ({ valor: m.descripcion, etiqueta: m.descripcion }))}
+                  value={form.municipality}
+                  onChange={(v)=>setForm({...form,municipality:v})}/></label>
               <label className="block"><span className="text-sm font-medium block mb-1">Colonia</span>
-                <input className="input w-full" list="cc-colonias" value={form.neighborhood}
-                  onChange={(e)=>setForm({...form,neighborhood:e.target.value})}/>
-                <datalist id="cc-colonias">
-                  {colonias.map((c) => <option key={c.clave} value={c.descripcion} />)}
-                </datalist></label>
+                <ComboBuscable libre textoElegido={(v) => v} placeholder="Colonia"
+                  opciones={colonias.map((c: any) => ({ valor: c.descripcion, etiqueta: c.descripcion }))}
+                  value={form.neighborhood}
+                  onChange={(v)=>setForm({...form,neighborhood:v})}/></label>
               <label className="block"><span className="text-sm font-medium block mb-1">Calle</span>
                 <input className="input w-full" value={form.street}
                   onChange={(e)=>setForm({...form,street:e.target.value})}/></label>

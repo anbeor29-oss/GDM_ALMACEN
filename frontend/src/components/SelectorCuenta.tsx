@@ -3,17 +3,22 @@
  *
  * Reemplaza a los `<select>` planos y a los `<datalist>` (que con el catálogo
  * entero filtran mal): aquí se escriben las primeras letras del **código o del
- * nombre** y la lista se acota en el acto; se elige con clic o con las flechas +
- * Enter. Si lo que buscas no existe, un renglón «＋ Crear cuenta» abre el alta
- * rápida (ModalCrearSubcuenta) y la deja asignada.
+ * nombre** y la lista se acota en el acto; se recorre con ↑ ↓ (Inicio/Fin y
+ * RePág/AvPág también) y se elige con Enter o Tab, sin tocar el ratón. Si lo que
+ * buscas no existe, un renglón «＋ Crear cuenta» abre el alta rápida
+ * (ModalCrearSubcuenta) y la deja asignada.
+ *
+ * El teclado, el filtrado y el panel flotante viven en `ComboBuscable`, que es el
+ * mismo motor que usan los demás combos de la aplicación; aquí sólo queda lo
+ * propio de las cuentas (dibujo del renglón y alta rápida).
  *
  * Trabaja por CÓDIGO: `value` es el código y `onChange(codigo)` lo devuelve.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, PlusCircle, Check } from 'lucide-react';
+import { PlusCircle, Check } from 'lucide-react';
 import { ModalCrearSubcuenta } from '@/components/ModalCrearSubcuenta';
+import { ComboBuscable, type OpcionCombo } from '@/components/ComboBuscable';
 
 export interface CuentaOpc { id: string; codigo: string; nombre: string }
 
@@ -34,123 +39,40 @@ export function SelectorCuenta({
   autoFocus?: boolean;
 }) {
   const qc = useQueryClient();
-  const [abierto, setAbierto] = useState(false);
-  const [busca, setBusca] = useState('');
-  const [idx, setIdx] = useState(0);
   const [creando, setCreando] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
 
-  // La lista se dibuja en un PORTAL con posición fija, anclada al input: así no la
-  // recorta el `overflow` de la tabla/tarjeta que la contiene (antes, al abrir en
-  // el último renglón, se cortaba y no se veían las cuentas). Se reposiciona al
-  // hacer scroll o cambiar el tamaño; si abajo no cabe, abre hacia arriba.
-  const [pos, setPos] = useState<{ left: number; width: number; top: number; bottom: number; maxH: number; arriba: boolean } | null>(null);
-  const medir = () => {
-    const el = inputRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const margen = 8;
-    const abajo = window.innerHeight - r.bottom - margen;
-    const arriba = r.top - margen;
-    const haciaArriba = abajo < 200 && arriba > abajo;
-    const maxH = Math.max(140, Math.min(288, haciaArriba ? arriba : abajo));
-    const width = Math.max(r.width, 300);
-    let left = r.left;
-    if (left + width > window.innerWidth - margen) left = Math.max(margen, window.innerWidth - margen - width);
-    setPos({ left, width, maxH, arriba: haciaArriba, top: r.bottom + 4, bottom: window.innerHeight - r.top + 4 });
-  };
-  useLayoutEffect(() => {
-    if (!abierto) { setPos(null); return; }
-    medir();
-    const onScroll = (e: Event) => {
-      if (panelRef.current && e.target instanceof Node && panelRef.current.contains(e.target)) return;
-      medir();
-    };
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', medir);
-    return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', medir);
-    };
-  }, [abierto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const opciones: OpcionCombo[] = useMemo(
+    () => cuentas.map((c) => ({ valor: c.codigo, etiqueta: `${c.codigo} — ${c.nombre}`, nota: c.nombre })),
+    [cuentas]);
+  const nombreDe = useMemo(() => new Map(cuentas.map((c) => [c.codigo, c.nombre])), [cuentas]);
+  const existe = !!(value && nombreDe.has(value));
 
-  const porCodigo = useMemo(() => new Map(cuentas.map((c) => [c.codigo, c])), [cuentas]);
-  const sel = value ? porCodigo.get(value) : undefined;
-
-  const t = busca.trim().toLowerCase();
-  const filtradas = useMemo(() => {
-    const base = !t ? cuentas
-      : cuentas.filter((c) => `${c.codigo} ${c.nombre}`.toLowerCase().includes(t));
-    return base.slice(0, 60);
-  }, [cuentas, t]);
-
-  const abrir = () => { setBusca(''); setIdx(0); setAbierto(true); };
-  const elegir = (c: CuentaOpc) => { onChange(c.codigo); setAbierto(false); setBusca(''); };
-  const dispararCrear = () => {
-    const txt = busca.trim();
-    setAbierto(false);
+  const dispararCrear = (txt: string) => {
     if (onCrearExterno) onCrearExterno(txt);   // el padre abre su propio alta
     else setCreando(txt);                       // alta interna (ModalCrearSubcuenta)
   };
 
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!abierto && (e.key === 'ArrowDown' || e.key === 'Enter')) { abrir(); return; }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(i + 1, filtradas.length)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)); }
-    else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (idx < filtradas.length) elegir(filtradas[idx]);
-      else if (permitirCrear) dispararCrear();
-    } else if (e.key === 'Escape') { setAbierto(false); }
-  };
-
-  // Lo que se ve en la caja: mientras se escribe, el texto; si no, la cuenta elegida.
-  const textoCaja = abierto ? busca : (sel ? `${sel.codigo} — ${sel.nombre}` : '');
-
   return (
     <div className="relative min-w-0">
-      <div className="relative">
-        <input
-          ref={inputRef}
-          value={textoCaja}
-          autoFocus={autoFocus}
-          placeholder={sel && !abierto ? '' : placeholder}
-          onFocus={abrir}
-          onChange={(e) => { setBusca(e.target.value); setIdx(0); if (!abierto) setAbierto(true); }}
-          onBlur={() => setTimeout(() => setAbierto(false), 150)}
-          onKeyDown={onKey}
-          className={`input py-1 text-sm w-full pr-6 ${value && !sel ? 'border-rose-400 text-rose-700' : ''} ${className}`}
-        />
-        <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-      </div>
-
-      {abierto && pos && createPortal(
-        <div ref={panelRef}
-          style={{ position: 'fixed', left: pos.left, width: pos.width, maxHeight: pos.maxH,
-            ...(pos.arriba ? { bottom: pos.bottom } : { top: pos.top }) }}
-          className="z-[60] overflow-y-auto bg-white border rounded-lg shadow-lg text-sm">
-          {filtradas.length === 0 && !permitirCrear && (
-            <div className="px-3 py-2 text-gray-400">Sin coincidencias.</div>
-          )}
-          {filtradas.map((c, i) => (
-            <button key={c.id} type="button"
-              onMouseDown={(e) => { e.preventDefault(); elegir(c); }}
-              onMouseEnter={() => setIdx(i)}
-              className={`w-full text-left px-3 py-1.5 flex items-center gap-2 ${i === idx ? 'bg-emerald-50' : 'hover:bg-gray-50'}`}>
-              <span className="font-mono text-gray-700 shrink-0">{c.codigo}</span>
-              <span className="text-gray-600 truncate">{c.nombre}</span>
-              {value === c.codigo && <Check size={13} className="ml-auto text-emerald-500 shrink-0" />}
-            </button>
-          ))}
-          {permitirCrear && (
-            <button type="button"
-              onMouseDown={(e) => { e.preventDefault(); dispararCrear(); }}
-              className={`w-full text-left px-3 py-1.5 flex items-center gap-1.5 border-t text-primary ${idx === filtradas.length ? 'bg-emerald-50' : 'hover:bg-gray-50'}`}>
-              <PlusCircle size={14} /> Crear cuenta{busca.trim() ? ` «${busca.trim()}»` : ''}
-            </button>
-          )}
-        </div>, document.body)}
+      <ComboBuscable
+        opciones={opciones}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        inputClassName={`${value && !existe ? 'border-rose-400 text-rose-700' : ''} ${className}`}
+        pie={permitirCrear ? {
+          render: (txt) => (<><PlusCircle size={14} /> Crear cuenta{txt ? ` «${txt}»` : ''}</>),
+          onElegir: dispararCrear,
+        } : undefined}
+        renderOpcion={(o, _res, elegida) => (
+          <>
+            <span className="font-mono text-gray-700 shrink-0">{o.valor}</span>
+            <span className="text-gray-600 truncate">{o.nota}</span>
+            {elegida && <Check size={13} className="ml-auto text-emerald-500 shrink-0" />}
+          </>
+        )}
+      />
 
       {creando !== null && (
         <ModalCrearSubcuenta

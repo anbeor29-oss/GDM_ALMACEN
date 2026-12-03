@@ -20,6 +20,7 @@ import { api } from '@/services/api';
 import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
 import { fechaMx } from '@/utils/fecha';
+import { CuentaPicker } from '@/components/CuentaPicker';
 
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -128,11 +129,6 @@ export function AsignacionCuentaPage() {
           antes de asignar.
         </p>
       )}
-
-      {/* Lista de cuentas para el autocompletado (una sola vez) */}
-      <datalist id="ctas-mov">
-        {cuentas.map((c) => <option key={c.id} value={c.codigo}>{c.codigo} — {c.nombre}</option>)}
-      </datalist>
 
       <div className="bg-white rounded-lg shadow overflow-x-auto">
         <table className="w-full">
@@ -286,7 +282,10 @@ function Renglon({ f, nombreCuenta, onGuardar, onAplicarRfc }: {
   onAplicarRfc: (rfc: string, codigo: string) => void;
 }) {
   const [val, setVal] = useState(f.cuenta_contable || '');
-  const guardar = () => { if ((val || '') !== (f.cuenta_contable || '')) onGuardar(f.id, val.trim() || null); };
+  const guardar = (nuevo?: string) => {
+    const v = (nuevo ?? val) || '';
+    if (v !== (f.cuenta_contable || '')) onGuardar(f.id, v.trim() || null);
+  };
 
   return (
     <tr className="hover:bg-gray-50">
@@ -300,14 +299,8 @@ function Renglon({ f, nombreCuenta, onGuardar, onAplicarRfc }: {
       <td className="px-4 py-2 text-right font-medium whitespace-nowrap">{money(f.total, f.moneda)}</td>
       <td className="px-4 py-2">
         <div className="flex items-center gap-1">
-          <input list="ctas-mov" value={val} onChange={(e) => setVal(e.target.value)}
-            onBlur={guardar} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-            placeholder="Cuenta…" className="input py-1 text-sm w-40" />
-          {val && nombreCuenta.get(val) && (
-            <span className="text-xs text-gray-500 truncate max-w-[10rem]" title={nombreCuenta.get(val)}>
-              {nombreCuenta.get(val)}
-            </span>
-          )}
+          <CuentaPicker nombreCta={nombreCuenta} value={val} ancho="w-56"
+            placeholder="Cuenta…" onSave={(cod) => { setVal(cod); guardar(cod); }} />
           {val && f.contraparte_rfc && (
             <button onClick={() => onAplicarRfc(f.contraparte_rfc, val.trim())}
               title={`Aplicar esta cuenta a todos los de ${f.contraparte_rfc}`}

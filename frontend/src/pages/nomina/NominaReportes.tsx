@@ -731,9 +731,6 @@ export function ConceptosCuentasNomina() {
         </p>
       )}
 
-      <datalist id="ctas-mov-nom">
-        {cuentas.map((c) => <option key={c.id} value={c.codigo}>{c.codigo} — {c.nombre}</option>)}
-      </datalist>
 
       <div className="flex gap-1.5 flex-wrap items-center">
         {([['ingresos', 'Ingresos (percepciones)'], ['egresos', 'Egresos (deducciones y provisiones)'], ['poliza', 'Póliza']] as const)

@@ -92,12 +92,6 @@ export function AsignacionCuentasPage() {
       </div>
 
       {/* Datalists que necesitan los tableros embebidos. */}
-      <datalist id="ctas-ventas">
-        {cuentas.filter((c) => c.tipo === 'INGRESO').map((c) => <option key={c.id} value={c.codigo}>{c.codigo} — {c.nombre}</option>)}
-      </datalist>
-      <datalist id="ctas-compras">
-        {cuentas.filter((c) => ['ACTIVO', 'GASTO', 'COSTO'].includes(c.tipo)).map((c) => <option key={c.id} value={c.codigo}>{c.codigo} — {c.nombre}</option>)}
-      </datalist>
 
       {pest === 'ventas' && <><ModoContabilizacion tipo="ventas" cuentas={cuentas} /><TabIngresos anio={anio} mes={mes} cuentas={cuentas} /></>}
       {pest === 'clientes' && <TabClientes />}

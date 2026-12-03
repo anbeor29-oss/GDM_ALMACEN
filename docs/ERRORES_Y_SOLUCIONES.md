@@ -2264,6 +2264,38 @@ fecha. Decidir si el ingreso va en octubre o en noviembre es del usuario.
 
 ---
 
+## 56. Los combos de cuenta sólo se podían elegir con el ratón
+
+**Síntoma.** Al asignar una cuenta (Asignación de cuentas → Compras 115/601, y
+las demás pantallas con combo) se escribía «601.» y los dígitos, pero las
+flechas ↑ ↓ no servían para recorrer la lista: había que terminar con el ratón.
+
+**Causa raíz.** Dos cosas distintas:
+
+1. `SelectorCuenta` sí movía el resaltado con las flechas, pero **nunca
+   deslizaba el renglón resaltado a la vista**: pasada la cuarta o quinta
+   cuenta, el resaltado seguía bajando fuera del panel visible y parecía que las
+   teclas no hacían nada.
+2. Varias pantallas no usaban ese combo, sino un `<datalist>` nativo
+   (`<input list="…">`), donde el manejo del teclado lo decide el navegador y no
+   deja elegir con Enter de forma pareja: Asignación de cuenta (XML del SAT),
+   Documentos por contabilizar, el agrupador SAT del Catálogo de cuentas y
+   municipio/colonia del alta de empresas.
+
+**✅ Solución.** Un solo motor de teclado, `components/ComboBuscable.tsx`:
+↑ ↓ (con `scrollIntoView` del renglón resaltado), RePág/AvPág, Inicio/Fin,
+Enter o **Tab** para elegir, Esc para cerrar, panel en portal para que no lo
+recorte la tabla. `SelectorCuenta` pasó a ser una capa delgada sobre él (mismo
+dibujo y misma alta rápida «＋ Crear cuenta»), se creó `ComboAgrupadorSat` para
+el Anexo 24, y los `<datalist>` de esas cuatro pantallas se cambiaron por el
+combo. No quedan `<datalist>` de cuentas en la aplicación.
+
+**Ojo.** En los combos de texto libre (agrupador SAT, municipio, colonia) lo
+escrito sólo se guarda al salir **si de verdad se tecleó**: abrir el combo y
+salirse sin escribir no borra lo que ya estaba.
+
+---
+
 <!-- Plantilla para una entrada nueva:
 ## N. <síntoma corto>
 **Síntoma.** …
