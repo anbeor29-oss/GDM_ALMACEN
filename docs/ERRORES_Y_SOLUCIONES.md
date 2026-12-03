@@ -2092,7 +2092,7 @@ función contesta «¿este CFDI tiene póliza?» y aquí hacía falta «¿qué p
 de este CFDI?». Al no existir esa segunda forma, cada consulta se copió la regla
 —y la copia salió mal—.
 
-**✅ Solución (commit `pendiente`).**
+**✅ Solución (commit `5568ecb`).**
 
 1. **`polizaDeCfdi(alias, comparacion)`**, junto a `cfdiYaContabilizado`: la misma
    regla mirada desde la póliza. **No lleva company_id** —la póliza ya viene
