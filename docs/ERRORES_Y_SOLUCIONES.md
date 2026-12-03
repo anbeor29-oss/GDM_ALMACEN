@@ -2146,7 +2146,7 @@ del SAT. Peor aún, por el atajo `hijos` del padre, las cinco hojas de `401`
 —tasa general, crédito, tasa 0, exentos, exportación— caían **todas** en `401.01`:
 cuatro al renglón equivocado del Anexo 24 y de la DIOT, sin una sola queja.
 
-**✅ Solución (commit `pendiente`).**
+**✅ Solución (commit `a6ed90c`).**
 
 1. **`agrupadorPorCodigoPropio(codigo, validos)`** en el mapeador: si el código de
    la cuenta ya es un agrupador del Anexo 24, ése es el agrupador. Como **pasada 0**
