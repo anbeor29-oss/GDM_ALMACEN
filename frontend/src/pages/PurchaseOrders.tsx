@@ -14,7 +14,7 @@ import {
   ShoppingCart, Eye, Receipt,
 } from 'lucide-react';
 import api from '@/services/api';
-import { useAuthStore } from '@/store/auth';
+import { CAP, useCapacidades } from '@/utils/capacidades';
 import { usePresencia } from '@/hooks/usePresencia';
 import { AvisoDeConcurrencia } from '@/components/AvisoDeConcurrencia';
 import { CampoFecha } from '@/components/CampoFecha';
@@ -36,8 +36,13 @@ const num = (n: number) => Number(n ?? 0).toLocaleString('es-MX');
 
 export function PurchaseOrdersPage() {
   const qc = useQueryClient();
-  const { user } = useAuthStore();
-  const canWrite = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user?.role || '');
+  /* Capacidades, no rol. El servidor separa CAPTURAR (levantar la orden,
+   * asignar proveedor, recibir, facturar) de APROBAR (mover el estado), y así
+   * se dibuja: el capturista de compras —que es USER— veía la pantalla sin un
+   * solo botón porque la regla pedía ADMIN o MANAGER. */
+  const { puede } = useCapacidades();
+  const puedeCapturar = puede(CAP.comprasCapturar);
+  const puedeAprobar = puede(CAP.comprasAprobar);
 
   const [statusFilter, setStatusFilter] = useState('');
   /* Las surtidas y canceladas se archivan: la pantalla es la lista de pendientes. */
@@ -96,7 +101,7 @@ export function PurchaseOrdersPage() {
             Cotización → aprobación → compra → recepción · generadas por el análisis diario o manualmente
           </p>
         </div>
-        {canWrite && (
+        {puedeCapturar && (
           <button onClick={handleAnalyze} disabled={analyzing}
             className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:bg-blue-600 disabled:opacity-50">
             <Sparkles size={18} /> {analyzing ? 'Analizando…' : 'Analizar inventario'}
@@ -207,7 +212,8 @@ export function PurchaseOrdersPage() {
       </div>
 
       {detailId && (
-        <OrderDetailModal orderId={detailId} canWrite={canWrite}
+        <OrderDetailModal orderId={detailId}
+          puedeCapturar={puedeCapturar} puedeAprobar={puedeAprobar}
           onClose={() => setDetailId(null)}
           onChanged={() => { refresh(); }} />
       )}
@@ -217,8 +223,9 @@ export function PurchaseOrdersPage() {
 
 /* ============================ DETALLE + ACCIONES ============================ */
 
-function OrderDetailModal({ orderId, canWrite, onClose, onChanged }: {
-  orderId: string; canWrite: boolean; onClose: () => void; onChanged: () => void;
+function OrderDetailModal({ orderId, puedeCapturar, puedeAprobar, onClose, onChanged }: {
+  orderId: string; puedeCapturar: boolean; puedeAprobar: boolean;
+  onClose: () => void; onChanged: () => void;
 }) {
   const qc = useQueryClient();
   const [receiving, setReceiving] = useState(false);
@@ -495,7 +502,7 @@ function OrderDetailModal({ orderId, canWrite, onClose, onChanged }: {
             <label className="block text-xs font-semibold text-sky-900 mb-1">
               Proveedor que surte esta orden
             </label>
-            {cerrada || !canWrite ? (
+            {cerrada || !puedeCapturar ? (
               <p className="text-sm font-medium">{order.supplier_name || 'Sin proveedor asignado'}</p>
             ) : (
               <>
@@ -817,28 +824,28 @@ function OrderDetailModal({ orderId, canWrite, onClose, onChanged }: {
           )}
         </div>
 
-        {canWrite && (
+        {(puedeCapturar || puedeAprobar) && (
           <div className="flex flex-wrap justify-end gap-2 p-5 border-t bg-gray-50 sticky bottom-0">
-            {['PENDING', 'QUOTED'].includes(order.status) && (
+            {puedeAprobar && ['PENDING', 'QUOTED'].includes(order.status) && (
               <ActionBtn icon={<CheckCircle2 size={16} />} label="Aprobar" color="emerald"
                 disabled={busy} onClick={() => doStatus('APPROVED')} />
             )}
-            {order.status === 'PENDING' && (
+            {puedeAprobar && order.status === 'PENDING' && (
               <ActionBtn icon={<Eye size={16} />} label="Marcar cotizada" color="sky"
                 disabled={busy} onClick={() => doStatus('QUOTED')} />
             )}
-            {order.status === 'APPROVED' && (
+            {puedeAprobar && order.status === 'APPROVED' && (
               <ActionBtn icon={<ShoppingCart size={16} />} label="Marcar comprada" color="violet"
                 disabled={busy} onClick={() => doStatus('PURCHASED')} />
             )}
-            {canReceive && !receiving && !capturandoFactura && (
+            {puedeCapturar && canReceive && !receiving && !capturandoFactura && (
               <ActionBtn icon={<PackageCheck size={16} />} label="Recibir mercancía" color="emerald"
                 disabled={busy} onClick={() => setReceiving(true)} />
             )}
             {/* La mercancía entró con remisión y la factura llegó después: se
                 captura aquí y la deuda nace ligada a esta orden, en vez de a
                 mano en Tesorería sin saber de qué compra vino. */}
-            {puedeFacturar && !receiving && !capturandoFactura && (
+            {puedeCapturar && puedeFacturar && !receiving && !capturandoFactura && (
               <ActionBtn icon={<Receipt size={16} />} label="Registrar factura" color="violet"
                 disabled={busy} onClick={() => setCapturandoFactura(true)} />
             )}
@@ -862,7 +869,7 @@ function OrderDetailModal({ orderId, canWrite, onClose, onChanged }: {
                   color="emerald" disabled={busy} onClick={doReceive} />
               </>
             )}
-            {!cerrada && !receiving && !capturandoFactura && (
+            {puedeAprobar && !cerrada && !receiving && !capturandoFactura && (
               <ActionBtn icon={<XCircle size={16} />} label="Cancelar orden" color="rose"
                 disabled={busy}
                 onClick={async () => { if (await confirmar('¿Cancelar esta orden?')) doStatus('CANCELLED'); }} />

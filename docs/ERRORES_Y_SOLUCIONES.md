@@ -2305,3 +2305,51 @@ salirse sin escribir no borra lo que ya estaba.
 **✅ Solución (commit `xxxxxxx`).** …
 **Límite conocido.** …
 -->
+
+---
+
+## 57. El encargado de almacén no veía «Nuevo conteo» en Inventario físico
+
+**Síntoma.** Una empresa con facturación, punto de venta, almacenes y compras
+habilitados. El usuario encargado del almacén entra a *Inventario físico* y la
+pantalla se abre completa —título, leyenda y tabla— pero sin el botón **Nuevo
+conteo**: no hay forma de levantar un conteo. Lo mismo en *Inventario*
+(la columna de acciones salía vacía, sin ajuste ni traspaso) y en *Órdenes de
+compra* (sin «Analizar inventario» ni los botones del ciclo).
+
+**Causa.** Las tres pantallas decidían con el ROL:
+
+```tsx
+const canManage = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user?.role || '');
+```
+
+El servidor nunca pidió el rol: pide la CAPACIDAD (`physical:count`,
+`physical:authorize`, `inventory:adjust`, `warehouse:transfer`,
+`purchasing:capture`, `purchasing:approve`). Un encargado de almacén es rol
+USER con esas capacidades por su grupo de trabajo o por otorgamiento
+individual, así que el servidor lo habría dejado pasar — pero la pantalla ya le
+había escondido el botón. Es justo el «esconder de más» que documenta
+`frontend/src/utils/capacidades.ts`: no parece un problema de permisos, parece
+que el módulo no sirve, y por eso nadie lo reporta como lo que es.
+
+**Solución.** Las tres pantallas preguntan al servidor con `useCapacidades()`,
+y cada botón pide la capacidad que de verdad exige su endpoint:
+
+| Pantalla | Botón | Capacidad |
+|---|---|---|
+| Inventario físico | Nuevo conteo | `physical:count` |
+| Inventario físico | Cerrar y ajustar · Cancelar conteo | `physical:authorize` |
+| Inventario físico | Guardar captura | ninguna (el endpoint sólo pide estar en la empresa) |
+| Inventario | Ajuste manual | `inventory:adjust` |
+| Inventario | Traspasar | `warehouse:transfer` |
+| Órdenes de compra | Analizar · proveedor · recibir · facturar | `purchasing:capture` |
+| Órdenes de compra | Aprobar · cotizada · comprada · cancelar | `purchasing:approve` |
+
+«Congelar mes» de los reportes de inventario se quedó por rol a propósito: ese
+endpoint sí usa `authorize('ADMIN','MANAGER','SUPER_ADMIN')`.
+
+**Ojo: el código no otorga la capacidad.** Con esto el botón ya aparece a quien
+la tiene; a quien no, hay que dársela en **Súper Admin → Usuarios → Permisos →
+Capacidades** (plantilla «Encargado de almacén», más `purchasing:capture` si
+además captura compras). Sólo aplica a usuarios rol USER: ADMIN y MANAGER ya
+las traen.

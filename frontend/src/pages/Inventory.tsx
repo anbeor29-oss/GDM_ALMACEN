@@ -15,6 +15,7 @@ import {
   ClipboardCheck, TrendingUp, FileSpreadsheet, FileText, Download, Gauge } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
+import { CAP, useCapacidades } from '@/utils/capacidades';
 import { fechaMx, fechaHoraMx } from '@/utils/fecha';
 import { CampoFecha } from '@/components/CampoFecha';
 import { claseOpcion } from '@/utils/coloresOpciones';
@@ -129,8 +130,13 @@ function TabButton({ active, onClick, icon, label }: {
 
 function StockTab() {
   const qc = useQueryClient();
-  const { user } = useAuthStore();
-  const canWrite = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user?.role || '');
+  const { puede } = useCapacidades();
+  /* Capacidades, no rol: el encargado de almacén es USER y aun así ajusta y
+   * traspasa —el servidor pide `inventory:adjust` y `warehouse:transfer`—. Con
+   * la regla por rol entraba a Inventario y la columna de acciones salía
+   * vacía. */
+  const puedeAjustar = puede(CAP.inventarioAjustar);
+  const puedeTraspasar = puede(CAP.traspasos);
 
   const [warehouseId, setWarehouseId] = useState('');
   const [search, setSearch] = useState('');
@@ -233,16 +239,20 @@ function StockTab() {
                   </span>
                 </td>
                 <td className="px-4 py-2">
-                  {canWrite && (
+                  {(puedeAjustar || puedeTraspasar) && (
                     <div className="flex items-center justify-center gap-1">
-                      <button title="Ajuste manual" onClick={() => setAdjusting(r)}
-                        className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded">
-                        <SlidersHorizontal size={16} />
-                      </button>
-                      <button title="Traspasar a otro almacén" onClick={() => setTransferring(r)}
-                        className="p-1.5 text-violet-600 hover:bg-violet-50 rounded">
-                        <ArrowLeftRight size={16} />
-                      </button>
+                      {puedeAjustar && (
+                        <button title="Ajuste manual" onClick={() => setAdjusting(r)}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded">
+                          <SlidersHorizontal size={16} />
+                        </button>
+                      )}
+                      {puedeTraspasar && (
+                        <button title="Traspasar a otro almacén" onClick={() => setTransferring(r)}
+                          className="p-1.5 text-violet-600 hover:bg-violet-50 rounded">
+                          <ArrowLeftRight size={16} />
+                        </button>
+                      )}
                       {/* Un triángulo de advertencia no dice "definir mínimo":
                           este botón existía desde el principio y nadie lo
                           encontraba. Con la etiqueta de texto y el icono de

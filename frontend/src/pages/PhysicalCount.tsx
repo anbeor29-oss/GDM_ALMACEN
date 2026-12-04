@@ -12,7 +12,7 @@ import {
   ClipboardCheck, Plus, Eye, CheckCircle2, XCircle, PackageX, PackagePlus,
 } from 'lucide-react';
 import api from '@/services/api';
-import { useAuthStore } from '@/store/auth';
+import { CAP, useCapacidades } from '@/utils/capacidades';
 import { fechaHoraMx } from '@/utils/fecha';
 
 const money = (n: any) =>
@@ -27,8 +27,18 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 
 export function PhysicalCountPage() {
   const qc = useQueryClient();
-  const { user } = useAuthStore();
-  const canManage = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user?.role || '');
+  /* Quién puede qué se le pregunta al SERVIDOR, no al rol.
+   *
+   * Antes esto era `['ADMIN','MANAGER','SUPER_ADMIN'].includes(user.role)`, y
+   * por eso el encargado de almacén —que es USER— entraba a la pantalla y no
+   * veía el botón de «Nuevo conteo»: parecía que el módulo no servía. El
+   * servidor nunca pidió el rol, pide la capacidad (`physical:count` para abrir
+   * y capturar, `physical:authorize` para cerrar y cancelar), y esa capacidad
+   * le puede llegar por su grupo de trabajo (ALMACEN) o por otorgamiento
+   * individual. */
+  const { puede } = useCapacidades();
+  const puedeContar = puede(CAP.conteoCapturar);
+  const puedeAutorizar = puede(CAP.conteoAutorizar);
   const [showCreate, setShowCreate] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -53,7 +63,7 @@ export function PhysicalCountPage() {
             Conteo por almacén · comparación sistema vs físico · ajuste autorizado al kardex
           </p>
         </div>
-        {canManage && (
+        {puedeContar && (
           <button onClick={() => setShowCreate(true)}
             className="flex items-center gap-2 bg-primary text-white px-4 py-2 rounded-lg hover:bg-blue-600">
             <Plus size={18} /> Nuevo conteo
@@ -128,7 +138,8 @@ export function PhysicalCountPage() {
           onCreated={(id) => { setShowCreate(false); refresh(); setDetailId(id); }} />
       )}
       {detailId && (
-        <CountDetailModal countId={detailId} canManage={canManage}
+        <CountDetailModal countId={detailId}
+          puedeContar={puedeContar} puedeAutorizar={puedeAutorizar}
           onClose={() => setDetailId(null)}
           onChanged={refresh} onError={setError} />
       )}
@@ -202,8 +213,8 @@ function CreateCountModal({ onClose, onCreated }: { onClose: () => void; onCreat
   );
 }
 
-function CountDetailModal({ countId, canManage, onClose, onChanged, onError }: {
-  countId: string; canManage: boolean; onClose: () => void;
+function CountDetailModal({ countId, puedeContar, puedeAutorizar, onClose, onChanged, onError }: {
+  countId: string; puedeContar: boolean; puedeAutorizar: boolean; onClose: () => void;
   onChanged: () => void; onError: (m: string) => void;
 }) {
   const qc = useQueryClient();
@@ -330,20 +341,26 @@ function CountDetailModal({ countId, canManage, onClose, onChanged, onError }: {
           </table>
         </div>
 
-        {canManage && isOpen && (
+        {isOpen && (puedeContar || puedeAutorizar) && (
           <div className="flex flex-wrap justify-end gap-2 p-5 border-t bg-gray-50 sticky bottom-0">
-            <button onClick={cancelCount} disabled={busy}
-              className="flex items-center gap-2 px-4 py-2 text-rose-600 hover:bg-rose-50 rounded-lg text-sm">
-              <XCircle size={16} /> Cancelar conteo
-            </button>
+            {puedeAutorizar && (
+              <button onClick={cancelCount} disabled={busy}
+                className="flex items-center gap-2 px-4 py-2 text-rose-600 hover:bg-rose-50 rounded-lg text-sm">
+                <XCircle size={16} /> Cancelar conteo
+              </button>
+            )}
+            {/* Capturar lo contado es el trabajo del piso: el servidor sólo pide
+                estar dentro de la empresa, así que no se esconde de más. */}
             <button onClick={saveCapture} disabled={busy || Object.keys(counted).length === 0}
               className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm disabled:opacity-50">
               Guardar captura
             </button>
-            <button onClick={closeCount} disabled={busy}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm disabled:opacity-50">
-              <CheckCircle2 size={16} /> Cerrar y ajustar
-            </button>
+            {puedeAutorizar && (
+              <button onClick={closeCount} disabled={busy}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm disabled:opacity-50">
+                <CheckCircle2 size={16} /> Cerrar y ajustar
+              </button>
+            )}
           </div>
         )}
       </div>
