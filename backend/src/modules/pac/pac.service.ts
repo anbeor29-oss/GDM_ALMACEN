@@ -195,13 +195,21 @@ async function espejoEnReceptora(
     const receptora = r.rows[0]?.id;
     if (!receptora || receptora === emisorCompanyId) return;
 
-    // Bóveda de la receptora (mismo candado por UUID que en el emisor).
-    const ya = await query(
-      `SELECT 1 FROM cfdi_recibidos WHERE company_id=$1 AND UPPER(uuid)=$2 LIMIT 1`,
+    // Bóveda de la receptora. El candado mira si ya tiene el XML, no sólo si
+    // conoce el UUID: la descarga del SAT pudo dejarlo como METADATO (sin XML, y
+    // sin conceptos no hay nada que contabilizar). En ese caso se rellena sobre
+    // ESA fila —indexarCfdi actualiza cuando `xml IS NULL`—, y para que el
+    // ON CONFLICT (company, rfc_propietario, uuid) le pegue se reusa el
+    // rfc_propietario con el que quedó registrada, no el del receptor.
+    const ya = await query<{ rfc_propietario: string; tiene_xml: boolean }>(
+      `SELECT rfc_propietario, (xml IS NOT NULL) AS tiene_xml
+         FROM cfdi_recibidos WHERE company_id=$1 AND UPPER(uuid)=$2
+        ORDER BY (xml IS NOT NULL) DESC LIMIT 1`,
       [receptora, uuid]);
-    if (!ya.rowCount) {
+    const fila = ya.rows[0];
+    if (!fila || !fila.tiene_xml) {
       const { indexarCfdi } = await import('../sat-descarga/descarga.service');
-      await indexarCfdi(receptora, rfcRec, 'recibidos', xmlTimbrado);
+      await indexarCfdi(receptora, fila?.rfc_propietario || rfcRec, 'recibidos', xmlTimbrado);
     }
 
     const fTxt = /<(?:\w+:)?Comprobante\b[^>]*?\bFecha\s*=\s*"(\d{4})-(\d{2})/.exec(xmlTimbrado);

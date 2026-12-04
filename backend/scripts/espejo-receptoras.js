@@ -98,7 +98,9 @@ const SQL = `
      AND NOT EXISTS (SELECT 1 FROM journal_entries e
                       WHERE e.company_id = cr.id
                         AND ${polizaDeCfdi('e', '= c.uuid')})
-   ORDER BY ce.rfc, c.fecha_emision, c.uuid`;
+   -- Dentro del mismo día, primero la FACTURA y luego el complemento: el pago
+   -- necesita que su factura ya esté contabilizada del lado de la receptora.
+   ORDER BY ce.rfc, c.fecha_emision, (c.tipo_comprobante = 'P'), c.uuid`;
 
 (async () => {
   try {
@@ -125,16 +127,23 @@ const SQL = `
       if (!APLICAR) { console.log(etiqueta); continue; }
 
       try {
-        // 1) Bóveda de la receptora (sólo si no está ya ahí).
+        // 1) Bóveda de la receptora. Se mira si ya tiene el XML, no sólo si conoce
+        //    el UUID: la descarga del SAT pudo dejarlo como METADATO (sin XML, y sin
+        //    conceptos no hay nada que contabilizar). En ese caso se rellena sobre ESA
+        //    fila reusando su rfc_propietario, para que el ON CONFLICT le pegue.
         const ya = await pool.query(
-          `SELECT 1 FROM cfdi_recibidos WHERE company_id=$1 AND UPPER(uuid)=UPPER($2) LIMIT 1`,
+          `SELECT rfc_propietario, (xml IS NOT NULL) AS tiene_xml
+             FROM cfdi_recibidos WHERE company_id=$1 AND UPPER(uuid)=UPPER($2)
+            ORDER BY (xml IS NOT NULL) DESC LIMIT 1`,
           [f.receptora_id, f.uuid]);
-        if (!ya.rowCount) {
+        const fila = ya.rows[0];
+        if (!fila || !fila.tiene_xml) {
           const x = await pool.query(
             `SELECT xml FROM cfdi_recibidos WHERE UPPER(uuid)=UPPER($1) AND xml IS NOT NULL LIMIT 1`,
             [f.uuid]);
           if (!x.rowCount) { console.log(`${etiqueta}  · SIN XML, se omite`); continue; }
-          await indexarCfdi(f.receptora_id, f.receptora_rfc, 'recibidos', x.rows[0].xml);
+          await indexarCfdi(f.receptora_id, (fila && fila.rfc_propietario) || f.receptora_rfc,
+            'recibidos', x.rows[0].xml);
         }
 
         // 2) Su póliza, SÓLO de este comprobante (no barre el mes de la otra empresa).
