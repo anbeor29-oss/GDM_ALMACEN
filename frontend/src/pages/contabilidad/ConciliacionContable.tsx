@@ -10,10 +10,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SelectorCuenta } from '@/components/SelectorCuenta';
-import { aTextoMx } from '@/components/CampoFecha';
+import { CampoFecha, aTextoMx } from '@/components/CampoFecha';
 import {
   Landmark, RefreshCw, Wand2, PlayCircle, Check, X, Upload, Settings2, Undo2, FileText, Link2, BookOpen,
-  Sparkles, Coins, Trash2, Search,
+  Sparkles, Coins, Trash2, Search, BookPlus,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -128,6 +128,7 @@ export function ConciliacionContablePage() {
    * y cuánto falta o sobra. Conciliar no se deshace de a poquito, así que se
    * enseña lo que va a pasar antes de que pase. */
   const [previa, setPrevia] = useState(false);
+  const [remanente, setRemanente] = useState(false);   // póliza única del remanente
 
   const cuentasQ = useQuery({ queryKey: ['bancos-cuentas'], queryFn: () => api.getCuentasBancarias() });
   const cuentas: any[] = cuentasQ.data?.data?.cuentas || [];
@@ -261,6 +262,29 @@ export function ConciliacionContablePage() {
     }, () => { setMsg(`${ids.length} movimiento(s) omitido(s).`); setSeleccion(new Set()); });
   };
 
+  /* ── EL REMANENTE, EN UNA SOLA PÓLIZA ──
+   * Terminado el cotejo sobran los depósitos chicos del mostrador: 176 que
+   * suman $14,023.23. Uno por uno son 176 pólizas que nadie quiere ver, y nadie
+   * va a elegir 176 veces la misma contracuenta. Van juntos: el lado del banco
+   * sale de la suma y el usuario completa la contrapartida hasta cuadrar. */
+  const contabilizarRemanente = (
+    contrapartidas: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>,
+    opts: { fecha?: string; concepto?: string },
+  ) => {
+    const ids = idsSel();
+    if (!ids.length) return;
+    correr(async () => {
+      const r: any = await api.contabilizarRemanenteBanco(ids, contrapartidas, opts);
+      return r?.data;
+    }, (d: any) => {
+      setMsg(`Póliza ${d?.folio ?? ''} creada por ${money(Number(d?.total) || 0)}: ` +
+        `${d?.movimientos ?? 0} movimiento(s) del estado de cuenta quedaron contabilizados.`);
+      setRemanente(false);
+      setSeleccion(new Set());
+      qc.invalidateQueries({ queryKey: ['libro', eid] });
+    });
+  };
+
   /* ── Cotejo MANUAL: N del banco (izq.) ↔ M de la 102 (der.) ──
    * El usuario marca lo que corresponde de los dos lados —tres liberaciones de
    * 38.38 + 119.92 + 24.94 contra dos pólizas de ventas, por ejemplo— y las
@@ -274,6 +298,10 @@ export function ConciliacionContablePage() {
   const sumaSel = movsSelPend.reduce(
     (a, m) => a + (Number(m.deposito) > 0 ? Number(m.deposito) : Number(m.retiro)), 0);
   const diferencia = sumaSel - sumaLineas;
+  // Los dos lados del banco, por separado: el cargo sale de los depósitos y el
+  // abono de los retiros, y una selección puede traer de los dos.
+  const sumaDepSel = movsSelPend.reduce((a, m) => a + (Number(m.deposito) || 0), 0);
+  const sumaRetSel = movsSelPend.reduce((a, m) => a + (Number(m.retiro) || 0), 0);
   const puedeCotejarManual = movsSelPend.length > 0 && lineasSel.length > 0;
   const toggleLinea = (id: string) => setSelLineas((s) => {
     const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
@@ -478,6 +506,11 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                   title="Marca los seleccionados como comisión y crea su póliza (comisión → banco)">
                   <Coins size={12} /> Comisión
                 </button>
+                <button onClick={() => setRemanente(true)} disabled={busy}
+                  className="flex items-center gap-1 bg-sky-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
+                  title="Contabiliza TODO lo seleccionado en UNA póliza: el banco sale de la suma y tú eliges la contrapartida">
+                  <BookPlus size={12} /> Póliza del remanente
+                </button>
                 <button onClick={() => contabilizarSelComo('iva_comision')} disabled={busy}
                   className="flex items-center gap-1 bg-violet-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
                   title="Marca los seleccionados como IVA de comisión y crea su póliza (IVA acreditable → banco)">
@@ -669,6 +702,12 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           sumaBanco={sumaSel} sumaLibro={sumaLineas} diferencia={diferencia}
           busy={busy} onCancelar={() => setPrevia(false)} onAceptar={cotejarManual}
           onQuitarMov={(id) => toggleSel(id)} onQuitarLinea={(id) => toggleLinea(id)} />
+      )}
+
+      {remanente && (
+        <PolizaRemanente
+          ctas={ctas} movs={movsSelPend} sumaDep={sumaDepSel} sumaRet={sumaRetSel}
+          busy={busy} onCancelar={() => setRemanente(false)} onCrear={contabilizarRemanente} />
       )}
 
       {modalComis && <ModalComisiones ctas={ctas} cfg={cfg} onClose={() => setModalComis(false)}
@@ -1151,6 +1190,204 @@ export default ConciliacionContablePage;
  * dato que se quería ver —es lo que después sale en el reporte de saldos
  * ajustados—. Lo que no puede pasar es que alguien la amarre sin enterarse.
  */
+/* ═══════════════ PANTALLA DE PÓLIZA DEL REMANENTE ═══════════════
+ *
+ * Una póliza de verdad, con su cuadre a la vista. El renglón del banco NO se
+ * toca: lo fija la suma de lo seleccionado, porque el dinero ya pasó por la
+ * cuenta y ese importe es el único dato que no está a discusión. Debajo, los
+ * renglones que el usuario agregue.
+ *
+ * El primer renglón nace con TODO el importe del lado contrario, que es el caso
+ * de siempre —176 depósitos de mostrador contra una sola cuenta de ingresos—:
+ * así basta elegir la cuenta y la póliza cuadra. Quien quiera partirlo en dos o
+ * tres cuentas baja el importe y agrega renglones; el marcador de abajo dice
+ * cuánto falta y el botón no se enciende hasta que la diferencia sea cero,
+ * porque la base rechaza una póliza descuadrada con un error que no explica
+ * nada.
+ */
+function PolizaRemanente({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onCrear }: {
+  ctas: any[]; movs: any[]; sumaDep: number; sumaRet: number; busy: boolean;
+  onCancelar: () => void;
+  onCrear: (
+    contrapartidas: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>,
+    opts: { fecha?: string; concepto?: string },
+  ) => void;
+}) {
+  const neto = Math.round((sumaDep - sumaRet) * 100) / 100;
+  /* El banco carga por los depósitos y abona por los retiros; la contrapartida
+   * va al revés, así que el renglón que se propone lleva el neto del otro lado. */
+  const [filas, setFilas] = useState<Array<{ accountId: string; importe: string; lado: 'cargo' | 'abono'; concepto: string }>>(
+    [{ accountId: '', importe: Math.abs(neto).toFixed(2), lado: neto >= 0 ? 'abono' : 'cargo', concepto: '' }]);
+  const [concepto, setConcepto] = useState('Remanente del estado de cuenta');
+  const [fecha, setFecha] = useState(
+    movs.length ? String(movs[movs.length - 1].fecha || '').slice(0, 10) : '');
+
+  const num = (t: string) => Math.round((Number(String(t).replace(/[$,\s]/g, '')) || 0) * 100) / 100;
+  const cargoFilas = filas.reduce((a, f) => a + (f.lado === 'cargo' ? num(f.importe) : 0), 0);
+  const abonoFilas = filas.reduce((a, f) => a + (f.lado === 'abono' ? num(f.importe) : 0), 0);
+  const totCargo = Math.round((sumaDep + cargoFilas) * 100) / 100;
+  const totAbono = Math.round((sumaRet + abonoFilas) * 100) / 100;
+  const dif = Math.round((totCargo - totAbono) * 100) / 100;
+  const cuadra = Math.abs(dif) < 0.005;
+  const completas = filas.filter((f) => f.accountId && num(f.importe) > 0);
+  const puede = cuadra && completas.length === filas.length && filas.length > 0 && !busy;
+
+  const setFila = (i: number, cambio: Partial<typeof filas[0]>) =>
+    setFilas((fs) => fs.map((f, k) => (k === i ? { ...f, ...cambio } : f)));
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-3 border-b flex items-center gap-2">
+          <BookPlus size={18} className="text-sky-600" />
+          <div>
+            <h3 className="font-semibold text-gray-800">Póliza del remanente</h3>
+            <p className="text-xs text-gray-500">
+              {movs.length} movimiento(s) del estado de cuenta en una sola póliza
+            </p>
+          </div>
+          <span className="ml-auto text-right">
+            <span className="block text-[11px] text-gray-500 uppercase tracking-wide">Importe</span>
+            <span className="text-xl font-bold text-sky-700">{money(Math.abs(neto))}</span>
+          </span>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-xs text-gray-600">
+              <span className="block mb-1">Fecha de la póliza</span>
+              <CampoFecha value={fecha} onChange={setFecha} className="w-40" />
+            </label>
+            <label className="text-xs text-gray-600 flex-1 min-w-[16rem]">
+              <span className="block mb-1">Concepto</span>
+              <input value={concepto} onChange={(e) => setConcepto(e.target.value)}
+                className="border rounded px-2 py-1.5 text-sm w-full" />
+            </label>
+          </div>
+
+          <div className="border rounded-lg overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-gray-600 text-xs">
+                <tr>
+                  <th className="px-3 py-2 text-left">Cuenta</th>
+                  <th className="px-3 py-2 text-left w-28">Lado</th>
+                  <th className="px-3 py-2 text-right w-36">Cargo</th>
+                  <th className="px-3 py-2 text-right w-36">Abono</th>
+                  <th className="px-2 py-2 w-8"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {/* El banco: fijo, no editable. Es el dinero que ya se movió. */}
+                {sumaDep > 0 && (
+                  <tr className="bg-sky-50/60">
+                    <td className="px-3 py-2 font-medium text-sky-900">
+                      Banco (102) · {movs.filter((m) => Number(m.deposito) > 0).length} depósito(s)
+                    </td>
+                    <td className="px-3 py-2 text-xs text-gray-500">fijo</td>
+                    <td className="px-3 py-2 text-right font-semibold text-sky-800">{money(sumaDep)}</td>
+                    <td className="px-3 py-2"></td>
+                    <td></td>
+                  </tr>
+                )}
+                {sumaRet > 0 && (
+                  <tr className="bg-sky-50/60">
+                    <td className="px-3 py-2 font-medium text-sky-900">
+                      Banco (102) · {movs.filter((m) => Number(m.retiro) > 0).length} retiro(s)
+                    </td>
+                    <td className="px-3 py-2 text-xs text-gray-500">fijo</td>
+                    <td className="px-3 py-2"></td>
+                    <td className="px-3 py-2 text-right font-semibold text-sky-800">{money(sumaRet)}</td>
+                    <td></td>
+                  </tr>
+                )}
+                {filas.map((f, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2">
+                      <SelCuenta ctas={ctas} value={f.accountId}
+                        onChange={(id) => setFila(i, { accountId: id })} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <select value={f.lado} onChange={(e) => setFila(i, { lado: e.target.value as 'cargo' | 'abono' })}
+                        className="border rounded px-1.5 py-1 text-xs w-full">
+                        <option value="cargo">Cargo</option>
+                        <option value="abono">Abono</option>
+                      </select>
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {f.lado === 'cargo' ? (
+                        <input value={f.importe} onChange={(e) => setFila(i, { importe: e.target.value })}
+                          className="border rounded px-2 py-1 text-sm w-32 text-right" />
+                      ) : <span className="text-gray-300">—</span>}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {f.lado === 'abono' ? (
+                        <input value={f.importe} onChange={(e) => setFila(i, { importe: e.target.value })}
+                          className="border rounded px-2 py-1 text-sm w-32 text-right" />
+                      ) : <span className="text-gray-300">—</span>}
+                    </td>
+                    <td className="px-2 py-2">
+                      {filas.length > 1 && (
+                        <button onClick={() => setFilas((fs) => fs.filter((_, k) => k !== i))}
+                          className="text-gray-400 hover:text-rose-600" title="Quitar este renglón">×</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-gray-50 text-sm">
+                <tr>
+                  <td className="px-3 py-2 text-right text-xs text-gray-500" colSpan={2}>Sumas</td>
+                  <td className="px-3 py-2 text-right font-semibold">{money(totCargo)}</td>
+                  <td className="px-3 py-2 text-right font-semibold">{money(totAbono)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setFilas((fs) => [...fs, {
+                accountId: '', importe: Math.abs(dif).toFixed(2),
+                lado: dif > 0 ? 'abono' : 'cargo', concepto: '',
+              }])}
+              className="text-xs border rounded px-2 py-1 hover:bg-gray-50 text-gray-700">
+              + Agregar renglón
+            </button>
+            {/* El cuadre, con su cifra: es lo único que decide si la póliza nace. */}
+            {cuadra ? (
+              <span className="text-sm font-medium text-emerald-700">✓ La póliza cuadra</span>
+            ) : (
+              <span className="text-sm font-medium text-amber-700">
+                Faltan {money(Math.abs(dif))} por cuadrar
+                {dif > 0 ? ' (de abono)' : ' (de cargo)'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t bg-gray-50 flex justify-end gap-2">
+          <button onClick={onCancelar} className="border rounded px-3 py-1.5 text-sm hover:bg-white">Cancelar</button>
+          <button
+            disabled={!puede}
+            onClick={() => onCrear(
+              filas.map((f) => ({
+                accountId: f.accountId,
+                cargo: f.lado === 'cargo' ? num(f.importe) : 0,
+                abono: f.lado === 'abono' ? num(f.importe) : 0,
+                concepto: f.concepto || concepto,
+              })),
+              { fecha: fecha || undefined, concepto },
+            )}
+            className="bg-sky-600 text-white rounded px-4 py-1.5 text-sm hover:opacity-90 disabled:opacity-50">
+            {busy ? 'Creando…' : 'Crear la póliza'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy,
   onCancelar, onAceptar, onQuitarMov, onQuitarLinea }: {
   movs: any[]; lineas: any[];

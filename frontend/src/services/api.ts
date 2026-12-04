@@ -1177,6 +1177,17 @@ class APIClient {
     const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/cotejar-manual/${grupoId}/deshacer`, {});
     return r.data;
   }
+  /** UNA póliza para todo el remanente: el banco sale de la suma, la contrapartida la manda la pantalla. */
+  async contabilizarRemanenteBanco(
+    movIds: string[],
+    contrapartidas: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>,
+    opts?: { fecha?: string; concepto?: string },
+  ) {
+    const r = await this.client.post<APIResponse<{ folio: number; movimientos: number; total: number }>>(
+      '/treasury/bancos/contabilizar-remanente',
+      { movIds, contrapartidas, fecha: opts?.fecha, concepto: opts?.concepto });
+    return r.data;
+  }
   /** BORRA la conciliación completa de un estado de cuenta (lo deja como recién subido). */
   async eliminarConciliacionBancaria(estadoId: string) {
     const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/estados/${estadoId}/conciliacion/eliminar`, {});

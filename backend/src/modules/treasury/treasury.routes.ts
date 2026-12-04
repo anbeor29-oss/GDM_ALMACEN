@@ -579,6 +579,24 @@ router.post(
   })
 );
 
+/** UNA póliza para TODO el remanente seleccionado: el lado del banco sale de la
+ *  suma de los movimientos y el usuario manda la contrapartida. */
+router.post(
+  '/bancos/contabilizar-remanente',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const movIds = Array.isArray(req.body?.movIds) ? req.body.movIds.map(String) : [];
+    const contrapartidas = Array.isArray(req.body?.contrapartidas) ? req.body.contrapartidas : [];
+    const r = await concil.contabilizarRemanente(
+      companyId(req), movIds, contrapartidas,
+      { fecha: req.body?.fecha, concepto: req.body?.concepto },
+      req.user?.userId,
+    );
+    if ('error' in r) { res.status(400).json({ success: false, message: r.error }); return; }
+    res.json({ success: true, data: r });
+  })
+);
+
 /** Deshace la póliza de un movimiento (para rehacerlo). */
 router.post(
   '/bancos/movimientos/:id/descontabilizar',

@@ -354,6 +354,105 @@ export async function contabilizar(
   return { ok: true, folio: pol.folio };
 }
 
+/* ═══════════════════ EL REMANENTE, EN UNA SOLA PÓLIZA ═══════════════════════
+ *
+ * ── EL PROBLEMA ──
+ * Una cuenta de mostrador deja cientos de depósitos chicos: 176 «liberaciones
+ * de dinero» de Mercado Pago que suman $14,023.23. Cada uno con su póliza son
+ * 176 pólizas de $80 que nadie quiere ver en el libro diario, y contabilizarlos
+ * de uno en uno —eligiendo su contracuenta cada vez— no es trabajo que alguien
+ * vaya a hacer.
+ *
+ * ── LO QUE HACE ──
+ * Junta TODOS los movimientos seleccionados en UNA póliza: el lado del banco
+ * sale solo —la suma de los depósitos carga la 102, la de los retiros la
+ * abona— y el usuario completa la contrapartida hasta cuadrar. Los movimientos
+ * quedan contabilizados contra esa póliza, así que ya no reaparecen.
+ *
+ * ── POR QUÉ SE EXIGE EL CUADRE AQUÍ ──
+ * La base tiene un trigger que rechaza una póliza descuadrada, y ese rechazo
+ * llega como un error de Postgres que no le dice nada a nadie. Más vale
+ * devolver la diferencia con su cifra para que la pantalla la enseñe.
+ */
+export async function contabilizarRemanente(
+  companyId: string,
+  movIds: string[],
+  contrapartidas: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>,
+  opts: { fecha?: string; concepto?: string },
+  userId?: string,
+): Promise<{ ok: true; folio: number; movimientos: number; total: number } | { error: string }> {
+  if (!movIds.length) return { error: 'no hay movimientos seleccionados' };
+  if (!contrapartidas.length) return { error: 'falta la contrapartida: agrega al menos una cuenta' };
+
+  const movs = (await query<any>(
+    `SELECT bm.id, TO_CHAR(bm.fecha,'YYYY-MM-DD') AS fecha, bm.deposito::float AS deposito,
+            bm.retiro::float AS retiro, bm.poliza_id, bc.cuenta_contable_id AS banco_cuenta_id,
+            bc.tipo AS cuenta_tipo
+       FROM bancos_movimientos bm JOIN bancos_cuentas bc ON bc.id = bm.cuenta_id
+      WHERE bm.id = ANY($1::uuid[]) AND bm.company_id=$2
+      ORDER BY bm.fecha`, [movIds, companyId])).rows;
+  if (!movs.length) return { error: 'no se encontraron los movimientos' };
+
+  const pendientes = movs.filter((m: any) => !m.poliza_id);
+  if (!pendientes.length) return { error: 'todos los movimientos seleccionados ya estaban contabilizados' };
+
+  const bankId = pendientes[0].banco_cuenta_id;
+  if (!bankId) return { error: 'define la cuenta contable (102-xx) de esta cuenta bancaria antes de contabilizar' };
+  /* Una póliza no puede mezclar dos bancos: el cargo iría a una 102 y el abono a
+   * otra, y el estado de cuenta dejaría de cuadrar con las dos. */
+  if (pendientes.some((m: any) => m.banco_cuenta_id !== bankId)) {
+    return { error: 'los movimientos son de cuentas bancarias distintas; contabilízalos por separado' };
+  }
+
+  const esTarjeta = pendientes[0].cuenta_tipo === 'TARJETA_CREDITO';
+  const sumaDep = round2(pendientes.reduce((a: number, m: any) => a + Number(m.deposito || 0), 0));
+  const sumaRet = round2(pendientes.reduce((a: number, m: any) => a + Number(m.retiro || 0), 0));
+  const total = round2(sumaDep - sumaRet);
+
+  /* En un PASIVO (tarjeta) el lado se invierte: la compra ABONA la tarjeta y el
+   * pago la CARGA — al revés que en el banco, que es activo. */
+  const lineas: any[] = [];
+  const conceptoBanco = (opts.concepto || 'Remanente del estado de cuenta').slice(0, 180);
+  if (sumaDep > 0) {
+    lineas.push({ account_id: bankId, [esTarjeta ? 'abono' : 'cargo']: sumaDep, concepto: conceptoBanco });
+  }
+  if (sumaRet > 0) {
+    lineas.push({ account_id: bankId, [esTarjeta ? 'cargo' : 'abono']: sumaRet, concepto: conceptoBanco });
+  }
+  for (const c of contrapartidas) {
+    if (!c.accountId) return { error: 'una de las líneas de la contrapartida no tiene cuenta' };
+    const cargo = round2(Number(c.cargo || 0));
+    const abono = round2(Number(c.abono || 0));
+    if (cargo <= 0 && abono <= 0) return { error: 'una de las líneas de la contrapartida va en cero' };
+    lineas.push({ account_id: c.accountId, cargo, abono, concepto: (c.concepto || conceptoBanco).slice(0, 180) });
+  }
+
+  const sumaCargo = round2(lineas.reduce((a, l) => a + Number(l.cargo || 0), 0));
+  const sumaAbono = round2(lineas.reduce((a, l) => a + Number(l.abono || 0), 0));
+  if (Math.abs(sumaCargo - sumaAbono) > EXACTO) {
+    return { error: `la póliza no cuadra: cargos ${sumaCargo.toFixed(2)} contra abonos ${sumaAbono.toFixed(2)} (diferencia ${(sumaCargo - sumaAbono).toFixed(2)})` };
+  }
+
+  /* La fecha, por omisión, la del ÚLTIMO movimiento del grupo: la póliza no
+   * puede quedar antes del dinero que ampara. */
+  const fecha = opts.fecha || pendientes[pendientes.length - 1].fecha;
+  const tipo: 'INGRESO' | 'EGRESO' | 'DIARIO' =
+    sumaDep > 0 && sumaRet === 0 ? 'INGRESO' : sumaRet > 0 && sumaDep === 0 ? 'EGRESO' : 'DIARIO';
+
+  const pol = await crearPoliza(companyId, {
+    tipo, fecha, concepto: conceptoBanco,
+    origen: 'BANCO', origen_uuid: `BANCO:LOTE:${pendientes[0].id}`,
+    regla: 'conciliacion_remanente', lineas,
+  }, userId);
+
+  await query(
+    `UPDATE bancos_movimientos SET poliza_id=$2, concil_estado='contabilizado'
+      WHERE id = ANY($1::uuid[]) AND company_id=$3 AND poliza_id IS NULL`,
+    [pendientes.map((m: any) => m.id), pol.id, companyId]);
+
+  return { ok: true, folio: pol.folio, movimientos: pendientes.length, total };
+}
+
 /* ═══════════════════════ PAGO DE NÓMINA (modo "Nómina") ═══════════════════════
  * En la conciliación, un RETIRO puede ser el pago de la nómina. Se listan los
  * recibos TIMBRADOS que están por pagar; el usuario elige los que suman el egreso

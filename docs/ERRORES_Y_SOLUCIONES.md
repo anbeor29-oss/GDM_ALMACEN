@@ -2439,3 +2439,37 @@ completo: lo cotejado se desliga (esas pólizas son de la contabilidad y no las
 creó la conciliación), lo contabilizado desde aquí se borra con su póliza, y las
 facturas y recibos marcados como pagados vuelven a quedar por pagar. El estado
 de cuenta y sus movimientos se conservan.
+
+---
+
+## 60. El remanente del estado de cuenta: 176 pólizas que nadie quiere ver
+
+**Fecha.** 2026-12-04 · Conciliación bancaria
+
+**El caso.** Terminado el cotejo de un corte de mostrador sobraron **176
+depósitos** que suman **$14,023.23**: liberaciones chicas de Mercado Pago, de
+$24.94, $38.38, $119.92. Contabilizarlos con el botón de siempre son 176
+pólizas de ochenta pesos en el libro diario, y elegir 176 veces la misma
+contracuenta no es trabajo que nadie vaya a hacer.
+
+**Solución.** Un botón más en la barra de selección —**«Póliza del remanente»**—
+que los manda a **UNA** póliza:
+
+- el lado del **banco no se edita**: lo fija la suma de lo seleccionado (los
+  depósitos cargan la 102, los retiros la abonan; en tarjeta de crédito se
+  invierte, por ser pasivo). Ese importe es el único dato que no está a
+  discusión: el dinero ya pasó por la cuenta.
+- el **primer renglón de la contrapartida nace con el neto completo** del lado
+  contrario, que es el caso de siempre —muchos depósitos contra una cuenta de
+  ingresos—, así que basta elegir la cuenta. Quien lo quiera partir baja el
+  importe y agrega renglones.
+- abajo, el **cuadre con su cifra** («Faltan $X por cuadrar») y el botón
+  apagado hasta que la diferencia sea cero. La base tiene un trigger que
+  rechaza una póliza descuadrada, y ese rechazo llega como un error de Postgres
+  que no le dice nada a nadie: más vale enseñar la diferencia antes.
+- al crearla, los 176 movimientos quedan con esa `poliza_id` y en
+  `contabilizado`, así que ya no reaparecen en el remanente.
+
+**Dos candados.** No se mezclan dos cuentas bancarias en una póliza (el cargo
+iría a una 102 y el abono a otra, y el estado de cuenta dejaría de cuadrar con
+las dos), y los que ya traían póliza se ignoran en vez de duplicarse.
