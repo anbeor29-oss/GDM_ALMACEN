@@ -542,19 +542,40 @@ router.post(
   })
 );
 
-/** Cotejo MANUAL: liga uno o varios movimientos del banco con una línea de la 102
- *  (body: { movIds: string[], lineId }). */
+/** Cotejo MANUAL N↔M: liga uno o varios movimientos del banco con una o varias
+ *  líneas de la 102 (body: { movIds: string[], lineIds: string[] }).
+ *  `lineId` suelto se sigue aceptando por si queda alguna pantalla vieja. */
 router.post(
   '/bancos/cotejar-manual',
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
     const movIds = Array.isArray(req.body?.movIds) ? req.body.movIds.map(String) : [];
-    const lineId = String(req.body?.lineId || '').trim();
-    if (!movIds.length || !lineId) {
-      res.status(400).json({ success: false, message: 'Falta seleccionar movimientos y la línea de la contabilidad.' });
+    const lineIds = Array.isArray(req.body?.lineIds)
+      ? req.body.lineIds.map(String).filter(Boolean)
+      : [String(req.body?.lineId || '').trim()].filter(Boolean);
+    if (!movIds.length || !lineIds.length) {
+      res.status(400).json({ success: false, message: 'Falta seleccionar movimientos y las líneas de la contabilidad.' });
       return;
     }
-    res.json({ success: true, data: await concil.cotejarManual(companyId(req), movIds, lineId) });
+    res.json({ success: true, data: await concil.cotejarManual(companyId(req), movIds, lineIds) });
+  })
+);
+
+/** Suelta un grupo de cotejo manual completo (los dos lados). */
+router.post(
+  '/bancos/cotejar-manual/:grupoId/deshacer',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await concil.deshacerGrupo(companyId(req), req.params.grupoId) });
+  })
+);
+
+/** BORRA la conciliación completa de un estado de cuenta (lo deja como recién subido). */
+router.post(
+  '/bancos/estados/:id/conciliacion/eliminar',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await concil.eliminarConciliacion(companyId(req), req.params.id) });
   })
 );
 

@@ -2396,3 +2396,46 @@ sesión abierta no siga viendo lo que se le acaba de quitar, `authenticateToken`
 relee `denied_modules` de la base mientras el token no traiga el campo (los
 emitidos antes de este cambio), y el refresco de token lo lee siempre de la base
 en vez de arrastrar el valor anterior.
+
+---
+
+## 59. La conciliación bancaria sólo casaba «varios del banco contra UNO del auxiliar»
+
+**Síntoma.** Un estado de Mercado Pago con 228 movimientos y 183 sin match. La
+realidad del mostrador son varias liberaciones de dinero del banco contra varias
+pólizas de ventas del mes, y eso no se podía amarrar: el cotejo manual aceptaba
+N movimientos del banco pero **una sola** línea de la 102. Tampoco había forma
+de empezar de cero cuando el cotejo salía mal — deshacer 228 renglones de uno
+en uno no es una opción.
+
+**Causa.** `bancos_movimientos.conciliado_line_id` es una columna: un movimiento
+apunta a una línea. Varios movimientos pueden apuntar a la misma, pero un
+movimiento no puede apuntar a varias.
+
+**Solución.** Un **grupo** que amarra los dos lados
+(`2026-12-04b_conciliacion_grupos.sql`):
+
+- `bancos_movimientos.conciliado_grupo_id` en el lado del banco.
+- tabla `bancos_conciliacion_lineas (grupo_id, line_id, entry_id)` en el lado
+  del auxiliar, con `UNIQUE (company_id, line_id)` para que una línea no quede
+  amarrada a dos grupos y se cuente doble.
+- `conciliado_line_id` se conserva apuntando a la primera línea del grupo, así
+  que todo lo que ya leía esa columna sigue igual.
+
+Deshacer suelta el **grupo entero**: media conciliación viva sería un descuadre
+sin origen visible. `empatado_con` del auxiliar ahora también mira el grupo —sin
+eso, las líneas de un cotejo N↔M seguirían saliendo «en tránsito»— y el cotejo
+automático ya no reusa líneas que están en un grupo.
+
+**La diferencia no se rechaza.** Cuando los movimientos del auxiliar se acaban,
+los del banco que sobran se concilian igual: esa diferencia es justo lo que
+después sale en el reporte de saldos ajustados. Lo que no puede pasar es que
+alguien la amarre sin enterarse, así que hay una **vista previa** con los
+renglones de los dos lados, la suma de cada uno y la diferencia, antes de
+aceptar.
+
+**Y un botón para empezar de cero.** «Borrar conciliación» deshace el estado
+completo: lo cotejado se desliga (esas pólizas son de la contabilidad y no las
+creó la conciliación), lo contabilizado desde aquí se borra con su póliza, y las
+facturas y recibos marcados como pagados vuelven a quedar por pagar. El estado
+de cuenta y sus movimientos se conservan.

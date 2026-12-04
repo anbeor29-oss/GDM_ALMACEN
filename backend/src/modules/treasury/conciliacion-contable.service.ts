@@ -663,9 +663,14 @@ export async function contabilizarLote(companyId: string, estadoId: string, user
 /* ── Deshacer: borra la póliza CREADA (o desliga el cotejo) ─────────────────── */
 export async function descontabilizar(companyId: string, movId: string) {
   const m = (await query<any>(
-    `SELECT poliza_id, concil_estado, conciliado_line_id FROM bancos_movimientos WHERE id=$1 AND company_id=$2`,
+    `SELECT poliza_id, concil_estado, conciliado_line_id, conciliado_grupo_id
+       FROM bancos_movimientos WHERE id=$1 AND company_id=$2`,
     [movId, companyId])).rows[0];
   if (!m) return { error: 'no se encontró el movimiento' };
+  /* Si venía de un cotejo N↔M, se suelta el GRUPO entero: dejar sueltos los
+   * demás movimientos y amarradas sus líneas sería media conciliación viva, y
+   * nadie sabría de dónde salió el descuadre. */
+  if (m.conciliado_grupo_id) return deshacerGrupo(companyId, m.conciliado_grupo_id);
   // Si era un COTEJO con el libro (la póliza ya existía), sólo se desliga; NO se
   // borra la póliza —es de la contabilidad, no la creó la conciliación—.
   if (m.concil_estado === 'conciliado') {
@@ -737,6 +742,8 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
        FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
       WHERE e.company_id=$1 AND l.account_id=$2 AND e.fecha BETWEEN $3 AND $4
         AND NOT EXISTS (SELECT 1 FROM bancos_movimientos bm WHERE bm.conciliado_line_id = l.id)
+        AND NOT EXISTS (SELECT 1 FROM bancos_conciliacion_lineas bl
+                         WHERE bl.company_id=$1 AND bl.line_id = l.id)
       ORDER BY e.fecha`, [companyId, est.banco_cuenta_id, desde, hasta])).rows;
 
   const usados = new Set<string>();
@@ -777,33 +784,129 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
   return { conciliados, enLibroSinBanco };
 }
 
-/* ── Cotejo MANUAL: liga a mano un movimiento del banco con una línea de la 102 ──
- * Para cuando el importe/fecha no casaron solos pero el usuario SABE que
- * corresponden (p. ej. un pago aplicado con otra fecha o con centavos de
- * diferencia). Deja el movimiento «conciliado» contra esa póliza —igual que el
- * cotejo automático—, sin crear otra póliza. */
-export async function cotejarManual(companyId: string, movIds: string[], lineId: string) {
-  const ln = (await query<any>(
-    `SELECT l.id, l.entry_id FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-      WHERE l.id=$1 AND e.company_id=$2`, [lineId, companyId])).rows[0];
-  if (!ln) return { error: 'no se encontró la línea de la contabilidad' };
+/* ── Cotejo MANUAL: N movimientos del banco ↔ M líneas de la 102 ────────────
+ *
+ * Para cuando el importe o la fecha no casaron solos pero el usuario SABE que
+ * corresponden. No crea pólizas: deja los movimientos «conciliados» contra las
+ * pólizas que ya existen.
+ *
+ * ── POR QUÉ N↔M Y NO N↔1 ──
+ * La versión anterior ligaba varios movimientos del banco a UNA sola línea
+ * (tres comisiones contra un cargo de 179.80). Pero en una cuenta de mostrador
+ * lo normal es lo otro: varias liberaciones de dinero del banco contra varias
+ * pólizas de ventas del mes. Eso no cabía, y obligaba a conciliar a mano de a
+ * una o a dejarlo pendiente.
+ *
+ * Los dos lados se amarran con un GRUPO, así que deshacerlo los suelta a los
+ * dos: no se puede quedar media conciliación viva.
+ *
+ * ── LOS IMPORTES PUEDEN NO CUADRAR ──
+ * No se rechaza la diferencia: hay cortes donde sobran movimientos del banco
+ * porque los del auxiliar se acabaron. Se DEVUELVE la diferencia para que la
+ * pantalla la enseñe antes de aceptar; quien concilia decide.
+ */
+export async function cotejarManual(companyId: string, movIds: string[], lineIds: string[]) {
   if (!movIds.length) return { error: 'no hay movimientos del banco seleccionados' };
-  /* Se permiten VARIOS movimientos del banco contra UNA línea de la 102 (p. ej.
-   * tres comisiones —150 + 5 + 24.80— que en la contabilidad son un solo cargo de
-   * 179.80). Es un cotejo a mano: el usuario decide qué corresponde. */
+  if (!lineIds.length) return { error: 'no hay líneas de la contabilidad seleccionadas' };
+
+  const lns = (await query<any>(
+    `SELECT l.id, l.entry_id, l.cargo::float AS cargo, l.abono::float AS abono
+       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+      WHERE l.id = ANY($1::uuid[]) AND e.company_id=$2`, [lineIds, companyId])).rows;
+  if (!lns.length) return { error: 'no se encontraron las líneas de la contabilidad' };
+
+  /* Una línea ya amarrada a otro grupo no se puede reusar: sería contarla dos
+   * veces y el saldo conciliado dejaría de cuadrar. */
+  const yaUsadas = (await query<any>(
+    `SELECT line_id FROM bancos_conciliacion_lineas WHERE company_id=$1 AND line_id = ANY($2::uuid[])`,
+    [companyId, lineIds])).rows;
+  if (yaUsadas.length) {
+    return { error: `${yaUsadas.length} línea(s) de la contabilidad ya están conciliadas en otro grupo` };
+  }
+
+  const movs = (await query<any>(
+    `SELECT id, deposito::float AS deposito, retiro::float AS retiro, poliza_id
+       FROM bancos_movimientos WHERE id = ANY($1::uuid[]) AND company_id=$2`,
+    [movIds, companyId])).rows;
+
+  const grupo = (await query<{ id: string }>('SELECT gen_random_uuid() AS id')).rows[0].id;
+  const primera = lns[0];
+
   let ok = 0;
   const omitidos: string[] = [];
-  for (const movId of movIds) {
-    const m = (await query<any>(
-      `SELECT poliza_id FROM bancos_movimientos WHERE id=$1 AND company_id=$2`, [movId, companyId])).rows[0];
-    if (!m) { omitidos.push('un movimiento no se encontró'); continue; }
+  for (const m of movs) {
     if (m.poliza_id) { omitidos.push('un movimiento ya estaba contabilizado/conciliado'); continue; }
     await query(
-      `UPDATE bancos_movimientos SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3 WHERE id=$1`,
-      [movId, ln.entry_id, ln.id]);
+      `UPDATE bancos_movimientos
+          SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3, conciliado_grupo_id=$4
+        WHERE id=$1`,
+      [m.id, primera.entry_id, primera.id, grupo]);
     ok++;
   }
-  return { ok, omitidos };
+  if (!ok) return { error: 'ninguno de los movimientos seleccionados se pudo conciliar', omitidos };
+
+  for (const ln of lns) {
+    await query(
+      `INSERT INTO bancos_conciliacion_lineas (company_id, grupo_id, line_id, entry_id)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (company_id, line_id) DO NOTHING`,
+      [companyId, grupo, ln.id, ln.entry_id]);
+  }
+
+  const sumaBanco = round2(movs.reduce(
+    (a: number, m: any) => a + (Number(m.deposito) > 0 ? Number(m.deposito) : Number(m.retiro)), 0));
+  const sumaLibro = round2(lns.reduce(
+    (a: number, l: any) => a + (Number(l.cargo) > 0 ? Number(l.cargo) : Number(l.abono)), 0));
+
+  return {
+    ok, grupo, omitidos,
+    lineas: lns.length,
+    sumaBanco, sumaLibro,
+    diferencia: round2(sumaBanco - sumaLibro),
+  };
+}
+
+/** Suelta un grupo de cotejo completo: los movimientos del banco y sus líneas. */
+export async function deshacerGrupo(companyId: string, grupoId: string) {
+  const r = await query(
+    `UPDATE bancos_movimientos
+        SET poliza_id=NULL, conciliado_line_id=NULL, conciliado_grupo_id=NULL, concil_estado='confirmado'
+      WHERE company_id=$1 AND conciliado_grupo_id=$2`, [companyId, grupoId]);
+  await query(`DELETE FROM bancos_conciliacion_lineas WHERE company_id=$1 AND grupo_id=$2`, [companyId, grupoId]);
+  return { ok: true, movimientos: r.rowCount || 0 };
+}
+
+/**
+ * BORRA la conciliación completa de un estado de cuenta y la deja como recién
+ * subido.
+ *
+ * ── POR QUÉ HACE FALTA ──
+ * Deshacer movimiento por movimiento es imposible en un estado de 228 renglones.
+ * Cuando el cotejo salió mal —cuenta contable equivocada, pólizas duplicadas de
+ * un respaldo— lo que se quiere es empezar de cero.
+ *
+ * Lo COTEJADO sólo se desliga: esas pólizas son de la contabilidad y no las creó
+ * la conciliación. Lo CONTABILIZADO desde aquí sí se borra con su póliza, porque
+ * nació de este estado de cuenta y si no quedaría huérfano. Las facturas y los
+ * recibos de nómina que se habían marcado pagados vuelven a quedar por pagar.
+ */
+export async function eliminarConciliacion(companyId: string, estadoId: string) {
+  const movs = (await query<any>(
+    `SELECT id, poliza_id, concil_estado FROM bancos_movimientos
+      WHERE company_id=$1 AND estado_id=$2 AND (poliza_id IS NOT NULL OR concil_estado <> 'pendiente')`,
+    [companyId, estadoId])).rows;
+
+  let deshechos = 0, polizasBorradas = 0;
+  for (const m of movs) {
+    const borraPoliza = m.concil_estado !== 'conciliado' && !!m.poliza_id;
+    const r: any = await descontabilizar(companyId, m.id);
+    if (!r?.error) { deshechos++; if (borraPoliza) polizasBorradas++; }
+  }
+  /* Y los que quedaron 'omitido' o 'confirmado' a mano vuelven a pendiente: la
+   * idea es dejar el estado como recién subido, no a medio camino. */
+  await query(
+    `UPDATE bancos_movimientos SET concil_estado='pendiente', clasificacion=NULL
+      WHERE company_id=$1 AND estado_id=$2 AND poliza_id IS NULL`, [companyId, estadoId]);
+  return { ok: true, deshechos, polizasBorradas };
 }
 
 /**
@@ -839,8 +942,17 @@ export async function movimientosDelLibro(companyId: string, estadoId: string) {
             l.concepto, l.cargo::float AS cargo, l.abono::float AS abono,
             -- Conciliada si un movimiento del banco la COTEJÓ (conciliado_line_id) o
             -- si su póliza NACIÓ de un movimiento del banco (poliza_id = e.id).
-            (SELECT bm.id FROM bancos_movimientos bm
-              WHERE bm.company_id=$1 AND (bm.conciliado_line_id = l.id OR bm.poliza_id = e.id) LIMIT 1) AS empatado_con
+            -- …o si entró a un cotejo manual N↔M, donde la liga la lleva el GRUPO
+            -- y no la columna del movimiento: sin esto, las líneas de un cotejo
+            -- de varios contra varios seguirían saliendo «en tránsito».
+            COALESCE(
+              (SELECT bm.id FROM bancos_movimientos bm
+                WHERE bm.company_id=$1 AND (bm.conciliado_line_id = l.id OR bm.poliza_id = e.id) LIMIT 1),
+              (SELECT bl.grupo_id FROM bancos_conciliacion_lineas bl
+                WHERE bl.company_id=$1 AND bl.line_id = l.id LIMIT 1)
+            ) AS empatado_con,
+            (SELECT bl.grupo_id FROM bancos_conciliacion_lineas bl
+              WHERE bl.company_id=$1 AND bl.line_id = l.id LIMIT 1) AS grupo_id
        FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
       WHERE e.company_id=$1 AND l.account_id=$2 AND e.fecha BETWEEN $3 AND $4
       ORDER BY e.fecha, e.folio`, [companyId, est.banco_cuenta_id, desde, hasta])).rows;

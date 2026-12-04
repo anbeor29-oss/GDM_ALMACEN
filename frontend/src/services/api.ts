@@ -1167,9 +1167,19 @@ class APIClient {
     const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${id}/descontabilizar`, {});
     return r.data;
   }
-  /** Cotejo manual: liga uno o varios movimientos del banco con una línea de la 102. */
-  async cotejarManualMovimientos(movIds: string[], lineId: string) {
-    const r = await this.client.post<APIResponse<any>>('/treasury/bancos/cotejar-manual', { movIds, lineId });
+  /** Cotejo manual N↔M: liga varios movimientos del banco con varias líneas de la 102. */
+  async cotejarManualMovimientos(movIds: string[], lineIds: string[]) {
+    const r = await this.client.post<APIResponse<any>>('/treasury/bancos/cotejar-manual', { movIds, lineIds });
+    return r.data;
+  }
+  /** Suelta un grupo de cotejo manual completo (los dos lados). */
+  async deshacerCotejoGrupo(grupoId: string) {
+    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/cotejar-manual/${grupoId}/deshacer`, {});
+    return r.data;
+  }
+  /** BORRA la conciliación completa de un estado de cuenta (lo deja como recién subido). */
+  async eliminarConciliacionBancaria(estadoId: string) {
+    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/estados/${estadoId}/conciliacion/eliminar`, {});
     return r.data;
   }
   /* ═══════════ CONTABILIDAD ═══════════ */

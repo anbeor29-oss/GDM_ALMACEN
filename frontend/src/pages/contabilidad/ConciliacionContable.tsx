@@ -13,9 +13,10 @@ import { SelectorCuenta } from '@/components/SelectorCuenta';
 import { aTextoMx } from '@/components/CampoFecha';
 import {
   Landmark, RefreshCw, Wand2, PlayCircle, Check, X, Upload, Settings2, Undo2, FileText, Link2, BookOpen,
-  Sparkles, Coins,
+  Sparkles, Coins, Trash2,
 } from 'lucide-react';
 import { api } from '@/services/api';
+import { confirmar } from '@/utils/avisos';
 import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { aniosContables } from '@/utils/anios';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
@@ -106,7 +107,14 @@ export function ConciliacionContablePage() {
   const [modalSubir, setModalSubir] = useState(false);
   const [ocultarConcil, setOcultarConcil] = useState(false);   // ocultar lo ya conciliado
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());   // conciliación manual por lote
-  const [selLinea, setSelLinea] = useState('');   // línea de la 102 elegida para cotejo manual
+  /* Las líneas de la 102 elegidas para el cotejo manual. Era UNA sola, y el
+   * cotejo real casi nunca es uno a uno: varias liberaciones del banco contra
+   * varias pólizas de ventas del mes. Ahora son varias de los dos lados. */
+  const [selLineas, setSelLineas] = useState<Set<string>>(new Set());
+  /* La vista previa antes de amarrar: cuántos de cada lado, cuánto suma cada uno
+   * y cuánto falta o sobra. Conciliar no se deshace de a poquito, así que se
+   * enseña lo que va a pasar antes de que pase. */
+  const [previa, setPrevia] = useState(false);
 
   const cuentasQ = useQuery({ queryKey: ['bancos-cuentas'], queryFn: () => api.getCuentasBancarias() });
   const cuentas: any[] = cuentasQ.data?.data?.cuentas || [];
@@ -220,25 +228,55 @@ export function ConciliacionContablePage() {
     }, () => { setMsg(`${ids.length} movimiento(s) omitido(s).`); setSeleccion(new Set()); });
   };
 
-  /* ── Cotejo MANUAL: banco (izq., checkboxes) ↔ 102 (der., checkbox) ──
-   * El usuario marca UNO O VARIOS movimientos del banco a la izquierda (p. ej. tres
-   * comisiones 150 + 5 + 24.80) y UNA línea de la 102 a la derecha (p. ej. el cargo
-   * de 179.80) y las liga a mano, aunque el importe/fecha no hayan casado solos. */
-  const lineaSel = libro.find((l: any) => l.id === selLinea) || null;
-  const lineaMonto = lineaSel ? (Number(lineaSel.cargo) || Number(lineaSel.abono)) : 0;
+  /* ── Cotejo MANUAL: N del banco (izq.) ↔ M de la 102 (der.) ──
+   * El usuario marca lo que corresponde de los dos lados —tres liberaciones de
+   * 38.38 + 119.92 + 24.94 contra dos pólizas de ventas, por ejemplo— y las
+   * amarra. Los importes pueden no cuadrar: en un corte sobran movimientos del
+   * banco cuando los del auxiliar se acabaron, y eso es información, no un
+   * error. La diferencia se enseña y el usuario decide. */
+  const lineasSel = libro.filter((l: any) => selLineas.has(l.id) && !l.empatado_con);
+  const sumaLineas = lineasSel.reduce(
+    (a: number, l: any) => a + (Number(l.cargo) > 0 ? Number(l.cargo) : Number(l.abono)), 0);
   const movsSelPend = idsSel().map((id) => movs.find((m) => m.id === id)).filter(Boolean) as any[];
   const sumaSel = movsSelPend.reduce(
     (a, m) => a + (Number(m.deposito) > 0 ? Number(m.deposito) : Number(m.retiro)), 0);
-  const puedeCotejarManual = movsSelPend.length > 0 && !!lineaSel && !lineaSel.empatado_con;
+  const diferencia = sumaSel - sumaLineas;
+  const puedeCotejarManual = movsSelPend.length > 0 && lineasSel.length > 0;
+  const toggleLinea = (id: string) => setSelLineas((s) => {
+    const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
+  });
   const cotejarManual = () => {
     if (!puedeCotejarManual) return;
     correr(async () => {
-      const r: any = await api.cotejarManualMovimientos(idsSel(), selLinea);
+      const r: any = await api.cotejarManualMovimientos(idsSel(), lineasSel.map((l: any) => l.id));
       if (r?.data?.error) throw new Error(r.data.error);
       return r?.data;
     }, (d: any) => {
-      setMsg(`${d?.ok ?? 0} movimiento(s) conciliado(s) a mano con la línea #${lineaSel!.folio}.`);
-      setSelLinea(''); setSeleccion(new Set());
+      setMsg(`Conciliado a mano: ${d?.ok ?? 0} movimiento(s) del banco ↔ ${d?.lineas ?? 0} del auxiliar.` +
+        (Math.abs(Number(d?.diferencia) || 0) > 0.01
+          ? ` Quedó una diferencia de ${money(Number(d.diferencia))}.` : ' Los importes cuadran.'));
+      setPrevia(false); setSelLineas(new Set()); setSeleccion(new Set());
+      qc.invalidateQueries({ queryKey: ['libro', eid] });
+    });
+  };
+
+  /* Borra la conciliación COMPLETA del estado de cuenta y lo deja como recién
+   * subido: deshacer 228 renglones de uno en uno no es una opción. */
+  const eliminarConciliacion = async () => {
+    if (!eid) return;
+    if (!await confirmar(
+      `Se va a BORRAR la conciliación de este estado de cuenta:
+
+· lo cotejado se desliga (sus pólizas NO se borran: son de la contabilidad)
+· lo que se contabilizó desde aquí se borra CON su póliza
+· las facturas y recibos marcados como pagados vuelven a quedar por pagar
+
+El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
+    correr(() => api.eliminarConciliacionBancaria(eid), (r: any) => {
+      const d = r?.data || {};
+      setMsg(`Conciliación borrada: ${d.deshechos || 0} movimiento(s) liberado(s), `
+        + `${d.polizasBorradas || 0} póliza(s) eliminada(s). El estado quedó como recién subido.`);
+      setSelLineas(new Set()); setSeleccion(new Set());
       qc.invalidateQueries({ queryKey: ['libro', eid] });
     });
   };
@@ -279,12 +317,12 @@ export function ConciliacionContablePage() {
 
       {/* Controles */}
       <div className="bg-white rounded-lg border shadow-sm p-3 flex flex-wrap items-center gap-2">
-        <select value={cid} onChange={(e) => { setCuentaSel(e.target.value); setEstadoSel(''); setSelMov(''); setSeleccion(new Set()); setSelLinea(''); }}
+        <select value={cid} onChange={(e) => { setCuentaSel(e.target.value); setEstadoSel(''); setSelMov(''); setSeleccion(new Set()); setSelLineas(new Set()); }}
           className="border border-gray-300 rounded px-2 py-1.5 text-sm">
           {cuentas.length === 0 && <option value="">— no hay cuentas —</option>}
           {cuentas.map((c) => <option key={c.id} value={c.id}>{c.alias} · {c.banco_nombre}</option>)}
         </select>
-        <select value={eid} onChange={(e) => { setEstadoSel(e.target.value); setSelMov(''); setSeleccion(new Set()); setSelLinea(''); }}
+        <select value={eid} onChange={(e) => { setEstadoSel(e.target.value); setSelMov(''); setSeleccion(new Set()); setSelLineas(new Set()); }}
           className="border border-gray-300 rounded px-2 py-1.5 text-sm" disabled={!estados.length}>
           {estados.length === 0 && <option value="">— sin estados —</option>}
           {estados.map((e) => <option key={e.id} value={e.id}>{MESES[e.mes]} {e.anio}</option>)}
@@ -322,6 +360,13 @@ export function ConciliacionContablePage() {
             className="flex items-center gap-1 text-sm border rounded px-2 py-1.5 hover:bg-gray-50 disabled:opacity-50"
             title="Descargar el documento de conciliación bancaria (PDF)">
             <FileText size={14} /> Conciliación PDF
+          </button>
+          {/* Empezar de cero. Va al final y en rojo tenue: borra pólizas, así que
+              no debe quedar al lado del botón que se usa todos los días. */}
+          <button onClick={eliminarConciliacion} disabled={busy || !eid}
+            className="flex items-center gap-1 text-sm border border-rose-300 text-rose-700 rounded px-2 py-1.5 hover:bg-rose-50 disabled:opacity-50"
+            title="Borra la conciliación de este estado de cuenta y lo deja como recién subido">
+            <Trash2 size={14} /> Borrar conciliación
           </button>
         </div>
       </div>
@@ -373,10 +418,17 @@ export function ConciliacionContablePage() {
         {/* Izquierda: movimientos del banco */}
         <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
           <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2 flex-wrap min-h-[34px]">
-            <span>{movs.length} movimiento(s){pendientes > 0 ? ` · ${pendientes} por conciliar` : movs.length ? ' · todo conciliado ✓' : ''}</span>
+            <span>
+              <b className="text-gray-700">Estado de cuenta</b> · {movs.length} movimiento(s)
+              {pendientes > 0 ? ` · ${pendientes} por conciliar` : movs.length ? ' · todo conciliado ✓' : ''}
+            </span>
             {seleccion.size > 0 && (
               <span className="ml-auto flex items-center gap-2">
-                <span className="text-emerald-700 font-medium">{seleccion.size} seleccionado(s)</span>
+                {/* Cuántos van y cuánto suman: es lo que se pregunta al apartar
+                    los movimientos que sobran cuando el auxiliar se acabó. */}
+                <span className="text-emerald-700 font-medium">
+                  {seleccion.size} seleccionado(s) · Σ {money(sumaSel)}
+                </span>
                 <button onClick={contabilizarSelComoComision} disabled={busy}
                   className="flex items-center gap-1 bg-amber-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
                   title="Marca los seleccionados como comisión y crea su póliza (comisión → banco)">
@@ -461,41 +513,53 @@ export function ConciliacionContablePage() {
             </div>
           )}
 
-          {/* Cotejo manual: movimientos del banco (izq., checkboxes) ↔ línea de la 102 (der.). */}
-          {lineaSel && !lineaSel.empatado_con && (
+          {/* Cotejo manual N↔M: banco (izq.) ↔ auxiliar de la 102 (der.). */}
+          {(movsSelPend.length > 0 || lineasSel.length > 0) && (
             <div className={`rounded-lg border p-3 text-sm flex items-center gap-2 flex-wrap ${
-              movsSelPend.length ? 'bg-amber-50 border-amber-200' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
-              {movsSelPend.length ? (
+              puedeCotejarManual ? 'bg-amber-50 border-amber-200' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
+              {puedeCotejarManual ? (
                 <>
                   <span>
-                    Conciliar a mano: <b>{movsSelPend.length}</b> movimiento(s) del banco
-                    {' '}(Σ <b>{money(sumaSel)}</b>) ↔ contabilidad <b>#{lineaSel.folio}</b> {money(lineaMonto)}
-                    {Math.abs(sumaSel - lineaMonto) > 0.01 && (
-                      <span className="text-rose-600"> · ⚠ los importes no cuadran (dif. {money(sumaSel - lineaMonto)})</span>
-                    )}
+                    <b>{movsSelPend.length}</b> del banco (Σ <b>{money(sumaSel)}</b>)
+                    {' ↔ '}
+                    <b>{lineasSel.length}</b> del auxiliar (Σ <b>{money(sumaLineas)}</b>)
+                    {Math.abs(diferencia) > 0.01
+                      ? <span className="text-rose-600"> · diferencia {money(diferencia)}</span>
+                      : <span className="text-emerald-700"> · cuadra ✓</span>}
                   </span>
-                  <button onClick={cotejarManual} disabled={busy}
+                  <button onClick={() => setPrevia(true)} disabled={busy}
                     className="ml-auto flex items-center gap-1 bg-emerald-600 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
-                    <Link2 size={14} /> Conciliar
+                    <Link2 size={14} /> Conciliar…
                   </button>
                 </>
               ) : (
-                <span className="flex items-center gap-1"><Link2 size={13} /> Marca a la izquierda uno o varios movimientos del banco que correspondan a esta línea de la 102, y dale Conciliar.</span>
+                <span className="flex items-center gap-1">
+                  <Link2 size={13} />
+                  {movsSelPend.length
+                    ? `${movsSelPend.length} movimiento(s) del banco marcados (Σ ${money(sumaSel)}) — ahora marca a la derecha lo que les corresponde del auxiliar.`
+                    : `${lineasSel.length} línea(s) del auxiliar marcadas (Σ ${money(sumaLineas)}) — ahora marca a la izquierda los movimientos del banco.`}
+                </span>
               )}
             </div>
           )}
 
           <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
             <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2">
-              <BookOpen size={13} /> Contabilidad de la 102 · {libro.length} mov ·
+              <BookOpen size={13} /> Auxiliar de la 102 · {libro.length} mov ·
               <span className="text-teal-700">{libro.filter((l: any) => l.empatado_con).length} ✓ empatado</span> /
               <span className="text-amber-600">{libro.filter((l: any) => !l.empatado_con).length} en tránsito</span>
+              {lineasSel.length > 0 && (
+                <span className="ml-auto flex items-center gap-2">
+                  <span className="text-emerald-700 font-medium">{lineasSel.length} marcada(s) · Σ {money(sumaLineas)}</span>
+                  <button onClick={() => setSelLineas(new Set())} className="text-gray-400 hover:text-gray-600">Limpiar</button>
+                </span>
+              )}
             </div>
             <div className="overflow-y-auto max-h-[70vh]">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-gray-600 sticky top-0">
                   <tr>
-                    <th className="px-2 py-1.5 w-8" title="Marca la línea para conciliarla a mano con el movimiento seleccionado"></th>
+                    <th className="px-2 py-1.5 w-8" title="Marca una o varias líneas para conciliarlas a mano con los movimientos del banco"></th>
                     <th className="px-2 py-1.5 text-left text-xs font-semibold">Fecha</th>
                     <th className="px-2 py-1.5 text-left text-xs font-semibold">Folio</th>
                     <th className="px-2 py-1.5 text-left text-xs font-semibold">Concepto</th>
@@ -514,11 +578,11 @@ export function ConciliacionContablePage() {
                     </td></tr>
                   )}
                   {libroVis.map((l) => (
-                    <tr key={l.id} className={selLinea === l.id ? 'bg-amber-50' : l.empatado_con ? 'bg-teal-50/50' : ''}>
+                    <tr key={l.id} className={selLineas.has(l.id) ? 'bg-amber-50' : l.empatado_con ? 'bg-teal-50/50' : ''}>
                       <td className="px-2 py-1.5 align-top">
                         {!l.empatado_con && (
-                          <input type="checkbox" checked={selLinea === l.id}
-                            onChange={() => setSelLinea(selLinea === l.id ? '' : l.id)}
+                          <input type="checkbox" checked={selLineas.has(l.id)}
+                            onChange={() => toggleLinea(l.id)}
                             aria-label="Elegir línea para cotejo manual" />
                         )}
                       </td>
@@ -538,6 +602,13 @@ export function ConciliacionContablePage() {
           </div>
         </div>
       </div>
+
+      {previa && (
+        <PreviaCotejo
+          movs={movsSelPend} lineas={lineasSel}
+          sumaBanco={sumaSel} sumaLibro={sumaLineas} diferencia={diferencia}
+          busy={busy} onCancelar={() => setPrevia(false)} onAceptar={cotejarManual} />
+      )}
 
       {modalComis && <ModalComisiones ctas={ctas} cfg={cfg} onClose={() => setModalComis(false)}
         onSave={async (com: string | null, iva: string | null, inte: string | null) => { await correr(() => api.setCuentasComisiones(com, iva, inte), () => { qc.invalidateQueries({ queryKey: ['bancos-config'] }); }); setModalComis(false); }} />}
@@ -1007,3 +1078,106 @@ function ModalSubir({ cid, onClose, onDone }: any) {
 }
 
 export default ConciliacionContablePage;
+
+/* ── Vista previa del cotejo manual ─────────────────────────────────────────
+ *
+ * Amarrar es fácil de hacer y laborioso de deshacer, así que antes de hacerlo
+ * se enseña exactamente qué se va a conciliar contra qué: los renglones de los
+ * dos lados, cuánto suma cada lado y cuánto falta o sobra.
+ *
+ * La diferencia NO impide aceptar. Cuando los movimientos del auxiliar se
+ * acaban, los del banco que sobran se concilian igual y la diferencia es el
+ * dato que se quería ver —es lo que después sale en el reporte de saldos
+ * ajustados—. Lo que no puede pasar es que alguien la amarre sin enterarse.
+ */
+function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy, onCancelar, onAceptar }: {
+  movs: any[]; lineas: any[];
+  sumaBanco: number; sumaLibro: number; diferencia: number;
+  busy: boolean; onCancelar: () => void; onAceptar: () => void;
+}) {
+  const cuadra = Math.abs(diferencia) <= 0.01;
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+        <div className="px-5 py-4 border-b">
+          <h2 className="font-bold text-lg flex items-center gap-2">
+            <Link2 size={18} className="text-emerald-600" /> Revisa antes de conciliar
+          </h2>
+          <p className="text-xs text-gray-500 mt-0.5">
+            Se van a amarrar estos movimientos entre sí. Las pólizas no cambian: sólo quedan conciliadas.
+          </p>
+        </div>
+
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto">
+          <div className="border rounded-lg overflow-hidden">
+            <div className="px-3 py-2 bg-gray-50 border-b text-xs font-semibold text-gray-600">
+              Estado de cuenta · {movs.length} movimiento(s)
+            </div>
+            <div className="max-h-60 overflow-y-auto divide-y">
+              {movs.map((m) => (
+                <div key={m.id} className="px-3 py-1.5 flex items-center gap-2 text-xs">
+                  <span className="text-gray-500 whitespace-nowrap">{aTextoMx(String(m.fecha).slice(0, 10))}</span>
+                  <span className="truncate flex-1" title={m.concepto}>{m.concepto}</span>
+                  <span className="font-medium tabular-nums whitespace-nowrap">
+                    {money(Number(m.deposito) > 0 ? m.deposito : m.retiro)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="px-3 py-2 border-t bg-gray-50 flex justify-between text-sm font-semibold">
+              <span>Suma</span><span className="tabular-nums">{money(sumaBanco)}</span>
+            </div>
+          </div>
+
+          <div className="border rounded-lg overflow-hidden">
+            <div className="px-3 py-2 bg-gray-50 border-b text-xs font-semibold text-gray-600">
+              Auxiliar de la 102 · {lineas.length} movimiento(s)
+            </div>
+            <div className="max-h-60 overflow-y-auto divide-y">
+              {lineas.map((l) => (
+                <div key={l.id} className="px-3 py-1.5 flex items-center gap-2 text-xs">
+                  <span className="text-gray-500 whitespace-nowrap">{aTextoMx(l.fecha)}</span>
+                  <span className="text-gray-400">#{l.folio}</span>
+                  <span className="truncate flex-1" title={l.concepto || l.poliza_concepto}>{l.concepto || l.poliza_concepto}</span>
+                  <span className="font-medium tabular-nums whitespace-nowrap">
+                    {money(Number(l.cargo) > 0 ? l.cargo : l.abono)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className="px-3 py-2 border-t bg-gray-50 flex justify-between text-sm font-semibold">
+              <span>Suma</span><span className="tabular-nums">{money(sumaLibro)}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className={`mx-5 mb-4 rounded-lg px-4 py-3 text-sm border ${
+          cuadra ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                 : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+          {cuadra ? (
+            <span><b>Cuadra.</b> {money(sumaBanco)} del banco contra {money(sumaLibro)} del auxiliar.</span>
+          ) : (
+            <span>
+              <b>Diferencia de {money(Math.abs(diferencia))}</b> — {money(sumaBanco)} del banco contra{' '}
+              {money(sumaLibro)} del auxiliar.{' '}
+              {diferencia > 0
+                ? 'Sobra banco: hay movimientos bancarios sin su contraparte en el auxiliar.'
+                : 'Sobra auxiliar: hay pólizas sin su contraparte en el banco.'}
+              {' '}Se puede conciliar así; la diferencia saldrá en el reporte de saldos ajustados.
+            </span>
+          )}
+        </div>
+
+        <div className="px-5 py-4 border-t flex justify-end gap-3">
+          <button onClick={onCancelar} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+            Cancelar
+          </button>
+          <button onClick={onAceptar} disabled={busy}
+            className="flex items-center gap-1.5 px-5 py-2 bg-emerald-600 text-white rounded-lg hover:opacity-90 disabled:opacity-50">
+            <Check size={16} /> {busy ? 'Conciliando…' : 'Aceptar y conciliar'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
