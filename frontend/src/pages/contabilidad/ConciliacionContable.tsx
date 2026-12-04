@@ -13,7 +13,7 @@ import { SelectorCuenta } from '@/components/SelectorCuenta';
 import { aTextoMx } from '@/components/CampoFecha';
 import {
   Landmark, RefreshCw, Wand2, PlayCircle, Check, X, Upload, Settings2, Undo2, FileText, Link2, BookOpen,
-  Sparkles, Coins, Trash2,
+  Sparkles, Coins, Trash2, Search,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -106,6 +106,19 @@ export function ConciliacionContablePage() {
   const [modalComis, setModalComis] = useState(false);
   const [modalSubir, setModalSubir] = useState(false);
   const [ocultarConcil, setOcultarConcil] = useState(false);   // ocultar lo ya conciliado
+  /* Buscar por texto en cada lado.
+   *
+   * ── PARA QUÉ ──
+   * En un estado de 228 renglones, lo que sobra después de cotejar son las
+   * comisiones, su IVA y los cargos sueltos del banco. Buscarlos a ojo y
+   * marcarlos de uno en uno es el trabajo que nadie hace. Con el filtro se
+   * escribe «comis», se marcan TODOS los que coinciden de un clic y se
+   * contabilizan juntos como comisión.
+   *
+   * Busca en el concepto y también en el importe: «113.00» encuentra el cargo
+   * aunque no recuerdes cómo se llama. */
+  const [buscaBanco, setBuscaBanco] = useState('');
+  const [buscaLibro, setBuscaLibro] = useState('');
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());   // conciliación manual por lote
   /* Las líneas de la 102 elegidas para el cotejo manual. Era UNA sola, y el
    * cotejo real casi nunca es uno a uno: varias liberaciones del banco contra
@@ -140,8 +153,21 @@ export function ConciliacionContablePage() {
 
   // Un movimiento del banco está "conciliado" si ya se contabilizó o se cotejó.
   const conciliado = (m: any) => ['contabilizado', 'conciliado'].includes(m.concil_estado);
-  const movsVis = ocultarConcil ? movs.filter((m) => !conciliado(m)) : movs;
-  const libroVis = ocultarConcil ? libro.filter((l) => !l.empatado_con) : libro;
+  /* El importe entra a la búsqueda sin formato («1180» y «1,180.00» encuentran
+   * lo mismo), porque nadie teclea las comas. */
+  const coincide = (txt: string, ...campos: Array<string | number | null | undefined>) => {
+    const t = txt.trim().toLowerCase();
+    if (!t) return true;
+    const plano = t.replace(/[$,\s]/g, '');
+    return campos.some((c) => {
+      const v = String(c ?? '').toLowerCase();
+      return v.includes(t) || (!!plano && v.replace(/[$,\s]/g, '').includes(plano));
+    });
+  };
+  const movsVis = (ocultarConcil ? movs.filter((m) => !conciliado(m)) : movs)
+    .filter((m: any) => coincide(buscaBanco, m.concepto, m.referencia, m.deposito, m.retiro));
+  const libroVis = (ocultarConcil ? libro.filter((l) => !l.empatado_con) : libro)
+    .filter((l: any) => coincide(buscaLibro, l.concepto, l.poliza_concepto, l.folio, l.cargo, l.abono));
   const pendientes = movs.filter((m) => !conciliado(m) && m.concil_estado !== 'omitido').length;
   // Contador de avance: Banco = movimientos del estado conciliados/total; Cuenta =
   // partidas del libro (contabilidad) empatadas/total.
@@ -196,9 +222,15 @@ export function ConciliacionContablePage() {
   const toggleSelTodos = (on: boolean) => setSeleccion(on ? new Set(seleccionables.map((m) => m.id)) : new Set());
   const idsSel = () => [...seleccion].filter((id) => movs.some((m) => m.id === id && !conciliado(m)));
 
-  const contabilizarSelComoComision = () => {
-    if (!cfg.comisionesCodigo) {
-      setMsg('Primero elige la cuenta de comisiones (botón «Cuentas de comisiones»).');
+  /* Contabiliza EN BLOQUE lo que quedó sin conciliar, con la clasificación que
+   * se le indique. El IVA de la comisión va aparte de la comisión porque el
+   * banco lo cobra en su propio renglón y la cuenta es otra (acreditable), así
+   * que son dos botones y no uno: se filtra «comis», se marcan, se
+   * contabilizan; se filtra «iva», se marcan, se contabilizan. */
+  const contabilizarSelComo = (clasificacion: 'comision' | 'iva_comision') => {
+    const falta = clasificacion === 'comision' ? !cfg.comisionesCodigo : !cfg.ivaCodigo;
+    if (falta) {
+      setMsg('Primero elige las cuentas de comisiones (botón «Cuentas de comisiones»).');
       setModalComis(true);
       return;
     }
@@ -207,13 +239,14 @@ export function ConciliacionContablePage() {
     correr(async () => {
       let ok = 0; const errs: string[] = [];
       for (const id of ids) {
-        await api.marcarMovimiento(id, { clasificacion: 'comision', concilEstado: 'confirmado' });
+        await api.marcarMovimiento(id, { clasificacion, concilEstado: 'confirmado' });
         const r: any = await api.contabilizarMovimiento(id);
         if (r?.data?.error) errs.push(r.data.error); else ok++;
       }
       return { ok, errs };
     }, (r) => {
-      setMsg(`${r.ok} comisión(es) contabilizada(s) en su póliza (comisión → banco).` +
+      setMsg(`${r.ok} movimiento(s) contabilizado(s) como ` +
+        `${clasificacion === 'comision' ? 'comisión' : 'IVA de comisión'} en su póliza.` +
         (r.errs.length ? ` ${r.errs.length} con detalle: ${r.errs[0]}` : ''));
       setSeleccion(new Set());
       qc.invalidateQueries({ queryKey: ['libro', eid] });
@@ -419,8 +452,19 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
         <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
           <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2 flex-wrap min-h-[34px]">
             <span>
-              <b className="text-gray-700">Estado de cuenta</b> · {movs.length} movimiento(s)
+              <b className="text-gray-700">Estado de cuenta</b> ·{' '}
+              {buscaBanco.trim() ? `${movsVis.length} de ${movs.length}` : `${movs.length}`} movimiento(s)
               {pendientes > 0 ? ` · ${pendientes} por conciliar` : movs.length ? ' · todo conciliado ✓' : ''}
+            </span>
+            <span className="relative">
+              <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input value={buscaBanco} onChange={(e) => setBuscaBanco(e.target.value)}
+                placeholder="comisión, IVA, importe…"
+                className="border rounded pl-6 pr-6 py-1 text-xs w-44 focus:ring-1 focus:ring-emerald-400" />
+              {buscaBanco && (
+                <button onClick={() => setBuscaBanco('')} title="Quitar el filtro"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">×</button>
+              )}
             </span>
             {seleccion.size > 0 && (
               <span className="ml-auto flex items-center gap-2">
@@ -429,10 +473,15 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                 <span className="text-emerald-700 font-medium">
                   {seleccion.size} seleccionado(s) · Σ {money(sumaSel)}
                 </span>
-                <button onClick={contabilizarSelComoComision} disabled={busy}
+                <button onClick={() => contabilizarSelComo('comision')} disabled={busy}
                   className="flex items-center gap-1 bg-amber-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
                   title="Marca los seleccionados como comisión y crea su póliza (comisión → banco)">
-                  <Coins size={12} /> Contabilizar como comisión
+                  <Coins size={12} /> Comisión
+                </button>
+                <button onClick={() => contabilizarSelComo('iva_comision')} disabled={busy}
+                  className="flex items-center gap-1 bg-violet-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
+                  title="Marca los seleccionados como IVA de comisión y crea su póliza (IVA acreditable → banco)">
+                  <Coins size={12} /> IVA de comisión
                 </button>
                 <button onClick={omitirSel} disabled={busy}
                   className="border rounded px-2 py-1 hover:bg-gray-50 text-gray-600" title="Descartar los seleccionados">
@@ -544,10 +593,21 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           )}
 
           <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
-            <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2">
-              <BookOpen size={13} /> Auxiliar de la 102 · {libro.length} mov ·
+            <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2 flex-wrap min-h-[34px]">
+              <BookOpen size={13} /> Auxiliar de la 102 ·{' '}
+              {buscaLibro.trim() ? `${libroVis.length} de ${libro.length}` : `${libro.length}`} mov ·
               <span className="text-teal-700">{libro.filter((l: any) => l.empatado_con).length} ✓ empatado</span> /
               <span className="text-amber-600">{libro.filter((l: any) => !l.empatado_con).length} en tránsito</span>
+              <span className="relative">
+                <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input value={buscaLibro} onChange={(e) => setBuscaLibro(e.target.value)}
+                  placeholder="folio, concepto, importe…"
+                  className="border rounded pl-6 pr-6 py-1 text-xs w-40 focus:ring-1 focus:ring-emerald-400" />
+                {buscaLibro && (
+                  <button onClick={() => setBuscaLibro('')} title="Quitar el filtro"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">×</button>
+                )}
+              </span>
               {lineasSel.length > 0 && (
                 <span className="ml-auto flex items-center gap-2">
                   <span className="text-emerald-700 font-medium">{lineasSel.length} marcada(s) · Σ {money(sumaLineas)}</span>
@@ -607,7 +667,8 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
         <PreviaCotejo
           movs={movsSelPend} lineas={lineasSel}
           sumaBanco={sumaSel} sumaLibro={sumaLineas} diferencia={diferencia}
-          busy={busy} onCancelar={() => setPrevia(false)} onAceptar={cotejarManual} />
+          busy={busy} onCancelar={() => setPrevia(false)} onAceptar={cotejarManual}
+          onQuitarMov={(id) => toggleSel(id)} onQuitarLinea={(id) => toggleLinea(id)} />
       )}
 
       {modalComis && <ModalComisiones ctas={ctas} cfg={cfg} onClose={() => setModalComis(false)}
@@ -1090,10 +1151,16 @@ export default ConciliacionContablePage;
  * dato que se quería ver —es lo que después sale en el reporte de saldos
  * ajustados—. Lo que no puede pasar es que alguien la amarre sin enterarse.
  */
-function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy, onCancelar, onAceptar }: {
+function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy,
+  onCancelar, onAceptar, onQuitarMov, onQuitarLinea }: {
   movs: any[]; lineas: any[];
   sumaBanco: number; sumaLibro: number; diferencia: number;
   busy: boolean; onCancelar: () => void; onAceptar: () => void;
+  /* Sacar un renglón de la conciliación SIN salir de aquí. Es lo que se hace
+   * con lo que sobra: se deja fuera, se concilia el resto, y lo apartado queda
+   * marcado en la lista para contabilizarlo aparte (comisión, su IVA, el cargo
+   * suelto del banco). Las sumas de abajo se recalculan solas. */
+  onQuitarMov: (id: string) => void; onQuitarLinea: (id: string) => void;
 }) {
   const cuadra = Math.abs(diferencia) <= 0.01;
   return (
@@ -1121,6 +1188,8 @@ function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy, on
                   <span className="font-medium tabular-nums whitespace-nowrap">
                     {money(Number(m.deposito) > 0 ? m.deposito : m.retiro)}
                   </span>
+                  <button onClick={() => onQuitarMov(m.id)} title="Dejarlo fuera de esta conciliación"
+                    className="text-gray-300 hover:text-rose-600 shrink-0">×</button>
                 </div>
               ))}
             </div>
@@ -1142,6 +1211,8 @@ function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy, on
                   <span className="font-medium tabular-nums whitespace-nowrap">
                     {money(Number(l.cargo) > 0 ? l.cargo : l.abono)}
                   </span>
+                  <button onClick={() => onQuitarLinea(l.id)} title="Dejarla fuera de esta conciliación"
+                    className="text-gray-300 hover:text-rose-600 shrink-0">×</button>
                 </div>
               ))}
             </div>
@@ -1163,7 +1234,11 @@ function PreviaCotejo({ movs, lineas, sumaBanco, sumaLibro, diferencia, busy, on
               {diferencia > 0
                 ? 'Sobra banco: hay movimientos bancarios sin su contraparte en el auxiliar.'
                 : 'Sobra auxiliar: hay pólizas sin su contraparte en el banco.'}
-              {' '}Se puede conciliar así; la diferencia saldrá en el reporte de saldos ajustados.
+              <br />
+              Saca con la <b>×</b> lo que sobre y concilia el resto: lo que dejes fuera se queda sin
+              conciliar en la lista, y ahí lo buscas con el filtro para contabilizarlo aparte —comisión,
+              su IVA, el cargo suelto del banco—. También puedes conciliar así, con la diferencia: va a
+              salir en el reporte de saldos ajustados.
             </span>
           )}
         </div>
