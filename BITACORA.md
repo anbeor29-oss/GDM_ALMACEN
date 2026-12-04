@@ -9680,3 +9680,10 @@ de esto puede tumbar el timbrado, y si falla quedan la descarga del SAT y
 **Consecuencia.** Lo que ya estaba timbrado antes de este cambio no tiene espejo;
 se contabiliza como siempre cuando baje del SAT o desde «Generar pólizas».
 
+**Barrido de lo viejo.** `backend/scripts/espejo-receptoras.js` empareja lo que
+ya se había timbrado antes del cambio: busca los emitidos cuyo RFC receptor es
+una empresa activa del sistema y que no tienen póliza de ese lado, mete el XML a
+su bóveda y le genera su póliza. **Por omisión sólo ENSAYA** (lista lo que haría);
+escribe con `--aplicar`. Acepta un RFC emisor y `--desde AAAA-MM-DD`. Es
+idempotente: correrlo dos veces no duplica. Se corre en el Web Shell de Render,
+desde `~/project/src/backend`.
