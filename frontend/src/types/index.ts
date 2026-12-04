@@ -12,6 +12,8 @@ export interface User {
   workGroup?: string;
   /** Módulos EXTRA otorgados además de los del grupo (una persona con varias funciones). */
   extraModules?: string[];
+  /** Módulos QUITADOS a este usuario: restan, y ganan sobre el grupo y sobre los extra. */
+  deniedModules?: string[];
   /** True si el backend requiere que el usuario cambie su contraseña antes de operar. */
   passwordChangeRequired?: boolean;
   /** Si está presente, el usuario actual está siendo suplantado por este super-admin. */

@@ -12,7 +12,7 @@ import { CheckadorEnrolarPage } from '@/pages/nomina/CheckadorEnrolar';
 import { ChecadorRegistroPage } from '@/pages/nomina/RegistroAsistencia';
 import { ChecadorCampoPage } from '@/pages/nomina/ChecadorCampo';
 import { useAuthStore } from '@/store/auth';
-import { canAccess, type ModuleKey, homeDe } from '@/utils/permissions';
+import { usuarioVe, type ModuleKey, homeDe } from '@/utils/permissions';
 import { AvisoGlobal } from '@/components/AvisoGlobal';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { leerKiosco, borrarKiosco, hayKiosco } from '@/utils/kioscoAuto';
@@ -130,8 +130,7 @@ export function ModuleRoute({ module, children }: { module: ModuleKey; children:
   /* Se rebota a la casa del grupo, NO al dashboard: si el grupo tampoco lo
    * alcanza —y seis de los siete no— el rebote sería a otra negativa.
    * Además del grupo, se respetan los MÓDULOS EXTRA del usuario (varias funciones). */
-  const extra = (user?.extraModules || []) as ModuleKey[];
-  if (!canAccess(user?.workGroup, module) && !extra.includes(module)) return <Navigate to={homeDe(user)} replace />;
+  if (!usuarioVe(user, module)) return <Navigate to={homeDe(user)} replace />;
   /* Restricción por EMPRESA (servicios contratados). Sólo aplica cuando YA cargó
    * la lista y la empresa restringe este módulo; 'dashboard' nunca se bloquea.
    * Se muestra un aviso (no un redirect) para no arriesgar bucles si la casa del

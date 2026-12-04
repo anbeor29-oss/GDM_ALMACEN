@@ -2353,3 +2353,46 @@ la tiene; a quien no, hay que dársela en **Súper Admin → Usuarios → Permis
 Capacidades** (plantilla «Encargado de almacén», más `purchasing:capture` si
 además captura compras). Sólo aplica a usuarios rol USER: ADMIN y MANAGER ya
 las traen.
+
+---
+
+## 58. No había forma de QUITARLE un módulo a un usuario (sólo de agregarlo)
+
+**Síntoma.** Un encargado de almacén necesita Tesorería para ver lo que se le
+debe a los proveedores, pero no debe ver los saldos de las cuentas bancarias de
+la empresa. Y trae «XML del SAT» por su grupo sin que haga falta. No se podía:
+`extra_modules` sólo SUMA. Las únicas salidas eran cambiarlo de grupo —y
+perder lo demás— o inventar un grupo de trabajo nuevo por cada caso.
+
+**Causa.** El modelo tenía dos capas y las dos eran aditivas:
+
+```
+módulos = (los del work_group)  ∪  (extra_modules)     ∩  (módulos de la empresa)
+```
+
+**Solución.** Una tercera capa que RESTA, `users.denied_modules`, que gana sobre
+las otras dos:
+
+```
+módulos = ((los del work_group) ∪ (extra_modules) − (denied_modules))  ∩  (módulos de la empresa)
+```
+
+Y una clave de módulo nueva, **`treasury_banks`**, para la pestaña de Bancos
+dentro de Tesorería: es lo que había que poder recortar sin partir la pantalla
+en dos. Cuelga de `treasury` (`MODULO_PADRE`), así que se alcanza por el padre
+—a quien recibió Tesorería como extra no hay que otorgarle los bancos aparte— y
+frente a los módulos contratados por la empresa se mide con el padre.
+
+En el **Súper Admin → Usuarios → Permisos**, las casillas de «Módulos
+adicionales» ya no salen bloqueadas cuando el módulo viene del grupo: la casilla
+dice lo que el usuario **ve**, y desmarcarla lo quita (sale «· quitado»).
+
+**Dónde queda el candado.** `requireModule` niega el módulo quitado, y todas las
+rutas de bancos (`/treasury/bancos/*`) quedaron detrás de
+`requireModule('treasury_banks')`: tampoco se llega escribiendo la URL.
+
+**Lo que surte efecto cuándo.** La restricción viaja en el token. Para que una
+sesión abierta no siga viendo lo que se le acaba de quitar, `authenticateToken`
+relee `denied_modules` de la base mientras el token no traiga el campo (los
+emitidos antes de este cambio), y el refresco de token lo lee siempre de la base
+en vez de arrastrar el valor anterior.

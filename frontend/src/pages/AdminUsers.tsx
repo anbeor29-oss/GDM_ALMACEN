@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { X, Shield, Plus, Pencil, Building2, Key, Drama, Ban, CheckCircle, Trash2, ChevronRight, ChevronDown, Lock } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
-import { WORK_GROUP_LABELS, WORK_GROUP_DETAIL, WorkGroup, MODULE_LABELS, canAccess } from '@/utils/permissions';
+import { WORK_GROUP_LABELS, WORK_GROUP_DETAIL, WorkGroup, MODULE_LABELS, canAccess, MODULO_PADRE } from '@/utils/permissions';
 
 const ROLES = [
   { value: 'SUPER_ADMIN', label: 'Super Admin (plataforma)' },
@@ -527,6 +527,10 @@ function PermissionsModal({ user, onClose, onDone }: any) {
   const [workGroup, setWorkGroup] = useState<string>('');
   const [caps, setCaps] = useState<Set<string>>(new Set());
   const [extraMods, setExtraMods] = useState<Set<string>>(new Set());
+  /* Lo QUITADO. Es la capa que faltaba: hasta hoy sólo se podía sumar, y
+   * recortarle una pantalla a alguien obligaba a cambiarlo de grupo —perdiendo
+   * todo lo demás— o a inventar un grupo nuevo por cada caso. */
+  const [quitados, setQuitados] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -538,6 +542,7 @@ function PermissionsModal({ user, onClose, onDone }: any) {
       setWorkGroup(d.work_group || 'ADMIN_ALL');
       setCaps(new Set(d.granted_capabilities || []));
       setExtraMods(new Set(d.extra_modules || []));
+      setQuitados(new Set(d.denied_modules || []));
     } catch (e: any) {
       setError(e?.response?.data?.message || e.message);
     }
@@ -550,6 +555,7 @@ function PermissionsModal({ user, onClose, onDone }: any) {
       await api.adminSetUserPermissions(user.id, {
         workGroup,
         extraModules: Array.from(extraMods),
+        deniedModules: Array.from(quitados),
         // Solo se mandan si aplican: para ADMIN/MANAGER el backend lo rechaza
         // a propósito, y mandarlas sería pedirle que falle.
         ...(data?.capabilities_apply ? { capabilities: Array.from(caps) } : {}),
@@ -562,7 +568,43 @@ function PermissionsModal({ user, onClose, onDone }: any) {
 
   // Un módulo YA lo da el grupo elegido (no se marca como "extra": ya lo tiene).
   const esDelGrupo = (m: string) => canAccess(workGroup, m as any);
-  const toggleMod = (m: string) => setExtraMods((s) => { const n = new Set(s); n.has(m) ? n.delete(m) : n.add(m); return n; });
+
+  /* La casilla dice lo que el usuario VE, y al moverla hace lo que haga falta
+   * para que así sea. Antes la del grupo salía apagada y bloqueada, que es
+   * mentir dos veces: la ve, y ahora además se le puede quitar.
+   *
+   *   la da el grupo  → apagarla lo mete en «quitados»; prenderla lo saca
+   *   no la da        → prenderla lo mete en «extra»;   apagarla lo saca
+   */
+  /* Lo que el usuario VERÍA con lo que hay marcado ahora mismo. Una
+   * sub-pantalla se alcanza por su padre (bancos cuelga de Tesorería), así que
+   * se pregunta por el padre; quitarla sí es cosa suya. */
+  const alcanceDe = (m: string) => MODULO_PADRE[m] || m;
+  const lleva = (m: string) => esDelGrupo(alcanceDe(m)) || extraMods.has(alcanceDe(m));
+  const veModulo = (m: string) => {
+    const padre = MODULO_PADRE[m];
+    if (quitados.has(m) || (padre && quitados.has(padre))) return false;
+    return lleva(m);
+  };
+
+  const toggleMod = (m: string) => {
+    if (veModulo(m)) {
+      /* Apagarla. Si lo trae por su grupo (o es una sub-pantalla que le llega
+       * por el padre), se QUITA; si era un extra, basta con retirarlo. */
+      if (extraMods.has(m) && !esDelGrupo(m)) {
+        setExtraMods((s) => { const n = new Set(s); n.delete(m); return n; });
+      } else {
+        setQuitados((s) => { const n = new Set(s); n.add(m); return n; });
+      }
+      return;
+    }
+    /* Prenderla: deja de estar quitada y, si su grupo no se la da, se otorga
+     * como extra. */
+    setQuitados((s) => { const n = new Set(s); n.delete(m); return n; });
+    if (!esDelGrupo(m) && !MODULO_PADRE[m]) {
+      setExtraMods((s) => { const n = new Set(s); n.add(m); return n; });
+    }
+  };
 
   const toggle = (k: string) => setCaps(s => {
     const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n;
@@ -603,8 +645,9 @@ function PermissionsModal({ user, onClose, onDone }: any) {
               <section>
                 <h3 className="text-sm font-semibold text-slate-700 mb-1">Módulos adicionales</h3>
                 <p className="text-xs text-slate-500 mb-2">
-                  Además de los de su grupo, dale acceso a otros módulos (p.ej. Ventas <b>y</b> Nómina).
-                  Los que ya trae el grupo salen en gris.
+                  La casilla dice lo que <b>ve</b>. Márcale módulos además de los de su grupo
+                  (p.ej. Ventas <b>y</b> Nómina), o <b>desmárcale</b> uno que su grupo sí le da
+                  para quitárselo sin cambiarlo de grupo.
                 </p>
                 {data.empresa_modulos && (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mb-2 leading-relaxed">
@@ -617,15 +660,23 @@ function PermissionsModal({ user, onClose, onDone }: any) {
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 border rounded-lg p-2">
                   {(data.all_modules || []).map((m: string) => {
                     const base = esDelGrupo(m);
-                    const otorgado = base || extraMods.has(m);
+                    const quitado = quitados.has(m);
+                    const otorgado = veModulo(m);
+                    /* El padre manda: si no alcanza Tesorería, sus bancos no son
+                     * una opción — ofrecerlos sería ofrecer algo que no existe
+                     * para él. */
+                    const padre = MODULO_PADRE[m];
+                    const sinPadre = !!padre && !(lleva(padre) && !quitados.has(padre));
                     // Gate de la empresa: null = todos; si restringe y no incluye el módulo, lo bloquea.
-                    const enEmpresa = !data.empresa_modulos || data.empresa_modulos.includes(m);
+                    const enEmpresa = !data.empresa_modulos || data.empresa_modulos.includes(padre || m);
                     const bloqueado = otorgado && !enEmpresa;
                     return (
-                      <label key={m} className={`flex items-center gap-2 text-sm px-1 py-0.5 rounded ${base ? 'text-slate-400' : 'text-slate-700 hover:bg-slate-50 cursor-pointer'}`}>
-                        <input type="checkbox" disabled={base} checked={otorgado} onChange={() => toggleMod(m)} />
+                      <label key={m} className={`flex items-center gap-2 text-sm px-1 py-0.5 rounded ${sinPadre ? 'text-slate-300' : 'text-slate-700 hover:bg-slate-50 cursor-pointer'} ${padre ? 'pl-5' : ''}`}>
+                        <input type="checkbox" disabled={sinPadre} checked={otorgado && !sinPadre} onChange={() => toggleMod(m)} />
                         {MODULE_LABELS[m] || m}
-                        {base && <span className="text-[10px] text-slate-400">· del grupo</span>}
+                        {base && !quitado && <span className="text-[10px] text-slate-400">· del grupo</span>}
+                        {!!padre && !base && !quitado && <span className="text-[10px] text-slate-400">· de Tesorería</span>}
+                        {quitado && <span className="text-[10px] text-amber-700 font-medium">· quitado</span>}
                         {bloqueado && <span className="text-[10px] text-rose-600 font-medium">· 🔒 empresa</span>}
                       </label>
                     );
@@ -730,6 +781,8 @@ export function CreateUserModal({ companies, onClose, onDone, companyFija }: any
   // Módulos EXTRA (además de los del grupo): permite enumerar "uno o varios
   // módulos" por usuario (p. ej. solo Facturación + Contabilidad, u solo Nómina).
   const [extraMods, setExtraMods] = useState<Set<string>>(new Set());
+  /* En el ALTA sólo se suma: lo que haya que quitarle se ajusta luego en
+   * Permisos, con el grupo ya elegido y a la vista. */
   const toggleMod = (m: string) => setExtraMods((s) => { const n = new Set(s); n.has(m) ? n.delete(m) : n.add(m); return n; });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

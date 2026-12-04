@@ -97,6 +97,7 @@ export async function login(email: string, password: string): Promise<AuthRespon
     companyId: user.company_id,
     workGroup: (user as any).work_group || 'ADMIN_ALL',
     extraModules: (user as any).extra_modules || [],
+    deniedModules: (user as any).denied_modules || [],
   });
 
   const refreshToken = generateRefreshToken({
@@ -120,6 +121,7 @@ export async function login(email: string, password: string): Promise<AuthRespon
       companyId: user.company_id,
       workGroup: (user as any).work_group || 'ADMIN_ALL',
       extraModules: (user as any).extra_modules || [],
+      deniedModules: (user as any).denied_modules || [],
       // Flag para que el frontend fuerce el cambio de contraseña antes de
       // entregarle la app (super-admin recién creado, reset reciente, etc.)
       passwordChangeRequired: Boolean((user as any).password_change_required),
@@ -185,6 +187,10 @@ export async function refreshAccessToken(refreshToken: string, accessTokenPrevio
       if (Array.isArray(prev.extraModules)) extraModules = prev.extraModules;
     }
   }
+  /* Los módulos QUITADOS se releen siempre de la BD, nunca del token anterior:
+   * si el administrador acaba de restringir algo, el refresco es la primera
+   * oportunidad de que surta efecto, y arrastrar el valor viejo la perdería. */
+  const deniedModules = (user as any).denied_modules || [];
 
   // Generate new token
   const newToken = generateToken({
@@ -194,6 +200,7 @@ export async function refreshAccessToken(refreshToken: string, accessTokenPrevio
     companyId,
     workGroup,
     extraModules,
+    deniedModules,
   });
 
   logger.info(`Token refreshed for user: ${user.email} (empresa ${companyId || 'default'})`);

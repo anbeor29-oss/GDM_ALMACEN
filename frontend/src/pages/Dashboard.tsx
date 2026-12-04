@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/auth';
-import { canAccess } from '@/utils/permissions';
+import { usuarioVe } from '@/utils/permissions';
 import { conBase } from '@/utils/ruta-base';
 import {
   FileText, Wallet, TrendingDown, AlertCircle, Stamp, Boxes, ShieldCheck, ArrowRight,
@@ -93,8 +93,7 @@ export function DashboardPage() {
   /* El Panel fiscal vive en Contabilidad: el acceso sólo aparece para quien tiene
    * ese módulo (por grupo de trabajo o como módulo extra), para no mandar a una
    * pantalla bloqueada. */
-  const puedeContab = canAccess(user?.workGroup, 'contabilidad' as any)
-    || ((user?.extraModules as string[] | undefined) || []).includes('contabilidad');
+  const puedeContab = usuarioVe(user, 'contabilidad' as any);
 
   const s = summary?.data || {};
   const u = usage?.data;

@@ -20,6 +20,8 @@ import { fechaMx } from '@/utils/fecha';
 import { CampoFecha } from '@/components/CampoFecha';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 import { BancosCuentas } from '@/components/BancosCuentas';
+import { useAuthStore } from '@/store/auth';
+import { usuarioVe } from '@/utils/permissions';
 
 const money = (n: any) =>
   Number(n ?? 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -41,7 +43,16 @@ export function TreasuryPage() {
    * enterado. */
   const { puede } = useCapacidades();
   const canManage = puede(CAP.pagar);
-  const [tab, setTab] = useState<'pagos' | 'remesas' | 'bancos'>('bancos');
+  /* Los BANCOS se pueden quitar por usuario (módulo 'treasury_banks').
+   *
+   * Hay quien debe ver lo que se le debe a los proveedores y la corrida de
+   * pagos —su trabajo— sin ver los saldos de las cuentas de la empresa, que es
+   * información de la dirección. Si no le toca, la pestaña ni se dibuja y la
+   * pantalla abre en Cuentas por pagar; el servidor además le niega las rutas
+   * de bancos, así que tampoco llega por la URL. */
+  const { user } = useAuthStore();
+  const veBancos = usuarioVe(user, 'treasury_banks');
+  const [tab, setTab] = useState<'pagos' | 'remesas' | 'bancos'>(veBancos ? 'bancos' : 'pagos');
   const [statusFilter, setStatusFilter] = useState('PENDING');
   const [showManual, setShowManual] = useState(false);
   const [error, setError] = useState('');
@@ -108,8 +119,9 @@ export function TreasuryPage() {
         {/* Orden pedido: Bancos · Cuentas por pagar · Pagos programados. «Cobros y
             pagos» se OCULTÓ: era PolizasCobroPago, duplicado de las pestañas
             «Cobro de ventas»/«Pago de compras» del hub de Pólizas (programa más ligero). */}
-        {([['bancos', 'Bancos'], ['pagos', 'Cuentas por pagar'],
-           ['remesas', 'Pagos programados']] as const).map(([k, label], i) => (
+        {([...(veBancos ? [['bancos', 'Bancos'] as const] : []),
+           ['pagos', 'Cuentas por pagar'] as const,
+           ['remesas', 'Pagos programados'] as const]).map(([k, label], i) => (
           <button key={k} onClick={() => setTab(k)} className={claseOpcion(i, tab === k)}>
             {label}
           </button>
@@ -117,7 +129,7 @@ export function TreasuryPage() {
       </div>
 
       {tab === 'remesas' && <RemesasDePago canManage={canManage} />}
-      {tab === 'bancos'  && <BancosCuentas />}
+      {tab === 'bancos' && veBancos && <BancosCuentas />}
 
       {tab === 'pagos' && (<>
       {/* KPIs */}

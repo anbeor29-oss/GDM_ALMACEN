@@ -31,7 +31,8 @@ export type WorkGroup =
 export type ModuleKey =
   | 'invoices' | 'carta_porte' | 'credit_notes' | 'customers' | 'products'
   | 'xml_reader' | 'inventory' | 'purchasing' | 'suppliers' | 'pos'
-  | 'treasury' | 'reports' | 'exchange_rates' | 'auditoria' | 'mensajes'
+  | 'treasury' | 'treasury_banks'
+  | 'reports' | 'exchange_rates' | 'auditoria' | 'mensajes'
   | 'nomina' | 'contabilidad' | 'checador' | 'ecommerce';
 
 /** La lista COMPLETA de modulos. Se exporta para que nadie vuelva a copiarla a
@@ -41,9 +42,28 @@ export type ModuleKey =
 export const ALL_MODULES: ModuleKey[] = [
   'invoices', 'carta_porte', 'credit_notes', 'customers', 'products',
   'xml_reader', 'inventory', 'purchasing', 'suppliers', 'pos',
-  'treasury', 'reports', 'exchange_rates', 'auditoria', 'mensajes',
+  'treasury', 'treasury_banks',
+  'reports', 'exchange_rates', 'auditoria', 'mensajes',
   'nomina', 'contabilidad', 'checador', 'ecommerce',
 ];
+
+/**
+ * 'treasury_banks' es la PESTAÑA de bancos dentro de Tesorería, no un bloque
+ * del menú.
+ *
+ * Existe como módulo porque es justo lo que hubo que poder quitar: hay quien
+ * debe ver las cuentas por pagar y los pagos programados —su trabajo— sin ver
+ * los saldos de las cuentas bancarias de la empresa, que es información de la
+ * dirección. Partirlo en dos pantallas habría sido rehacer Tesorería; darle su
+ * clave de módulo lo deja a tiro del mismo control que todo lo demás.
+ *
+ * Frente a los módulos CONTRATADOS por la empresa se comporta como su padre:
+ * una empresa que tiene Tesorería tiene sus bancos. Lo que se recorta es por
+ * usuario.
+ */
+export const MODULO_PADRE: Partial<Record<ModuleKey, ModuleKey>> = {
+  treasury_banks: 'treasury',
+};
 
 /**
  * Módulos permitidos por grupo (dashboard es común, no se lista).
@@ -80,7 +100,7 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
   ],
   ALMACEN:   ['products', 'inventory', 'mensajes'],
   COMPRAS:   ['purchasing', 'suppliers', 'products', 'xml_reader', 'mensajes'],
-  TESORERIA: ['treasury', 'suppliers', 'exchange_rates', 'mensajes'],
+  TESORERIA: ['treasury', 'treasury_banks', 'suppliers', 'exchange_rates', 'mensajes'],
   /* Cajero de mostrador: SÓLO la caja.
    *
    * VENTAS ya existía pero alcanza facturas, clientes y Carta Porte, que es
@@ -113,7 +133,7 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
    * concepto, que es justo lo que necesita. El sueldo de cada trabajador con
    * nombre y apellido no. */
   CONTABILIDAD: [
-    'contabilidad', 'auditoria', 'treasury',
+    'contabilidad', 'auditoria', 'treasury', 'treasury_banks',
     'customers', 'suppliers', 'xml_reader', 'exchange_rates', 'mensajes',
   ],
 
@@ -149,10 +169,23 @@ export function requireModule(mod: ModuleKey) {
     // Además del grupo, se respetan los MÓDULOS EXTRA otorgados al usuario
     // (una persona que hace varias funciones principales).
     const extra = (req.user.extraModules as ModuleKey[]) || [];
-    if (!groupCanAccess(group, mod) && !extra.includes(mod)) {
+    /* Una sub-pantalla se ALCANZA por su padre: a quien recibió Tesorería como
+     * módulo extra no hay que otorgarle los bancos por separado. Lo que sí se
+     * mira por separado es si se los QUITARON (más abajo). */
+    const alcance = MODULO_PADRE[mod] || mod;
+    if (!groupCanAccess(group, alcance) && !extra.includes(alcance)) {
       return res.status(403).json({
         success: false,
         message: `Tu grupo de trabajo (${group}) no tiene acceso a este módulo.`,
+      });
+    }
+    /* Módulos QUITADOS a este usuario. Es la única capa que RESTA, y por eso va
+     * después: gana sobre el grupo y sobre los módulos extra. */
+    const quitados = (req.user.deniedModules as ModuleKey[]) || [];
+    if (quitados.includes(mod) || (MODULO_PADRE[mod] && quitados.includes(MODULO_PADRE[mod]!))) {
+      return res.status(403).json({
+        success: false,
+        message: 'Este módulo está restringido para tu usuario.',
       });
     }
     // Además del grupo, la EMPRESA debe tener el módulo habilitado (servicios
@@ -160,7 +193,10 @@ export function requireModule(mod: ModuleKey) {
     // todas (no se restringen por empresa): el tablero y el XML del SAT.
     const SIEMPRE = ['dashboard', 'xml_reader'];
     const empMods = req.user.empresaModulos as ModuleKey[] | undefined;
-    if (empMods && empMods.length && !SIEMPRE.includes(String(mod)) && !empMods.includes(mod)) {
+    /* Una sub-pantalla se contrata con su padre: la empresa que tiene Tesorería
+     * tiene sus bancos. */
+    const contratado = MODULO_PADRE[mod] || mod;
+    if (empMods && empMods.length && !SIEMPRE.includes(String(mod)) && !empMods.includes(contratado)) {
       return res.status(403).json({
         success: false,
         message: 'Esta empresa no tiene habilitado este módulo (servicios contratados).',

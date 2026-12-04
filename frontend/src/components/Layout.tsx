@@ -18,7 +18,7 @@ import {
   Link2, CreditCard, DollarSign, Gift, Lock, Clock, X,
   type LucideIcon,
 } from 'lucide-react';
-import { canAccess, type ModuleKey } from '@/utils/permissions';
+import { usuarioVe, type ModuleKey } from '@/utils/permissions';
 import { useState, useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth';
@@ -330,9 +330,8 @@ export function Layout() {
      inquilino de sólo-comercio. */
   useEffect(() => {
     if (soloEcommerce) return;
-    const extra = (user?.extraModules || []) as ModuleKey[];
     const tieneContab = user?.role === 'SUPER_ADMIN'
-      || ((canAccess(user?.workGroup, 'contabilidad') || extra.includes('contabilidad'))
+      || (usuarioVe(user, 'contabilidad')
         && (!empresaModulos || empresaModulos.includes('contabilidad')));
     if (!tieneContab) return;
     const onKey = (e: KeyboardEvent) => {
@@ -343,7 +342,7 @@ export function Layout() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [soloEcommerce, user?.role, user?.workGroup, user?.extraModules, empresaModulos,
+  }, [soloEcommerce, user?.role, user?.workGroup, user?.extraModules, user?.deniedModules, empresaModulos,
     bloquearContenido, bloquearVigencia, navigate]);
 
   const doLogout = useCallback(async (reason?: 'idle') => {
@@ -405,9 +404,7 @@ export function Layout() {
               El SUPER_ADMIN es operador de la plataforma; los módulos operativos
               pertenecen a cada empresa usuaria y aparecen cuando impersona. */}
           {user?.role !== 'SUPER_ADMIN' && (() => {
-            const g = user?.workGroup;
-            // Además del grupo, los módulos EXTRA que se le otorgaron (varias funciones).
-            const extra = (user?.extraModules || []) as ModuleKey[];
+            // Grupo + módulos EXTRA − módulos QUITADOS: lo resuelve `usuarioVe`.
             /* Además del grupo/extra, la EMPRESA debe tener el módulo habilitado
              * (servicios contratados). 'dashboard' nunca se oculta (es la casa). */
             const show = (m: ModuleKey) =>
@@ -419,7 +416,7 @@ export function Layout() {
               // no la tienda en línea. (Al inquilino de sólo-ecommerce no le aplica:
               // su rama es la de arriba.)
               !(enPruebaActiva && m === 'ecommerce')
-              && (canAccess(g, m) || extra.includes(m))
+              && usuarioVe(user, m)
               && (!empresaModulos || m === 'dashboard' || m === 'xml_reader' || empresaModulos.includes(m));
             const esAdmin = user?.role === 'ADMIN';   // aquí ya se excluyó SUPER_ADMIN
             // Cada entrada se muestra solo si el grupo de trabajo la permite.

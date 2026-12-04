@@ -7,6 +7,7 @@
 
 import { Router, Request, Response } from 'express';
 import { authenticateToken, requireCapability } from '../../middleware/authentication';
+import { requireModule } from '../../middleware/permissions';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as service from './treasury.service';
 import * as remesas from './remesas.service';
@@ -20,6 +21,15 @@ import { plantillaEstadoCuentaExcel, movimientosDeExcel } from './estado-cuenta-
 
 const router = Router();
 router.use(authenticateToken);
+
+/* ── BANCOS: una sub-pantalla que se puede quitar ──
+ *
+ * Todas las rutas de bancos —cuentas, estados de cuenta, conciliación— cuelgan
+ * de este prefijo, así que un solo candado las cubre. Quien tenga Tesorería sin
+ * 'treasury_banks' ve sus cuentas por pagar y sus pagos programados, y los
+ * saldos bancarios de la empresa no: ni en la pantalla ni escribiendo la URL.
+ */
+router.use('/bancos', requireModule('treasury_banks'));
 
 function companyId(req: Request): string {
   if (!req.user?.companyId) throw new ValidationError('Company ID is required');

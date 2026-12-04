@@ -21,14 +21,20 @@ export type ModuleKey =
   | 'dashboard'
   | 'invoices' | 'carta_porte' | 'credit_notes' | 'customers' | 'products'
   | 'xml_reader' | 'inventory' | 'purchasing' | 'suppliers' | 'pos'
-  | 'treasury' | 'reports' | 'exchange_rates' | 'auditoria' | 'mensajes'
+  /* 'treasury_banks' es la PESTAÑA de bancos dentro de Tesorería, no un bloque
+   * del menú: existe como clave propia para poder QUITARLA. Hay quien debe ver
+   * las cuentas por pagar y los pagos programados sin ver los saldos
+   * bancarios de la empresa. */
+  | 'treasury' | 'treasury_banks'
+  | 'reports' | 'exchange_rates' | 'auditoria' | 'mensajes'
   | 'nomina' | 'contabilidad' | 'checador' | 'ecommerce';
 
 const ALL_MODULES: ModuleKey[] = [
   'dashboard',
   'invoices', 'carta_porte', 'credit_notes', 'customers', 'products',
   'xml_reader', 'inventory', 'purchasing', 'suppliers', 'pos',
-  'treasury', 'reports', 'exchange_rates', 'auditoria', 'mensajes',
+  'treasury', 'treasury_banks',
+  'reports', 'exchange_rates', 'auditoria', 'mensajes',
   /* Nómina sólo la alcanzan ADMIN_ALL y RECURSOS_HUMANOS: sueldos, CURP,
    * cuentas bancarias y órdenes de pensión alimenticia no son "un módulo
    * más". */
@@ -41,9 +47,21 @@ export const MODULE_LABELS: Record<string, string> = {
   credit_notes: 'Notas de crédito', customers: 'Clientes', products: 'Productos',
   xml_reader: 'XML del SAT', inventory: 'Inventario', purchasing: 'Compras',
   suppliers: 'Proveedores', pos: 'Punto de venta', treasury: 'Tesorería',
+  treasury_banks: 'Tesorería · Bancos',
   reports: 'Reportes', exchange_rates: 'Tipos de cambio', auditoria: 'Auditoría',
   mensajes: 'Mensajes', nomina: 'Nómina', contabilidad: 'Contabilidad',
   checador: 'Checador · Asistencia', ecommerce: 'Comercio Electrónico',
+};
+
+/**
+ * Sub-pantallas: la clave que cuelga de otra.
+ *
+ * Quitar el padre se lleva al hijo —no tendría dónde vivir—, y frente a los
+ * módulos CONTRATADOS por la empresa el hijo se mide con el padre: quien tiene
+ * Tesorería tiene sus bancos. Espejo de `MODULO_PADRE` del backend.
+ */
+export const MODULO_PADRE: Record<string, ModuleKey | undefined> = {
+  treasury_banks: 'treasury',
 };
 
 /**
@@ -64,7 +82,7 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
               'xml_reader', 'mensajes'],
   /* Tesorería paga; cotejar lo que el SAT dice de nuestros comprobantes es
    * otro trabajo y otra persona. */
-  TESORERIA: ['treasury', 'suppliers', 'exchange_rates', 'mensajes'],
+  TESORERIA: ['treasury', 'treasury_banks', 'suppliers', 'exchange_rates', 'mensajes'],
   /* Cajero de mostrador: SÓLO el punto de venta.
    *
    * VENTAS ya existía, pero alcanza facturas, clientes, Carta Porte y el lector
@@ -87,7 +105,7 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
    * NO ve nómina: el asiento le llega en totales por concepto, que es lo que
    * necesita. El sueldo con nombre y apellido, no. */
   CONTABILIDAD: [
-    'contabilidad', 'auditoria', 'treasury',
+    'contabilidad', 'auditoria', 'treasury', 'treasury_banks',
     'customers', 'suppliers', 'xml_reader', 'exchange_rates', 'mensajes',
   ],
   /* CHECADOR: la cuenta universal que SÓLO checa. No pinta menú (llega directo al
@@ -147,6 +165,31 @@ export const WORK_GROUP_DETAIL: Record<WorkGroup, string> = {
 export function canAccess(group: string | undefined, mod: ModuleKey): boolean {
   const g = (group as WorkGroup) || 'ADMIN_ALL';
   return (GROUP_MODULES[g] || GROUP_MODULES.ADMIN_ALL).includes(mod);
+}
+
+/**
+ * ¿ESTE usuario alcanza este módulo? Las tres capas, en orden.
+ *
+ *     (lo del grupo  ∪  los módulos extra)  −  los quitados
+ *
+ * Existe porque la fórmula estaba repetida a mano en el menú, en el guardián de
+ * rutas y en el tablero, y cada copia era una oportunidad de olvidar una capa:
+ * la de QUITAR es nueva, y si una pantalla no se enterara, seguiría enseñando
+ * lo que el administrador acaba de restringir. El candado real sigue siendo el
+ * servidor (`requireModule`); esto sólo evita ofrecer lo que será negado.
+ *
+ * No incluye el filtro por módulos CONTRATADOS de la empresa: ése necesita la
+ * lista de la empresa activa, que cada pantalla ya tiene a la mano.
+ */
+export function usuarioVe(user: any, mod: ModuleKey): boolean {
+  const extra = (user?.extraModules || []) as ModuleKey[];
+  const quitados = (user?.deniedModules || []) as ModuleKey[];
+  const padre = MODULO_PADRE[mod];
+  if (quitados.includes(mod) || (padre && quitados.includes(padre))) return false;
+  /* Una sub-pantalla se ALCANZA por su padre: a quien recibió Tesorería como
+   * módulo extra no hay que otorgarle los bancos por separado. */
+  const alcance = padre || mod;
+  return canAccess(user?.workGroup, alcance) || extra.includes(alcance);
 }
 
 /* ── Y LO QUE ESTE ARCHIVO **NO** DECIDE ──

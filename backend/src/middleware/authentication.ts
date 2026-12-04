@@ -41,6 +41,8 @@ declare global {
         workGroup?: string;
         /** Módulos EXTRA que se le otorgaron además de los de su grupo (una persona con varias funciones). */
         extraModules?: string[];
+        /** Módulos QUITADOS a este usuario. Restan: ganan sobre el grupo y sobre los extra. */
+        deniedModules?: string[];
         /** Si presente, indica que el SUPER_ADMIN está suplantando a este usuario. */
         impersonatedBy?: { userId: string; email: string };
         /** Módulos que la EMPRESA activa tiene habilitados (servicios contratados).
@@ -60,6 +62,8 @@ interface TokenPayload {
   workGroup?: string;
   /** Módulos EXTRA otorgados además de los del grupo. */
   extraModules?: string[];
+  /** Módulos quitados a este usuario (sustractivo). */
+  deniedModules?: string[];
   /** Trazabilidad de impersonación — el JWT del usuario suplantado lleva quién lo está suplantando. */
   impersonatedBy?: { userId: string; email: string };
   iat?: number;
@@ -186,6 +190,7 @@ export const authenticateToken = async (
       companyId: payload.companyId,
       workGroup: payload.workGroup,
       extraModules: payload.extraModules || [],
+      deniedModules: payload.deniedModules || [],
       impersonatedBy: payload.impersonatedBy,
     };
     req.token = token;
@@ -193,13 +198,22 @@ export const authenticateToken = async (
     // Si el token es viejo (no incluye companyId/workGroup) o cambió la empresa
     // del usuario, recuperamos los datos actuales desde BD para que el request
     // no falle ni pierda el grupo de trabajo.
-    if (!req.user.companyId || !req.user.workGroup) {
+    /* `deniedModules === undefined` delata un token EMITIDO ANTES de que
+     * existieran los módulos quitados. Importa releerlo: lo que se otorga de
+     * más puede esperar al siguiente ingreso, pero una RESTRICCIÓN que no surte
+     * efecto hasta que el usuario vuelva a entrar —y el token dura semanas— no
+     * es una restricción. Los tokens nuevos ya la traen (aunque sea vacía), así
+     * que esta relectura se apaga sola conforme la gente vuelve a entrar. */
+    if (!req.user.companyId || !req.user.workGroup || payload.deniedModules === undefined) {
       try {
         const { query } = await import('../config/database');
-        const r = await query<{ company_id: string | null; work_group: string | null; extra_modules: string[] | null }>(
-          'SELECT company_id, work_group, extra_modules FROM users WHERE id = $1 AND deleted_at IS NULL',
+        const r = await query<{ company_id: string | null; work_group: string | null; extra_modules: string[] | null; denied_modules: string[] | null }>(
+          'SELECT company_id, work_group, extra_modules, denied_modules FROM users WHERE id = $1 AND deleted_at IS NULL',
           [payload.userId]
         );
+        if (payload.deniedModules === undefined) {
+          req.user.deniedModules = r.rows[0]?.denied_modules || [];
+        }
         if (r.rows[0]?.company_id && !req.user.companyId) {
           req.user.companyId = r.rows[0].company_id;
         }

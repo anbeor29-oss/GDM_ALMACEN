@@ -26,6 +26,8 @@ export interface AuthResponse {
     workGroup?: string;
     /** Módulos EXTRA otorgados además del grupo (una persona con varias funciones). */
     extraModules?: string[];
+    /** Módulos QUITADOS a este usuario. Restan: ganan sobre el grupo y sobre los extra. */
+    deniedModules?: string[];
     /** True si el backend requiere cambio de contraseña antes de operar. */
     passwordChangeRequired?: boolean;
     /** Si presente, indica que el usuario fue suplantado por este super-admin. */

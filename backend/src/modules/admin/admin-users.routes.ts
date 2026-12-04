@@ -482,7 +482,8 @@ router.post('/:id/impersonate', asyncHandler(async (req, res) => {
 /** GET /admin/users/:id/permissions — estado actual + catálogos para la UI. */
 router.get('/:id/permissions', asyncHandler(async (req: Request, res: Response) => {
   const r = await query<any>(
-    `SELECT id, email, first_name, last_name, role, work_group, company_id, extra_modules
+    `SELECT id, email, first_name, last_name, role, work_group, company_id,
+            extra_modules, denied_modules
        FROM users WHERE id = $1`,
     [req.params.id]
   );
@@ -513,6 +514,8 @@ router.get('/:id/permissions', asyncHandler(async (req: Request, res: Response) 
       modules: (GROUP_MODULES as any)[u.work_group] || [],
       /** Módulos EXTRA otorgados (además del grupo) y TODOS los módulos para elegir. */
       extra_modules: u.extra_modules || [],
+      /** Módulos QUITADOS: la única capa que resta, y gana sobre grupo y extra. */
+      denied_modules: u.denied_modules || [],
       all_modules: (GROUP_MODULES as any).ADMIN_ALL || [],
       /** Módulos HABILITADOS de la empresa (null = todos). El acceso real = intersección con los del usuario. */
       empresa_nombre: emp?.business_name || null,
@@ -529,9 +532,9 @@ router.get('/:id/permissions', asyncHandler(async (req: Request, res: Response) 
   });
 }));
 
-/** PUT /admin/users/:id/permissions — { workGroup?, capabilities?, extraModules? } */
+/** PUT /admin/users/:id/permissions — { workGroup?, capabilities?, extraModules?, deniedModules? } */
 router.put('/:id/permissions', asyncHandler(async (req: Request, res: Response) => {
-  const { workGroup, capabilities, extraModules } = req.body as any;
+  const { workGroup, capabilities, extraModules, deniedModules } = req.body as any;
 
   const r = await query<any>('SELECT id, email, role FROM users WHERE id = $1', [req.params.id]);
   if (r.rows.length === 0) throw new NotFoundError('Usuario no encontrado');
@@ -553,6 +556,18 @@ router.put('/:id/permissions', asyncHandler(async (req: Request, res: Response) 
     const invalid = mods.filter((m) => !validos.has(m));
     if (invalid.length) throw new ValidationError(`Módulos desconocidos: ${invalid.join(', ')}`);
     await query('UPDATE users SET extra_modules = $1, updated_at = NOW() WHERE id = $2', [mods, u.id]);
+  }
+
+  /* Módulos QUITADOS: lo que no ve aunque su grupo se lo dé. Es la vuelta de
+   * tuerca que faltaba —hasta hoy sólo se podía sumar—, y sirve para recortar
+   * sin inventar un grupo de trabajo nuevo por cada caso. */
+  if (deniedModules !== undefined) {
+    const { GROUP_MODULES } = await import('../../middleware/permissions');
+    const validos = new Set<string>((GROUP_MODULES as any).ADMIN_ALL || []);
+    const mods = Array.from(new Set((Array.isArray(deniedModules) ? deniedModules : []).map((m: any) => String(m))));
+    const invalid = mods.filter((m) => !validos.has(m));
+    if (invalid.length) throw new ValidationError(`Módulos desconocidos: ${invalid.join(', ')}`);
+    await query('UPDATE users SET denied_modules = $1, updated_at = NOW() WHERE id = $2', [mods, u.id]);
   }
 
   if (capabilities !== undefined) {
@@ -580,7 +595,7 @@ router.put('/:id/permissions', asyncHandler(async (req: Request, res: Response) 
 
   await audit(req, {
     action: 'USER_PERMISSIONS_UPDATED', targetKind: 'user', targetId: u.id,
-    payload: { email: u.email, workGroup, capabilities },
+    payload: { email: u.email, workGroup, capabilities, extraModules, deniedModules },
   });
   res.json({ success: true, message: 'Permisos actualizados' });
 }));
