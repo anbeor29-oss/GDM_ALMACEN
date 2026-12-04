@@ -45,10 +45,15 @@ const ALL_MODULES: ModuleKey[] = [
 export const MODULE_LABELS: Record<string, string> = {
   dashboard: 'Tablero', invoices: 'Facturación', carta_porte: 'Carta Porte',
   credit_notes: 'Notas de crédito', customers: 'Clientes', products: 'Productos',
-  xml_reader: 'XML del SAT', inventory: 'Inventario', purchasing: 'Compras',
+  /* OJO: la pantalla «XML del SAT» del menú NO cuelga de 'xml_reader' sino de
+   * 'auditoria' (menú y rutas, los dos). 'xml_reader' quedó para el importador
+   * masivo del súper admin; la etiqueta decía «XML del SAT» y hacía que
+   * desmarcarlo pareciera esconder el menú, que seguía ahí. */
+  xml_reader: 'Importador XML (súper admin)', inventory: 'Inventario', purchasing: 'Compras',
   suppliers: 'Proveedores', pos: 'Punto de venta', treasury: 'Tesorería',
   treasury_banks: 'Tesorería · Bancos',
-  reports: 'Reportes', exchange_rates: 'Tipos de cambio', auditoria: 'Auditoría',
+  reports: 'Reportes', exchange_rates: 'Tipos de cambio',
+  auditoria: 'XML del SAT · Auditoría',
   mensajes: 'Mensajes', nomina: 'Nómina', contabilidad: 'Contabilidad',
   checador: 'Checador · Asistencia', ecommerce: 'Comercio Electrónico',
 };
