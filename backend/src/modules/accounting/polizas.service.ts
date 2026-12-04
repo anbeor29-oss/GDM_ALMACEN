@@ -445,7 +445,7 @@ export async function generarVentasDelMes(
  * restricción del SAT) se OMITEN con su motivo: sin conceptos no hay póliza.
  */
 export async function generarComprasDelMes(
-  companyId: string, anio: number, mes: number, userId?: string
+  companyId: string, anio: number, mes: number, userId?: string, soloUuid?: string
 ): Promise<{ creadas: number; pagosPue: number; omitidas: Array<{ folio: string; motivo: string }> }> {
   const mapaProd = await mapaProductoCuentaCompra(companyId);
   // Modo «UNA SOLA CUENTA»: si la empresa asignó la cuenta única de compras (rol
@@ -465,8 +465,11 @@ export async function generarComprasDelMes(
         AND (c.estado_sat IS NULL OR c.estado_sat <> 'Cancelado')
         AND c.fecha_emision::date BETWEEN $2 AND $3
         AND ${CFDI_SIN_POLIZA}
+        ${soloUuid ? 'AND UPPER(c.uuid) = UPPER($4)' : ''}
       ORDER BY c.fecha_emision`,
-    [companyId, iniDeMes(anio, mes), finDeMes(anio, mes)]);
+    soloUuid
+      ? [companyId, iniDeMes(anio, mes), finDeMes(anio, mes), soloUuid]
+      : [companyId, iniDeMes(anio, mes), finDeMes(anio, mes)]);
 
   let creadas = 0;
   let pagosPue = 0;

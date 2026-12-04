@@ -9645,3 +9645,38 @@ dígito por dígito. `tsc` limpio y build de producción.
 **No era** el timbrado: `fmtFechaSAT` ya convierte a hora de México a propósito.
 Ningún dato guardado estaba mal; era sólo de pantalla.
 Entrada **55** de `docs/ERRORES_Y_SOLUCIONES.md`.
+
+---
+
+## 2026-12-04 (contabilidad) — Una factura entre dos clientes de la casa ya se contabiliza de los dos lados
+
+**Contexto.** Al timbrar en NEXO ya se indexaba el CFDI en la bóveda del emisor y
+se le generaba su póliza de venta (`postTimbradoEmitido`). Pero si el receptor
+era OTRA empresa del ecosistema —lo normal en un despacho: dos clientes de la
+casa que se facturan entre sí—, de ese lado no pasaba nada: había que esperar a
+que la descarga del SAT trajera el XML horas o días después y contabilizarlo a
+mano, con el riesgo de capturar dos veces la misma operación.
+
+**Decisión.** Nueva `espejoEnReceptora` en `pac.service`: tras el timbrado se lee
+el RFC del receptor y, si corresponde a una empresa activa del sistema
+(`companies.rfc` es ÚNICO, así que hay a lo sumo una), el MISMO XML entra a su
+bóveda como `recibidos` y se le genera su póliza — compra/gasto con IVA
+acreditable y proveedor si es tipo I, pago si es complemento P. Pasa por
+`generarComprasDelMes`, así que aplica el **motor de codificación por RFC** y la
+asignación de cuentas de esa empresa, no una regla aparte.
+
+Para que el espejo contabilice SÓLO ese comprobante y no barra el mes ajeno,
+`generarComprasDelMes` recibe ahora `soloUuid` (como ya lo tenían ventas y
+cobros/pagos).
+
+**Detalles.** El periodo sale del atributo `Fecha` del comprobante, no del
+momento del timbrado: un CFDI se puede timbrar hasta 72 h después y cruzar de
+mes, y la póliza se busca por `fecha_emision`. Se omiten XAXX (público en
+general), XEXX (extranjero) y el caso de una empresa que se factura a sí misma.
+Todo es *best-effort* y fire-and-forget: el timbre ya se consumió, así que nada
+de esto puede tumbar el timbrado, y si falla quedan la descarga del SAT y
+«Generar pólizas» como red.
+
+**Consecuencia.** Lo que ya estaba timbrado antes de este cambio no tiene espejo;
+se contabiliza como siempre cuando baje del SAT o desde «Generar pólizas».
+

@@ -158,6 +158,69 @@ async function stampFromJsonConAutoRegistroCsd(
 }
 
 /**
+ * ESPEJO EN LA RECEPTORA — la otra cara de la misma operación.
+ *
+ * Si el RFC del receptor es otra empresa del ecosistema NEXO (una del despacho,
+ * típicamente), el MISMO XML entra a SU bóveda como 'recibidos' y se le genera
+ * su póliza: la compra/gasto con su IVA acreditable y su proveedor, o el pago si
+ * es complemento. Antes había que esperar a que la descarga del SAT se lo
+ * trajera y luego contabilizarlo a mano, con el riesgo de capturar dos veces la
+ * misma operación; así la factura entre dos clientes de la casa queda cuadrada
+ * de los dos lados en el acto.
+ *
+ * `companies.rfc` es ÚNICO, así que hay a lo sumo una receptora. Se omiten el
+ * público en general (XAXX) y el extranjero (XEXX), y se omite el caso de una
+ * empresa que se factura a sí misma.
+ *
+ * La fecha del periodo sale del atributo `Fecha` del comprobante, no del momento
+ * del timbrado: un CFDI se puede timbrar hasta 72 h después y cruzar de mes, y
+ * la póliza se busca por `fecha_emision`.
+ *
+ * TODO best-effort: el timbre ya se consumió; si algo falla aquí sólo se avisa
+ * al log, y la descarga del SAT + «Generar pólizas» siguen siendo la red.
+ */
+async function espejoEnReceptora(
+  emisorCompanyId: string, xmlTimbrado: string, uuid: string, tipo: string,
+): Promise<void> {
+  if (tipo !== 'I' && tipo !== 'P') return;
+  try {
+    const rfcRec = (/<(?:\w+:)?Receptor\b[^>]*?\bRfc\s*=\s*"([^"]+)"/.exec(xmlTimbrado)?.[1] || '')
+      .toUpperCase().trim();
+    if (!rfcRec || rfcRec === 'XAXX010101000' || rfcRec === 'XEXX010101000') return;
+
+    const r = await query<{ id: string }>(
+      `SELECT id FROM companies
+        WHERE UPPER(rfc) = $1 AND is_active = true AND deleted_at IS NULL
+        LIMIT 1`, [rfcRec]);
+    const receptora = r.rows[0]?.id;
+    if (!receptora || receptora === emisorCompanyId) return;
+
+    // Bóveda de la receptora (mismo candado por UUID que en el emisor).
+    const ya = await query(
+      `SELECT 1 FROM cfdi_recibidos WHERE company_id=$1 AND UPPER(uuid)=$2 LIMIT 1`,
+      [receptora, uuid]);
+    if (!ya.rowCount) {
+      const { indexarCfdi } = await import('../sat-descarga/descarga.service');
+      await indexarCfdi(receptora, rfcRec, 'recibidos', xmlTimbrado);
+    }
+
+    const fTxt = /<(?:\w+:)?Comprobante\b[^>]*?\bFecha\s*=\s*"(\d{4})-(\d{2})/.exec(xmlTimbrado);
+    const anio = fTxt ? Number(fTxt[1]) : new Date().getFullYear();
+    const mes = fTxt ? Number(fTxt[2]) : new Date().getMonth() + 1;
+
+    const m = await import('../accounting/polizas.service');
+    const res: any = tipo === 'I'
+      ? await m.generarComprasDelMes(receptora, anio, mes, undefined, uuid)
+      : await m.generarCobrosPagosDelMes(receptora, anio, mes, undefined, uuid, 'pagos');
+    logger.info(
+      `[post-timbrado] espejo en la receptora ${rfcRec}: ${res?.creadas || 0} póliza(s)` +
+      (res?.omitidas?.length ? ` · pendiente: ${res.omitidas[0].motivo}` : ''));
+  } catch (e: any) {
+    logger.warn(`[post-timbrado] no se generó el espejo en la receptora: ${e.message}`);
+  }
+}
+
+/**
  * Tras timbrar un comprobante EMITIDO: lo indexa en la bóveda unificada
  * (cfdi_recibidos, direccion='emitidos') y dispara su póliza según el tipo.
  *
@@ -205,6 +268,10 @@ async function postTimbradoEmitido(
   //    barre ni re-contabiliza otras facturas → no duplica pólizas. El NOT EXISTS
   //    por origen_uuid es el otro candado (no re-contabiliza un UUID ya con póliza).
   //    I → ventas, P → cobros/pagos. E (NC) y T: sólo bóveda (sin generador).
+  // 3) ESPEJO EN LA RECEPTORA — si el receptor es otra empresa del ecosistema.
+  //    Fire-and-forget, igual que la póliza: nada de esto puede tumbar el timbrado.
+  void espejoEnReceptora(companyId, result.xml_stamped, uuid, (tipo || '').toUpperCase());
+
   const f = new Date(result.fecha_timbrado || Date.now());
   const anio = f.getFullYear(), mes = f.getMonth() + 1;
   const t = (tipo || '').toUpperCase();
