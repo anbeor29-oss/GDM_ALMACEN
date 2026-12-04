@@ -610,14 +610,20 @@ function ExportarExcel({ anio, mes }: { anio: number; mes: number }) {
     finally { setBusy(false); }
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-gray-100 mt-2.5">
-      <span className="text-xs font-semibold text-gray-500">Exportar a Excel</span>
-      <CampoFecha value={desde} onChange={setDesde} className="input py-1 text-xs w-32" />
-      <span className="text-xs text-gray-400">a</span>
-      <CampoFecha value={hasta} onChange={setHasta} className="input py-1 text-xs w-32" />
+    /* Las dos fechas van JUNTAS en su propia caja: son un rango, no dos campos
+       sueltos, y antes se leían como parte de la fila de botones de arriba.
+       El ancho es w-40 porque el campo lleva el botón del calendario adentro
+       (pr-9): con w-32 la fecha salía cortada —«01/11/2…»—. */
+    <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-gray-100 mt-3">
+      <div className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Del</span>
+        <CampoFecha value={desde} onChange={setDesde} className="w-40" />
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">al</span>
+        <CampoFecha value={hasta} onChange={setHasta} className="w-40" />
+      </div>
       <button onClick={exportar} disabled={busy}
         title="Descarga el libro diario del rango de fechas en Excel (un renglón por movimiento)."
-        className="inline-flex items-center gap-1.5 border border-emerald-300 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-emerald-100 disabled:opacity-40">
+        className="inline-flex items-center gap-1.5 border border-emerald-300 bg-emerald-50 text-emerald-700 px-4 py-2 rounded-lg text-xs font-medium hover:bg-emerald-100 disabled:opacity-40">
         <Download size={14} /> {busy ? 'Generando…' : 'Exportar a Excel'}
       </button>
       {err && <span className="text-xs text-rose-600">{err}</span>}
