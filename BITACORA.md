@@ -9705,7 +9705,7 @@ en Permisos; va incluida en el grupo **ALMACEN** y en la plantilla
 almacén arrastra sus existencias.
 
 **Consecuencia.** Para habilitárselo a alguien: Súper Admin → Usuarios →
-Permisos → marcar la casilla; o moverlo al grupo ALMACEN. Ver ERRORES #64.
+Permisos → marcar la casilla; o moverlo al grupo ALMACEN. Ver ERRORES #64. Commit `86303fe`.
 
 ---
 
@@ -9748,4 +9748,4 @@ largo de condiciones, firma y datos de transferencia.
 
 **Consecuencia.** Hay que **correr la migración** `2026-12-05_cotizaciones.sql`
 en el despliegue (`node scripts/migrate-up.js`). El módulo vive bajo el gate de
-`invoices`: quien factura, cotiza.
+`invoices`: quien factura, cotiza. Commit `8f3aa7d`.

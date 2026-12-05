@@ -2613,6 +2613,8 @@ captura.
 marcar «Dar de alta y editar almacenes». Alternativa: moverlo al grupo de
 trabajo **ALMACEN**, que ya la trae.
 
+**Commit.** `86303fe`.
+
 ---
 
 ## 65. Una prueba en rojo que no tenía nada roto
@@ -2637,3 +2639,5 @@ rojo sin que nada esté mal.
 **Lo que se aprende.** Una prueba estructural que lee archivos es barata y
 atrapa el olvido de verdad (lo del #30), pero tiene que conocer las excepciones
 del modelo que vigila **leyéndolas del código**, no copiándolas.
+
+**Commit.** `9e6d590`.
