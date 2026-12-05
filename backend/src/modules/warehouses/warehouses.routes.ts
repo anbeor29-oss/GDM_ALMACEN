@@ -2,12 +2,20 @@
  * /warehouses — catálogo de almacenes por empresa (§7 ALMACEN.MD).
  *
  *  Lectura: cualquier usuario autenticado de la empresa.
- *  Escritura: ADMIN/MANAGER. Baja = soft-delete; bloqueada si el almacén
- *  tiene existencias o es el default.
+ *
+ *  Escritura (alta y edición): capacidad `warehouse:manage`, no el rol. Antes
+ *  pedía ADMIN/MANAGER y un encargado de almacén —que es justo quien da de alta
+ *  la bodega que va a operar— recibía «Insufficient permissions» sin manera de
+ *  arreglarlo salvo volverlo administrador de la empresa entera. ADMIN y MANAGER
+ *  siguen pasando: tienen todas las capacidades.
+ *
+ *  Baja: sigue siendo ADMIN. Crear y editar es trabajo de almacén; borrar un
+ *  almacén es otra cosa. Soft-delete, y bloqueada si tiene existencias o es el
+ *  default.
  */
 
 import { Router, Request, Response } from 'express';
-import { authenticateToken, authorize } from '../../middleware/authentication';
+import { authenticateToken, authorize, requireCapability } from '../../middleware/authentication';
 import { asyncHandler, ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { crearCajeroDelAlmacen, CajeroCreado } from './cajero-del-almacen.service';
@@ -94,7 +102,7 @@ router.get(
 /** POST /warehouses — alta */
 router.post(
   '/',
-  authorize('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+  requireCapability('warehouse:manage'),
   asyncHandler(async (req: Request, res: Response) => {
     /* Los espacios se vuelven guiones en vez de rechazar la captura.
      *
@@ -167,7 +175,7 @@ router.post(
 /** PUT /warehouses/:id — edición (nombre, dirección, activo, default) */
 router.put(
   '/:id',
-  authorize('ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+  requireCapability('warehouse:manage'),
   asyncHandler(async (req: Request, res: Response) => {
     const { name, isActive, isDefault } = req.body || {};
     const dom = leerDomicilio(req.body);

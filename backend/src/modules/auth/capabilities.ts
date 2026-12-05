@@ -18,6 +18,7 @@ export const CAPABILITIES: Record<string, string> = {
   'inventory:view':      'Consultar inventario',
   'inventory:adjust':    'Autorizar ajustes de inventario',
   'warehouse:transfer':  'Realizar traspasos entre almacenes',
+  'warehouse:manage':    'Dar de alta y editar almacenes',
   'purchasing:capture':  'Capturar compras y órdenes',
   'purchasing:approve':  'Aprobar compras',
   'physical:count':      'Capturar inventario físico',
@@ -89,7 +90,8 @@ export const GROUP_CAPABILITIES: Record<string, string[]> = {
   ADMIN_ALL:   ALL_CAPS,
   VENTAS:      ['inventory:view', 'pos:sell', 'reports:view'],
   ALMACEN:     ['inventory:view', 'inventory:adjust', 'warehouse:transfer',
-                'physical:count', 'physical:authorize', 'reports:view'],
+                'warehouse:manage', 'physical:count', 'physical:authorize',
+                'reports:view'],
   /* Captura órdenes y recibe mercancía. NO aprueba: la aprobación es un
    * segundo par de ojos, y si el mismo que captura aprueba, deja de serlo.
    * Quien deba aprobar recibe 'purchasing:approve' a título individual. */
@@ -130,7 +132,7 @@ export const GROUP_CAPABILITIES: Record<string, string[]> = {
 export const CAPABILITY_TEMPLATES: Record<string, { label: string; caps: string[] }> = {
   ALMACENISTA: {
     label: 'Encargado de almacén',
-    caps: ['inventory:view', 'inventory:adjust', 'warehouse:transfer', 'physical:count', 'physical:authorize', 'reports:view'],
+    caps: ['inventory:view', 'inventory:adjust', 'warehouse:transfer', 'warehouse:manage', 'physical:count', 'physical:authorize', 'reports:view'],
   },
   COMPRAS: {
     label: 'Capturista / logística de compras',
