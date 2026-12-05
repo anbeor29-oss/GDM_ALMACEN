@@ -498,6 +498,7 @@ export function Layout() {
                     pathPrefix="/invoices"
                     children={[
                       { to: '/invoices',             icon: emoji3D('🧾'), label: 'Facturas' },
+                      { to: '/invoices/cotizaciones', icon: emoji3D('📝'), label: 'Cotizaciones' },
                       { to: '/invoices/autofactura', icon: emoji3D('🌾'), label: 'Autofacturación' },
                       { to: '/invoices/cobranza-detallada', icon: emoji3D('📋'), label: 'Cobranza detallada' },
                       ...(show('credit_notes') ? [

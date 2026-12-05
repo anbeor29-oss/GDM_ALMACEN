@@ -88,6 +88,7 @@ import ecommerceRoutes       from './modules/ecommerce/ecommerce.routes';
 import storefrontRoutes      from './modules/ecommerce/ecommerce-storefront.routes';
 import accountingRoutes      from './modules/accounting/accounting.routes';
 import autofacturaRoutes     from './modules/autofactura/autofactura.routes';
+import cotizacionesRoutes   from './modules/cotizaciones/cotizaciones.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -268,6 +269,7 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/satgo/consultas`, ...gated('contabilidad'), satgoConsultasRoutes);
   app.use(`/api/${config.apiVersion}/pld`,             ...gated('contabilidad'), pldRoutes);
   app.use(`/api/${config.apiVersion}/autofactura`,     ...gated('invoices'), autofacturaRoutes);
+  app.use(`/api/${config.apiVersion}/cotizaciones`,    ...gated('invoices'), cotizacionesRoutes);
   // app.use(`/api/${config.apiVersion}/payments`, paymentRoutes);
   // app.use(`/api/${config.apiVersion}/reports`, reportRoutes);
 

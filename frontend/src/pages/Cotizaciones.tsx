@@ -1,0 +1,663 @@
+/**
+ * COTIZACIONES — el documento anterior a la factura.
+ *
+ * La pantalla es el FORMATO: quien cotiza ya sabe dónde va cada cosa porque lo
+ * ha llenado cien veces en Excel. Encabezado con cliente, folio y fecha; la
+ * terna Vigencia · Condiciones · Vendedor; treinta renglones; los totales.
+ *
+ * TREINTA RENGLONES SIEMPRE
+ * Se pidieron treinta y están los treinta, vacíos y listos para capturar: una
+ * tabla que crece con un botón «agregar renglón» obliga a pensar en la tabla en
+ * vez de en lo que se está cotizando. Al guardar sólo viajan los que tienen
+ * descripción.
+ *
+ * EL PIE NO SE EDITA AQUÍ CADA VEZ
+ * Condiciones de venta, firma y datos bancarios son de la EMPRESA, no de la
+ * cotización: se capturan una vez en «Formato» y salen en todas. Por eso no
+ * ocupan espacio en la captura diaria.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FileText, Plus, Save, Trash2, X, Receipt, Settings, Search, Ban } from 'lucide-react';
+import { api } from '@/services/api';
+import { ComboConAlta } from '@/components/ComboConAlta';
+import { fechaMx } from '@/utils/fecha';
+import { CampoFecha } from '@/components/CampoFecha';
+
+const RENGLONES = 30;
+
+const mx = (n: any) => new Intl.NumberFormat('es-MX', {
+  style: 'currency', currency: 'MXN', minimumFractionDigits: 2,
+}).format(Number(n) || 0);
+
+const n2 = (v: any) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+
+interface Linea {
+  clave: string; unidadSat: string; claveSat: string; descripcion: string;
+  cantidad: string; precio: string; descuento: string; productId?: string | null;
+  facturada?: boolean;
+}
+
+const lineaVacia = (): Linea => ({
+  clave: '', unidadSat: '', claveSat: '', descripcion: '',
+  cantidad: '', precio: '', descuento: '', productId: null,
+});
+
+const importeDe = (l: Linea) =>
+  Math.round((n2(l.cantidad) * n2(l.precio) - n2(l.descuento)) * 100) / 100;
+
+export function CotizacionesPage() {
+  const qc = useQueryClient();
+  const [verFormato, setVerFormato] = useState(false);
+  const [editando, setEditando] = useState<string | 'nueva' | null>(null);
+  const [texto, setTexto] = useState('');
+  const [estado, setEstado] = useState('');
+
+  const q = useQuery({
+    queryKey: ['cotizaciones', estado, texto],
+    queryFn: () => api.getCotizaciones({ estado: estado || undefined, texto: texto || undefined }),
+  });
+  const d: any = q.data?.data;
+  const lista: any[] = d?.cotizaciones || [];
+
+  const colorEstado = (e: string) =>
+    e === 'FACTURADA' ? 'bg-emerald-100 text-emerald-700'
+      : e === 'CANCELADA' ? 'bg-gray-200 text-gray-600'
+        : 'bg-sky-100 text-sky-700';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <FileText className="text-primary" /> Cotizaciones
+        </h1>
+        <div className="ml-auto flex items-center gap-2">
+          <button onClick={() => setVerFormato(true)}
+            title="Condiciones de venta, firma y datos de transferencia que salen en TODAS las cotizaciones"
+            className="border px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50 flex items-center gap-1.5">
+            <Settings size={15} /> Formato
+          </button>
+          <button onClick={() => setEditando('nueva')}
+            className="btn-primary text-sm flex items-center gap-1.5">
+            <Plus size={16} /> Nueva cotización
+          </button>
+        </div>
+      </div>
+
+      {/* El tope existe para que la lista siga sirviendo de algo. Se avisa antes
+          de toparse con él, no al chocar. */}
+      {d && d.abiertas >= d.tope - 5 && (
+        <div className="text-sm bg-amber-50 border border-amber-300 text-amber-800 rounded-lg px-3 py-2">
+          {d.abiertas} de {d.tope} cotizaciones abiertas. Al llegar al tope hay que
+          facturar o cancelar alguna para poder hacer otra.
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <div className="relative">
+          <Search size={15} className="absolute left-2 top-2.5 text-gray-400" />
+          <input value={texto} onChange={(e) => setTexto(e.target.value)}
+            placeholder="Cliente o folio"
+            className="border rounded-lg pl-7 pr-3 py-1.5 text-sm w-56" />
+        </div>
+        <select value={estado} onChange={(e) => setEstado(e.target.value)}
+          className="border rounded-lg px-3 py-1.5 text-sm">
+          <option value="">Todas</option>
+          <option value="ABIERTA">Abiertas</option>
+          <option value="FACTURADA">Facturadas</option>
+          <option value="CANCELADA">Canceladas</option>
+        </select>
+        <span className="text-xs text-gray-500">{lista.length} cotización(es)</span>
+      </div>
+
+      <div className="bg-white rounded-lg shadow border overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-xs text-gray-600">
+            <tr>
+              <th className="px-3 py-2 text-left">Folio</th>
+              <th className="px-3 py-2 text-left">Fecha</th>
+              <th className="px-3 py-2 text-left">Cliente</th>
+              <th className="px-3 py-2 text-left">Vendedor</th>
+              <th className="px-3 py-2 text-center">Renglones</th>
+              <th className="px-3 py-2 text-right">Total</th>
+              <th className="px-3 py-2 text-center">Estado</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {q.isLoading && (
+              <tr><td colSpan={8} className="px-3 py-6 text-center text-gray-500">Cargando…</td></tr>
+            )}
+            {!q.isLoading && !lista.length && (
+              <tr><td colSpan={8} className="px-3 py-8 text-center text-gray-500">
+                Todavía no hay cotizaciones. Haz la primera con <b>«Nueva cotización»</b>.
+              </td></tr>
+            )}
+            {lista.map((c) => (
+              <tr key={c.id} className="hover:bg-sky-50">
+                <td className="px-3 py-1.5 font-mono text-xs">{c.serie}-{c.folio}</td>
+                <td className="px-3 py-1.5 whitespace-nowrap">{fechaMx(c.fecha)}</td>
+                <td className="px-3 py-1.5">{c.cliente_nombre}</td>
+                <td className="px-3 py-1.5 text-gray-600">{c.vendedor || '—'}</td>
+                <td className="px-3 py-1.5 text-center text-gray-600">{c.renglones}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{mx(c.total)}</td>
+                <td className="px-3 py-1.5 text-center">
+                  <span className={`text-[11px] px-2 py-0.5 rounded-full ${colorEstado(c.estado)}`}>
+                    {c.estado === 'FACTURADA' && c.factura_folio
+                      ? `Facturada ${c.factura_serie || ''}-${c.factura_folio}`
+                      : c.estado.charAt(0) + c.estado.slice(1).toLowerCase()}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                  <button onClick={() => setEditando(c.id)}
+                    className="text-primary hover:underline text-xs">Abrir</button>
+                  <button
+                    onClick={() => api.abrirPdfCotizacion(c.id, `COTIZACION-${c.serie}-${c.folio}`)}
+                    className="ml-3 text-gray-500 hover:text-primary text-xs">PDF</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {editando && (
+        <EditorCotizacion
+          id={editando === 'nueva' ? null : editando}
+          onCerrar={() => { setEditando(null); qc.invalidateQueries({ queryKey: ['cotizaciones'] }); }}
+        />
+      )}
+      {verFormato && <ModalFormato onCerrar={() => setVerFormato(false)} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   EL FORMATO: captura
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () => void }) {
+  const [cab, setCab] = useState<any>({
+    fecha: new Date().toISOString().slice(0, 10),
+    clienteNombre: '', clienteCalle: '', clienteColonia: '', clienteCp: '', clienteCiudad: '',
+    vigencia: '', condiciones: '', vendedor: '', customerId: '',
+  });
+  const [lineas, setLineas] = useState<Linea[]>(Array.from({ length: RENGLONES }, lineaVacia));
+  const [cot, setCot] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const [facturar, setFacturar] = useState(false);
+
+  const cat = useQuery({ queryKey: ['cot-catalogos'], queryFn: () => api.getCatalogosCotizacion() });
+  const catalogos: any = cat.data?.data || { vigencias: [], condiciones: [], vendedores: [] };
+
+  const prod = useQuery({ queryKey: ['productos-cot'], queryFn: () => api.getProducts(1, 500) });
+  const productos: any[] = (prod.data as any)?.data?.products || (prod.data as any)?.data || [];
+
+  useEffect(() => {
+    if (!id) return;
+    api.getCotizacion(id).then((r: any) => {
+      const c = r.data;
+      setCot(c);
+      setCab({
+        fecha: c.fecha, clienteNombre: c.cliente_nombre || '', clienteCalle: c.cliente_calle || '',
+        clienteColonia: c.cliente_colonia || '', clienteCp: c.cliente_cp || '',
+        clienteCiudad: c.cliente_ciudad || '', vigencia: c.vigencia || '',
+        condiciones: c.condiciones || '', vendedor: c.vendedor || '', customerId: c.customer_id || '',
+      });
+      const ls: Linea[] = Array.from({ length: RENGLONES }, lineaVacia);
+      (c.lineas || []).forEach((l: any, i: number) => {
+        if (i >= RENGLONES) return;
+        ls[i] = {
+          clave: l.clave || '', unidadSat: l.unidad_sat || '', claveSat: l.clave_sat || '',
+          descripcion: l.descripcion || '', cantidad: String(l.cantidad ?? ''),
+          precio: String(l.precio ?? ''), descuento: String(l.descuento ?? ''),
+          productId: l.product_id, facturada: l.facturada,
+        };
+      });
+      setLineas(ls);
+    }).catch((e: any) => setErr(e?.response?.data?.message || 'No se pudo abrir'));
+  }, [id]);
+
+  const totales = useMemo(() => {
+    const sub = lineas.reduce((s, l) => s + (l.descripcion.trim() ? importeDe(l) : 0), 0);
+    const subtotal = Math.round(sub * 100) / 100;
+    const iva = Math.round(subtotal * 0.16 * 100) / 100;
+    return { subtotal, iva, total: Math.round((subtotal + iva) * 100) / 100 };
+  }, [lineas]);
+
+  const cambiar = (i: number, campo: keyof Linea, valor: string) =>
+    setLineas((prev) => prev.map((l, j) => (j === i ? { ...l, [campo]: valor } : l)));
+
+  /* Elegir un producto llena clave, unidad SAT y precio: es lo que evita que la
+   * misma pieza se cotice con tres descripciones distintas. Se puede sobrescribir. */
+  const elegirProducto = (i: number, sku: string) => {
+    const p = productos.find((x) => String(x.sku || '').toUpperCase() === sku.trim().toUpperCase());
+    if (!p) { cambiar(i, 'clave', sku); return; }
+    setLineas((prev) => prev.map((l, j) => j === i ? {
+      ...l, productId: p.id, clave: p.sku || '', unidadSat: p.unit_code || '',
+      claveSat: p.clave_sat || '', descripcion: l.descripcion || p.name || '',
+      precio: l.precio || String(p.base_price ?? ''), cantidad: l.cantidad || '1',
+    } : l));
+  };
+
+  const guardar = async () => {
+    setGuardando(true); setErr(''); setMsg('');
+    try {
+      const r: any = await api.guardarCotizacion({
+        id: id || undefined, ...cab,
+        customerId: cab.customerId || null,
+        lineas: lineas.filter((l) => l.descripcion.trim()).map((l) => ({
+          productId: l.productId || null, clave: l.clave, unidadSat: l.unidadSat,
+          claveSat: l.claveSat, descripcion: l.descripcion,
+          cantidad: n2(l.cantidad) || 1, precio: n2(l.precio), descuento: n2(l.descuento),
+        })),
+      });
+      setMsg(r.message || 'Guardada');
+      setTimeout(onCerrar, 600);
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'No se pudo guardar');
+    } finally { setGuardando(false); }
+  };
+
+  const campo = 'w-full border rounded px-2 py-1 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary';
+  const bloqueado = cot?.estado === 'FACTURADA' || cot?.estado === 'CANCELADA';
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-start justify-center z-50 p-4 overflow-y-auto">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-[1200px] my-4">
+        <div className="flex items-center gap-2 px-4 py-3 border-b sticky top-0 bg-white rounded-t-xl z-10">
+          <FileText size={18} className="text-primary" />
+          <b className="text-gray-800">
+            {cot ? `Cotización ${cot.serie}-${cot.folio}` : 'Nueva cotización'}
+          </b>
+          {bloqueado && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+              {cot.estado === 'FACTURADA' ? 'Ya facturada — sólo lectura' : 'Cancelada'}
+            </span>
+          )}
+          <button onClick={onCerrar} className="ml-auto text-gray-400 hover:text-gray-700"><X size={18} /></button>
+        </div>
+
+        <div className="p-4 space-y-4">
+          {err && <div className="text-sm bg-rose-50 border border-rose-300 text-rose-700 rounded px-3 py-2">{err}</div>}
+          {msg && <div className="text-sm bg-emerald-50 border border-emerald-300 text-emerald-700 rounded px-3 py-2">{msg}</div>}
+
+          {/* Cliente · folio y fecha */}
+          <div className="grid grid-cols-1 lg:grid-cols-[2fr,1fr] gap-3">
+            <div className="border rounded-lg p-3">
+              <p className="text-xs font-bold text-gray-700 mb-2">CLIENTE</p>
+              <div className="grid grid-cols-2 gap-2">
+                <input className={`${campo} col-span-2`} placeholder="Nombre o razón social *"
+                  value={cab.clienteNombre} disabled={bloqueado}
+                  onChange={(e) => setCab({ ...cab, clienteNombre: e.target.value })} />
+                <input className={campo} placeholder="Calle y número" value={cab.clienteCalle}
+                  disabled={bloqueado} onChange={(e) => setCab({ ...cab, clienteCalle: e.target.value })} />
+                <input className={campo} placeholder="Colonia" value={cab.clienteColonia}
+                  disabled={bloqueado} onChange={(e) => setCab({ ...cab, clienteColonia: e.target.value })} />
+                <input className={campo} placeholder="C.P." value={cab.clienteCp}
+                  disabled={bloqueado} onChange={(e) => setCab({ ...cab, clienteCp: e.target.value })} />
+                <input className={campo} placeholder="Ciudad, Estado" value={cab.clienteCiudad}
+                  disabled={bloqueado} onChange={(e) => setCab({ ...cab, clienteCiudad: e.target.value })} />
+              </div>
+            </div>
+            <div className="border rounded-lg p-3 space-y-2">
+              <div>
+                <p className="text-xs font-bold text-gray-700">FOLIO</p>
+                <p className="text-2xl font-bold text-gray-900">
+                  {cot ? `${cot.serie} ${cot.folio}` : <span className="text-base text-gray-400">al guardar</span>}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-bold text-gray-700 mb-1">FECHA</p>
+                <CampoFecha value={cab.fecha} onChange={(v: string) => setCab({ ...cab, fecha: v })}
+                  disabled={bloqueado} />
+              </div>
+            </div>
+          </div>
+
+          {/* Vigencia · Condiciones · Vendedor */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <ComboConAlta label="Vigencia" opciones={catalogos.vigencias} valor={cab.vigencia}
+              disabled={bloqueado}
+              onChange={(v) => setCab({ ...cab, vigencia: v })}
+              onAgregar={async (n) => {
+                const r: any = await api.agregarCatalogoCotizacion('VIGENCIA', n);
+                cat.refetch(); return r.data.nombre;
+              }} />
+            <ComboConAlta label="Condiciones" opciones={catalogos.condiciones} valor={cab.condiciones}
+              disabled={bloqueado}
+              onChange={(v) => setCab({ ...cab, condiciones: v })}
+              onAgregar={async (n) => {
+                const r: any = await api.agregarCatalogoCotizacion('CONDICIONES', n);
+                cat.refetch(); return r.data.nombre;
+              }} />
+            <ComboConAlta label="Vendedor" opciones={catalogos.vendedores} valor={cab.vendedor}
+              disabled={bloqueado}
+              onChange={(v) => setCab({ ...cab, vendedor: v })}
+              onAgregar={async (n) => {
+                const r: any = await api.agregarCatalogoCotizacion('VENDEDOR', n);
+                cat.refetch(); return r.data.nombre;
+              }} />
+          </div>
+
+          {/* Los treinta renglones */}
+          <div className="border rounded-lg overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-gray-100 text-gray-700">
+                <tr>
+                  <th className="px-1 py-1.5 w-8">#</th>
+                  <th className="px-2 py-1.5 text-left w-24">Clave</th>
+                  <th className="px-2 py-1.5 text-left w-20">U. Med.</th>
+                  <th className="px-2 py-1.5 text-left">Descripción</th>
+                  <th className="px-2 py-1.5 text-right w-20">Cantidad</th>
+                  <th className="px-2 py-1.5 text-right w-24">Precio</th>
+                  <th className="px-2 py-1.5 text-right w-24">Descuento</th>
+                  <th className="px-2 py-1.5 text-right w-28">Importe</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lineas.map((l, i) => (
+                  <tr key={i} className={`border-t ${l.facturada ? 'bg-emerald-50/60' : ''}`}>
+                    <td className="px-1 text-center text-gray-400">{i + 1}</td>
+                    <td className="px-1">
+                      <input className={campo} value={l.clave} disabled={bloqueado}
+                        list="skus-cotizacion"
+                        onChange={(e) => cambiar(i, 'clave', e.target.value)}
+                        onBlur={(e) => elegirProducto(i, e.target.value)} />
+                    </td>
+                    <td className="px-1">
+                      <input className={campo} value={l.unidadSat} disabled={bloqueado}
+                        placeholder="H87"
+                        onChange={(e) => cambiar(i, 'unidadSat', e.target.value.toUpperCase())} />
+                    </td>
+                    <td className="px-1">
+                      <input className={campo} value={l.descripcion} disabled={bloqueado}
+                        onChange={(e) => cambiar(i, 'descripcion', e.target.value)} />
+                    </td>
+                    <td className="px-1">
+                      <input className={`${campo} text-right`} value={l.cantidad} disabled={bloqueado}
+                        inputMode="decimal"
+                        onChange={(e) => cambiar(i, 'cantidad', e.target.value)} />
+                    </td>
+                    <td className="px-1">
+                      <input className={`${campo} text-right`} value={l.precio} disabled={bloqueado}
+                        inputMode="decimal"
+                        onChange={(e) => cambiar(i, 'precio', e.target.value)} />
+                    </td>
+                    <td className="px-1">
+                      <input className={`${campo} text-right`} value={l.descuento} disabled={bloqueado}
+                        inputMode="decimal"
+                        onChange={(e) => cambiar(i, 'descuento', e.target.value)} />
+                    </td>
+                    <td className="px-2 text-right tabular-nums text-gray-700">
+                      {l.descripcion.trim() ? mx(importeDe(l)) : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-gray-50 font-semibold">
+                <tr className="border-t-2">
+                  <td colSpan={6} />
+                  <td className="px-2 py-1 text-right">SUB-TOTAL</td>
+                  <td className="px-2 py-1 text-right tabular-nums">{mx(totales.subtotal)}</td>
+                </tr>
+                <tr>
+                  <td colSpan={6} />
+                  <td className="px-2 py-1 text-right">IVA</td>
+                  <td className="px-2 py-1 text-right tabular-nums">{mx(totales.iva)}</td>
+                </tr>
+                <tr className="text-base">
+                  <td colSpan={6} />
+                  <td className="px-2 py-1 text-right">TOTAL</td>
+                  <td className="px-2 py-1 text-right tabular-nums">{mx(totales.total)}</td>
+                </tr>
+              </tfoot>
+            </table>
+            <datalist id="skus-cotizacion">
+              {productos.map((p) => <option key={p.id} value={p.sku}>{p.name}</option>)}
+            </datalist>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-t bg-gray-50 rounded-b-xl sticky bottom-0">
+          {cot?.id && cot?.estado === 'ABIERTA' && (
+            <button onClick={() => setFacturar(true)}
+              title="Crea la factura en BORRADOR con los renglones que elijas, para revisarla antes de timbrar"
+              className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-emerald-700 flex items-center gap-1.5">
+              <Receipt size={15} /> Convertir en factura
+            </button>
+          )}
+          {cot?.id && (
+            <button onClick={() => api.abrirPdfCotizacion(cot.id, `COTIZACION-${cot.serie}-${cot.folio}`)}
+              className="border px-3 py-1.5 rounded-lg text-sm hover:bg-white flex items-center gap-1.5">
+              <FileText size={15} /> PDF
+            </button>
+          )}
+          {cot?.id && cot?.estado === 'ABIERTA' && (
+            <>
+              <button onClick={async () => {
+                if (!confirm('¿Cancelar esta cotización? Deja de contar para el tope y ya no se podrá facturar.')) return;
+                await api.cancelarCotizacion(cot.id); onCerrar();
+              }} className="border border-amber-300 text-amber-700 px-3 py-1.5 rounded-lg text-sm hover:bg-amber-50 flex items-center gap-1.5">
+                <Ban size={15} /> Cancelar
+              </button>
+              <button onClick={async () => {
+                if (!confirm('¿Borrar esta cotización? No se puede deshacer.')) return;
+                await api.borrarCotizacion(cot.id); onCerrar();
+              }} className="border border-rose-300 text-rose-700 px-3 py-1.5 rounded-lg text-sm hover:bg-rose-50 flex items-center gap-1.5">
+                <Trash2 size={15} /> Borrar
+              </button>
+            </>
+          )}
+          <button onClick={onCerrar} className="ml-auto border px-3 py-1.5 rounded-lg text-sm hover:bg-white">
+            Cerrar
+          </button>
+          {!bloqueado && (
+            <button onClick={guardar} disabled={guardando}
+              className="btn-primary text-sm flex items-center gap-1.5 disabled:opacity-50">
+              <Save size={15} /> {guardando ? 'Guardando…' : 'Guardar'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {facturar && cot?.id && (
+        <ModalFacturar cot={cot} lineas={lineas}
+          onCerrar={(hecho) => { setFacturar(false); if (hecho) onCerrar(); }} />
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CONVERTIR EN FACTURA — se pregunta A QUIÉN y QUÉ
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function ModalFacturar({ cot, lineas, onCerrar }: {
+  cot: any; lineas: Linea[]; onCerrar: (hecho: boolean) => void;
+}) {
+  const conContenido = lineas.map((l, i) => ({ ...l, linea: i + 1 }))
+    .filter((l) => l.descripcion.trim());
+  const [elegidas, setElegidas] = useState<number[]>(conContenido.map((l) => l.linea));
+  const [customerId, setCustomerId] = useState(cot.customer_id || '');
+  const [err, setErr] = useState('');
+  const [yendo, setYendo] = useState(false);
+
+  const cli = useQuery({ queryKey: ['clientes-cot'], queryFn: () => api.getCustomers(1, 500) });
+  const clientes: any[] = (cli.data as any)?.data?.customers || (cli.data as any)?.data || [];
+
+  const sub = conContenido.filter((l) => elegidas.includes(l.linea))
+    .reduce((s, l) => s + importeDe(l), 0);
+  const descartados = conContenido.length - elegidas.length;
+
+  const facturar = async () => {
+    setYendo(true); setErr('');
+    try {
+      const r: any = await api.facturarCotizacion(cot.id, { customerId, lineas: elegidas });
+      alert(r.message || 'Factura creada en borrador');
+      onCerrar(true);
+    } catch (e: any) {
+      setErr(e?.response?.data?.message || 'No se pudo facturar');
+    } finally { setYendo(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[88vh] flex flex-col">
+        <div className="px-4 py-3 border-b flex items-center gap-2">
+          <Receipt size={18} className="text-emerald-600" />
+          <b>Convertir {cot.serie}-{cot.folio} en factura</b>
+          <button onClick={() => onCerrar(false)} className="ml-auto text-gray-400 hover:text-gray-700"><X size={18} /></button>
+        </div>
+        <div className="p-4 space-y-3 overflow-y-auto">
+          {err && <div className="text-sm bg-rose-50 border border-rose-300 text-rose-700 rounded px-3 py-2">{err}</div>}
+
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">
+              ¿A qué cliente se le factura?
+            </label>
+            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}
+              className="w-full border rounded-lg px-3 py-1.5 text-sm">
+              <option value="">— elige el cliente —</option>
+              {clientes.map((c) => (
+                <option key={c.id} value={c.id}>{c.rfc} · {c.business_name}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-gray-500 mt-1">
+              La cotización se le manda a quien pregunta; el CFDI necesita RFC, régimen
+              y código postal, así que el cliente se confirma aquí.
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs font-medium text-gray-600 mb-1">¿Qué renglones se facturan?</p>
+            <div className="border rounded-lg divide-y max-h-64 overflow-y-auto">
+              {conContenido.map((l) => (
+                <label key={l.linea} className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-sky-50 cursor-pointer">
+                  <input type="checkbox" checked={elegidas.includes(l.linea)}
+                    onChange={(e) => setElegidas((p) =>
+                      e.target.checked ? [...p, l.linea] : p.filter((x) => x !== l.linea))} />
+                  <span className="flex-1 truncate">{l.descripcion}</span>
+                  <span className="tabular-nums text-gray-600">{mx(importeDe(l))}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="text-sm flex items-center gap-3">
+            <span className="text-gray-600">Se facturan {elegidas.length} de {conContenido.length}:</span>
+            <b className="tabular-nums">{mx(sub)}</b> <span className="text-gray-500">+ IVA</span>
+          </div>
+
+          {descartados > 0 && (
+            <div className="text-sm bg-amber-50 border border-amber-300 text-amber-800 rounded-lg px-3 py-2">
+              Los {descartados} renglón(es) que no elijas <b>se quitan de la cotización</b>:
+              queda el documento con lo que sí se facturó. Si todavía los vas a vender,
+              cierra esto y haz otra cotización con ellos antes de convertir ésta.
+            </div>
+          )}
+
+          <div className="text-sm bg-sky-50 border border-sky-200 text-sky-800 rounded-lg px-3 py-2">
+            La factura se crea en <b>BORRADOR</b>: nada se timbra todavía. Revísala en
+            Facturas y ahí la timbras.
+          </div>
+        </div>
+        <div className="px-4 py-3 border-t bg-gray-50 flex items-center gap-2 rounded-b-xl">
+          <button onClick={() => onCerrar(false)} className="ml-auto border px-3 py-1.5 rounded-lg text-sm hover:bg-white">
+            Cancelar
+          </button>
+          <button onClick={facturar} disabled={yendo || !customerId || !elegidas.length}
+            className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-emerald-700 disabled:opacity-50">
+            {yendo ? 'Creando…' : 'Crear factura en borrador'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   EL PIE DEL FORMATO (una vez por empresa)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function ModalFormato({ onCerrar }: { onCerrar: () => void }) {
+  const [d, setD] = useState<any>(null);
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api.getConfigCotizacion().then((r: any) => setD({
+      serie: r.data.serie || 'COT',
+      condiciones: r.data.condiciones || '',
+      firmaNombre: r.data.firma_nombre || '',
+      firmaPuesto: r.data.firma_puesto || '',
+      bancoTexto: r.data.banco_texto || '',
+    })).catch((e: any) => setErr(e?.response?.data?.message || 'No se pudo leer'));
+  }, []);
+
+  const guardar = async () => {
+    setErr(''); setMsg('');
+    try { await api.setConfigCotizacion(d); setMsg('Guardado'); }
+    catch (e: any) { setErr(e?.response?.data?.message || 'No se pudo guardar'); }
+  };
+
+  const area = 'w-full border rounded-lg px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-primary/30';
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[88vh] flex flex-col">
+        <div className="px-4 py-3 border-b flex items-center gap-2">
+          <Settings size={18} className="text-primary" />
+          <b>Formato de la cotización</b>
+          <button onClick={onCerrar} className="ml-auto text-gray-400 hover:text-gray-700"><X size={18} /></button>
+        </div>
+        {!d ? <p className="p-6 text-gray-500">Cargando…</p> : (
+          <div className="p-4 space-y-3 overflow-y-auto">
+            {err && <div className="text-sm bg-rose-50 border border-rose-300 text-rose-700 rounded px-3 py-2">{err}</div>}
+            {msg && <div className="text-sm bg-emerald-50 border border-emerald-300 text-emerald-700 rounded px-3 py-2">{msg}</div>}
+            <p className="text-xs text-gray-500">
+              Esto sale en <b>todas</b> las cotizaciones de la empresa. Se captura una vez.
+            </p>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Serie del folio</label>
+              <input className="border rounded-lg px-3 py-1.5 text-sm w-32" value={d.serie}
+                onChange={(e) => setD({ ...d, serie: e.target.value.toUpperCase() })} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Condiciones de Venta</label>
+              <textarea className={area} rows={9} value={d.condiciones}
+                onChange={(e) => setD({ ...d, condiciones: e.target.value })} />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Firma — nombre</label>
+                <input className="w-full border rounded-lg px-3 py-1.5 text-sm" value={d.firmaNombre}
+                  onChange={(e) => setD({ ...d, firmaNombre: e.target.value })} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Firma — puesto</label>
+                <input className="w-full border rounded-lg px-3 py-1.5 text-sm" value={d.firmaPuesto}
+                  onChange={(e) => setD({ ...d, firmaPuesto: e.target.value })} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">
+                Datos de transferencia electrónica
+              </label>
+              <textarea className={area} rows={6} value={d.bancoTexto}
+                onChange={(e) => setD({ ...d, bancoTexto: e.target.value })} />
+            </div>
+          </div>
+        )}
+        <div className="px-4 py-3 border-t bg-gray-50 flex items-center gap-2 rounded-b-xl">
+          <button onClick={onCerrar} className="ml-auto border px-3 py-1.5 rounded-lg text-sm hover:bg-white">Cerrar</button>
+          <button onClick={guardar} className="btn-primary text-sm">Guardar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default CotizacionesPage;

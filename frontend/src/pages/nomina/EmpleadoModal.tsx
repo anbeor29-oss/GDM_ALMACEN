@@ -22,7 +22,7 @@ import {
   Briefcase, FileSignature, CalendarClock, Banknote, Landmark,
 } from 'lucide-react';
 import api from '@/services/api';
-import { ComboConAlta } from './ComboConAlta';
+import { ComboConAlta } from '@/components/ComboConAlta';
 import { CreditosDelTrabajador } from './CreditosDelTrabajador';
 import { ExpedienteDelTrabajador } from './ExpedienteDelTrabajador';
 import { FotoDelTrabajador } from './FotoDelTrabajador';

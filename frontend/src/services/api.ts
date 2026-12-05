@@ -4755,6 +4755,61 @@ class APIClient {
       : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     await this.downloadFile(new Blob([r.data], { type: tipo }), `Registro_asistencia.${formato}`);
   }
+
+  /* ── Cotizaciones ─────────────────────────────────────────────────────── */
+
+  /** Los tres combos del encabezado: vigencias, condiciones y vendedores. */
+  async getCatalogosCotizacion() {
+    const r = await this.client.get<APIResponse<any>>('/cotizaciones/catalogos');
+    return r.data;
+  }
+  /** Agrega al catálogo lo que no estaba y lo devuelve ya guardado. */
+  async agregarCatalogoCotizacion(tipo: 'VIGENCIA' | 'CONDICIONES' | 'VENDEDOR', nombre: string) {
+    const r = await this.client.post<APIResponse<any>>('/cotizaciones/catalogos', { tipo, nombre });
+    return r.data;
+  }
+  /** El pie del formato (condiciones de venta, firma y datos bancarios). */
+  async getConfigCotizacion() {
+    const r = await this.client.get<APIResponse<any>>('/cotizaciones/config');
+    return r.data;
+  }
+  async setConfigCotizacion(data: any) {
+    const r = await this.client.put<APIResponse<any>>('/cotizaciones/config', data);
+    return r.data;
+  }
+  async getCotizaciones(params: { estado?: string; texto?: string } = {}) {
+    const r = await this.client.get<APIResponse<any>>('/cotizaciones', { params });
+    return r.data;
+  }
+  async getCotizacion(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/cotizaciones/${id}`);
+    return r.data;
+  }
+  async guardarCotizacion(data: any) {
+    const r = data?.id
+      ? await this.client.put<APIResponse<any>>(`/cotizaciones/${data.id}`, data)
+      : await this.client.post<APIResponse<any>>('/cotizaciones', data);
+    return r.data;
+  }
+  async cancelarCotizacion(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/cotizaciones/${id}/cancelar`, {});
+    return r.data;
+  }
+  async borrarCotizacion(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/cotizaciones/${id}`);
+    return r.data;
+  }
+  /** Convierte los renglones elegidos en una factura BORRADOR (no timbra). */
+  async facturarCotizacion(id: string, data: { customerId: string; lineas?: number[];
+      paymentForm?: string; paymentMethod?: string; cfdiUse?: string }) {
+    const r = await this.client.post<APIResponse<any>>(`/cotizaciones/${id}/facturar`, data);
+    return r.data;
+  }
+  /** Abre el PDF del formato en otra pestaña. */
+  async abrirPdfCotizacion(id: string, nombre: string) {
+    const r = await this.client.get(`/cotizaciones/${id}/pdf`, { responseType: 'blob' });
+    await this.downloadFile(new Blob([r.data], { type: 'application/pdf' }), `${nombre}.pdf`);
+  }
 }
 
 export const api = new APIClient();
