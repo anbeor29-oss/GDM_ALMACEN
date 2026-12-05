@@ -226,6 +226,8 @@ function ResultadoMes({ d, periodo, mensual, onGenerar, onRevertir, busy, esAdmi
           </p>
         )}
 
+        <CfdiEnOtroMes datos={d.cfdiOtroMes} />
+
         {/* Cuenta de capital donde se acumula el resultado. Por omisión es
             automática (305 «Resultado Ejercicio {año}»); aquí se puede fijar una
             cuenta de detalle del bloque de capital —o capturar una nueva en el
@@ -280,6 +282,74 @@ function ResultadoMes({ d, periodo, mensual, onGenerar, onRevertir, busy, esAdmi
   );
 }
 
+/**
+ * CFDI cuyo MES no coincide con el de su póliza — el aviso del cierre.
+ *
+ * Las dos fechas pueden estar bien a la vez: se vende el 31 de octubre y se
+ * factura el 3 de noviembre. Lo que no está bien es no verlo, porque el ingreso
+ * y su IVA se **declaran por la fecha del CFDI** y quedan **asentados por la de
+ * la póliza**: ese mes la contabilidad y la declaración no cuadran entre sí.
+ *
+ * Es un AVISO: cuál de las dos fechas vale es decisión de quien cierra, y el
+ * cierre se puede hacer igual. Sale en el panel y otra vez en el cuadro de
+ * confirmación, que es el momento en que hay que tomarlo en cuenta.
+ */
+function CfdiEnOtroMes({ datos }: { datos: any }) {
+  const filas: any[] = datos?.filas || [];
+  if (!filas.length) return null;
+  const n = datos.cuantos || filas.length;
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
+      <p className="text-sm text-amber-900 flex items-start gap-2">
+        <CalendarClock size={16} className="mt-0.5 shrink-0" />
+        <span>
+          <b>{n}</b> {n === 1 ? 'comprobante tiene' : 'comprobantes tienen'} su póliza en un{' '}
+          <b>mes distinto</b> al de su CFDI{datos.hayMas ? ' (se muestran los primeros 200)' : ''}. El
+          ingreso o el gasto se <b>declara por la fecha del CFDI</b> y queda <b>asentado por la de la
+          póliza</b>, así que ese mes la contabilidad y la declaración no cuadran entre sí.{' '}
+          <b>Revisa cuál es la fecha que vale antes de cerrar</b>: no se corrige solo, porque mover la
+          fecha de un asiento es decisión contable.
+        </span>
+      </p>
+      <div className="border border-amber-200 rounded overflow-hidden bg-white">
+        <div className="max-h-60 overflow-y-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead className="bg-amber-100 text-amber-900 sticky top-0">
+              <tr>
+                <th className="px-2 py-1.5 text-left">Póliza</th>
+                <th className="px-2 py-1.5 text-left">Fecha póliza</th>
+                <th className="px-2 py-1.5 text-left">Fecha CFDI</th>
+                <th className="px-2 py-1.5 text-left">Comprobante</th>
+                <th className="px-2 py-1.5 text-left">Tercero</th>
+                <th className="px-2 py-1.5 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {filas.map((f, i) => (
+                <tr key={`${f.uuid}-${i}`} className={f.cancelado ? 'bg-rose-50' : ''}>
+                  <td className="px-2 py-1 whitespace-nowrap">
+                    {f.tipo}{f.folio != null ? ` #${f.folio}` : ''}
+                    {f.regla ? <span className="text-gray-400"> · {f.regla}</span> : null}
+                  </td>
+                  <td className="px-2 py-1 whitespace-nowrap font-medium">{aTextoMx(f.fechaPoliza)}</td>
+                  <td className="px-2 py-1 whitespace-nowrap font-medium text-amber-800">{aTextoMx(f.fechaCfdi)}</td>
+                  <td className="px-2 py-1 whitespace-nowrap" title={f.uuid}>
+                    {f.tipoComprobante}{' '}
+                    {[f.serie, f.folioCfdi].filter(Boolean).join('-') || String(f.uuid).slice(0, 8)}
+                    {f.cancelado ? <span className="text-rose-700 font-semibold"> · cancelado</span> : null}
+                  </td>
+                  <td className="px-2 py-1 truncate max-w-[16rem]" title={f.rfc || ''}>{f.nombre || f.rfc || '—'}</td>
+                  <td className="px-2 py-1 text-right">{money(f.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DialogoCierre({ d, periodo, mensual, onCancelar, onConfirmar, busy }: {
   d: any; periodo: string; mensual: boolean; onCancelar: () => void; onConfirmar: () => void; busy: boolean;
 }) {
@@ -292,6 +362,10 @@ function DialogoCierre({ d, periodo, mensual, onCancelar, onConfirmar, busy }: {
           <button onClick={onCancelar} className="text-gray-400 hover:text-gray-700"><X size={18} /></button>
         </div>
         <div className="p-5 space-y-4 text-sm">
+          {/* Primero lo que hay que MIRAR, luego lo que el cierre va a hacer: si el
+              aviso saliera al final, se confirma sin leerlo. */}
+          <CfdiEnOtroMes datos={d.cfdiOtroMes} />
+
           <div>
             <p className="font-semibold text-gray-800 mb-1">Qué voy a hacer (según las NIF):</p>
             <ul className="list-disc pl-5 space-y-1 text-gray-600">

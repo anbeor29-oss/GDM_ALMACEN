@@ -45,8 +45,26 @@ export function PeriodosPage() {
     qc.invalidateQueries({ queryKey: ['balanza-periodo'] });
   };
 
+  /* Congelar el mes sin mirar las fechas de los CFDI es como se escapa el
+   * descuadre contra la declaración: una venta devengada el 31/10 cuyo CFDI es
+   * del 03/11 se declara en noviembre y queda asentada en octubre. El aviso vive
+   * en Cierre del ejercicio, pero el mes también se congela desde AQUÍ, así que
+   * aquí también se dice. Es un AVISO: se puede cerrar igual. Si la consulta
+   * falla, el cierre no se detiene por eso. */
+  const avisoCfdiOtroMes = async (mes: number): Promise<string> => {
+    try {
+      const r: any = await api.getCierreMes(anio, mes);
+      const n = r?.data?.cfdiOtroMes?.cuantos || 0;
+      if (!n) return '';
+      return `\n\nOJO: ${n} ${n === 1 ? 'comprobante tiene' : 'comprobantes tienen'} su póliza en un mes`
+        + ` distinto al de su CFDI. Se declaran por la fecha del CFDI y quedan asentados por la de la`
+        + ` póliza. Revísalos en Contabilidad → Cierre del ejercicio antes de congelar el mes.`;
+    } catch { return ''; }
+  };
+
   const cerrar = async (mes: number) => {
-    if (!await confirmar(`¿Cerrar ${MESES[mes]} ${anio}?\n\nSus saldos quedan congelados.`)) return;
+    const ojo = await avisoCfdiOtroMes(mes);
+    if (!await confirmar(`¿Cerrar ${MESES[mes]} ${anio}?\n\nSus saldos quedan congelados.${ojo}`)) return;
     setError('');
     try { await api.cerrarPeriodoContable(anio, mes); refrescar(); }
     catch (e: any) { setError(e?.response?.data?.message || e.message); }

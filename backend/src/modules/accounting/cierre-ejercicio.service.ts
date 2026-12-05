@@ -68,6 +68,87 @@ async function saldosDeResultados(companyId: string, anio: number, mes?: number)
   });
 }
 
+export interface CfdiOtroMes {
+  tipo: string; folio: number | null; fechaPoliza: string; regla: string | null; concepto: string | null;
+  uuid: string; fechaCfdi: string; tipoComprobante: string | null;
+  serie: string | null; folioCfdi: string | null;
+  rfc: string | null; nombre: string | null; total: number; cancelado: boolean;
+}
+
+/**
+ * CFDI cuyo MES no coincide con el de su póliza — el aviso del cierre.
+ *
+ * EL CASO REAL que lo pidió: la factura global de octubre de LOGJ9010071V0
+ * (`EWNZYE-I-14`) está **devengada el 31/10/2026** y su **CFDI es del
+ * 03/11/2026**. Las dos fechas están bien —se vendió en octubre y se facturó en
+ * noviembre—, pero el **ingreso y su IVA se declaran en noviembre** (la
+ * declaración va por la fecha del comprobante) y están **asentados en octubre**:
+ * la contabilidad y la declaración de ese mes no cuadran entre sí, y hoy nadie lo
+ * ve hasta que el SAT lo pregunta.
+ *
+ * ES UN AVISO, NO UNA CORRECCIÓN. Cuál de las dos fechas vale es decisión
+ * contable de quien cierra (¿el ingreso de la global de octubre va en octubre,
+ * cuando se vendió, o en noviembre, cuando se facturó?), y mover la fecha de un
+ * asiento ya asentado no lo decide un programa. El cierre lo enseña y se cierra
+ * igual si así se quiere.
+ *
+ * QUÉ SE MIRA Y QUÉ NO:
+ *  - Sólo **I y E** (ingreso y egreso): ahí vive el IVA, que es lo que descuadra
+ *    la declaración. La nómina (N) y el traslado (T) no llevan IVA trasladado.
+ *  - **Fuera los cobros y los pagos** (`cobro%`, `pago%`): esa póliza va con la
+ *    fecha del dinero y su CFDI es de otro mes **por diseño** —se cobra en
+ *    diciembre una factura de octubre—. Avisarlo sería ruido cada mes, y el ruido
+ *    se aprende a ignorar. Lo que se vigila es el **devengo**: ventas, compras,
+ *    notas de crédito y las pólizas manuales con UUID.
+ *  - Fuera también cierre y apertura, que no traen comprobante.
+ *  - El periodo se mira por **los dos lados**: entra el par si la póliza **o** el
+ *    CFDI caen en el mes que se cierra. Así el de arriba sale tanto al cerrar
+ *    octubre (por la póliza) como al cerrar noviembre (por el CFDI), que es
+ *    justo cuando hace falta verlo.
+ *  - Un CFDI **cancelado** no se esconde: viene marcado, porque entonces sobran
+ *    los dos problemas.
+ */
+async function cfdiEnOtroMes(companyId: string, anio: number, mes?: number) {
+  const r = await query<any>(
+    `SELECT e.tipo, e.folio, TO_CHAR(e.fecha,'YYYY-MM-DD') AS fecha_poliza, e.regla, e.concepto,
+            j.uuid, TO_CHAR(c.fecha_emision,'YYYY-MM-DD') AS fecha_cfdi,
+            c.tipo_comprobante, c.serie, c.folio AS folio_cfdi,
+            CASE WHEN c.rfc_emisor = emp.rfc THEN c.rfc_receptor ELSE c.rfc_emisor END AS rfc,
+            CASE WHEN c.rfc_emisor = emp.rfc THEN c.nombre_receptor ELSE c.nombre_emisor END AS nombre,
+            c.total::float AS total, (c.fecha_cancelacion IS NOT NULL) AS cancelado
+       FROM journal_entry_cfdi j
+       JOIN journal_entries  e ON e.id = j.entry_id
+       JOIN cfdi_recibidos   c ON c.company_id = j.company_id AND c.uuid = j.uuid
+       JOIN companies      emp ON emp.id = j.company_id
+      WHERE j.company_id = $1
+        AND c.tipo_comprobante IN ('I','E')
+        AND COALESCE(e.regla,'') NOT LIKE 'cobro%'
+        AND COALESCE(e.regla,'') NOT LIKE 'pago%'
+        AND COALESCE(e.regla,'') NOT LIKE 'cierre%'
+        AND COALESCE(e.regla,'') NOT LIKE 'apertura%'
+        AND TO_CHAR(e.fecha,'YYYY-MM') <> TO_CHAR(c.fecha_emision,'YYYY-MM')
+        AND (EXTRACT(YEAR FROM e.fecha) = $2 OR EXTRACT(YEAR FROM c.fecha_emision) = $2)
+        AND ($3::int IS NULL
+             OR EXTRACT(MONTH FROM e.fecha) = $3 OR EXTRACT(MONTH FROM c.fecha_emision) = $3)
+      ORDER BY e.fecha, e.folio
+      LIMIT 201`,
+    [companyId, anio, mes ?? null]);
+
+  /* El tercero es el que NO es la empresa: en una venta el cliente (receptor), en
+   * una compra el proveedor (emisor). Se resuelve comparando contra el RFC de la
+   * empresa —no adivinando por la regla— para que también salga bien en una
+   * póliza manual, donde la regla no dice de qué lado está la operación. */
+  const filas: CfdiOtroMes[] = r.rows.slice(0, 200).map((x: any) => ({
+    tipo: x.tipo, folio: x.folio ?? null, fechaPoliza: x.fecha_poliza,
+    regla: x.regla ?? null, concepto: x.concepto ?? null,
+    uuid: x.uuid, fechaCfdi: x.fecha_cfdi, tipoComprobante: x.tipo_comprobante ?? null,
+    serie: x.serie ?? null, folioCfdi: x.folio_cfdi ?? null,
+    rfc: x.rfc ?? null, nombre: x.nombre ?? null,
+    total: r2(x.total), cancelado: !!x.cancelado,
+  }));
+  return { cuantos: Math.min(r.rows.length, 200), hayMas: r.rows.length > 200, filas };
+}
+
 /** Utilidad o pérdida del ejercicio —o de UN mes si se pasa `mes`— (sólo cálculo). */
 export async function determinarResultado(companyId: string, anio: number, mes?: number) {
   const cuentas = await saldosDeResultados(companyId, anio, mes);
@@ -99,11 +180,14 @@ export async function determinarResultado(companyId: string, anio: number, mes?:
     tcMax: x.tc_max != null ? Number(x.tc_max) : null,
   }));
 
+  const cfdiOtroMes = await cfdiEnOtroMes(companyId, anio, mes);
+
   return {
     anio, mes: mes ?? null, ingresos, egresos, resultado, utilidad: resultado >= 0,
     cuentas,
     cierreAsentado: cierre ? { folio: cierre.folio, fecha: cierre.fecha } : null,
     monedaExtranjera,
+    cfdiOtroMes,
   };
 }
 
