@@ -102,6 +102,76 @@ async function porMesFlujo(companyId: string, direccion: 'emitidos' | 'recibidos
     a.isrRet += isrRetenidoDeXml(String(row.xml));
   }
 
+  /* LO TIMBRADO EN NEXO, cuando todavía no está en la bóveda.
+   *
+   * La bóveda (`cfdi_recibidos`) se llena con la descarga masiva del SAT, que es
+   * un proceso aparte y puede llevar semanas de atraso —o no estar prendida—.
+   * Una empresa que factura DESDE NEXO tiene sus ingresos en `invoices` desde el
+   * minuto en que timbra: la póliza de venta sale bien y la cédula salía en
+   * CEROS, que es justo lo que se reportó.
+   *
+   * Así que se leen también de ahí, SALTANDO los UUID que la bóveda ya tiene
+   * (`NOT EXISTS`), para no contar dos veces lo mismo cuando la descarga por fin
+   * llegue. Cuando hay XML timbrado se usa, igual que en la bóveda, para que el
+   * desglose por tasa sea el del comprobante y no una suposición; si no lo hay,
+   * se cae a las columnas de la factura.
+   */
+  if (direccion === 'emitidos') {
+    const propias = await query<any>(
+      `SELECT EXTRACT(MONTH FROM i.date_issued)::int AS mes, i.xml_content AS xml,
+              i.subtotal::float AS subtotal, i.discount::float AS descuento,
+              i.tax_transferred::float AS iva, i.tax_retained_isr::float AS isr_ret
+         FROM invoices i
+        WHERE i.company_id=$1 AND i.cfdi_type='I' AND i.payment_method='PUE'
+          AND i.is_stamped = true AND i.cfdi_uuid IS NOT NULL
+          AND i.status NOT IN ('DRAFT','CANCELLED') AND i.deleted_at IS NULL
+          AND EXTRACT(YEAR FROM i.date_issued) = $2
+          AND NOT EXISTS (SELECT 1 FROM cfdi_recibidos c
+                           WHERE c.company_id = i.company_id AND c.direccion='emitidos'
+                             AND c.uuid = UPPER(i.cfdi_uuid) AND c.xml IS NOT NULL)`,
+      [companyId, anio]);
+    for (const row of propias.rows) {
+      const m = Number(row.mes); if (m < 1 || m > 12) continue;
+      if (row.xml) { sumaImp(meses[m - 1], impuestosDeXml(String(row.xml)), isrRetenidoDeXml(String(row.xml))); continue; }
+      const base = r2(Number(row.subtotal || 0) - Number(row.descuento || 0));
+      const iva = r2(row.iva); const a = meses[m - 1];
+      const tasa = base > 0 ? iva / base : 0;
+      if (tasa >= 0.15) { a.base16 += base; a.iva16 += iva; }
+      else if (tasa >= 0.07) { a.base8 += base; a.iva8 += iva; }
+      else { a.base0 += base; }
+      a.subtotal += base;
+      a.isrRet += r2(row.isr_ret);
+    }
+
+    /* Y los COMPLEMENTOS DE PAGO timbrados en NEXO: en flujo de efectivo, un PPD
+     * no se reconoce al emitirse sino al cobrarse, así que sin esto la cédula de
+     * quien factura a crédito se queda corta por todo lo que cobró. */
+    const reps = await query<any>(
+      `SELECT EXTRACT(MONTH FROM p.payment_date)::int AS mes, p.xml_content AS xml,
+              p.payment_amount::float AS monto
+         FROM payments p
+        WHERE p.company_id=$1 AND p.document_status='STAMPED' AND p.uuid IS NOT NULL
+          AND p.deleted_at IS NULL AND EXTRACT(YEAR FROM p.payment_date) = $2
+          AND NOT EXISTS (SELECT 1 FROM cfdi_recibidos c
+                           WHERE c.company_id = p.company_id AND c.direccion='emitidos'
+                             AND c.uuid = UPPER(p.uuid) AND c.xml IS NOT NULL)`,
+      [companyId, anio]);
+    for (const row of reps.rows) {
+      const m = Number(row.mes); if (m < 1 || m > 12) continue;
+      const a = meses[m - 1];
+      if (row.xml) {
+        const c = complementoDeXml(String(row.xml));
+        const base = r2(c.monto - c.iva);
+        a.base16 += base; a.iva16 += c.iva; a.subtotal += base;
+        a.isrRet += isrRetenidoDeXml(String(row.xml));
+      } else {
+        // Sin XML sólo se tiene el monto cobrado, que viene con IVA: se desglosa a 16 %.
+        const base = r2(Number(row.monto || 0) / 1.16);
+        a.base16 += base; a.iva16 += r2(Number(row.monto || 0) - base); a.subtotal += base;
+      }
+    }
+  }
+
   // INGRESOS por póliza MANUAL (no vienen de un CFDI). El contador puede capturar
   // ventas que no se facturaron en NEXO —p. ej. ingresos a tasa 0%— con una póliza
   // manual; la cédula debe reflejarlas. Sólo `regla='manual'` SIN CFDI ligado (para
@@ -287,6 +357,38 @@ async function porMesDevengado(companyId: string, direccion: 'emitidos' | 'recib
     const m = Number(row.mes); if (m < 1 || m > 12) continue;
     sumaImp(meses[m - 1], impuestosDeXml(String(row.xml)), isrRetenidoDeXml(String(row.xml)));
   }
+
+  // Lo timbrado en NEXO que la bóveda todavía no tiene (ver `porMesFlujo`). En
+  // devengado entra TODO el tipo I al emitirse, PUE y PPD por igual: el ISR de
+  // la moral es sobre ingresos nominales, no sobre lo cobrado.
+  if (direccion === 'emitidos') {
+    const propias = await query<any>(
+      `SELECT EXTRACT(MONTH FROM i.date_issued)::int AS mes, i.xml_content AS xml,
+              i.subtotal::float AS subtotal, i.discount::float AS descuento,
+              i.tax_transferred::float AS iva, i.tax_retained_isr::float AS isr_ret
+         FROM invoices i
+        WHERE i.company_id=$1 AND i.cfdi_type='I'
+          AND i.is_stamped = true AND i.cfdi_uuid IS NOT NULL
+          AND i.status NOT IN ('DRAFT','CANCELLED') AND i.deleted_at IS NULL
+          AND EXTRACT(YEAR FROM i.date_issued) = $2
+          AND NOT EXISTS (SELECT 1 FROM cfdi_recibidos c
+                           WHERE c.company_id = i.company_id AND c.direccion='emitidos'
+                             AND c.uuid = UPPER(i.cfdi_uuid) AND c.xml IS NOT NULL)`,
+      [companyId, anio]);
+    for (const row of propias.rows) {
+      const m = Number(row.mes); if (m < 1 || m > 12) continue;
+      if (row.xml) { sumaImp(meses[m - 1], impuestosDeXml(String(row.xml)), isrRetenidoDeXml(String(row.xml))); continue; }
+      const base = r2(Number(row.subtotal || 0) - Number(row.descuento || 0));
+      const iva = r2(row.iva); const a = meses[m - 1];
+      const tasa = base > 0 ? iva / base : 0;
+      if (tasa >= 0.15) { a.base16 += base; a.iva16 += iva; }
+      else if (tasa >= 0.07) { a.base8 += base; a.iva8 += iva; }
+      else { a.base0 += base; }
+      a.subtotal += base;
+      a.isrRet += r2(row.isr_ret);
+    }
+  }
+
   return meses.map(redondearMes);
 }
 

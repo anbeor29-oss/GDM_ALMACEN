@@ -2473,3 +2473,37 @@ que los manda a **UNA** póliza:
 **Dos candados.** No se mezclan dos cuentas bancarias en una póliza (el cargo
 iría a una 102 y el abono a otra, y el estado de cuenta dejaría de cuadrar con
 las dos), y los que ya traían póliza se ignoran en vez de duplicarse.
+
+---
+
+## 61. Cédulas fiscales en ceros aunque las pólizas salgan bien
+
+**Fecha.** 2026-12-04 · Contabilidad → Reportes → Cédulas fiscales
+
+**El caso.** Una PF en RESICO (626) con facturación corriente en NEXO: las
+pólizas de venta se generan bien, y la cédula de ISR RESICO sale con los doce
+meses en **$0.00**.
+
+**La causa.** La cédula leía **sólo la bóveda** (`cfdi_recibidos`), que se llena
+con la **descarga masiva del SAT** —un proceso aparte, que puede ir con semanas
+de atraso o estar apagado (`ENABLE_SAT_DESCARGA_CRON`)—. Quien factura **desde
+NEXO** tiene sus ingresos en `invoices` desde el minuto en que timbra: de ahí
+sale la póliza, por eso ésa sí cuadraba, y la cédula no veía nada.
+
+**Solución.** `porMesFlujo` y `porMesDevengado` leen **también** lo timbrado en
+NEXO:
+
+- `invoices` timbradas, no canceladas, no borrador (en flujo, sólo las **PUE**;
+  en devengado, todas las tipo I).
+- `payments` con `document_status='STAMPED'` — los **complementos de pago**, que
+  en flujo son el momento en que el PPD se reconoce.
+- con `NOT EXISTS` sobre el UUID de la bóveda, para **no contar dos veces** lo
+  mismo cuando la descarga del SAT por fin llegue.
+- si la fila trae su XML timbrado se usa ése (el desglose por tasa es el del
+  comprobante); si no, se cae a las columnas de la factura.
+
+**Y el aviso amarillo se veía desarmado.** El `<p>` del banner llevaba
+`flex items-start gap-1.5` para alinear el icono, y eso convierte **cada `<b>` y
+cada trozo de texto en una columna del flex**: el párrafo salía en tiras
+verticales. Todo el texto va ahora dentro de un `<span>`, así el flex tiene dos
+hijos —icono y texto— y no veinte.

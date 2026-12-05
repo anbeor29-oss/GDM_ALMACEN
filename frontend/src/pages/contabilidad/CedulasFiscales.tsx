@@ -515,14 +515,18 @@ export function CedulasFiscalesPage() {
       )}
 
       <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 flex items-start gap-1.5">
-        <Info size={14} className="mt-0.5 shrink-0" /> Se ven solo las cédulas que le tocan a tu empresa: la <b>de IVA</b>
+        <Info size={14} className="mt-0.5 shrink-0" />
+        {/* TODO el texto va dentro de UN span: el <p> es flex, y sin esto cada
+            <b> y cada trozo de texto se vuelve una columna del flex — el aviso
+            salía desarmado en tiras verticales. */}
+        <span>Se ven solo las cédulas que le tocan a tu empresa: la <b>de IVA</b>
         (universal), la de ISR de tu <b>régimen</b> ({regimen || 'sin capturar — ponlo en la ficha fiscal y se filtra solo'})
         {retiene && <> y la de <b>retenciones</b>, porque {porNomina ? 'tienes nómina timbrada' : 'hay CFDI recibidos con retención'}</>}.
         Las demás están <b>escondidas</b>, para no determinar un impuesto que no se debe; con <b>«Ver todas»</b> aparecen.
         {!retiene && regimenConocido && <> Si vas a empezar a retener y todavía no hay un CFDI que lo pruebe, prende «Ver todas».</>}
         Base de <b>flujo de efectivo</b> (lo cobrado/pagado: PUE al emitir, PPD por su complemento de pago). Primera versión —
         coteja los números contra tu papel de trabajo; las deducciones personales, la pérdida fiscal y el desglose por tasa
-        del complemento quedan como afinación posterior.
+        del complemento quedan como afinación posterior.</span>
       </p>
 
       {tab === 'capx' && (
