@@ -2699,3 +2699,5 @@ no avisa; el cobro de una factura de octubre pagada en noviembre no avisa; la
 nómina tampoco; y una compra con la situación espejo (póliza 20/11, CFDI 28/10)
 sí avisa. Ocho pruebas fijan esas decisiones: la regla vive en una **consulta**,
 no en una función, así que lo que se vigila es la consulta.
+
+**Commit.** `2a8a990` (código), `638b436` (esta nota).
