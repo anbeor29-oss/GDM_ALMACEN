@@ -22,7 +22,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { ALL_MODULES } from './middleware/permissions';
+import { ALL_MODULES, MODULO_PADRE } from './middleware/permissions';
 
 const FRONT = path.join(__dirname, '..', '..', 'frontend', 'src');
 const PERMISOS_FRONT = path.join(FRONT, 'utils', 'permissions.ts');
@@ -52,7 +52,18 @@ function clavesDeEtiquetas(src: string): string[] {
 /* 'dashboard' y 'xml_reader' NUNCA se restringen por empresa (la lista SIEMPRE
  * de requireModule), así que no tienen por qué ser contratables. */
 const NO_CONTRATABLES = ['dashboard', 'xml_reader'];
-const CONTRATABLES = ALL_MODULES.filter((m) => !NO_CONTRATABLES.includes(m));
+
+/* Tampoco los SUBMÓDULOS: una clave con `MODULO_PADRE` es una pestaña dentro
+ * de otro módulo ('treasury_banks' vive en Tesorería). La empresa contrata al
+ * padre y se lleva la pestaña; lo que se recorta por usuario no se cobra
+ * aparte, así que no lleva casilla en la tabla de empresas. Se deriva de
+ * MODULO_PADRE para que el siguiente submódulo no vuelva a pintar la prueba de
+ * rojo sin que nada esté mal. */
+const SUBMODULOS = Object.keys(MODULO_PADRE);
+
+const CONTRATABLES = ALL_MODULES.filter(
+  (m) => !NO_CONTRATABLES.includes(m) && !SUBMODULOS.includes(m)
+);
 
 describe('todo módulo con gate se puede contratar', () => {
   const srcPermisos = fs.readFileSync(PERMISOS_FRONT, 'utf8');
