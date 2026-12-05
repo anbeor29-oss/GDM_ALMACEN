@@ -2542,3 +2542,42 @@ lo que hay en cada fuente, y la pantalla lo enseña en un panel bajo el aviso,
 
 Arriba, el diagnóstico en una frase, elegido por el caso que aplique. Esto **no
 entra en el cálculo**: es para que el cero deje de ser mudo.
+
+---
+
+## 63. La cédula desde la contabilidad (no todos facturan lo que cobran)
+
+**Fecha.** 2026-12-04 · Contabilidad → Reportes → Cédulas fiscales
+
+**El dato que faltaba.** El panel del 62 lo dijo de una: **0 comprobantes
+emitidos** en el año y **284 recibidos**. La empresa no factura sus ingresos.
+
+**Y eso no es un error del sistema.** El Anexo 24 habla de CFDI, y la cédula
+nació leyendo CFDI, pero una buena parte de los contribuyentes **no factura todo
+lo que cobra** —por desconocimiento o por no tener con qué— y al despacho le
+toca contabilizar **lo que entró al banco**. Para ésos la bóveda está vacía del
+lado de los ingresos y la cédula también, aunque la contabilidad esté completa y
+cuadrada.
+
+**Solución: la cédula se puede alimentar de las PÓLIZAS.** Un selector de
+**Origen** en la barra —*CFDI* o *Contabilidad*— que llega a las cuatro cédulas
+(ISR PF, RESICO, PM 601, IVA) y también a sus Excel y PDF.
+
+- Ingresos por las cuentas de resultados, con **la misma regla que el estado de
+  resultados**: por `tipo` **o** por agrupador SAT (4 = ingresos, 5/6/7 = costos
+  y gastos) —hay catálogos importados con el `tipo` mal puesto— y **fuera** las
+  pólizas de cierre (`regla LIKE 'cierre%'`), que ponen las nominales en cero:
+  sin eso, diciembre se comería el año.
+- IVA trasladado del agrupador **208** y acreditable **pagado** del **118**; el
+  pendiente (209/119) todavía no es del mes.
+- La tasa se deduce del IVA contra la base (16 / 8 / cero), igual que ya se hacía
+  con las pólizas manuales.
+
+**Por qué no se duplica nada.** Porque los dos orígenes **no se mezclan**: o se
+leen CFDI, o se leen pólizas. Un CFDI contabilizado **ya es** una póliza; sumar
+los dos sería contar el mismo ingreso dos veces. La pantalla elige uno, lo dice
+en el panel, y manda ese mismo origen al Excel y al PDF.
+
+**Y arranca sola donde debe.** Si no hay un solo CFDI emitido pero las pólizas
+sí traen ingresos, la cédula abre ya en «Contabilidad»: pedirle al usuario que
+además adivine el botón sería dejarle el cero en la cara otra vez.

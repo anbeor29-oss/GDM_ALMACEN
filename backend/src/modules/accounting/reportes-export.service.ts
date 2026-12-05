@@ -21,7 +21,7 @@ import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
 import { fechaMx, fechaHoraMx } from '../../utils/fecha-mx';
 import { listarCuentas } from './catalogo.service';
 import { cedulaIva, cedulaIsrPF, cedulaResico, cedulaPM601, cedulaPlataformas,
-  cedulaCapituloXAnual } from './cedulas-fiscales.service';
+  cedulaCapituloXAnual, type OrigenCedula } from './cedulas-fiscales.service';
 import { cedulaRetenciones } from './retenciones.service';
 import { CONCEPTOS_RETENCION } from './retenciones-xml';
 import { FACTOR_ESCALON_78B, FACTOR_RECORTE_78B, FACTOR_PERDIDAS } from './lisr-2027';
@@ -704,8 +704,8 @@ const FILAS_IVA_XLS: Array<{ label: string; key: string; negrita?: boolean; aCar
   { label: '(=) IVA A CARGO',          key: 'aCargo', negrita: true, aCargo: true },
 ];
 
-export async function cedulaIvaExcel(companyId: string, anio: number): Promise<{ buffer: Buffer; nombre: string }> {
-  const [emp, ced] = await Promise.all([empresaDe(companyId), cedulaIva(companyId, anio)]);
+export async function cedulaIvaExcel(companyId: string, anio: number, origen: OrigenCedula = 'cfdi'): Promise<{ buffer: Buffer; nombre: string }> {
+  const [emp, ced] = await Promise.all([empresaDe(companyId), cedulaIva(companyId, anio, origen)]);
   // Mes "vigente" (hora de México); sólo se resalta la columna si se ve el AÑO en curso.
   const mx = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
   const mesActual = (anio === mx.getFullYear()) ? (mx.getMonth() + 1) : 0;
@@ -859,11 +859,11 @@ function mesVigente(anio: number): number {
 }
 
 /** Trae la cédula que toque, ya calculada por su propio motor. */
-async function datosCedula(companyId: string, cedula: ClaveCedula, anio: number): Promise<any> {
-  if (cedula === 'isr-pf') return cedulaIsrPF(companyId, anio);
-  if (cedula === 'iva') return cedulaIva(companyId, anio);
-  if (cedula === 'resico') return cedulaResico(companyId, anio);
-  if (cedula === 'pm-601') return cedulaPM601(companyId, anio);
+async function datosCedula(companyId: string, cedula: ClaveCedula, anio: number, origen: OrigenCedula = 'cfdi'): Promise<any> {
+  if (cedula === 'isr-pf') return cedulaIsrPF(companyId, anio, origen);
+  if (cedula === 'iva') return cedulaIva(companyId, anio, origen);
+  if (cedula === 'resico') return cedulaResico(companyId, anio, origen);
+  if (cedula === 'pm-601') return cedulaPM601(companyId, anio, origen);
   if (cedula === 'retenciones') return cedulaRetenciones(companyId, anio);
   return cedulaPlataformas(companyId, anio);
 }
@@ -895,12 +895,12 @@ const valorCelda = (r: RenglonCedula, mes: any) => {
 
 /** Cualquier cédula a Excel: conceptos en renglones, meses en columnas. */
 export async function cedulaExcel(
-  companyId: string, cedula: ClaveCedula, anio: number,
+  companyId: string, cedula: ClaveCedula, anio: number, origen: OrigenCedula = 'cfdi',
 ): Promise<{ buffer: Buffer; nombre: string }> {
   /* La de IVA ya tenía su exportador con su resaltado; se respeta. */
-  if (cedula === 'iva') return cedulaIvaExcel(companyId, anio);
+  if (cedula === 'iva') return cedulaIvaExcel(companyId, anio, origen);
 
-  const [emp, d] = await Promise.all([empresaDe(companyId), datosCedula(companyId, cedula, anio)]);
+  const [emp, d] = await Promise.all([empresaDe(companyId), datosCedula(companyId, cedula, anio, origen)]);
   const mesActual = mesVigente(anio);
   const AMARILLO = 'FFFFF176';
   const AMARILLO_HDR = 'FFF9A825';
@@ -954,9 +954,9 @@ export async function cedulaExcel(
 
 /** La misma cédula a PDF, apaisada para que quepan los doce meses. */
 export async function cedulaPdf(
-  companyId: string, cedula: ClaveCedula, anio: number,
+  companyId: string, cedula: ClaveCedula, anio: number, origen: OrigenCedula = 'cfdi',
 ): Promise<{ buffer: Buffer; nombre: string }> {
-  const [emp, d] = await Promise.all([empresaDe(companyId), datosCedula(companyId, cedula, anio)]);
+  const [emp, d] = await Promise.all([empresaDe(companyId), datosCedula(companyId, cedula, anio, origen)]);
   const mesActual = mesVigente(anio);
 
   const columnas: ColumnaPdf[] = [

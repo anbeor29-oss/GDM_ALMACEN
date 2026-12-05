@@ -999,6 +999,11 @@ router.get(
 );
 
 /* ── Cédulas fiscales (papel de trabajo): ISR PF 612 + IVA ── */
+/** `?origen=contabilidad` alimenta la cédula de las PÓLIZAS en vez de los CFDI;
+ *  por omisión, de los CFDI. Los dos nunca se suman: ver el servicio. */
+const origenCedula = (req: Request): cedulas.OrigenCedula =>
+  String(req.query.origen || '') === 'contabilidad' ? 'contabilidad' : 'cfdi';
+
 router.get('/cedulas/regimen', asyncHandler(async (req: Request, res: Response) => {
   // El año importa: la pantalla decide con esto qué pestañas enseñar, y si la
   // empresa retuvo algo depende del ejercicio que se esté viendo.
@@ -1008,12 +1013,12 @@ router.get('/cedulas/regimen', asyncHandler(async (req: Request, res: Response) 
 router.get('/cedulas/isr-pf/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.cedulaIsrPF(companyId(req), anio) });
+  res.json({ success: true, data: await cedulas.cedulaIsrPF(companyId(req), anio, origenCedula(req)) });
 }));
 router.get('/cedulas/iva/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.cedulaIva(companyId(req), anio) });
+  res.json({ success: true, data: await cedulas.cedulaIva(companyId(req), anio, origenCedula(req)) });
 }));
 /** GET /accounting/cedulas/iva/:anio/excel — cédula de IVA a Excel (resalta la fila
  *  IVA A CARGO y la columna del mes vigente). Para cifras de control. */
@@ -1028,7 +1033,7 @@ router.get('/cedulas/iva/:anio/excel', asyncHandler(async (req: Request, res: Re
 router.get('/cedulas/resico/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.cedulaResico(companyId(req), anio) });
+  res.json({ success: true, data: await cedulas.cedulaResico(companyId(req), anio, origenCedula(req)) });
 }));
 /** GET /accounting/cedulas/fuente/:anio — de dónde salen (o por qué no salen)
  *  los números de las cédulas. No entra en el cálculo: es para la pantalla. */
@@ -1040,7 +1045,7 @@ router.get('/cedulas/fuente/:anio', asyncHandler(async (req: Request, res: Respo
 router.get('/cedulas/pm-601/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.cedulaPM601(companyId(req), anio) });
+  res.json({ success: true, data: await cedulas.cedulaPM601(companyId(req), anio, origenCedula(req)) });
 }));
 router.put('/cedulas/coeficiente/:anio', requireCapability('contabilidad:capturar'),
   asyncHandler(async (req: Request, res: Response) => {
@@ -1107,8 +1112,8 @@ router.get('/cedulas/:cedula/:anio/:formato(excel|pdf)',
           ? await reportesExport.capituloXPdf(companyId(req), anio)
           : await reportesExport.capituloXExcel(companyId(req), anio))
       : (esPdf
-          ? await reportesExport.cedulaPdf(companyId(req), cedula as any, anio)
-          : await reportesExport.cedulaExcel(companyId(req), cedula as any, anio));
+          ? await reportesExport.cedulaPdf(companyId(req), cedula as any, anio, origenCedula(req))
+          : await reportesExport.cedulaExcel(companyId(req), cedula as any, anio, origenCedula(req)));
 
     res.setHeader('Content-Type', esPdf
       ? 'application/pdf'

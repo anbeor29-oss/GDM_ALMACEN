@@ -207,6 +207,86 @@ async function porMesFlujo(companyId: string, direccion: 'emitidos' | 'recibidos
   return meses.map(redondearMes);
 }
 
+/* ═══════════════ LA CÉDULA DESDE LA CONTABILIDAD ═══════════════
+ *
+ * ── POR QUÉ EXISTE ──
+ * El Anexo 24 habla de CFDI, y la cédula nació leyendo CFDI. Pero una buena
+ * parte de los contribuyentes NO factura todo lo que cobra —por desconocimiento
+ * o por no tener con qué—, y al despacho le toca contabilizar lo que entró al
+ * banco. Ahí la bóveda está en ceros del lado de los ingresos y la cédula
+ * también, aunque la contabilidad esté completa y cuadrada.
+ *
+ * Entonces la cédula puede alimentarse de las PÓLIZAS, que es de donde sale la
+ * balanza del menú NIF: las que nacieron de un CFDI y las que nacieron de un
+ * depósito del banco, juntas y cada una una sola vez.
+ *
+ * ── POR QUÉ NO SE DUPLICA ──
+ * Porque los dos orígenes NO se mezclan. O la cédula lee CFDI, o lee pólizas.
+ * Un CFDI contabilizado ya es una póliza: sumar los dos sería contar el mismo
+ * ingreso dos veces. La pantalla elige uno y dice cuál.
+ *
+ * ── LA MISMA REGLA QUE EL ESTADO DE RESULTADOS ──
+ * Cuentas de resultados por `tipo` O por agrupador SAT (4 = ingresos,
+ * 5/6/7 = costos y gastos) —hay catálogos importados con el `tipo` mal puesto—,
+ * y FUERA las pólizas de cierre (`regla LIKE 'cierre%'`), que ponen las
+ * nominales en cero: sin eso, diciembre se comería el año.
+ */
+async function porMesContabilidad(
+  companyId: string, anio: number, lado: 'ingresos' | 'deducciones',
+): Promise<MesAgg[]> {
+  const meses: MesAgg[] = Array.from({ length: 12 }, mesVacio);
+  const esIng = lado === 'ingresos';
+
+  const r = await query<any>(
+    `SELECT EXTRACT(MONTH FROM e.fecha)::int AS mes,
+            COALESCE(SUM(CASE WHEN ${esIng
+              ? `a.tipo='INGRESO' OR LEFT(COALESCE(a.codigo_agrupador,''),1)='4'`
+              : `a.tipo IN ('COSTO','GASTO') OR LEFT(COALESCE(a.codigo_agrupador,''),1) IN ('5','6','7')`}
+                 THEN ${esIng ? '(l.abono - l.cargo)' : '(l.cargo - l.abono)'} ELSE 0 END),0)::float AS base,
+            COALESCE(SUM(CASE WHEN COALESCE(a.codigo_agrupador,'') LIKE $3
+                 THEN ${esIng ? '(l.abono - l.cargo)' : '(l.cargo - l.abono)'} ELSE 0 END),0)::float AS iva
+       FROM journal_lines l
+       JOIN journal_entries e ON e.id = l.entry_id
+       JOIN accounting_accounts a ON a.id = l.account_id
+      WHERE e.company_id=$1 AND EXTRACT(YEAR FROM e.fecha)=$2
+        AND COALESCE(e.regla,'') NOT LIKE 'cierre%'
+      GROUP BY mes`,
+    // IVA trasladado (208) del lado del ingreso; IVA acreditable PAGADO (118)
+    // del lado de la deducción. El pendiente (119/209) todavía no es del mes.
+    [companyId, anio, esIng ? '208%' : '118%']);
+
+  for (const row of r.rows) {
+    const m = Number(row.mes); if (m < 1 || m > 12) continue;
+    const base = r2(row.base); const iva = r2(row.iva);
+    if (base === 0 && iva === 0) continue;
+    const a = meses[m - 1];
+    // La tasa se deduce del IVA contra la base, igual que en las pólizas
+    // manuales: ~16 %, ~8 % o cero (tasa cero o exento).
+    const tasa = base > 0 ? iva / base : 0;
+    if (tasa >= 0.15) { a.base16 += base; a.iva16 += iva; }
+    else if (tasa >= 0.07) { a.base8 += base; a.iva8 += iva; }
+    else { a.base0 += base; }
+    a.subtotal += base;
+  }
+  return meses.map(redondearMes);
+}
+
+/** El origen de los números de una cédula: los CFDI o las pólizas. */
+export type OrigenCedula = 'cfdi' | 'contabilidad';
+
+/** Un solo lugar que decide de dónde salen los meses, para que las cuatro
+ *  cédulas no se contradigan entre ellas. */
+async function mesesDe(
+  companyId: string, anio: number, lado: 'ingresos' | 'deducciones',
+  origen: OrigenCedula, base: 'flujo' | 'devengado' = 'flujo',
+): Promise<MesAgg[]> {
+  if (origen === 'contabilidad') return porMesContabilidad(companyId, anio, lado);
+  const dir: 'emitidos' | 'recibidos' = lado === 'ingresos' ? 'emitidos' : 'recibidos';
+  return base === 'devengado'
+    ? porMesDevengado(companyId, dir, anio)
+    : porMesFlujo(companyId, dir, anio);
+}
+
 /* ═══════════════ DE DÓNDE SALEN (O NO SALEN) LOS NÚMEROS ═══════════════
  *
  * Una cédula en ceros no dice si es que no hubo ingresos, si los comprobantes
@@ -260,12 +340,21 @@ export async function fuenteCedulas(companyId: string, anio: number) {
            AND EXTRACT(YEAR FROM date_issued)=$2`, [companyId, anio]),
   ]);
 
+  /* Y lo que hay del lado de la CONTABILIDAD: si las pólizas sí traen ingresos,
+   * la cédula tiene de dónde salir aunque no haya un solo CFDI emitido. */
+  const cont = await porMesContabilidad(companyId, anio, 'ingresos');
+  const contTotal = r2(cont.reduce((a, m) => a + m.subtotal, 0));
+  const contMeses = cont.filter((m) => m.subtotal !== 0).length;
+
   const ppdSinCobro = Math.max(0, bovedaI - bovedaIpue) + Math.max(0, nexoTimbradas - nexoPue);
   const cuentanEnFlujo = bovedaIpue + bovedaP + nexoPue + nexoReps;
 
   /* El diagnóstico en una frase, que es lo que alguien va a leer. */
   let diagnostico: string;
-  if (cuentanEnFlujo > 0) {
+  if (cuentanEnFlujo === 0 && contTotal > 0) {
+    diagnostico = `No hay comprobantes emitidos en ${anio}, pero la contabilidad sí tiene ingresos ` +
+      `(${contMeses} mes(es)). Pon el origen en «Contabilidad» para que la cédula salga de las pólizas.`;
+  } else if (cuentanEnFlujo > 0) {
     diagnostico = `${cuentanEnFlujo} comprobante(s) entran a la cédula en base de flujo.`;
   } else if (nexoBorrador > 0 && bovedaI + nexoTimbradas === 0) {
     diagnostico = `Hay ${nexoBorrador} factura(s) capturadas pero SIN timbrar en ${anio}: ` +
@@ -286,6 +375,7 @@ export async function fuenteCedulas(companyId: string, anio: number) {
     boveda: { emitidosI: bovedaI, emitidosPue: bovedaIpue, complementos: bovedaP,
               soloMetadato: bovedaSinXml, recibidos: bovedaRecibidos },
     nexo: { timbradas: nexoTimbradas, pue: nexoPue, complementos: nexoReps, sinTimbrar: nexoBorrador },
+    contabilidad: { meses: contMeses, ingresos: contTotal },
     cuentanEnFlujo, ppdSinCobro, diagnostico,
   };
 }
@@ -318,10 +408,10 @@ function isrDeBase(base: number, tarifa: Array<{ li: number; ls: number; cuota: 
 }
 
 /** Cédula de ISR — PF con Actividad Empresarial y Profesional (612). */
-export async function cedulaIsrPF(companyId: string, anio: number) {
+export async function cedulaIsrPF(companyId: string, anio: number, origen: OrigenCedula = 'cfdi') {
   const [ingresos, deducciones, tarifa] = await Promise.all([
-    porMesFlujo(companyId, 'emitidos', anio),
-    porMesFlujo(companyId, 'recibidos', anio),
+    mesesDe(companyId, anio, 'ingresos', origen),
+    mesesDe(companyId, anio, 'deducciones', origen),
     tarifaMensual(anio),
   ]);
 
@@ -346,14 +436,14 @@ export async function cedulaIsrPF(companyId: string, anio: number) {
     });
     pagosPrevios = r2(pagosPrevios + porPagar);
   }
-  return { anio, regimen: '612', filas };
+  return { anio, origen, regimen: '612', filas };
 }
 
 /** Cédula de IVA (mensual definitivo) — para cualquier régimen. */
-export async function cedulaIva(companyId: string, anio: number) {
+export async function cedulaIva(companyId: string, anio: number, origen: OrigenCedula = 'cfdi') {
   const [ing, ded] = await Promise.all([
-    porMesFlujo(companyId, 'emitidos', anio),
-    porMesFlujo(companyId, 'recibidos', anio),
+    mesesDe(companyId, anio, 'ingresos', origen),
+    mesesDe(companyId, anio, 'deducciones', origen),
   ]);
   const filas: any[] = [];
   let saldoFavor = 0;
@@ -374,7 +464,7 @@ export async function cedulaIva(companyId: string, anio: number) {
       aCargoPeriodo: aCargoBruto, aFavorPeriodo: aFavorMes, saldoFavorArrastre: saldoFavor, aCargo,
     });
   }
-  return { anio, filas };
+  return { anio, origen, filas };
 }
 
 /* Tarifa mensual del RESICO (Art. 113-E LISR): tasa sobre ingresos cobrados.
@@ -411,8 +501,8 @@ const tasaResico = (ingreso: number, anio: number) => {
  * los ingresos EFECTIVAMENTE COBRADOS × la tasa de la tabla (SIN deducciones para
  * ISR); menos el ISR retenido (1.25 % que retienen las personas morales, Art. 113-J).
  */
-export async function cedulaResico(companyId: string, anio: number) {
-  const ing = await porMesFlujo(companyId, 'emitidos', anio);
+export async function cedulaResico(companyId: string, anio: number, origen: OrigenCedula = 'cfdi') {
+  const ing = await mesesDe(companyId, anio, 'ingresos', origen);
   const filas: any[] = [];
   for (let i = 0; i < 12; i++) {
     const ingreso = ing[i].subtotal;
@@ -422,7 +512,7 @@ export async function cedulaResico(companyId: string, anio: number) {
     const porPagar = Math.max(0, r2(determinado - isrRet));
     filas.push({ mes: MESES[i], n: i + 1, ingreso, tasa, isrDeterminado: determinado, isrRetenido: isrRet, isrPorPagar: porPagar });
   }
-  return { anio, regimen: '626', filas };
+  return { anio, origen, regimen: '626', filas };
 }
 
 /** Agrupa por mes en base DEVENGADA (todos los tipo I en su mes de emisión). Para
@@ -507,9 +597,9 @@ export async function setCoeficiente(companyId: string, anio: number, coef: any)
  * en el papel de trabajo del Capítulo X. Sin esos datos, el coeficiente queda
  * como estaba y la cédula lo dice.
  */
-export async function cedulaPM601(companyId: string, anio: number) {
+export async function cedulaPM601(companyId: string, anio: number, origen: OrigenCedula = 'cfdi') {
   const [ing, coefBase, captura] = await Promise.all([
-    porMesDevengado(companyId, 'emitidos', anio),
+    mesesDe(companyId, anio, 'ingresos', origen, 'devengado'),
     getCoeficiente(companyId, anio),
     getCapturaCapituloX(companyId, anio),
   ]);
@@ -554,7 +644,7 @@ export async function cedulaPM601(companyId: string, anio: number) {
   }
 
   return {
-    anio, regimen: '601', coeficiente: coef, filas,
+    anio, origen, regimen: '601', coeficiente: coef, filas,
     coeficienteBase: coefBase,
     ajusteCoeficiente: ajuste,
     perdidasPendientes,

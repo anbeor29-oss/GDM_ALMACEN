@@ -16,6 +16,11 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE
   ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`
   : '/api/v1';
 
+/** `?origen=contabilidad` en las cédulas: alimentarlas de las pólizas en vez de
+ *  los CFDI. Sin valor, o 'cfdi', no se manda nada y el backend usa CFDI. */
+const qOrigen = (origen?: string) =>
+  origen && origen !== 'cfdi' ? `?origen=${encodeURIComponent(origen)}` : '';
+
 class APIClient {
   private client: AxiosInstance;
 
@@ -1353,12 +1358,12 @@ class APIClient {
       `/accounting/cedulas/regimen${anio ? `?anio=${anio}` : ''}`);
     return r.data;
   }
-  async getCedulaIsrPF(anio: number) {
-    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/isr-pf/${anio}`);
+  async getCedulaIsrPF(anio: number, origen?: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/isr-pf/${anio}${qOrigen(origen)}`);
     return r.data;
   }
-  async getCedulaIva(anio: number) {
-    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/iva/${anio}`);
+  async getCedulaIva(anio: number, origen?: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/iva/${anio}${qOrigen(origen)}`);
     return r.data;
   }
   /** Cédula de IVA a Excel (resalta IVA a cargo y la columna del mes vigente). */
@@ -1383,15 +1388,15 @@ class APIClient {
    */
   async descargarCedula(
     cedula: 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'retenciones' | 'capitulo-x',
-    anio: number, formato: 'excel' | 'pdf',
+    anio: number, formato: 'excel' | 'pdf', origen?: string,
   ) {
-    const r = await this.client.get(`/accounting/cedulas/${cedula}/${anio}/${formato}`,
+    const r = await this.client.get(`/accounting/cedulas/${cedula}/${anio}/${formato}${qOrigen(origen)}`,
       { responseType: 'blob' });
     const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
     await this.downloadFile(r.data as Blob, `Cedula_${cedula}_${anio}.${ext}`);
   }
-  async getCedulaResico(anio: number) {
-    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/resico/${anio}`);
+  async getCedulaResico(anio: number, origen?: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/resico/${anio}${qOrigen(origen)}`);
     return r.data;
   }
   /** De dónde salen (o por qué no salen) los números de las cédulas. */
@@ -1399,8 +1404,8 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/fuente/${anio}`);
     return r.data;
   }
-  async getCedulaPM601(anio: number) {
-    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/pm-601/${anio}`);
+  async getCedulaPM601(anio: number, origen?: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/pm-601/${anio}${qOrigen(origen)}`);
     return r.data;
   }
   async setCoeficienteUtilidad(anio: number, coeficiente: number) {

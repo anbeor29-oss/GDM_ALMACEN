@@ -364,15 +364,21 @@ function PanelRetenciones({ anio, mesVigente }: { anio: number; mesVigente: numb
  * tres se ven igual. Este recuento las separa, y se abre solo cuando no hay
  * nada que sumar, que es cuando alguien lo necesita.
  */
-function PanelFuente({ f }: { f: any }) {
-  const [abierto, setAbierto] = useState<boolean>(!f?.cuentanEnFlujo);
-  const vacio = !f?.cuentanEnFlujo;
+function PanelFuente({ f, origen }: { f: any; origen: 'cfdi' | 'contabilidad' }) {
+  const desdeContab = origen === 'contabilidad';
+  const [abierto, setAbierto] = useState<boolean>(!f?.cuentanEnFlujo && !desdeContab);
+  const vacio = !f?.cuentanEnFlujo && !desdeContab;
   return (
     <div className={`text-xs rounded border ${vacio ? 'border-sky-200 bg-sky-50' : 'border-gray-200 bg-gray-50'}`}>
       <button onClick={() => setAbierto((v) => !v)}
         className="w-full flex items-center gap-2 px-3 py-2 text-left">
         <Info size={14} className={vacio ? 'text-sky-600 shrink-0' : 'text-gray-400 shrink-0'} />
-        <span className={vacio ? 'text-sky-900' : 'text-gray-600'}>{f.diagnostico}</span>
+        <span className={vacio ? 'text-sky-900' : 'text-gray-600'}>
+          {desdeContab
+            ? `Los números salen de las PÓLIZAS (${f.contabilidad?.meses || 0} mes(es) con ingreso). ` +
+              'Es la misma base de la balanza del menú NIF; los CFDI no se suman aparte, porque un CFDI contabilizado ya es una póliza.'
+            : f.diagnostico}
+        </span>
         <span className="ml-auto text-gray-400">{abierto ? '▾' : '▸'}</span>
       </button>
       {abierto && (
@@ -389,6 +395,10 @@ function PanelFuente({ f }: { f: any }) {
             <p>Facturas timbradas: <b>{f.nexo.timbradas}</b> — de ellas PUE: <b>{f.nexo.pue}</b></p>
             <p>Complementos de pago: <b>{f.nexo.complementos}</b></p>
             <p>Capturadas sin timbrar: <b>{f.nexo.sinTimbrar}</b></p>
+          </div>
+          <div className="sm:col-span-2">
+            <p className="font-semibold text-gray-700 mb-1">Contabilidad (pólizas)</p>
+            <p>Meses con ingreso: <b>{f.contabilidad?.meses || 0}</b> — suman <b>{money(Number(f.contabilidad?.ingresos || 0))}</b></p>
           </div>
           <p className="sm:col-span-2 pt-1 text-gray-500">
             Entran a la cédula en base de flujo: <b className="text-gray-700">{f.cuentanEnFlujo}</b> comprobante(s).
@@ -413,7 +423,7 @@ export function CedulasFiscalesPage() {
 
   async function bajar(formato: 'excel' | 'pdf') {
     setBajando(formato); setErrorBaja('');
-    try { await api.descargarCedula(CEDULA_DE[tab], anio, formato); }
+    try { await api.descargarCedula(CEDULA_DE[tab], anio, formato, origen); }
     catch (e: any) { setErrorBaja(e?.response?.data?.message || e?.message || 'No se pudo descargar.'); }
     finally { setBajando(null); }
   }
@@ -437,16 +447,34 @@ export function CedulasFiscalesPage() {
   const esPM601 = regimen === '601';
   const esPlataformas = regimen === '625';
 
+  /* ── DE DÓNDE SALEN LOS NÚMEROS ──
+   * El Anexo 24 habla de CFDI, pero buena parte de los contribuyentes NO
+   * factura todo lo que cobra y al despacho le toca contabilizar lo que entró
+   * al banco. Para ésos la cédula se alimenta de las PÓLIZAS —las mismas de las
+   * que sale la balanza del menú NIF—, que ya traen tanto lo que nació de un
+   * CFDI como lo que nació de un depósito.
+   * Los dos orígenes NUNCA se suman: un CFDI contabilizado ya ES una póliza. */
+  const [origen, setOrigen] = useState<'cfdi' | 'contabilidad'>('cfdi');
   // Las cédulas se calculan desde los CFDI sin importar el régimen: enable solo
   // por el tab activo, para poder desplegarlas todas y ver el panorama completo.
-  const isrQ = useQuery({ queryKey: ['cedula-isr', anio], queryFn: () => api.getCedulaIsrPF(anio), enabled: tab === 'isr' });
-  const resicoQ = useQuery({ queryKey: ['cedula-resico', anio], queryFn: () => api.getCedulaResico(anio), enabled: tab === 'resico' });
-  const pmQ = useQuery({ queryKey: ['cedula-pm', anio], queryFn: () => api.getCedulaPM601(anio), enabled: tab === 'pm' });
-  const ivaQ = useQuery({ queryKey: ['cedula-iva', anio], queryFn: () => api.getCedulaIva(anio), enabled: tab === 'iva' });
+  const isrQ = useQuery({ queryKey: ['cedula-isr', anio, origen], queryFn: () => api.getCedulaIsrPF(anio, origen), enabled: tab === 'isr' });
+  const resicoQ = useQuery({ queryKey: ['cedula-resico', anio, origen], queryFn: () => api.getCedulaResico(anio, origen), enabled: tab === 'resico' });
+  const pmQ = useQuery({ queryKey: ['cedula-pm', anio, origen], queryFn: () => api.getCedulaPM601(anio, origen), enabled: tab === 'pm' });
+  const ivaQ = useQuery({ queryKey: ['cedula-iva', anio, origen], queryFn: () => api.getCedulaIva(anio, origen), enabled: tab === 'iva' });
   const capxQ = useQuery({ queryKey: ['cedula-capx', anio], queryFn: () => api.getCapituloX(anio), enabled: tab === 'capx' });
   // De dónde salen los números. No entra en el cálculo: es para poder ver si un
   // cero es «no hubo ingresos», «no han llegado los XML» o «todo es PPD sin cobrar».
   const fuenteQ = useQuery({ queryKey: ['cedula-fuente', anio], queryFn: () => api.getFuenteCedulas(anio) });
+  /* Sin CFDI emitidos pero con ingresos en las pólizas, la cédula arranca ya en
+   * «Contabilidad»: es el caso de quien no factura todo lo que cobra, y pedirle
+   * que además adivine el botón sería dejarle el cero en la cara otra vez.
+   * Sólo mientras nadie haya tocado el selector a mano. */
+  const [origenTocado, setOrigenTocado] = useState(false);
+  const fuente = fuenteQ.data?.data;
+  useEffect(() => {
+    if (origenTocado || !fuente) return;
+    if (!fuente.cuentanEnFlujo && Number(fuente.contabilidad?.ingresos || 0) > 0) setOrigen('contabilidad');
+  }, [fuente, origenTocado]);
 
   const guardarCoef = async () => {
     await api.setCoeficienteUtilidad(anio, Number(coefInput) || 0);
@@ -540,6 +568,21 @@ export function CedulasFiscalesPage() {
           Ver todas
         </label>
 
+        {/* De dónde salen los números. Dos botones y no un menú: son dos, y
+            tienen que verse los dos para que se entienda que son excluyentes. */}
+        <div className="inline-flex items-center rounded-lg border border-gray-200 overflow-hidden text-xs"
+             title="Los dos orígenes nunca se suman: un CFDI contabilizado ya es una póliza">
+          <span className="px-2 py-1.5 text-gray-500 bg-gray-50 border-r border-gray-200">Origen</span>
+          <button onClick={() => { setOrigen('cfdi'); setOrigenTocado(true); }}
+            className={`px-2.5 py-1.5 ${origen === 'cfdi' ? 'bg-indigo-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50'}`}>
+            CFDI
+          </button>
+          <button onClick={() => { setOrigen('contabilidad'); setOrigenTocado(true); }}
+            className={`px-2.5 py-1.5 border-l border-gray-200 ${origen === 'contabilidad' ? 'bg-indigo-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50'}`}>
+            Contabilidad
+          </button>
+        </div>
+
         {/* Lo que se ve en pantalla, en archivo. Sale la cédula de la pestaña
             abierta y el año elegido, con el logo y la leyenda de GDM NEXO. */}
         <div className="flex items-center gap-2 ml-auto">
@@ -577,7 +620,7 @@ export function CedulasFiscalesPage() {
 
       {/* El recuento de las fuentes: lo primero que alguien necesita cuando la
           cédula sale en ceros y jura que sí facturó. */}
-      {fuenteQ.data?.data && <PanelFuente f={fuenteQ.data.data} />}
+      {fuente && <PanelFuente f={fuente} origen={origen} />}
 
       {tab === 'capx' && (
         capxQ.isLoading ? <p className="text-sm text-gray-500">Calculando…</p>
