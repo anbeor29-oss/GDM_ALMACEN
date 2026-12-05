@@ -628,23 +628,23 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   opcional), y si conviene una columna de **estado** más fina que
   ABIERTA/FACTURADA/CANCELADA (p. ej. «enviada»).
 
-## 2026-12-02 (fechas) — acordado para el 03/12
+## 2026-12-02 (fechas) — HECHO el 05/12
 
-- **Avisar cuando la póliza y su CFDI caen en MESES distintos.** Es el caso que
-  descuadra la declaración contra la contabilidad, y hoy nadie lo ve. El ejemplo
+- **(HECHO 2026-12-05, commit `2a8a990`)** ~~Avisar cuando la póliza y su CFDI caen
+  en MESES distintos.~~ Sale en el panel de **Cierre del ejercicio**, arriba del
+  cuadro de confirmación y en **Periodos** al congelar el mes. Es un aviso, no una
+  corrección. Fuera cobros y pagos (ahí el otro mes es lo normal) y sólo
+  comprobantes I y E. Ver ERRORES #66. El ejemplo
   real: la factura global de octubre de **LOGJ9010071V0** (`EWNZYE-I-14`, UUID
   `CD75A389-14D5-5BA9-81E0-F2290D43F88C`) está devengada el **31/10/2026** y su
   CFDI es del **03/11/2026**; el cobro, del 03/11. La venta vino del respaldo
   (`ventas_migrado`), así que NEXO respeta su fecha —correcto— pero el ingreso y
   su IVA quedan declarados en noviembre y asentados en octubre.
-  Dónde: el asiento ya se arma en `TablaComprobantesSat` (modal «Asiento
-  contable»), que tiene a la mano `a.fecha` de la póliza y `fecha_emision` del
-  CFDI; comparar sólo AÑO+MES y marcarlo. Pensar también si conviene en la
-  pantalla de validación (`/contabilidad/validacion`), que es donde se revisa el
-  mes completo.
-  **Es un AVISO, no una corrección automática**: mover la fecha de un asiento es
-  decisión contable del usuario (¿el ingreso de la global de octubre va en
-  octubre, cuando se vendió, o en noviembre, cuando se facturó?).
+  Quedó en el **cierre** (los tres momentos en que alguien cierra), no en el modal
+  del asiento: el descuadre es del MES, y el mes se revisa al cerrarlo.
+  **Sigue abierto, si alguna vez hace falta:** llevarlo también a la pantalla de
+  validación (`/contabilidad/validacion`). No se hizo porque el cierre ya es el
+  cuello de botella por donde pasa el mes.
 
 - **Ya hecho hoy, para contexto** (ERRORES #55, commit `2b35a21`): las fechas
   fiscales se veían **un día antes** porque el servidor corre en UTC y la

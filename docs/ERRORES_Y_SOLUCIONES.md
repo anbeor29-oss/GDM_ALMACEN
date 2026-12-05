@@ -2641,3 +2641,61 @@ atrapa el olvido de verdad (lo del #30), pero tiene que conocer las excepciones
 del modelo que vigila **leyéndolas del código**, no copiándolas.
 
 **Commit.** `9e6d590`.
+
+---
+
+## 66. El ingreso se declara en un mes y se asienta en otro, y nadie lo veía
+
+**Fecha.** 2026-12-05 · Contabilidad → Cierre del ejercicio · Periodos
+
+**El caso.** La **factura global de octubre** de LOGJ9010071V0 (`EWNZYE-I-14`,
+UUID `CD75A389-14D5-5BA9-81E0-F2290D43F88C`) está **devengada el 31/10/2026** y
+su **CFDI es del 03/11/2026**. Las dos fechas están bien: se vendió en octubre y
+se facturó en noviembre.
+
+**El problema.** El ingreso y su IVA se **declaran por la fecha del comprobante**
+(noviembre) y quedan **asentados por la de la póliza** (octubre). Ese mes la
+contabilidad y la declaración **no cuadran entre sí**, y no había nada que lo
+dijera: cada pantalla por separado se ve perfecta, y el descuadre aparece meses
+después, cuando el SAT pregunta o cuando el contador compara.
+
+**Solución: el cierre lo avisa.** `determinarResultado` devuelve ahora
+`cfdiOtroMes` y el aviso sale en tres lugares, que son los tres momentos en que
+alguien cierra:
+
+1. El **panel** de Cierre del ejercicio (mes y anual), con la lista: póliza,
+   fecha de la póliza, fecha del CFDI, comprobante, tercero e importe.
+2. **Arriba del cuadro de confirmación**, antes de «Qué voy a hacer»: si fuera
+   al final, se confirma sin leerlo.
+3. En **Periodos**, al congelar el mes, porque el mes también se cierra desde
+   ahí. Si la consulta falla, el cierre no se detiene por eso.
+
+**Es un AVISO, no una corrección.** Cuál de las dos fechas vale es decisión
+contable de quien cierra —¿el ingreso de la global de octubre va en octubre,
+cuando se vendió, o en noviembre, cuando se facturó?— y mover la fecha de un
+asiento ya asentado no lo decide un programa. El cierre se hace igual.
+
+**Lo que NO se avisa, para que sea señal y no ruido.**
+
+- Sólo comprobantes **I y E**: ahí vive el IVA, que es lo que descuadra la
+  declaración. La **nómina (N)** se timbra al pagar y cruza de mes por diseño.
+- **Fuera los cobros y los pagos** (`cobro%`, `pago%`): esa póliza va con la
+  fecha del dinero y su CFDI es de otro mes **a propósito** —se cobra en
+  diciembre una factura de octubre—. Avisarlo sería ruido cada mes, y **el ruido
+  se aprende a ignorar**: entonces tampoco se ve lo de verdad. Lo que se vigila
+  es el **devengo**: ventas, compras, notas de crédito y las pólizas manuales
+  con UUID.
+- El periodo se mira por **los dos lados**: entra el par si la póliza **o** el
+  CFDI caen en el mes que se cierra. Así el caso de arriba sale al cerrar
+  **octubre** (por la póliza) y otra vez al cerrar **noviembre** (por el CFDI,
+  que es cuando se declara) — que es justo cuando hace falta verlo.
+- El **tercero** sale de comparar contra el RFC de la empresa, no de adivinar
+  por la regla, para que también salga bien en una póliza manual.
+- Un CFDI **cancelado** no se esconde: viene marcado.
+
+**Cómo se comprobó.** Fixture en la base local dentro de `BEGIN`/`ROLLBACK` con
+cinco casos: el real avisa en octubre **y** en noviembre; la venta del mismo mes
+no avisa; el cobro de una factura de octubre pagada en noviembre no avisa; la
+nómina tampoco; y una compra con la situación espejo (póliza 20/11, CFDI 28/10)
+sí avisa. Ocho pruebas fijan esas decisiones: la regla vive en una **consulta**,
+no en una función, así que lo que se vigila es la consulta.

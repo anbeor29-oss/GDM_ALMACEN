@@ -9749,3 +9749,27 @@ largo de condiciones, firma y datos de transferencia.
 **Consecuencia.** Hay que **correr la migración** `2026-12-05_cotizaciones.sql`
 en el despliegue (`node scripts/migrate-up.js`). El módulo vive bajo el gate de
 `invoices`: quien factura, cotiza. Commit `8f3aa7d`.
+
+---
+
+## 2026-12-05 (fechas) — El cierre avisa cuando la póliza y su CFDI caen en meses distintos
+
+**Contexto.** Lo acordado el 02/12. Una venta devengada el **31/10/2026** cuyo
+CFDI es del **03/11/2026** se **declara** en noviembre y queda **asentada** en
+octubre. Las dos fechas están bien; lo que no estaba bien era que nadie lo viera.
+
+**Decisión.** `determinarResultado` devuelve `cfdiOtroMes` y el aviso sale en el
+**panel** de Cierre del ejercicio, **arriba del cuadro de confirmación** (si
+fuera al final se confirma sin leerlo) y en **Periodos** al congelar el mes. Es
+un **aviso**: el cierre se hace igual, porque cuál de las dos fechas vale es
+decisión contable de quien cierra.
+
+Para que sea señal y no ruido: sólo **I y E** (donde vive el IVA), **fuera los
+cobros y los pagos** (ahí el otro mes es lo normal: se cobra en diciembre una
+factura de octubre) y el periodo se mira **por los dos lados**, así que el caso
+sale al cerrar octubre y otra vez al cerrar noviembre.
+
+**Consecuencia.** Ya no hay pendiente de fechas. Si algún mes el aviso saliera
+largo, lo que hay que mirar primero son las **ventas migradas del respaldo**:
+traen la fecha del respaldo —correcto— y su CFDI puede ser de otro mes. Ver
+ERRORES #66. Commit `2a8a990`.
