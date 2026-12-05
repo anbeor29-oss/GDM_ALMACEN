@@ -357,6 +357,49 @@ function PanelRetenciones({ anio, mesVigente }: { anio: number; mesVigente: numb
   );
 }
 
+/* ═══════════ DE DÓNDE SALEN LOS NÚMEROS ═══════════
+ *
+ * Una cédula en ceros puede ser tres cosas muy distintas —no hubo ingresos, no
+ * han llegado los XML, o todo es PPD que nadie ha cobrado— y en pantalla las
+ * tres se ven igual. Este recuento las separa, y se abre solo cuando no hay
+ * nada que sumar, que es cuando alguien lo necesita.
+ */
+function PanelFuente({ f }: { f: any }) {
+  const [abierto, setAbierto] = useState<boolean>(!f?.cuentanEnFlujo);
+  const vacio = !f?.cuentanEnFlujo;
+  return (
+    <div className={`text-xs rounded border ${vacio ? 'border-sky-200 bg-sky-50' : 'border-gray-200 bg-gray-50'}`}>
+      <button onClick={() => setAbierto((v) => !v)}
+        className="w-full flex items-center gap-2 px-3 py-2 text-left">
+        <Info size={14} className={vacio ? 'text-sky-600 shrink-0' : 'text-gray-400 shrink-0'} />
+        <span className={vacio ? 'text-sky-900' : 'text-gray-600'}>{f.diagnostico}</span>
+        <span className="ml-auto text-gray-400">{abierto ? '▾' : '▸'}</span>
+      </button>
+      {abierto && (
+        <div className="px-3 pb-3 pt-0 grid gap-x-8 gap-y-1 sm:grid-cols-2 text-gray-600">
+          <div>
+            <p className="font-semibold text-gray-700 mb-1">Bóveda del SAT (XML descargados)</p>
+            <p>Ingresos (tipo I) con XML: <b>{f.boveda.emitidosI}</b> — de ellos PUE: <b>{f.boveda.emitidosPue}</b></p>
+            <p>Complementos de pago: <b>{f.boveda.complementos}</b></p>
+            <p>Sólo metadato, sin XML: <b>{f.boveda.soloMetadato}</b></p>
+            <p>Recibidos con XML: <b>{f.boveda.recibidos}</b></p>
+          </div>
+          <div>
+            <p className="font-semibold text-gray-700 mb-1">Timbrado en NEXO</p>
+            <p>Facturas timbradas: <b>{f.nexo.timbradas}</b> — de ellas PUE: <b>{f.nexo.pue}</b></p>
+            <p>Complementos de pago: <b>{f.nexo.complementos}</b></p>
+            <p>Capturadas sin timbrar: <b>{f.nexo.sinTimbrar}</b></p>
+          </div>
+          <p className="sm:col-span-2 pt-1 text-gray-500">
+            Entran a la cédula en base de flujo: <b className="text-gray-700">{f.cuentanEnFlujo}</b> comprobante(s).
+            Lo que la bóveda ya tiene no se cuenta dos veces: se empata por folio fiscal.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CedulasFiscalesPage() {
   const [anio, setAnio] = useState(new Date().getFullYear());
   const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx'>('iva');
@@ -401,6 +444,9 @@ export function CedulasFiscalesPage() {
   const pmQ = useQuery({ queryKey: ['cedula-pm', anio], queryFn: () => api.getCedulaPM601(anio), enabled: tab === 'pm' });
   const ivaQ = useQuery({ queryKey: ['cedula-iva', anio], queryFn: () => api.getCedulaIva(anio), enabled: tab === 'iva' });
   const capxQ = useQuery({ queryKey: ['cedula-capx', anio], queryFn: () => api.getCapituloX(anio), enabled: tab === 'capx' });
+  // De dónde salen los números. No entra en el cálculo: es para poder ver si un
+  // cero es «no hubo ingresos», «no han llegado los XML» o «todo es PPD sin cobrar».
+  const fuenteQ = useQuery({ queryKey: ['cedula-fuente', anio], queryFn: () => api.getFuenteCedulas(anio) });
 
   const guardarCoef = async () => {
     await api.setCoeficienteUtilidad(anio, Number(coefInput) || 0);
@@ -528,6 +574,10 @@ export function CedulasFiscalesPage() {
         coteja los números contra tu papel de trabajo; las deducciones personales, la pérdida fiscal y el desglose por tasa
         del complemento quedan como afinación posterior.</span>
       </p>
+
+      {/* El recuento de las fuentes: lo primero que alguien necesita cuando la
+          cédula sale en ceros y jura que sí facturó. */}
+      {fuenteQ.data?.data && <PanelFuente f={fuenteQ.data.data} />}
 
       {tab === 'capx' && (
         capxQ.isLoading ? <p className="text-sm text-gray-500">Calculando…</p>

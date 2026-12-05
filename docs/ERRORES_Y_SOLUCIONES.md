@@ -2507,3 +2507,38 @@ NEXO:
 cada trozo de texto en una columna del flex**: el párrafo salía en tiras
 verticales. Todo el texto va ahora dentro de un `<span>`, así el flex tiene dos
 hijos —icono y texto— y no veinte.
+
+---
+
+## 62. Y si la cédula sigue en ceros: que ella misma diga por qué
+
+**Fecha.** 2026-12-04 · Contabilidad → Reportes → Cédulas fiscales
+
+**El caso.** Después del arreglo 61 la cédula seguía en ceros. El problema de
+fondo es de diagnóstico: **un cero puede ser tres cosas muy distintas** y en
+pantalla las tres se ven idénticas:
+
+1. no hubo ingresos en el año,
+2. los comprobantes existen pero **no han llegado los XML** (la bóveda del SAT
+   va con atraso, o está sólo el metadato sin el comprobante),
+3. todo es **PPD sin complemento de pago**: en base de flujo el ingreso se
+   reconoce al cobrarse, así que el cero es **correcto** hasta que se timbre el
+   REP,
+4. o las facturas están **capturadas pero sin timbrar**, que no son ingreso
+   fiscal.
+
+Adivinar cuál es desde fuera cuesta un viaje de ida y vuelta por cada hipótesis.
+
+**Solución.** `fuenteCedulas()` + `GET /accounting/cedulas/fuente/:anio` cuentan
+lo que hay en cada fuente, y la pantalla lo enseña en un panel bajo el aviso,
+**abierto por omisión cuando no hay nada que sumar**:
+
+- bóveda del SAT: ingresos tipo I con XML, cuántos de ellos PUE, complementos,
+  los que están **sólo como metadato** (sin XML no se pueden sumar: el desglose
+  de impuestos vive en el comprobante) y los recibidos;
+- timbrado en NEXO: facturas timbradas, cuántas PUE, complementos, y las
+  **capturadas sin timbrar**;
+- cuántos entran de verdad a la cédula en base de flujo.
+
+Arriba, el diagnóstico en una frase, elegido por el caso que aplique. Esto **no
+entra en el cálculo**: es para que el cero deje de ser mudo.

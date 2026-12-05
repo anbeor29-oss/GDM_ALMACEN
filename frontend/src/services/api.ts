@@ -1394,6 +1394,11 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/resico/${anio}`);
     return r.data;
   }
+  /** De dónde salen (o por qué no salen) los números de las cédulas. */
+  async getFuenteCedulas(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/fuente/${anio}`);
+    return r.data;
+  }
   async getCedulaPM601(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/pm-601/${anio}`);
     return r.data;

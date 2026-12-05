@@ -1030,6 +1030,13 @@ router.get('/cedulas/resico/:anio', asyncHandler(async (req: Request, res: Respo
   if (!anio) throw new ValidationError('Año inválido.');
   res.json({ success: true, data: await cedulas.cedulaResico(companyId(req), anio) });
 }));
+/** GET /accounting/cedulas/fuente/:anio — de dónde salen (o por qué no salen)
+ *  los números de las cédulas. No entra en el cálculo: es para la pantalla. */
+router.get('/cedulas/fuente/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await cedulas.fuenteCedulas(companyId(req), anio) });
+}));
 router.get('/cedulas/pm-601/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');

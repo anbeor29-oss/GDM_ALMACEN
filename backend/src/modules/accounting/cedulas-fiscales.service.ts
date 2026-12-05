@@ -207,6 +207,89 @@ async function porMesFlujo(companyId: string, direccion: 'emitidos' | 'recibidos
   return meses.map(redondearMes);
 }
 
+/* ═══════════════ DE DÓNDE SALEN (O NO SALEN) LOS NÚMEROS ═══════════════
+ *
+ * Una cédula en ceros no dice si es que no hubo ingresos, si los comprobantes
+ * no han llegado, o si son todos PPD que nadie ha cobrado todavía. Las tres
+ * cosas se ven igual en pantalla y las tres se arreglan distinto, así que la
+ * pantalla tiene que poder decir cuál es.
+ *
+ * Esto NO entra en el cálculo: es el recuento de lo que hay en cada fuente,
+ * para enseñarlo debajo de la tabla.
+ */
+export async function fuenteCedulas(companyId: string, anio: number) {
+  const uno = async (sql: string, params: any[]) =>
+    Number((await query<any>(sql, params)).rows[0]?.n || 0);
+
+  const [
+    bovedaI, bovedaIpue, bovedaP, bovedaSinXml, bovedaRecibidos,
+    nexoTimbradas, nexoPue, nexoReps, nexoBorrador,
+  ] = await Promise.all([
+    uno(`SELECT COUNT(*) n FROM cfdi_recibidos WHERE company_id=$1 AND direccion='emitidos'
+           AND tipo_comprobante='I' AND xml IS NOT NULL
+           AND (estado_sat IS NULL OR estado_sat <> 'Cancelado')
+           AND EXTRACT(YEAR FROM fecha_emision)=$2`, [companyId, anio]),
+    uno(`SELECT COUNT(*) n FROM cfdi_recibidos WHERE company_id=$1 AND direccion='emitidos'
+           AND tipo_comprobante='I' AND metodo_pago='PUE' AND xml IS NOT NULL
+           AND (estado_sat IS NULL OR estado_sat <> 'Cancelado')
+           AND EXTRACT(YEAR FROM fecha_emision)=$2`, [companyId, anio]),
+    uno(`SELECT COUNT(*) n FROM cfdi_recibidos WHERE company_id=$1 AND direccion='emitidos'
+           AND tipo_comprobante='P' AND xml IS NOT NULL
+           AND (estado_sat IS NULL OR estado_sat <> 'Cancelado')
+           AND EXTRACT(YEAR FROM fecha_emision)=$2`, [companyId, anio]),
+    // Filas que llegaron por METADATO (la lista del SAT) y todavía sin XML: no
+    // se pueden sumar, porque el desglose de impuestos vive en el comprobante.
+    uno(`SELECT COUNT(*) n FROM cfdi_recibidos WHERE company_id=$1 AND direccion='emitidos'
+           AND xml IS NULL AND EXTRACT(YEAR FROM fecha_emision)=$2`, [companyId, anio]),
+    uno(`SELECT COUNT(*) n FROM cfdi_recibidos WHERE company_id=$1 AND direccion='recibidos'
+           AND xml IS NOT NULL AND EXTRACT(YEAR FROM fecha_emision)=$2`, [companyId, anio]),
+    uno(`SELECT COUNT(*) n FROM invoices WHERE company_id=$1 AND cfdi_type='I' AND is_stamped=true
+           AND cfdi_uuid IS NOT NULL AND status NOT IN ('DRAFT','CANCELLED') AND deleted_at IS NULL
+           AND EXTRACT(YEAR FROM date_issued)=$2`, [companyId, anio]),
+    uno(`SELECT COUNT(*) n FROM invoices WHERE company_id=$1 AND cfdi_type='I' AND is_stamped=true
+           AND payment_method='PUE' AND cfdi_uuid IS NOT NULL
+           AND status NOT IN ('DRAFT','CANCELLED') AND deleted_at IS NULL
+           AND EXTRACT(YEAR FROM date_issued)=$2`, [companyId, anio]),
+    uno(`SELECT COUNT(*) n FROM payments WHERE company_id=$1 AND document_status='STAMPED'
+           AND uuid IS NOT NULL AND deleted_at IS NULL
+           AND EXTRACT(YEAR FROM payment_date)=$2`, [companyId, anio]),
+    // Facturas capturadas pero SIN timbrar: no son ingreso fiscal, y son la
+    // explicación más común de «yo sí facturé y no aparece».
+    uno(`SELECT COUNT(*) n FROM invoices WHERE company_id=$1 AND deleted_at IS NULL
+           AND (is_stamped IS NOT TRUE OR status='DRAFT')
+           AND EXTRACT(YEAR FROM date_issued)=$2`, [companyId, anio]),
+  ]);
+
+  const ppdSinCobro = Math.max(0, bovedaI - bovedaIpue) + Math.max(0, nexoTimbradas - nexoPue);
+  const cuentanEnFlujo = bovedaIpue + bovedaP + nexoPue + nexoReps;
+
+  /* El diagnóstico en una frase, que es lo que alguien va a leer. */
+  let diagnostico: string;
+  if (cuentanEnFlujo > 0) {
+    diagnostico = `${cuentanEnFlujo} comprobante(s) entran a la cédula en base de flujo.`;
+  } else if (nexoBorrador > 0 && bovedaI + nexoTimbradas === 0) {
+    diagnostico = `Hay ${nexoBorrador} factura(s) capturadas pero SIN timbrar en ${anio}: ` +
+      'una factura sin timbrar no es ingreso fiscal y no entra a la cédula.';
+  } else if (ppdSinCobro > 0) {
+    diagnostico = `Los ${ppdSinCobro} comprobante(s) del año son PPD y no hay complementos de pago timbrados: ` +
+      'en base de flujo el ingreso se reconoce al COBRARSE, así que la cédula está bien en ceros hasta que se timbre el complemento.';
+  } else if (bovedaSinXml > 0) {
+    diagnostico = `Hay ${bovedaSinXml} comprobante(s) emitidos en la bóveda SOLO como metadato, sin su XML: ` +
+      'el desglose de impuestos vive en el comprobante, así que baja los XML en XML del SAT para que entren.';
+  } else {
+    diagnostico = `No hay ningún comprobante emitido en ${anio}: ni en la bóveda del SAT ni timbrado en NEXO. ` +
+      'Si facturas fuera de NEXO, baja los XML en XML del SAT.';
+  }
+
+  return {
+    anio,
+    boveda: { emitidosI: bovedaI, emitidosPue: bovedaIpue, complementos: bovedaP,
+              soloMetadato: bovedaSinXml, recibidos: bovedaRecibidos },
+    nexo: { timbradas: nexoTimbradas, pue: nexoPue, complementos: nexoReps, sinTimbrar: nexoBorrador },
+    cuentanEnFlujo, ppdSinCobro, diagnostico,
+  };
+}
+
 /** La tarifa ISR mensual (Art. 96) del año, para derivar la acumulada del mes. */
 async function tarifaMensual(anio: number) {
   const r = await query<any>(
