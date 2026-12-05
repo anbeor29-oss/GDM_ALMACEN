@@ -2581,3 +2581,59 @@ en el panel, y manda ese mismo origen al Excel y al PDF.
 **Y arranca sola donde debe.** Si no hay un solo CFDI emitido pero las pólizas
 sí traen ingresos, la cédula abre ya en «Contabilidad»: pedirle al usuario que
 además adivine el botón sería dejarle el cero en la cara otra vez.
+
+---
+
+## 64. «Insufficient permissions» al dar de alta un almacén
+
+**Fecha.** 2026-12-05 · Almacenes → Nuevo almacén
+
+**Síntoma.** El usuario de PROKINESPORT captura el almacén **PK01** (nombre
+PROKINESPORT, AV. INDEPENDENCIA 1113, CP 20137 El Plateado), le da Guardar y la
+pantalla contesta **«Insufficient permissions»**. Los datos estaban bien: el
+rechazo era del permiso, no de la captura.
+
+**Causa.** `POST /warehouses` y `PUT /warehouses/:id` estaban cerrados con
+`authorize('ADMIN', 'SUPER_ADMIN')`, es decir **por ROL**. No había forma de
+darle esa sola tarea a un encargado de almacén: o se le subía a administrador de
+toda la empresa, o no podía crear almacenes. Las casillas de «Permisos» no
+tenían nada que ofrecer porque la ruta no miraba capacidades.
+
+**Solución.** Las dos rutas piden ahora la capacidad **`warehouse:manage`**
+(«Dar de alta y editar almacenes»). Como el catálogo de capacidades se le sirve
+a la pantalla de usuarios, **la casilla aparece sola** en Súper Admin →
+Usuarios → Permisos; también va incluida en el grupo **ALMACEN** y en la
+plantilla **ALMACENISTA**.
+
+**Lo que NO se movió.** `DELETE /warehouses/:id` sigue siendo de ADMIN o
+SUPER_ADMIN: borrar un almacén se lleva sus existencias, y eso no es tarea de
+captura.
+
+**Cómo habilitarlo.** Súper Admin → Usuarios → el usuario → **Permisos** →
+marcar «Dar de alta y editar almacenes». Alternativa: moverlo al grupo de
+trabajo **ALMACEN**, que ya la trae.
+
+---
+
+## 65. Una prueba en rojo que no tenía nada roto
+
+**Fecha.** 2026-12-05 · `backend/src/modulos-contratables.test.ts`
+
+**Síntoma.** `npx jest` fallaba en **«treasury_banks» tiene casilla en la tabla
+de empresas**, sin que nadie hubiera tocado tesorería.
+
+**Causa.** La prueba del **#30** vigila que todo módulo con `requireModule` se
+pueda **contratar** desde la tabla de empresas, y daba por contratable a
+`treasury_banks`. Pero esa clave **no es un bloque del menú**: es la **pestaña
+de bancos dentro de Tesorería**, y el propio código lo dice en `MODULO_PADRE`.
+La empresa contrata Tesorería y se lleva la pestaña; lo que se recorta ahí es
+**por usuario** —quien ve cuentas por pagar sin ver los saldos del banco—, no
+por empresa. Nunca iba a tener casilla.
+
+**Solución.** Las exclusiones de la prueba se **derivan de `MODULO_PADRE`** en
+vez de escribirse a mano. Así el siguiente submódulo no vuelve a pintarla de
+rojo sin que nada esté mal.
+
+**Lo que se aprende.** Una prueba estructural que lee archivos es barata y
+atrapa el olvido de verdad (lo del #30), pero tiene que conocer las excepciones
+del modelo que vigila **leyéndolas del código**, no copiándolas.

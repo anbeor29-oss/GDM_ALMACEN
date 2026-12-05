@@ -610,6 +610,24 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   directo a 118, los pagos ya generados lo duplicaron (118 de más, 119 en
   negativo). El arreglo evita que vuelva a pasar, no corrige lo hecho.
 
+## 2026-12-05 (cotizaciones)
+
+- **Correr la migración y probar con la 2688 real.** `node scripts/migrate-up.js`
+  en el Web Shell de Render, desde `~/project/src/backend`. Luego capturar en
+  PROKINESPORT la cotización que hoy se hace en Excel y **comparar el PDF contra
+  la hoja**: anchos de columna, el pie y los colores. Lo que esté torcido se
+  ajusta en `cotizacion-pdf.service.ts`.
+- **Probar «Convertir en factura» de punta a punta**: que la factura nazca en
+  BORRADOR, que el **descuento del renglón** quede como precio unitario bajado
+  (base e IVA sobre la cifra con descuento) y que los renglones no elegidos
+  desaparezcan de la cotización.
+- **Confirmar el tope de 50** con una empresa que ya traiga cotizaciones
+  abiertas: debe **avisar y no crear**, nunca borrar sola.
+- **Pendiente de decidir**: si la cotización debe poder **mandarse por correo**
+  como ya se manda la factura (misma plantilla y el bloque de depósito
+  opcional), y si conviene una columna de **estado** más fina que
+  ABIERTA/FACTURADA/CANCELADA (p. ej. «enviada»).
+
 ## 2026-12-02 (fechas) — acordado para el 03/12
 
 - **Avisar cuando la póliza y su CFDI caen en MESES distintos.** Es el caso que

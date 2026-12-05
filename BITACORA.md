@@ -9687,3 +9687,65 @@ su bóveda y le genera su póliza. **Por omisión sólo ENSAYA** (lista lo que h
 escribe con `--aplicar`. Acepta un RFC emisor y `--desde AAAA-MM-DD`. Es
 idempotente: correrlo dos veces no duplica. Se corre en el Web Shell de Render,
 desde `~/project/src/backend`.
+
+---
+
+## 2026-12-05 (almacén) — Dar de alta almacenes ya es un permiso fino, no un rol
+
+**Contexto.** El usuario de PROKINESPORT no podía guardar el almacén PK01:
+«Insufficient permissions». Las rutas de crear y editar almacén pedían **rol**
+ADMIN o SUPER_ADMIN, así que a un encargado de almacén no se le podía dar esa
+sola tarea sin volverlo administrador de toda la empresa.
+
+**Decisión.** `POST` y `PUT /warehouses` piden la capacidad
+**`warehouse:manage`**. El catálogo de capacidades se le sirve a la pantalla de
+usuarios, así que la casilla **«Dar de alta y editar almacenes»** aparece sola
+en Permisos; va incluida en el grupo **ALMACEN** y en la plantilla
+**ALMACENISTA**. El `DELETE` sigue siendo de administrador, porque borrar un
+almacén arrastra sus existencias.
+
+**Consecuencia.** Para habilitárselo a alguien: Súper Admin → Usuarios →
+Permisos → marcar la casilla; o moverlo al grupo ALMACEN. Ver ERRORES #64.
+
+---
+
+## 2026-12-05 (ventas) — Cotizaciones: el formato de la hoja de cálculo, ya dentro del ERP
+
+**Contexto.** La cotización se llevaba en un Excel (`COTIZACIÓN 2688.xlsx`) que
+se copiaba a mano para cada cliente y que no sabía nada del catálogo de
+productos ni del de clientes. Al facturar se volvía a capturar todo.
+
+**Decisión.** Módulo propio, en el menú **entre Facturas y Autofacturación**,
+con el PDF al formato de la hoja: emisor con logo, cuadro de **CLIENTE** frente
+al de **FOLIO y FECHA**, la tabla con sus mismos anchos de columna y el pie
+largo de condiciones, firma y datos de transferencia.
+
+- **30 renglones fijos**: clave interna, unidad SAT, descripción, cantidad,
+  precio, **descuento por renglón** e importe. La clave se autollena del
+  catálogo de productos; lo que se teclee encima, manda.
+- **Vigencia, Condiciones y Vendedor son combos con alta al pie**, como los
+  departamentos de nómina. `ComboConAlta` se movió de `pages/nomina` a
+  `components` porque ya lo usan dos módulos.
+- **El folio se toma AL GUARDAR**, no al abrir la pantalla: abrir una cotización
+  y cerrarla sin guardar no deja hoyos en la numeración. La serie es por empresa.
+- **El descuento del renglón se aplica bajando el precio unitario al facturar.**
+  `invoice_items` no tiene columna de descuento, y el descuento *de la factura*
+  se resta del total **sin bajar la base**: eso daría un IVA calculado sobre el
+  precio sin descontar, o sea un CFDI mal hecho. Bajando el unitario, base, IVA
+  y total salen de la misma cifra.
+- **«Convertir en factura»** pregunta cliente y cuáles de los 30 renglones
+  entran; la factura nace en **BORRADOR**, para revisarla antes de timbrar. Los
+  renglones no elegidos se borran, que es lo pedido para que la cotización no se
+  quede de bodega.
+- **Tope de 50 cotizaciones abiertas**: al llegar al tope se avisa y **no se
+  crea**, en vez de borrar sola la más vieja. Nadie quiere que el sistema tire
+  una cotización que seguía en negociación.
+- **El pie y los tres combos son POR EMPRESA**, capturables en «Formato». La
+  semilla de la migración sólo toca **PROKINESPORT (PRO1401108F6)**, de donde
+  salió el formato: NEXO es multiempresa y el domicilio y la cuenta bancaria de
+  una no son los de otra. Una empresa sin semilla abre con serie `COT`, combos
+  vacíos —con su botón de alta— y pie en blanco.
+
+**Consecuencia.** Hay que **correr la migración** `2026-12-05_cotizaciones.sql`
+en el despliegue (`node scripts/migrate-up.js`). El módulo vive bajo el gate de
+`invoices`: quien factura, cotiza.
