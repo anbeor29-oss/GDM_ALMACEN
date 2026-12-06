@@ -6,6 +6,8 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import * as productsController from './products.controller';
 import * as plantilla from './products-plantilla.service';
+import * as niveles from './precios-nivel.service';
+import * as ventaRapida from './venta-rapida.service';
 import { authenticateToken, requireCapability } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 
@@ -138,6 +140,71 @@ router.get(
   '/search/:clavesat',
   asyncHandler(productsController.searchByClavesat)
 );
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NIVELES DE PRECIO Y VENTA RAPIDA
+   Van ANTES de '/:id': Express toma la primera ruta que casa, y
+   '/niveles-precio' tambien casa con '/:id'. Puestas despues, pedirian un
+   producto con id "niveles-precio" y contestarian 404.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** GET /api/v1/products/niveles-precio — los por cientos de la empresa. */
+router.get('/niveles-precio', asyncHandler(async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId;
+  if (!companyId) throw new ValidationError('Company ID is required');
+  res.json({ success: true, data: await niveles.nivelesDeEmpresa(companyId) });
+}));
+
+/** PUT /api/v1/products/niveles-precio — cambiarlos. */
+router.put('/niveles-precio', puedeEscribirProductos, asyncHandler(async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId;
+  if (!companyId) throw new ValidationError('Company ID is required');
+  const data = await niveles.guardarNivelesDeEmpresa(companyId, req.body?.niveles);
+  res.json({ success: true, data });
+}));
+
+/**
+ * POST /api/v1/products/venta-rapida
+ * Da de alta el producto de una venta rapida para FACTURARLA. El mostrador usa
+ * la gemela de esta ruta en el modulo del punto de venta, que pide 'pos:sell'
+ * en lugar de 'producto:manage': el cajero no administra el catalogo, pero
+ * tiene que poder vender lo que el cliente trae en la mano.
+ */
+router.post('/venta-rapida', puedeEscribirProductos, asyncHandler(async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId;
+  if (!companyId) throw new ValidationError('Company ID is required');
+  const p = await ventaRapida.crearVentaRapida(companyId, req.body || {}, {
+    userId: (req as any).user?.userId, email: (req as any).user?.email,
+  });
+  res.status(201).json({ success: true, data: p });
+}));
+
+/** GET /api/v1/products/venta-rapida — las que se han capturado. */
+router.get('/venta-rapida', asyncHandler(async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId;
+  if (!companyId) throw new ValidationError('Company ID is required');
+  const data = await ventaRapida.listarVentasRapidas(companyId, Number(req.query.limite) || 100);
+  res.json({ success: true, data });
+}));
+
+/** GET /api/v1/products/:id/niveles — los cinco escalones de un producto. */
+router.get('/:id/niveles', asyncHandler(async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId;
+  if (!companyId) throw new ValidationError('Company ID is required');
+  const data = await niveles.leerNivelesProducto(companyId, req.params.id);
+  res.json({ success: true, data });
+}));
+
+/** PUT /api/v1/products/:id/niveles — guardarlos y elegir el de mayoreo. */
+router.put('/:id/niveles', puedeEscribirProductos, asyncHandler(async (req: Request, res: Response) => {
+  const companyId = (req as any).user?.companyId;
+  if (!companyId) throw new ValidationError('Company ID is required');
+  const data = await niveles.guardarNivelesProducto(companyId, req.params.id, {
+    niveles: req.body?.niveles,
+    nivelMayoreo: req.body?.nivelMayoreo,
+  });
+  res.json({ success: true, data });
+}));
 
 /**
  * GET /api/v1/products/:id

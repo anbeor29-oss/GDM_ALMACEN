@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import { useCapacidades, CAP } from '@/utils/capacidades';
+import { PanelNiveles } from './productos/PanelNiveles';
 
 /* ─── Helper: mapa preset → tasas visibles en la tabla ─── */
 function ratesFor(presetId?: string, taxType?: string, taxRate?: number): {
@@ -50,12 +51,28 @@ export function ProductsPage() {
   const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  /* El producto cuyo cuadro de niveles está abierto. Se abre con doble clic en
+   * la columna Mayoreo: es donde se está mirando cuando surge la pregunta. */
+  const [nivelesDe, setNivelesDe] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const { data: productsData, isLoading } = useQuery({
     queryKey: ['products', page],
     queryFn: () => api.getProducts(page, 10),
   });
+
+  /* Los por cientos de la casa. Se leen una vez para poder SUGERIR en gris el
+   * nivel 1 en la columna Mayoreo de los productos que todavía no lo tienen
+   * puesto. Si la empresa cambió su nivel 1 al 6%, la sugerencia dice 6%: una
+   * sugerencia con otro número sería peor que ninguna. */
+  const { data: nivelesCasa } = useQuery({
+    queryKey: ['niveles-precio-empresa'],
+    queryFn: () => api.getNivelesPrecioEmpresa(),
+    staleTime: 5 * 60 * 1000,
+  });
+  const pctNivel1 = Number(
+    ((nivelesCasa as any)?.data?.niveles || []).find((x: any) => x.n === 1)?.pct ?? 5
+  );
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['products'] });
 
@@ -139,7 +156,10 @@ export function ProductsPage() {
               <th className="px-4 py-2 text-left text-xs font-semibold text-gray-900 uppercase tracking-wide">Clave SAT</th>
               <th className="px-4 py-2 text-left text-xs font-semibold text-gray-900 uppercase tracking-wide">Unidad</th>
               <th className="px-4 py-2 text-right text-xs font-semibold text-gray-900 uppercase tracking-wide">Precio</th>
-              <th className="px-4 py-2 text-right text-xs font-semibold text-gray-900 uppercase tracking-wide" title="Precio de mayoreo (Punto de Venta)">Mayoreo</th>
+              <th className="px-4 py-2 text-right text-xs font-semibold text-gray-900 uppercase tracking-wide"
+                  title="Precio de mayoreo que cobra el Punto de Venta. Doble clic en la celda para abrir los cinco niveles.">
+                Mayoreo <span className="normal-case font-normal text-gray-400">(doble clic)</span>
+              </th>
               <th className="px-4 py-2 text-right text-xs font-semibold text-gray-900 uppercase tracking-wide" title="Existencias en almacén">Stock</th>
               <th className="px-4 py-2 text-center text-xs font-semibold text-gray-900 uppercase tracking-wide" title="IVA trasladado">IVA</th>
               <th className="px-4 py-2 text-center text-xs font-semibold text-gray-900 uppercase tracking-wide" title="Retención IVA">Ret. IVA</th>
@@ -169,10 +189,31 @@ export function ProductsPage() {
                   <td className="px-4 py-2 text-sm font-semibold text-gray-900 text-right">
                     ${Number(p.base_price || 0).toFixed(2)}
                   </td>
-                  <td className="px-4 py-2 text-sm text-right">
-                    {p.wholesale_price != null && Number(p.wholesale_price) > 0
-                      ? <span className="font-semibold text-emerald-700">${Number(p.wholesale_price).toFixed(2)}</span>
-                      : <span className="text-gray-300">—</span>}
+                  {/* MAYOREO — doble clic abre los cinco niveles.
+                    * Cuando el producto no tiene mayoreo puesto, la celda
+                    * SUGIERE en gris el nivel 1 con el por ciento de la casa.
+                    * Es una propuesta, no un precio: la caja no cobra eso hasta
+                    * que alguien elige el nivel en el cuadro. Rellenarlo solo
+                    * habría cambiado de madrugada lo que se cobra en el
+                    * mostrador de cada producto. */}
+                  <td
+                    className="px-4 py-2 text-sm text-right cursor-pointer select-none hover:bg-emerald-50"
+                    onDoubleClick={() => setNivelesDe(p.id)}
+                    title="Doble clic: niveles de precio 1 a 5"
+                  >
+                    {p.wholesale_price != null && Number(p.wholesale_price) > 0 ? (
+                      <span className="font-semibold text-emerald-700">
+                        ${Number(p.wholesale_price).toFixed(2)}
+                        {p.nivel_mayoreo
+                          ? <span className="ml-1 text-[10px] font-bold text-emerald-500">N{p.nivel_mayoreo}</span>
+                          : null}
+                      </span>
+                    ) : (
+                      <span className="text-gray-300"
+                        title={`Sugerencia del nivel 1 (${pctNivel1}%); todavía no se está cobrando`}>
+                        ~${(Number(p.base_price || 0) * (1 - pctNivel1 / 100)).toFixed(2)}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-2 text-sm text-right">
                     {(() => {
@@ -269,6 +310,13 @@ export function ProductsPage() {
           productId={editingId}
           onClose={() => setEditingId(null)}
           onSaved={() => { setEditingId(null); refresh(); }}
+        />
+      )}
+      {nivelesDe && (
+        <PanelNiveles
+          productId={nivelesDe}
+          onCerrar={() => setNivelesDe(null)}
+          onGuardado={refresh}
         />
       )}
     </div>
@@ -689,7 +737,11 @@ function ProductModal({
                 className="input"
               />
               <p className="text-xs text-gray-500 mt-1">
-                Se cobra automáticamente en el Punto de Venta al alcanzar la cantidad de mayoreo. Déjalo vacío si no maneja mayoreo.
+                Se cobra automáticamente en el Punto de Venta al alcanzar la cantidad de mayoreo.
+                Déjalo vacío si no maneja mayoreo. Para manejarlo por <b>niveles</b> (5%, 7%, 10%,
+                15%, 20%), cierra esta ficha y da <b>doble clic en la columna Mayoreo</b> del
+                catálogo: ahí se elige cuál de los cinco es el precio de la caja. Si escribes aquí
+                otro importe, el nivel se suelta y manda lo que escribiste.
               </p>
             </Field>
             <Field label="Existencias (stock)">

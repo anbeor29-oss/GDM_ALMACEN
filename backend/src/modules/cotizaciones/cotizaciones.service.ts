@@ -40,7 +40,52 @@ export const RENGLONES = 30;
 export type TipoCatalogo = 'VIGENCIA' | 'CONDICIONES' | 'VENDEDOR';
 const TIPOS: TipoCatalogo[] = ['VIGENCIA', 'CONDICIONES', 'VENDEDOR'];
 
+/**
+ * Un dato sembrado en cada combo, la primera vez.
+ *
+ * EL COMBO VACÍO NO SE VE COMO UN COMBO
+ * Vigencia, Condiciones y Vendedor siempre tuvieron su «+» para agregar lo que
+ * no estuviera. Pero el catálogo nacía vacío: la lista mostraba sólo «— sin
+ * especificar —» y el campo parecía muerto, así que nadie descubría que ahí se
+ * podían guardar las condiciones de la casa. Con un dato dentro, la lista se
+ * entiende sola y el «+» se usa para lo siguiente.
+ *
+ * Son los tres que pidió el usuario. Se siembran por EMPRESA y sólo cuando ese
+ * tipo está vacío: si alguien ya capturó los suyos, no se le mete nada.
+ */
+const SEMILLAS: Array<{ tipo: TipoCatalogo; nombre: string }> = [
+  { tipo: 'VIGENCIA', nombre: '8 días' },
+  { tipo: 'CONDICIONES', nombre: '15 días de crédito' },
+  { tipo: 'VENDEDOR', nombre: 'mostrador' },
+];
+
+export async function asegurarCatalogos(companyId: string) {
+  for (const s of SEMILLAS) {
+    try {
+      /* Los tres parámetros van CASTEADOS a propósito. Sin el cast, `$2`
+       * aparece dos veces —en la lista del SELECT, donde no tiene tipo, y en
+       * el WHERE, donde se compara contra una columna varchar— y Postgres se
+       * niega: «se dedujeron tipos de dato inconsistentes para el parámetro
+       * $2». Lo cachó un EXPLAIN antes de que llegara a la pantalla. */
+      await query(
+        `INSERT INTO cotizacion_catalogos (company_id, tipo, nombre)
+         SELECT $1::uuid, $2::varchar, $3::varchar
+          WHERE NOT EXISTS (
+                SELECT 1 FROM cotizacion_catalogos
+                 WHERE company_id = $1::uuid AND tipo = $2::varchar
+              )`,
+        [companyId, s.tipo, s.nombre]
+      );
+    } catch {
+      /* Dos pantallas abiertas a la vez pueden sembrar al mismo tiempo y
+       * tropezar con el índice único. No es un error que le importe a nadie:
+       * el dato ya quedó. */
+    }
+  }
+}
+
 export async function listarCatalogos(companyId: string) {
+  await asegurarCatalogos(companyId);
   const r = await query<any>(
     `SELECT id, tipo, nombre FROM cotizacion_catalogos
       WHERE company_id = $1 AND activo
@@ -180,25 +225,52 @@ export async function obtener(companyId: string, id: string) {
   if (!cot) throw new NotFoundError('Cotización no encontrada');
   const l = await query<any>(
     `SELECT id, linea, product_id, clave, unidad_sat, clave_sat, descripcion,
-            cantidad::float, precio::float, descuento::float, importe::float, facturada
+            cantidad::float, precio::float, descuento::float,
+            descuento_pct::float, importe::float, facturada
        FROM cotizacion_lineas WHERE cotizacion_id = $1 ORDER BY linea`,
     [id]
   );
   return { ...cot, lineas: l.rows };
 }
 
-/** Suma de los renglones. Una sola vez, para que la pantalla y el papel coincidan. */
-export function totalesDe(lineas: Array<{ cantidad: any; precio: any; descuento: any }>, ivaTasa = 0.16) {
+/**
+ * Suma de los renglones. Una sola vez, para que la pantalla y el papel coincidan.
+ *
+ * EL DESCUENTO SE CAPTURA EN POR CIENTO
+ * Así se negocia —«te doy el 7%»— y así viene en la hoja de la casa, con
+ * formato `0.00%`. El IMPORTE en pesos se calcula aquí y se guarda junto al por
+ * ciento, porque de ese importe come la conversión a factura: allá el descuento
+ * baja el precio unitario para no timbrar un IVA sobre una base sin descontar.
+ *
+ * Se sigue aceptando el descuento en pesos (`descuento`) de las cotizaciones
+ * capturadas antes de este cambio: si no viene por ciento, se usa el importe
+ * tal cual y el por ciento se deduce de él.
+ */
+export function totalesDe(
+  lineas: Array<{ cantidad: any; precio: any; descuento?: any; descuentoPct?: any }>,
+  ivaTasa = 0.16
+) {
   let subtotal = 0;
-  const conImporte = lineas.map((l) => {
+  const importes: number[] = [];
+  const descuentos: number[] = [];
+  const porcientos: number[] = [];
+  for (const l of lineas) {
     const bruto = num(l.cantidad) * num(l.precio);
-    const importe = r2(bruto - num(l.descuento));
+    const trajoPct = l.descuentoPct !== undefined && l.descuentoPct !== null && l.descuentoPct !== '';
+    const pct = Math.min(100, Math.max(0, num(l.descuentoPct)));
+    const descuento = trajoPct ? r2(bruto * (pct / 100)) : r2(num(l.descuento));
+    const importe = r2(bruto - descuento);
+    importes.push(importe);
+    descuentos.push(descuento);
+    porcientos.push(
+      trajoPct ? pct
+               : (bruto > 0 ? Math.round((descuento / bruto) * 1000000) / 10000 : 0)
+    );
     subtotal += importe;
-    return importe;
-  });
+  }
   subtotal = r2(subtotal);
   const iva = r2(subtotal * ivaTasa);
-  return { importes: conImporte, subtotal, iva, total: r2(subtotal + iva) };
+  return { importes, descuentos, porcientos, subtotal, iva, total: r2(subtotal + iva) };
 }
 
 /** Un renglón cuenta si trae descripción; los vacíos del formato no se guardan. */
@@ -279,11 +351,12 @@ export async function guardar(companyId: string, d: any, userId?: string) {
       await transactionQuery(client,
         `INSERT INTO cotizacion_lineas
            (cotizacion_id, linea, product_id, clave, unidad_sat, clave_sat,
-            descripcion, cantidad, precio, descuento, importe)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+            descripcion, cantidad, precio, descuento, descuento_pct, importe)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [id, i + 1, l.productId || null, txt(l.clave, 60), txt(l.unidadSat, 10),
          txt(l.claveSat, 20), String(l.descripcion).trim(),
-         num(l.cantidad) || 1, num(l.precio), num(l.descuento), t.importes[i]]
+         num(l.cantidad) || 1, num(l.precio),
+         t.descuentos[i], t.porcientos[i], t.importes[i]]
       );
     }
     return { id, subtotal: t.subtotal, iva: t.iva, total: t.total };

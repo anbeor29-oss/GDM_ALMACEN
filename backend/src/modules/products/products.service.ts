@@ -484,10 +484,26 @@ export async function updateProduct(
     fields.push(`base_price = $${paramCount++}`);
     values.push(data.base_price);
   }
+  /* EL MAYOREO ESCRITO A MANO GANA, Y DEJA DICHO QUE FUE A MANO.
+   * El precio de mayoreo llega de dos lados: de la ficha del producto —alguien
+   * lo teclea— o del cuadro de niveles, donde se elige el escalon. Cuando se
+   * TECLEA OTRO, `nivel_mayoreo` vuelve a NULL: sin eso, el siguiente cambio
+   * del precio de lista recalcularia el nivel y pisaria el importe que una
+   * persona puso a proposito.
+   *
+   * Y SOLO CUANDO CAMBIA. La ficha manda siempre este campo, aunque se haya
+   * abierto para corregir una letra del nombre: desligar el nivel cada vez que
+   * se guarda el producto apagaria el escalon elegido sin que nadie lo tocara.
+   * Ver modules/products/precios-nivel.service.ts. */
   if ((data as any).wholesale_price !== undefined || (data as any).wholesalePrice !== undefined) {
     const wp = (data as any).wholesale_price ?? (data as any).wholesalePrice;
+    const nuevo = wp === '' || wp == null ? null : Number(wp);
+    const antes = (product as any).wholesale_price == null
+      ? null : Number((product as any).wholesale_price);
     fields.push(`wholesale_price = $${paramCount++}`);
-    values.push(wp === '' || wp == null ? null : Number(wp));
+    values.push(nuevo);
+    const enCentavos = (v: number | null) => (v == null ? null : Math.round(v * 100));
+    if (enCentavos(nuevo) !== enCentavos(antes)) fields.push('nivel_mayoreo = NULL');
   }
   if ((data as any).stock_quantity !== undefined) {
     fields.push(`stock_quantity = $${paramCount++}`);
@@ -540,6 +556,26 @@ export async function updateProduct(
   }
 
   logger.info(`Product updated: ${productId}`);
+
+  /* Si se movio el precio de lista, los escalones de mayoreo se recalculan solos
+   * —los que salen de un por ciento—. Si no, un producto configurado al 10%
+   * quedaria cotizando sobre el precio del mes pasado. El escalon cuyo precio
+   * escribio una persona no se toca: eso lo cuida `normalizar()`. */
+  if (data.base_price !== undefined) {
+    try {
+      const niveles = await import('./precios-nivel.service');
+      const ajustado = await niveles.recalcularTrasCambioDePrecio(companyId, productId);
+      if (ajustado) {
+        (result.rows[0] as any).precio_niveles = ajustado.niveles;
+        (result.rows[0] as any).wholesale_price = ajustado.wholesalePrice;
+      }
+    } catch (e) {
+      logger.error(
+        `No se pudieron recalcular los niveles de precio de ${productId}: ` +
+        `${e instanceof Error ? e.message : 'desconocido'}`
+      );
+    }
+  }
 
   return result.rows[0];
 }

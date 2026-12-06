@@ -19,6 +19,8 @@ import { fechaMx } from '../../utils/fecha-mx';
 const fmt = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (n: any) => '$' + fmt.format(Number(n) || 0);
 const cant = (n: any) => new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 }).format(Number(n) || 0);
+/** El descuento del renglón se captura en por ciento y se imprime `0.00%`. */
+const pct = (n: any) => fmt.format(Number(n) || 0) + '%';
 
 /* Anchos tomados del formato (columnas A..I del Excel), escalados al ancho útil
  * de la hoja. La columna de descripción es la fusión C:E. */
@@ -150,7 +152,14 @@ export async function pdfDeCotizacion(companyId: string, cot: any): Promise<Buff
       desc: l.descripcion || '',
       cantidad: cant(l.cantidad),
       precio: money(l.precio),
-      descuento: Number(l.descuento) ? money(l.descuento) : '0',
+      /* El descuento se negocia y se captura en POR CIENTO, y el importe del
+       * renglón ya viene descontado. Se imprime el por ciento —lo que el
+       * cliente reconoce de la plática— y no los pesos, que ya están restados
+       * en la columna de al lado. Una cotización vieja, capturada en pesos, se
+       * sigue imprimiendo en pesos: decía eso cuando se mandó. */
+      descuento: Number(l.descuento_pct)
+        ? pct(l.descuento_pct)
+        : (Number(l.descuento) ? money(l.descuento) : '0'),
       importe: money(l.importe),
     };
     doc.lineWidth(0.5).rect(x0, y, ancho, alto).stroke();

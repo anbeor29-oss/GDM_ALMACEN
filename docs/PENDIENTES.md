@@ -1,92 +1,105 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-05. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-06. Lo hecho se documenta en `BITACORA.md`.
 
-## ⭐ SIGUIENTE PASO (al 05/12/2026) — empezar por aquí
+## ⭐ SIGUIENTE PASO (al 06/12/2026) — empezar por aquí
 
 Lo de abajo está vivo pero es largo. Este bloque es el orden en que conviene
-retomar. Todo lo de hoy está **codificado, probado y comiteado**; lo que falta
-es **salir a Render y cotejarlo con datos reales**.
+retomar. Todo lo de hoy está **codificado, probado y EMPUJADO** (el usuario pidió
+empujar esta vez); lo que falta es **cotejarlo con datos reales** y subir el ZIP.
 
-**1. Empujar.** `gdmalmacen/main` está en `2251007` (confirmado contra el
-remoto el 05/12), así que Render ya desplegó Cotizaciones, el aviso de fechas,
-los combos buscables **y el catálogo web**. Faltan por empujar los commits de
-las **casillas de productos y catálogo web**, los del **aviso del catálogo + los
-cuatro botones del renglón**, el del **Excel con el formato de la casa** y los
-de **cambios y devoluciones del punto de venta**:
+**1. Empujar — HECHO el 06/12.** Se empujaron de un golpe los commits que se
+habían ido acumulando: las **casillas de productos y catálogo web**, el **aviso
+del catálogo y los cuatro botones del renglón**, el **Excel con el formato de la
+casa**, los **cambios y devoluciones del punto de venta** y lo de hoy —**niveles
+de precio, descuento en por ciento y venta rápida**—. Render ya está
+redesplegando. Si hiciera falta repetirlo:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
-**2. Las migraciones se aplican SOLAS al desplegar** (Cotizaciones, catálogo web
-y ahora `2026-12-05c_pos_cambios.sql`, la de cambios del POS). Render arranca
-con `npm run start:prod` → `scripts/arranque-produccion.js`, y lo PRIMERO que
-hace es `migrate-up.js`; si una migración falla, el servicio **no levanta**, a
-propósito. Correrla a mano en el Web Shell sólo hace falta si el deploy quedó en
-rojo. Para confirmar que entró: abrir **Facturas → Cotizaciones**; si la tabla
-no estuviera, la pantalla contestaría error 500.
+**2. Las migraciones se aplican SOLAS al desplegar.** Render arranca con
+`npm run start:prod` → `scripts/arranque-produccion.js`, y lo PRIMERO que hace es
+`migrate-up.js`; si una migración falla, el servicio **no levanta**, a propósito.
+Hoy entran dos: `2026-12-05c_pos_cambios.sql` (cambios del POS) y
+`2026-12-06_niveles_precio_venta_rapida.sql` (niveles de precio, el por ciento de
+la cotización y la marca de venta rápida). Correrlas a mano en el Web Shell sólo
+hace falta si el deploy quedó en rojo.
 
-**3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE —combos,
-Cotizaciones, el aviso del cierre, **el catálogo web** y **el punto de venta
-rediseñado**— es pantalla, y la copia de `hcgm.com.mx/erp` no se actualiza con
-el push: hay que subir
-`frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 234 KB) a
-`public_html/erp` y recargar con **Ctrl+F5**. Apunta al backend
-`gdm-almacen-backend.onrender.com` (rama `main`), que es el que se usa como
-producción. En `gdm-almacen-frontend.onrender.com` no hace falta: ése lo
-redesplegó el push.
+**3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE es
+pantalla, y la copia de `hcgm.com.mx/erp` **no se actualiza con el push**: hay que
+subir `frontend/dist-hosting/nexo-erp-hosting.zip` (regenerado el 06/12, 8 254 KB) a `public_html/erp` y recargar
+con **Ctrl+F5**. Apunta al backend `gdm-almacen-backend.onrender.com` (rama
+`main`), que es el que se usa como producción. En
+`gdm-almacen-frontend.onrender.com` no hace falta: ése lo redesplegó el push.
 
-**4. Cotejar en vivo, en este orden** (el detalle está en los bloques
-«2026-12-05 (cotizaciones)» y «2026-12-05 (combos buscables)» de más abajo):
+**4. Cotejar en vivo lo de HOY, en este orden:**
 
-- **Combos**: en PROKINESPORT, teclear tres letras en cliente, proveedor y
-  producto. Que el cliente traído del catálogo llene el cuadro de la cotización
-  y que el producto deje clave, unidad SAT y precio.
+- **Niveles de precio** (Productos). Doble clic en la columna **Mayoreo** de un
+  producto: deben salir los cinco escalones con 5, 7, 10, 15 y 20%. Elegir el
+  nivel 2 como mayoreo, guardar y confirmar que la celda del catálogo muestra ese
+  precio con la marca **N2**. Luego **cambiar el precio de lista** del producto y
+  volver a abrir el cuadro: los niveles deben haberse recalculado solos, salvo el
+  que se haya escrito a mano (fondo ámbar).
+  Y lo que de verdad importa: **vender 4 piezas de ese producto en el mostrador**
+  y ver que la caja cobra el precio del nivel elegido. Eso es lo único que no se
+  pudo probar sin pantalla.
+- **Descuento en por ciento** (Facturas → Cotizaciones). Capturar un renglón de
+  10 piezas a $100 con **7** en la columna *Desc. %*: el importe debe quedar en
+  **930** y el total en **1,078.80**. Bajar el Excel y ver que la celda del
+  descuento dice `7.00%` y que el importe es una **fórmula**. Bajar el PDF y ver
+  que la columna dice `7.00%`.
+  Y abrir una cotización **vieja** (capturada en pesos) para confirmar que sus
+  cifras no se movieron.
+- **Los tres combos del encabezado** de la cotización: deben venir ya con «8
+  días», «15 días de crédito» y «mostrador», con el **«+»** para agregar más.
+- **Venta rápida**, por sus dos puertas:
+  **(a) Mostrador.** Botón «Venta rápida» arriba de la rejilla: capturar algo con
+  precio de compra y de venta, agregarlo al ticket y cobrarlo. Revisar en el
+  **kárdex** que ese producto **no movió existencias** (es a propósito) y que el
+  ticket salió bien.
+  **(b) Factura.** Botón «Venta rápida» en el encabezado de *Conceptos*: debe
+  caer en el primer renglón libre con su clave del SAT, y la factura timbrar
+  normal. Hacerlo primero en una empresa en **PRUEBAS**.
+  **(c)** Capturar **dos veces el mismo artículo** y confirmar que no se duplica:
+  se reusa y actualiza el precio. Y capturar el nombre de un producto **que sí
+  está en el catálogo**: debe negarse y decir con qué SKU buscarlo.
+
+**4 bis. Lo que quedó pendiente de los días anteriores** (sigue válido):
+
+- **Prender el catálogo web** (Productos → Catálogo web): copiar el enlace,
+  subirle fotos a unos productos y mandarse la dirección a uno mismo para pedir
+  una cotización de prueba. **Nace apagado a propósito.**
+- **Repartir las dos casillas** (Súper Admin → Usuarios → Permisos), sólo si hay
+  usuarios de rol **USER** que daban de alta productos: **«Dar de alta y editar
+  productos, y subirles fotos»** (`producto:manage`) y **«Prender el catálogo web
+  y cambiar su dirección y precios»** (`catalogo_web:manage`). Los grupos VENTAS,
+  ALMACEN y COMPRAS ya traen la primera; VENTAS trae la segunda.
+  **Ojo con la venta rápida:** el cajero la usa con `pos:sell` (ya la tiene), pero
+  la de la **factura** pide `producto:manage`.
 - **Cotización 2688** capturada en NEXO contra la hoja de Excel: anchos, pie y
-  colores del PDF.
-- **«Convertir en factura»** de punta a punta: factura en BORRADOR, descuento
-  del renglón como precio unitario bajado, renglones no elegidos borrados.
-- **Aviso de CFDI en otro mes**: al cerrar **noviembre** de LOGJ9010071V0 debe
-  salir `EWNZYE-I-14` (devengada 31/10, facturada 03/11) y el cierre debe
-  dejarse hacer igual.
-
-**4 bis. Prender el catálogo web** (Productos → Catálogo web): copiar el enlace,
-subirle fotos a unos productos y mandarse la dirección a uno mismo para pedir
-una cotización de prueba. **Nace apagado a propósito**: hasta que alguien lo
-prenda, el enlace no abre para nadie.
-
-**4 ter. Repartir las dos casillas nuevas** (Súper Admin → Usuarios → Permisos),
-sólo si hay usuarios de rol **USER** que daban de alta productos:
-
-- **«Dar de alta y editar productos, y subirles fotos»** (`producto:manage`).
-  Desde este cambio, un USER sin ella **ve** el catálogo y lo exporta, pero no
-  da de alta, no edita, no borra y no sube fotos — ni por la plantilla de Excel
-  ni por los XMLs. Los grupos **VENTAS, ALMACEN y COMPRAS ya la traen**, y
-  ADMIN, SUPER_ADMIN y MANAGER la heredan: sólo hay que otorgarla a un USER
-  suelto, de otro grupo, que antes capturaba productos.
-- **«Prender el catálogo web y cambiar su dirección y precios»**
-  (`catalogo_web:manage`). La trae **VENTAS**. Es la decisión comercial de
-  publicar la lista de precios: conviene dejarla en pocas manos.
-
-**4 quáter. Probar el cambio de mostrador en vivo** (Punto de venta). El motor
-se probó de punta a punta contra la base local —existencias contadas antes y
-después, cierre del día, nota timbrada con el PAC **mock**—, pero la nota de
-crédito de verdad nunca se ha timbrado por este camino:
-
-- **Cambio del mismo día.** Cobrar un ticket, abrir «Cambio» en el renglón de
-  la venta y cambiar un artículo por otro **del mismo precio**: el total del
-  ticket NO debe moverse y las dos existencias sí. Después, **cancelar** esa
-  venta y revisar en el kárdex que la pieza devuelta **no vuelva dos veces**.
-- **Con nota de crédito.** Cerrar el día (factura global), buscar ese ticket en
-  «Cambios y devoluciones» y devolver una pieza. Debe salir una **NC tipo 03**
-  timbrada y, si el cliente se lleva otro producto, un **ticket nuevo ligado**.
-  Hacerlo primero en una empresa en **PRUEBAS**: es un CFDI real.
-- **La diferencia de caja.** Que el aviso diga bien quién paga y cuánto, y que
-  cuadre con el dinero del cajón al cierre.
+  colores del PDF. Y **«Convertir en factura»** de punta a punta.
+- **Probar el cambio de mostrador en vivo** (Punto de venta): cambio del mismo
+  día sin documento, cancelación sin devolver dos veces la pieza, y devolución
+  con **nota de crédito tipo 03** timbrada —en una empresa en **PRUEBAS**, que es
+  un CFDI real—.
+- **Borrar la cotización de prueba** `COT-1 "PRUEBA CLAUDE 05/12"` de producción.
 
 **5. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
 agrupadores SAT del catálogo migrado, la máscara por empresa, el mayor de
 PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 
+### Decisiones que quedan en la cancha del usuario
+
+- **Niveles de precio:** ¿los por cientos 5/7/10/15/20 son los definitivos para
+  la casa? Se pueden cambiar de una vez para toda la empresa con el botón «Usar
+  estos % en toda la empresa» del cuadro de niveles.
+- **Venta rápida:** hoy el producto queda en el catálogo para siempre, con su SKU
+  `VR-n`. Si se van a acumular muchos, falta decidir si se quiere una pantalla
+  para revisarlos y ponerles su clave del SAT de verdad (el motor ya tiene la
+  lista: `GET /products/venta-rapida`).
+- **Cambios del POS:** ¿puede el cajero emitir la nota de crédito, o se queda en
+  ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
+  (hoy, al mismo de la venta)?
 
 ## 🔜 Abierto (2026-11-30) — cédula de retenciones
 

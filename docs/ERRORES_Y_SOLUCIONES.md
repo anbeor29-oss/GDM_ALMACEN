@@ -3165,3 +3165,149 @@ hay que leer su línea antes de seguir.
 
 **Commit.** No aplica: es una trampa de la herramienta de trabajo, no del
 producto.
+
+---
+
+## 79. El `$2` que Postgres no supo de qué tipo era
+
+**Cuándo.** 06/12/2026, sembrando el dato inicial de los tres combos de la
+cotización (Vigencia, Condiciones, Vendedor).
+
+**El síntoma.** Esta consulta —que a la vista no tiene nada raro— **no corre**:
+
+```sql
+INSERT INTO cotizacion_catalogos (company_id, tipo, nombre)
+SELECT $1, $2, $3
+ WHERE NOT EXISTS (
+       SELECT 1 FROM cotizacion_catalogos
+        WHERE company_id = $1 AND tipo = $2
+     )
+```
+
+    para el parámetro $2 se dedujeron tipos de dato inconsistentes
+
+**La causa.** `$2` aparece **dos veces y en dos contextos**: en la lista del
+`SELECT`, donde no hay nada de qué deducir el tipo, y en el `WHERE`, donde se
+compara contra una columna `varchar`. Postgres resuelve los tipos de los
+parámetros **una sola vez para toda la consulta** y se niega a elegir por su
+cuenta entre `unknown` y `varchar`.
+
+**La solución.** Castear en los dos lugares:
+`SELECT $1::uuid, $2::varchar, $3::varchar` y `WHERE company_id = $1::uuid AND
+tipo = $2::varchar`.
+
+**Cómo se detectó — esto es lo que vale de la nota.** Con un **EXPLAIN** de
+todas las consultas nuevas antes de entregar nada. La siembra corre una vez por
+empresa, al abrir la pantalla de cotizaciones: sin el EXPLAIN, el error habría
+aparecido en la pantalla del usuario, y además en una ruta de **lectura**, donde
+nadie lo estaría esperando. Fue 1 de 14 consultas; las otras 13 pasaron.
+
+**La lección.** Un parámetro repetido en dos contextos distintos es un tipo sin
+resolver. Y la regla de la casa —EXPLAIN antes de entregar SQL— se acaba de
+pagar sola otra vez.
+
+**Commit.** `(este)`.
+
+---
+
+## 80. El campo que la pantalla manda SIEMPRE
+
+**Cuándo.** 06/12/2026, al ligar el precio de mayoreo a uno de los cinco niveles
+de precio.
+
+**El síntoma —que nunca llegó a pasar, y por eso vale la nota—.** La regla nueva
+era: «si alguien escribe el precio de mayoreo a mano, el nivel elegido se
+suelta» (`nivel_mayoreo = NULL`), porque de otro modo el siguiente cambio del
+precio de lista recalcularía el nivel y pisaría el importe que una persona puso
+a propósito. Escrito así:
+
+```ts
+if (data.wholesalePrice !== undefined) {
+  fields.push('wholesale_price = $n');
+  fields.push('nivel_mayoreo = NULL');   // ← aquí está el daño
+}
+```
+
+La ficha del producto manda **todos** sus campos en cada guardado, aunque se
+haya abierto para corregir una letra del nombre. Con ese código, **cada vez que
+alguien guardara un producto se apagaría el escalón elegido**, sin tocarlo y sin
+avisar: la ficha seguiría mostrando el mismo precio de mayoreo, pero al subir el
+precio de lista dejaría de seguirlo.
+
+**La solución.** Soltar el nivel **sólo si el importe cambió de verdad**,
+comparando en centavos contra el valor que ya tenía el producto:
+
+```ts
+const enCentavos = (v: number | null) => (v == null ? null : Math.round(v * 100));
+if (enCentavos(nuevo) !== enCentavos(antes)) fields.push('nivel_mayoreo = NULL');
+```
+
+Y una comprobación en la prueba de punta a punta que guarda la ficha mandando el
+**mismo** mayoreo y exige que `nivel_mayoreo` siga ahí.
+
+**La lección.** `!== undefined` contesta «¿vino el campo?», no «¿cambió?». En un
+formulario que manda todo, son dos preguntas muy distintas, y la segunda es casi
+siempre la que se quería preguntar. Antes de colgar un efecto secundario de la
+presencia de un campo, hay que mirar quién lo manda y cuándo.
+
+**Commit.** `(este)`.
+
+---
+
+## 81. Dos atajos que `tsc` cobró en el acto
+
+**Cuándo.** 06/12/2026, escribiendo el servicio de venta rápida.
+
+**Los síntomas.** Dos, en el mismo archivo:
+
+1. `Cannot find module '../../utils/logger'`. El logger de este proyecto vive en
+   `middleware/logger`, no en `utils/`. Se escribió de memoria.
+2. `Argument of type 'number | undefined' is not assignable to parameter of type
+   'number'` en `r2(d?.costo)`: el precio de compra es **opcional** —una venta
+   rápida puede capturarse sin costo— y el ayudante de redondeo estaba tipado
+   como `(n: number)`.
+
+**Las soluciones.** La ruta real del logger, leída del archivo de al lado en vez
+de supuesta; y `r2 = (n: any)`, que es lo que ya era en los otros módulos: el
+ayudante existe justamente para recibir lo que venga de una pantalla.
+
+**La lección.** Ninguno de los dos se veía leyendo el código, y los dos
+aparecieron en el primer `tsc --noEmit`, en segundos. Correrlo **antes** de
+pedirle a nadie que pruebe es más rápido que explicar por qué no arrancó.
+
+**Commit.** `(este)`.
+
+---
+
+## 82. Una prueba estructural que se cayó por un comentario
+
+**Cuándo.** 06/12/2026, probando que la venta rápida NO mueve existencias.
+
+**El síntoma.** La comprobación
+
+```ts
+expect(VENTA_RAPIDA).not.toMatch(/warehouse_stock/);
+```
+
+falló, con el archivo correcto. La venta rápida no toca esa tabla en ninguna
+línea de código: la palabra estaba en el **comentario** que explica por qué no
+la toca («nace sin renglón en `warehouse_stock`, y por eso el punto de venta no
+le descuenta inventario»).
+
+**La solución.** Afirmar sobre el código sin comentarios:
+
+```ts
+const sinComentarios = (s: string) =>
+  s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+expect(sinComentarios(VENTA_RAPIDA)).not.toMatch(/warehouse_stock/);
+```
+
+y dejar aparte una comprobación de que **el comentario sí está**, para que el
+siguiente que pase no «arregle» la falta creyendo que es un olvido.
+
+**La lección.** Una prueba que lee el código fuente lee también lo que está
+escrito para humanos. En las afirmaciones **negativas** —«esto no debe
+aparecer»— hay que quitar los comentarios primero; en las positivas, muchas
+veces el comentario es justo lo que se quiere exigir.
+
+**Commit.** `(este)`.

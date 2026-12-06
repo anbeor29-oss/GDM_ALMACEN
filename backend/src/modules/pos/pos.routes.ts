@@ -27,6 +27,28 @@ function companyId(req: Request): string {
   return req.user.companyId;
 }
 
+/**
+ * POST /pos/venta-rapida — dar de alta en el mostrador lo que no está en el catálogo.
+ *
+ * POR QUÉ AQUÍ Y NO SÓLO EN /products
+ * La ruta de productos pide 'producto:manage', que el cajero no tiene —y no
+ * debe tener: no le toca mover la lista de precios de la casa—. Pero el cliente
+ * está enfrente con el artículo en la mano. Esta gemela pide 'pos:sell' y llama
+ * al MISMO servicio: da de alta un producto marcado como venta rápida, sin
+ * existencias, y lo devuelve listo para el ticket.
+ */
+router.post(
+  '/venta-rapida',
+  requireCapability('pos:sell'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { crearVentaRapida } = await import('../products/venta-rapida.service');
+    const p = await crearVentaRapida(companyId(req), req.body || {}, {
+      userId: req.user?.userId, email: req.user?.email,
+    });
+    res.status(201).json({ success: true, data: p });
+  })
+);
+
 /** POST /pos/sales — cobrar una venta (descuenta inventario al momento) */
 router.post(
   '/sales',

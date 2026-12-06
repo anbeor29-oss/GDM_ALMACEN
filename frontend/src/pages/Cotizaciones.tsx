@@ -40,7 +40,10 @@ const n2 = (v: any) => { const n = Number(v); return Number.isFinite(n) ? n : 0;
 
 interface Linea {
   clave: string; unidadSat: string; claveSat: string; descripcion: string;
-  cantidad: string; precio: string; descuento: string; productId?: string | null;
+  cantidad: string; precio: string;
+  /** EL DESCUENTO ES UN POR CIENTO (0.00%), no un importe. Ver `importeDe`. */
+  descuento: string;
+  productId?: string | null;
   facturada?: boolean;
 }
 
@@ -49,8 +52,23 @@ const lineaVacia = (): Linea => ({
   cantidad: '', precio: '', descuento: '', productId: null,
 });
 
+/**
+ * El importe del renglon, con el descuento YA APLICADO.
+ *
+ * El descuento se captura en POR CIENTO —asi se negocia, «te doy el 7%», y asi
+ * viene en la hoja de la casa con formato 0.00%— y se aplica directo al
+ * subtotal del renglon: cantidad x precio, menos ese por ciento. Al momento de
+ * cotizar el cliente ya ve el precio con el descuento puesto, que es de lo que
+ * se trata.
+ *
+ * La misma cuenta la hace el servidor en `totalesDe()`; aqui se repite para que
+ * el total se mueva mientras se teclea, no al guardar.
+ */
+const pctDe = (l: Linea) => Math.min(100, Math.max(0, n2(l.descuento)));
+const descuentoDe = (l: Linea) =>
+  Math.round(n2(l.cantidad) * n2(l.precio) * (pctDe(l) / 100) * 100) / 100;
 const importeDe = (l: Linea) =>
-  Math.round((n2(l.cantidad) * n2(l.precio) - n2(l.descuento)) * 100) / 100;
+  Math.round((n2(l.cantidad) * n2(l.precio) - descuentoDe(l)) * 100) / 100;
 
 export function CotizacionesPage() {
   const qc = useQueryClient();
@@ -423,7 +441,18 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
         ls[i] = {
           clave: l.clave || '', unidadSat: l.unidad_sat || '', claveSat: l.clave_sat || '',
           descripcion: l.descripcion || '', cantidad: String(l.cantidad ?? ''),
-          precio: String(l.precio ?? ''), descuento: String(l.descuento ?? ''),
+          precio: String(l.precio ?? ''),
+          /* El campo del renglon es el POR CIENTO. Una cotizacion vieja,
+           * capturada en pesos, trae su por ciento deducido por la migracion;
+           * si por lo que sea llegara en cero con pesos guardados, se saca aqui
+           * para no mostrar un descuento que si existe como si no estuviera. */
+          descuento: String(
+            Number(l.descuento_pct) > 0
+              ? l.descuento_pct
+              : (Number(l.descuento) > 0 && Number(l.cantidad) * Number(l.precio) > 0
+                  ? Math.round((Number(l.descuento) / (Number(l.cantidad) * Number(l.precio))) * 10000) / 100
+                  : '')
+          ),
           productId: l.product_id, facturada: l.facturada,
         };
       });
@@ -483,7 +512,7 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
         lineas: lineas.filter((l) => l.descripcion.trim()).map((l) => ({
           productId: l.productId || null, clave: l.clave, unidadSat: l.unidadSat,
           claveSat: l.claveSat, descripcion: l.descripcion,
-          cantidad: n2(l.cantidad) || 1, precio: n2(l.precio), descuento: n2(l.descuento),
+          cantidad: n2(l.cantidad) || 1, precio: n2(l.precio), descuentoPct: n2(l.descuento),
         })),
       });
       setMsg(r.message || 'Guardada');
@@ -595,7 +624,9 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
                   <th className="px-2 py-1.5 text-left">Descripción</th>
                   <th className="px-2 py-1.5 text-right w-20">Cantidad</th>
                   <th className="px-2 py-1.5 text-right w-24">Precio</th>
-                  <th className="px-2 py-1.5 text-right w-24">Descuento</th>
+                  <th className="px-2 py-1.5 text-right w-24" title="Descuento del renglon, en por ciento">
+                    Desc. %
+                  </th>
                   <th className="px-2 py-1.5 text-right w-28">Importe</th>
                 </tr>
               </thead>
@@ -637,9 +668,15 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
                         onChange={(e) => cambiar(i, 'precio', e.target.value)} />
                     </td>
                     <td className="px-1">
-                      <input className={`${campo} text-right`} value={l.descuento} disabled={bloqueado}
-                        inputMode="decimal"
-                        onChange={(e) => cambiar(i, 'descuento', e.target.value)} />
+                      <div className="relative">
+                        <input className={`${campo} text-right pr-5`} value={l.descuento}
+                          disabled={bloqueado} inputMode="decimal" placeholder="0.00"
+                          title={l.descripcion.trim() && pctDe(l) > 0
+                            ? `Se descuentan ${mx(descuentoDe(l))}`
+                            : 'Descuento del renglon, en por ciento'}
+                          onChange={(e) => cambiar(i, 'descuento', e.target.value)} />
+                        <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 text-[11px]">%</span>
+                      </div>
                     </td>
                     <td className="px-2 text-right tabular-nums text-gray-700">
                       {l.descripcion.trim() ? mx(importeDe(l)) : ''}

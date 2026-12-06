@@ -11,11 +11,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { ArrowLeft, Trash2, Search, Save, Building2, User, X } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Trash2, Search, Save, Building2, User, X, Zap } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import api from '@/services/api';
 import { ComboCliente, ComboProducto, useClientes, useProductos } from '@/components/ComboCatalogo';
+import { VentaRapidaModal } from '@/components/VentaRapidaModal';
 import { aTextoMx } from '@/components/CampoFecha';
 
 /* ─────────────── formatos es-MX ─────────────── */
@@ -408,6 +409,44 @@ export function NewInvoicePage() {
     });
   };
 
+  /** Abierto el cuadro de venta rápida. */
+  const [ventaRapida, setVentaRapida] = useState(false);
+  const qcVR = useQueryClient();
+
+  /**
+   * Mete un producto recién dado de alta en el primer renglón LIBRE.
+   *
+   * Libre quiere decir sin descripción y sin producto: el renglón vacío que la
+   * pantalla deja siempre al final. Si no hubiera ninguno —la factura va llena—
+   * se agrega uno, y si ya se llegó al tope no se mete nada en lugar de pisar
+   * un renglón capturado.
+   */
+  const meterProducto = (p: any, cantidad = 1) => {
+    if (!p) return;
+    const patch: Partial<InvoiceLine> = {
+      productId: p.id,
+      sku: p.sku,
+      claveSat: p.clave_sat,
+      unitCode: p.unit_code,
+      unitLabel: p.unit_name,
+      description: String(p.name || '').toUpperCase(),
+      precioUnit: Math.max(0, Number(p.base_price) || 0),
+      cantidad: Math.max(1, Number(cantidad) || 1),
+      taxPresetId: pickLinePreset(p, customer),
+    };
+    setLines((prev) => {
+      const i = prev.findIndex((l) => !l.description && !l.productId);
+      if (i >= 0) {
+        const next = prev.map((l, k) => (k === i ? { ...l, ...patch } : l));
+        const last = next[next.length - 1];
+        if (last && isComplete(last) && next.length < MAX_LINES) return [...next, emptyLine()];
+        return next;
+      }
+      if (prev.length >= MAX_LINES) return prev;
+      return [...prev, { ...emptyLine(), ...patch }];
+    });
+  };
+
   const removeLine = (uid: number) =>
     setLines((prev) => {
       if (prev.length <= 1) return prev;
@@ -679,9 +718,21 @@ export function NewInvoicePage() {
       <div className="bg-white rounded-lg shadow border border-gray-200">
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200">
           <h3 className="font-semibold text-gray-900">Conceptos</h3>
-          <span className="text-xs text-gray-500">
-            Línea {lines.length} de {MAX_LINES} — la siguiente aparece al completar la actual
-          </span>
+          <div className="flex items-center gap-3">
+            {/* VENTA RÁPIDA — lo que se va a facturar pero no está en el
+              * catálogo. Se captura con su clave del SAT, su costo y su precio,
+              * queda dado de alta y cae en el primer renglón libre. La salida
+              * de antes era un renglón de texto libre: se facturaba, sí, pero
+              * el artículo no quedaba en ninguna parte y su costo se perdía. */}
+            <button type="button" onClick={() => setVentaRapida(true)}
+              title="Dar de alta y facturar algo que no está en el catálogo"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200 hover:bg-amber-200">
+              <Zap size={13} /> Venta rápida
+            </button>
+            <span className="text-xs text-gray-500">
+              Línea {lines.length} de {MAX_LINES} — la siguiente aparece al completar la actual
+            </span>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -781,6 +832,19 @@ export function NewInvoicePage() {
           )}
         </div>
       </div>
+
+      {ventaRapida && (
+        <VentaRapidaModal
+          desde="factura"
+          onCerrar={() => setVentaRapida(false)}
+          onListo={({ producto, cantidad }) => {
+            meterProducto(producto, cantidad);
+            /* El catálogo en memoria no trae al recién nacido: se refresca para
+             * que se pueda volver a elegir en otro renglón sin recargar. */
+            qcVR.invalidateQueries({ queryKey: ['catalogo-productos'] });
+          }}
+        />
+      )}
     </form>
   );
 }

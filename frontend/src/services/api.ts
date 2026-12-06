@@ -728,6 +728,56 @@ class APIClient {
     return response.data;
   }
 
+  /* ─── Niveles de precio (mayoreo del 1 al 5) ─────────────────────────────── */
+
+  /** Los por cientos de la empresa, que son los de arranque de cada producto. */
+  async getNivelesPrecioEmpresa() {
+    const r = await this.client.get<APIResponse<any>>('/products/niveles-precio');
+    return r.data;
+  }
+
+  async guardarNivelesPrecioEmpresa(niveles: any[]) {
+    const r = await this.client.put<APIResponse<any>>('/products/niveles-precio', { niveles });
+    return r.data;
+  }
+
+  /** Los cinco escalones de un producto, ya con su precio calculado. */
+  async getNivelesProducto(productId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/products/${productId}/niveles`);
+    return r.data;
+  }
+
+  /** Guarda los escalones y cuál de ellos es EL precio de mayoreo. */
+  async guardarNivelesProducto(
+    productId: string, body: { niveles?: any[]; nivelMayoreo?: number | null }
+  ) {
+    const r = await this.client.put<APIResponse<any>>(`/products/${productId}/niveles`, body);
+    return r.data;
+  }
+
+  /* ─── Venta rápida ───────────────────────────────────────────────────────── */
+
+  /**
+   * Da de alta lo que no está en el catálogo para poder venderlo ya.
+   *
+   * `desde` dice por qué puerta entra: el mostrador usa la del punto de venta
+   * —el cajero tiene 'pos:sell' pero no administra el catálogo— y la factura la
+   * de productos. Es la misma alta; lo que cambia es el permiso que se pide.
+   */
+  async crearVentaRapida(
+    data: { descripcion: string; claveSat?: string; unidadSat?: string; costo?: number; precio: number },
+    desde: 'pos' | 'factura' = 'pos'
+  ) {
+    const url = desde === 'pos' ? '/pos/venta-rapida' : '/products/venta-rapida';
+    const r = await this.client.post<APIResponse<any>>(url, data);
+    return r.data;
+  }
+
+  async getVentasRapidas(limite = 100) {
+    const r = await this.client.get<APIResponse<any>>('/products/venta-rapida', { params: { limite } });
+    return r.data;
+  }
+
   /**
    * CFDI endpoints
    */

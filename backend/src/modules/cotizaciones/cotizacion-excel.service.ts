@@ -25,13 +25,15 @@
  *   · El formato de moneda contable del original, con el signo pegado a la
  *     orilla: `_-"$"* #,##0.00_-;…`.
  *
- * LO ÚNICO QUE NO SE PUDO COPIAR: EL DESCUENTO
- * En la hoja de PROKINESPORT el descuento es un PORCENTAJE (`0%`) y el importe
- * sale de `=(F*G)-((F*G)*H)`. En NEXO el descuento del renglón es un IMPORTE en
- * pesos —así se captura, así se guarda y así viaja a la factura—. Copiar la
- * fórmula del original con un importe en esa celda daría cifras falsas, así
- * que la columna lleva pesos y el importe es `=(F*G)-H`. Es la misma cuenta;
- * lo que cambia es qué significa la columna.
+ * EL DESCUENTO, YA COMO EN LA HOJA DE LA CASA
+ * En la hoja de PROKINESPORT el descuento es un PORCENTAJE y el importe sale de
+ * `=(F*G)-((F*G)*H)`. Durante un tiempo NEXO lo guardó como importe en pesos y
+ * esta columna llevaba pesos con la fórmula `=(F*G)-H`: la misma cuenta, pero
+ * la columna significaba otra cosa que en el original. Desde el 06/12/2026 el
+ * descuento se captura en por ciento (`cotizacion_lineas.descuento_pct`), así
+ * que la celda lleva el por ciento con formato `0.00%` y la fórmula es la del
+ * original. Una cotización capturada ANTES, en pesos, trae su por ciento
+ * deducido por la migración: la hoja sigue cuadrando.
  *
  * POR QUÉ FÓRMULAS Y NO CIFRAS
  * El PDF es lo que se le manda al cliente: cerrado. El Excel es para la casa —
@@ -263,8 +265,16 @@ export async function excelDeCotizacion(companyId: string, cot: any): Promise<Bu
       poner(`C${f}`, l.descripcion || '', { alignment: { horizontal: 'left', wrapText: true, ...medio } });
       poner(`F${f}`, n(l.cantidad), { alignment: { horizontal: 'center', ...medio } });
       poner(`G${f}`, n(l.precio), { numFmt: DINERO, alignment: { horizontal: 'right', ...medio } });
-      poner(`H${f}`, n(l.descuento), { numFmt: DINERO, alignment: { horizontal: 'right', ...medio } });
-      poner(`I${f}`, { formula: `(F${f}*G${f})-H${f}` } as any,
+      /* El descuento, en por ciento y con la fórmula del original. Excel guarda
+       * un porcentaje como fracción: 7% es 0.07, y el formato le pone el signo.
+       * La fracción se saca del por ciento guardado; si la cotización es de las
+       * viejas (pesos) se deduce del importe, para que la hoja no mienta. */
+      const brutoR = n(l.cantidad) * n(l.precio);
+      const fracc = n(l.descuento_pct) > 0
+        ? n(l.descuento_pct) / 100
+        : (brutoR > 0 ? n(l.descuento) / brutoR : 0);
+      poner(`H${f}`, fracc, { numFmt: '0.00%', alignment: { horizontal: 'right', ...medio } });
+      poner(`I${f}`, { formula: `(F${f}*G${f})-((F${f}*G${f})*H${f})` } as any,
         { numFmt: DINERO, alignment: { horizontal: 'right', ...medio } });
     }
     /* El cuadro se cierra por los lados aunque el renglón vaya vacío, y el

@@ -112,15 +112,18 @@ describe('el Excel de la cotización: la hoja de la casa', () => {
     expect(EXCEL).toMatch(/renglonTotal\(fSub, 'SUB-TOTAL', `SUM\(I\$\{PRIMERA\}:I\$\{ULTIMA\}\)`\)/);
     expect(EXCEL).toMatch(/renglonTotal\(fIva, `IVA`, `I\$\{fTot\}-I\$\{fSub\}`\)/);
     expect(EXCEL).toMatch(/renglonTotal\(fTot, 'TOTAL', `I\$\{fSub\}\*\$\{1 \+ tasa\}`/);
-    expect(EXCEL).toMatch(/formula: `\(F\$\{f\}\*G\$\{f\}\)-H\$\{f\}`/);
+    expect(EXCEL).toMatch(/formula: `\(F\$\{f\}\*G\$\{f\}\)-\(\(F\$\{f\}\*G\$\{f\}\)\*H\$\{f\}\)`/);
   });
 
-  it('el descuento va en PESOS, no en por ciento como el original', () => {
-    /* La hoja de PROKINESPORT usa `0%` y `=(F*G)-((F*G)*H)`. En NEXO el
-     * descuento del renglón es un importe: copiar esa fórmula daría cifras
-     * falsas. Misma cuenta, distinta columna. */
-    expect(EXCEL).not.toMatch(/\(\(F\$\{f\}\*G\$\{f\}\)\*H\$\{f\}\)/);
-    expect(EXCEL).toMatch(/poner\(`H\$\{f\}`, n\(l\.descuento\), \{ numFmt: DINERO/);
+  it('el descuento va en POR CIENTO, como en la hoja de la casa', () => {
+    /* Nació como importe en pesos y la fórmula era `=(F*G)-H`. Desde el
+     * 06/12/2026 se captura en por ciento, así que la columna lleva la
+     * fracción con formato 0.00% y la fórmula es la del original. */
+    expect(EXCEL).toMatch(/numFmt: '0\.00%'/);
+    expect(EXCEL).toMatch(/\(\(F\$\{f\}\*G\$\{f\}\)\*H\$\{f\}\)/);
+    /* Y no se pone el por ciento como número entero: Excel guarda 7% como
+     * 0.07, y un 7 en esa celda cotizaría con el 700% de descuento. */
+    expect(EXCEL).toMatch(/descuento_pct\) \/ 100/);
   });
 
   it('usa el formato de moneda contable del original', () => {

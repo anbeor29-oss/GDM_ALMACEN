@@ -21,7 +21,7 @@ import { confirmar } from '@/utils/avisos';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Store, Search, Trash2, Plus, Minus, Banknote, Receipt, XCircle, Lock, Barcode,
-  ArrowLeftRight, Package, ImageOff, RotateCcw, ShoppingBag, Printer, CalendarSearch,
+  ArrowLeftRight, Package, ImageOff, RotateCcw, ShoppingBag, Printer, CalendarSearch, Zap,
 } from 'lucide-react';
 import api from '@/services/api';
 import { ComboCliente, useProductos } from '@/components/ComboCatalogo';
@@ -29,6 +29,7 @@ import { useAuthStore } from '@/store/auth';
 import { horaMx, fechaHoraMx } from '@/utils/fecha';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { PanelCambio } from '@/pages/pos/PanelCambio';
+import { VentaRapidaModal } from '@/components/VentaRapidaModal';
 
 interface CartLine {
   productId: string;
@@ -80,6 +81,8 @@ export function PointOfSalePage() {
   const [flash, setFlash] = useState<string | null>(null);
   /** Venta sobre la que se está haciendo un cambio. */
   const [cambioDe, setCambioDe] = useState<string | null>(null);
+  /** Abierto el cuadro de venta rápida: algo que no está en el catálogo. */
+  const [ventaRapida, setVentaRapida] = useState(false);
 
   /* El catálogo completo, una vez y en memoria: en mostrador no se puede
    * esperar una petición por cada letra mientras hay fila. */
@@ -136,15 +139,21 @@ export function PointOfSalePage() {
     qc.invalidateQueries({ queryKey: ['catalogo-productos'] });
   };
 
-  const addToCart = (p: any) => {
+  /**
+   * Agrega al carrito. `cuantos` existe por la venta rápida: ahí la cantidad se
+   * capturó en el cuadro, y volver a teclearla en el carrito es un paso de más
+   * con el cliente enfrente.
+   */
+  const addToCart = (p: any, cuantos = 1) => {
+    const n = Math.max(1, Number(cuantos) || 1);
     setCart((prev) => {
       const hit = prev.find((l) => l.productId === p.id);
       if (hit) {
-        return prev.map((l) => l.productId === p.id ? { ...l, quantity: l.quantity + 1 } : l);
+        return prev.map((l) => l.productId === p.id ? { ...l, quantity: l.quantity + n } : l);
       }
       return [...prev, {
         productId: p.id, sku: p.sku, name: p.name,
-        unitPrice: Number(p.base_price || 0), quantity: 1,
+        unitPrice: Number(p.base_price || 0), quantity: n,
       }];
     });
   };
@@ -410,9 +419,18 @@ export function PointOfSalePage() {
                     <Chip key={c} activo={categoria === c} onClick={() => setCategoria(c)}>{c}</Chip>
                   ))}
                 </div>
-                <p className="text-[11px] text-gray-400 flex items-center gap-1 shrink-0">
-                  <Barcode size={12} /> escáner activo
-                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  {/* Lo que no está en el catálogo. El cliente está enfrente:
+                    * se captura aquí y se vende, sin salir del mostrador. */}
+                  <button onClick={() => setVentaRapida(true)}
+                    title="Vender algo que no está en el catálogo"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200 hover:bg-amber-200">
+                    <Zap size={13} /> Venta rápida
+                  </button>
+                  <p className="text-[11px] text-gray-400 flex items-center gap-1">
+                    <Barcode size={12} /> escáner activo
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -636,6 +654,21 @@ export function PointOfSalePage() {
           onHecho={(r) => {
             refresh();
             setBanner(`🔄 Movimiento #${r.folio}: ${r.mensaje}`);
+          }}
+        />
+      )}
+
+      {ventaRapida && (
+        <VentaRapidaModal
+          desde="pos"
+          onCerrar={() => setVentaRapida(false)}
+          onListo={({ producto, cantidad }) => {
+            if (!producto) return;
+            addToCart(producto, cantidad);
+            setBanner(`${producto.name} dado de alta (${producto.sku}) y agregado al ticket`);
+            /* El catálogo en memoria ya no incluye al recién nacido: se
+             * refresca para que se pueda volver a tocar sin recargar. */
+            qc.invalidateQueries({ queryKey: ['catalogo-productos'] });
           }}
         />
       )}

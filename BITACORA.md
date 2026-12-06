@@ -10101,3 +10101,115 @@ rompen ninguna pantalla. Suite completa: **38 archivos, 632 pruebas**.
 
 **Consecuencia.** Hay **migración** (`2026-12-05c_pos_cambios.sql`): corre sola
 al desplegar. El ZIP del hosting **sí cambia** (la pantalla es nueva).
+
+---
+
+## 2026-12-06 (productos · cotizaciones · mostrador) — Cinco niveles de precio, el descuento en por ciento y la venta rápida
+
+Tres cosas que el usuario pidió juntas porque son el mismo día de trabajo: poner
+precio, cotizarlo y venderlo.
+
+### 1. Cinco niveles de precio por producto (1 a 5)
+
+El producto tenía **un** precio de mayoreo. En la calle no se vende así: hay el
+5% del que compra cuatro, el 10% del que surte su changarro y el 20% del cliente
+grande. Ahora hay **cinco escalones numerados**, con los por cientos de arranque
+que pidió el usuario —**5, 7, 10, 15 y 20**—, y de cada producto se prende el que
+aplica (de ahí los «3 a 5» del planteamiento: están los cinco, se usan los que
+se quieran).
+
+- Se abren con **doble clic en la columna Mayoreo** del catálogo, que es donde se
+  está mirando cuando surge la pregunta.
+- **El por ciento y el precio se siguen el uno al otro**: se mueve el por ciento
+  y el precio se recalcula; se escribe el precio redondo que se quiere cobrar y
+  el por ciento sale de ahí. Las dos cosas, porque las dos se usan al negociar.
+- El precio **escrito a mano queda marcado** (fondo ámbar) y **no se recalcula**
+  cuando sube el precio de lista. Sin esa marca, actualizar la lista de precios
+  borraría en silencio lo negociado con un cliente.
+- Los por cientos se pueden dejar como **los de la empresa** con un botón, y
+  entonces los productos nuevos nacen con ellos.
+
+**Por qué sigue existiendo `products.wholesale_price`.** La leen el punto de
+venta, la plantilla de Excel y la factura. Uno de los cinco niveles es «el
+mayoreo» (`products.nivel_mayoreo`) y su precio se **copia** a esa columna: el
+resto de la aplicación sigue leyendo un número, sin enterarse de que ahora hay
+cinco. Esa es la decisión que evitó tocar media aplicación por una pantalla.
+
+**Lo que a propósito NO se hizo.** No se rellenó el catálogo completo con
+`base_price × 0.95` para que la columna se viera llena. El mostrador cobra el
+precio de mayoreo **al pasar el umbral de la empresa** (4 piezas por omisión):
+rellenarlo habría cambiado de madrugada lo que se cobra en cada producto que hoy
+no maneja mayoreo. La pantalla **sugiere** el nivel 1 en gris; el precio se
+aplica cuando una persona lo elige.
+
+### 2. El descuento de la cotización, en por ciento
+
+Nació como importe en pesos. Se negocia en por ciento —«te doy el 7%»— y así
+viene en la hoja de la casa, con formato `0.00%`. Ahora la columna se captura en
+por ciento y **se aplica directo al subtotal del renglón**, de modo que al
+cotizar el cliente ya ve el precio con el descuento puesto.
+
+- Se guarda **el por ciento y el importe** (`descuento_pct` y `descuento`),
+  porque de los pesos come la conversión a factura: allá el descuento baja el
+  **precio unitario**, para no timbrar un IVA sobre una base sin descontar.
+- El Excel quedó **igual que el original**: la celda lleva la fracción con
+  formato `0.00%` y la fórmula del importe volvió a ser `=(F*G)-((F*G)*H)`.
+- Las cotizaciones **ya capturadas** traen su por ciento deducido por la
+  migración, y el papel de una vieja se sigue imprimiendo como decía.
+
+**Y los tres combos del encabezado.** Vigencia, Condiciones y Vendedor siempre
+tuvieron su «+» para agregar lo que no estuviera, pero el catálogo **nacía
+vacío**: la lista mostraba sólo «— sin especificar —» y el campo parecía muerto.
+Ahora se siembra **un dato por empresa** —«8 días», «15 días de crédito»,
+«mostrador»— la primera vez que se abre la pantalla. El dato lleva acentos, así
+que lo siembra el código y no el `.sql`: un archivo que viaja entre máquinas no
+es lugar para apostarle a la codificación.
+
+### 3. Venta rápida
+
+Llega un cliente y pide algo que la casa consigue fácil pero que nadie dio de
+alta. Las dos salidas de siempre eran malas: hacerlo esperar a que alguien
+capture el producto completo, o cobrárselo «como otro» y dejar el ticket
+diciendo una mentira. Ahora hay un botón **Venta rápida** en el mostrador y otro
+en la factura, con lo mínimo que hace falta: **qué es, en cuánto se compró, en
+cuánto se vende** y su **clave del SAT** (viene propuesta la genérica `01010101`
+del Anexo 20, con buscador para poner la propia).
+
+- Da de alta el producto **de verdad**, con el mismo `createProduct` y sus
+  validaciones del Anexo 20, y lo deja en el ticket o en el primer renglón libre
+  de la factura. La segunda vez ya está en el catálogo.
+- **No mueve existencias**, a propósito: nace sin renglón en `warehouse_stock`,
+  que es justo lo que el POS pregunta para decidir si descuenta. Esa mercancía no
+  entró por una compra capturada; inventarle una entrada dejaría el kardex
+  cuadrado contra un documento que no existe. El costo queda en `last_cost` para
+  el margen, y el día que se compre con factura, la compra la ingresa como
+  cualquier otra.
+- **Si ya existe, no se duplica**: si el gemelo es otra venta rápida se reusa y
+  se le actualizan los precios; si es un producto **del catálogo**, se detiene y
+  dice con qué SKU buscarlo. Cambiarle el precio al catálogo desde el mostrador
+  sería mover la lista de precios de la casa sin que nadie lo pidiera.
+- **Dos puertas con permisos distintos**: el mostrador entra por `/pos/venta-rapida`
+  con `pos:sell` —el cajero vende, pero no administra el catálogo— y la factura
+  por `/products/venta-rapida` con `producto:manage`. El servicio es el mismo.
+
+**Cuatro defectos en el camino** (ERRORES #79 a #82): el `$2` que Postgres no
+supo de qué tipo era en la siembra de los combos —lo cachó un **EXPLAIN**, en una
+ruta de lectura donde nadie habría esperado el error—; el `nivel_mayoreo = NULL`
+que se habría disparado **en cada guardado** de la ficha del producto, apagando
+el escalón elegido sin tocarlo; dos atajos que cobró `tsc`; y una prueba
+estructural que se cayó por una palabra que estaba en un **comentario**.
+
+**Cómo se probó.** 14 consultas nuevas con **EXPLAIN** contra la base de
+desarrollo (13 pasaron, 1 reprobó y de ahí salió el ERRORES #79);
+`scripts/probar-niveles-venta-rapida.ts` corre el caso completo contra esa base
+—niveles, recálculo, precio manual, las dos puertas de la venta rápida y una
+cotización con 7%— con **43 comprobaciones en verde** y dejando la base como
+estaba; 25 pruebas nuevas en `precios-nivel.test.ts`. Suite completa: **39
+archivos, 657 pruebas**. `tsc` limpio en los dos lados y build de producción.
+
+**Lo que no se pudo verificar.** Las pantallas, porque están detrás del login:
+se comprobó que los textos nuevos viajan en el bundle. El precio de mayoreo por
+niveles **cobrando en el mostrador** hay que verlo con una venta de prueba.
+
+**Consecuencia.** Hay **migración** (`2026-12-06_niveles_precio_venta_rapida.sql`):
+corre sola al desplegar. El ZIP del hosting **sí cambia** (tres pantallas).
