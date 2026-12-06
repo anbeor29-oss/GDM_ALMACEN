@@ -21,7 +21,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   ShoppingCart, Plus, Minus, X, Loader2, CheckCircle, Search, PackageX,
-  ImageOff, Building2, ArrowLeft, Send, FileText,
+  ImageOff, Building2, ArrowLeft, Send, FileText, AlertCircle,
 } from 'lucide-react';
 
 const BASE = (import.meta.env.VITE_API_BASE
@@ -73,6 +73,16 @@ export function CatalogoPublicoPage() {
   });
   const [enviando, setEnviando] = useState(false);
   const [msg, setMsg] = useState('');
+  /* EL AVISO DEL ENVÍO VA APARTE, Y DENTRO DEL PANEL.
+   *
+   * Estaba junto con `msg`, que se pinta en el catálogo. Con el panel abierto
+   * —y en un teléfono el panel es TODA la pantalla— el visitante pulsaba
+   * «Enviar mi solicitud», el servidor contestaba «deja un correo o un
+   * teléfono» y el texto aparecía detrás, donde nadie lo ve: desde su silla,
+   * el botón no hacía nada. Pasó en vivo el 05/12/2026. */
+  const [errEnvio, setErrEnvio] = useState('');
+  /* Qué campo hay que tocar. El aviso dice el motivo; esto dice dónde. */
+  const [faltaContacto, setFaltaContacto] = useState(false);
   const [acuse, setAcuse] = useState<{ serie: string; folio: number; total: number; clienteNuevo: boolean } | null>(null);
 
   /* ── Carga ─────────────────────────────────────────────────────────────── */
@@ -149,7 +159,21 @@ export function CatalogoPublicoPage() {
 
   /* ── Enviar ────────────────────────────────────────────────────────────── */
   const enviar = async () => {
-    setMsg('');
+    setErrEnvio('');
+    setFaltaContacto(false);
+    /* Se revisa aquí lo mismo que revisa el servidor, para contestar sin ir y
+     * volver. El servidor lo vuelve a revisar: esto es cortesía, no candado. */
+    if (!form.nombre.trim() || form.nombre.trim().length < 3) {
+      setErrEnvio(persona === 'MORAL'
+        ? 'Escribe la razón social de la empresa.'
+        : 'Escribe tu nombre completo.');
+      return;
+    }
+    if (!form.email.trim() && !form.telefono.trim()) {
+      setErrEnvio('Deja un correo o un teléfono: es por donde te vamos a contestar.');
+      setFaltaContacto(true);
+      return;
+    }
     setEnviando(true);
     try {
       const r = await fetch(`${BASE}/${encodeURIComponent(slug)}/cotizacion`, {
@@ -167,7 +191,9 @@ export function CatalogoPublicoPage() {
       setCarrito([]);
       setCarritoAbierto(false);
     } catch (e: any) {
-      setMsg(e?.message || 'No se pudo enviar la solicitud.');
+      setErrEnvio(e?.message || 'No se pudo enviar la solicitud.');
+      /* El servidor contesta esto mismo si el navegador dejó pasar algo. */
+      if (/correo|tel[eé]fono/i.test(e?.message || '')) setFaltaContacto(true);
     } finally {
       setEnviando(false);
     }
@@ -399,10 +425,14 @@ export function CatalogoPublicoPage() {
                   requerido
                 />
                 <div className="grid grid-cols-2 gap-3">
-                  <Campo etiqueta="Correo" valor={form.email} onChange={(v) => setForm({ ...form, email: v })} tipo="email" />
-                  <Campo etiqueta="Teléfono" valor={form.telefono} onChange={(v) => setForm({ ...form, telefono: v })} />
+                  <Campo etiqueta="Correo" valor={form.email} tipo="email" alerta={faltaContacto}
+                    onChange={(v) => { setForm({ ...form, email: v }); if (v.trim()) setFaltaContacto(false); }} />
+                  <Campo etiqueta="Teléfono" valor={form.telefono} alerta={faltaContacto}
+                    onChange={(v) => { setForm({ ...form, telefono: v }); if (v.trim()) setFaltaContacto(false); }} />
                 </div>
-                <p className="text-xs text-slate-500 -mt-1">Con uno de los dos basta: es por donde te contestamos.</p>
+                <p className={`text-xs -mt-1 ${faltaContacto ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
+                  Con uno de los dos basta: es por donde te contestamos.
+                </p>
 
                 <Campo
                   etiqueta="RFC (si lo tienes a mano)"
@@ -430,6 +460,15 @@ export function CatalogoPublicoPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm"
                   />
                 </div>
+
+                {/* Pegado al botón: es donde está mirando quien acaba de
+                    pulsarlo. Arriba, en el catálogo, no se ve. */}
+                {errEnvio && (
+                  <div className="p-3 rounded-xl bg-rose-50 border-2 border-rose-300 text-sm text-rose-800 font-semibold flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span>{errEnvio}</span>
+                  </div>
+                )}
 
                 <button
                   onClick={enviar}
@@ -539,10 +578,12 @@ function Tarjeta({
 }
 
 function Campo({
-  etiqueta, valor, onChange, tipo = 'text', requerido = false,
+  etiqueta, valor, onChange, tipo = 'text', requerido = false, alerta = false,
 }: {
   etiqueta: string; valor: string; onChange: (v: string) => void;
   tipo?: string; requerido?: boolean;
+  /** El campo que hay que llenar para poder enviar: se pinta de rojo. */
+  alerta?: boolean;
 }) {
   return (
     <div>
@@ -553,7 +594,11 @@ function Campo({
         type={tipo}
         value={valor}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm"
+        className={`w-full px-3 py-2 rounded-xl border outline-none text-sm focus:ring-2 ${
+          alerta
+            ? 'border-rose-400 bg-rose-50 focus:border-rose-500 focus:ring-rose-100'
+            : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100'
+        }`}
       />
     </div>
   );

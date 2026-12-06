@@ -4811,6 +4811,17 @@ class APIClient {
     await this.downloadFile(new Blob([r.data], { type: 'application/pdf' }), `${nombre}.pdf`);
   }
 
+  /** La misma cotización en Excel, con las cifras como números. */
+  async bajarExcelCotizacion(id: string, nombre: string) {
+    const r = await this.client.get(`/cotizaciones/${id}/excel`, { responseType: 'blob' });
+    await this.downloadFile(
+      new Blob([r.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+      `${nombre}.xlsx`,
+    );
+  }
+
   /* ── Catálogo web (el enlace público que acaba en cotización) ──────────── */
 
   /** La dirección pública, si está prendido y lo que dice su portada. */

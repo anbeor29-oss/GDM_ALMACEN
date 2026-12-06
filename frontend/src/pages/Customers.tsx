@@ -8,6 +8,7 @@
 
 import { confirmar } from '@/utils/avisos';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { revisarRfcPersonaFisica } from '@/utils/rfc';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Edit2, X, FileUp, Loader2, FileCode } from 'lucide-react';
@@ -25,6 +26,24 @@ import { formatCuenta, useMascara } from '@/utils/cuenta';
 export function CustomersPage({ contable = true }: { contable?: boolean } = {}) {
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
+
+  /* ALTA LLEGANDO DESDE OTRA PANTALLA.
+   *
+   * Cotizaciones manda aquí al prospecto que pidió por el catálogo web, con lo
+   * que él mismo escribió. Viaja en el STATE de la navegación, no en la
+   * dirección: el nombre, el RFC y el teléfono de una persona no tienen por qué
+   * quedarse en el historial del navegador. Se consume una vez —se limpia el
+   * state— para que al recargar no reaparezca el alta. */
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const [inicial, setInicial] = useState<Partial<CustomerForm> | null>(null);
+  useEffect(() => {
+    const d = (ubicacion.state as any)?.altaCliente;
+    if (!d) return;
+    setInicial(d);
+    setCreateOpen(true);
+    navegar(ubicacion.pathname, { replace: true, state: null });
+  }, [ubicacion, navegar]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const mascara = useMascara();
@@ -212,8 +231,9 @@ export function CustomersPage({ contable = true }: { contable?: boolean } = {}) 
         <CustomerModal
           mode="create"
           contable={contable}
-          onClose={() => setCreateOpen(false)}
-          onSaved={() => { setCreateOpen(false); refresh(); }}
+          inicial={inicial || undefined}
+          onClose={() => { setCreateOpen(false); setInicial(null); }}
+          onSaved={() => { setCreateOpen(false); setInicial(null); refresh(); }}
         />
       )}
 
@@ -278,15 +298,19 @@ function CustomerModal({
   onClose,
   onSaved,
   contable = true,
+  inicial,
 }: {
   mode: 'create' | 'edit';
   customerId?: string;
   onClose: () => void;
   onSaved: () => void;
   contable?: boolean;
+  /** Datos con los que nace el alta (los que escribió el prospecto). */
+  inicial?: Partial<CustomerForm>;
 }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<CustomerForm>(emptyForm);
+  const [form, setForm] = useState<CustomerForm>(
+    mode === 'create' && inicial ? { ...emptyForm, ...inicial } : emptyForm);
   const [error, setError] = useState('');
   /* Un RFC que viene de la CSF es oficial: no se cuestiona. En cuanto se edita a
    * mano, vuelve a validarse. */

@@ -10,6 +10,7 @@ import { Router, Request, Response } from 'express';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as svc from './cotizaciones.service';
 import { pdfDeCotizacion } from './cotizacion-pdf.service';
+import { excelDeCotizacion } from './cotizacion-excel.service';
 
 const router = Router();
 
@@ -87,6 +88,18 @@ router.post('/:id/facturar', asyncHandler(async (req: Request, res: Response) =>
     success: true, data: d,
     message: `Factura ${d.serie}-${d.folio} creada en BORRADOR. Revísala antes de timbrar.`,
   });
+}));
+
+/** La misma hoja, en Excel: para la casa, con las cifras como números. */
+router.get('/:id/excel', asyncHandler(async (req: Request, res: Response) => {
+  const cid = companyId(req);
+  const cot = await svc.obtener(cid, req.params.id);
+  const xlsx = await excelDeCotizacion(cid, cot);
+  res.setHeader('Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition',
+    `attachment; filename="COTIZACION-${cot.serie}-${cot.folio}.xlsx"`);
+  res.send(xlsx);
 }));
 
 /** El papel, tal como se manda al cliente. */

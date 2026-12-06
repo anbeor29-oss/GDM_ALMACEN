@@ -18,7 +18,12 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Plus, Save, Trash2, X, Receipt, Settings, Search, Ban } from 'lucide-react';
+import {
+  FileText, Plus, Save, Trash2, X, Receipt, Settings, Search, Ban,
+  FileSpreadsheet, UserRound, UserPlus, Loader2, Mail, Phone, MapPin,
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { confirmar } from '@/utils/avisos';
 import { api } from '@/services/api';
 import { ComboConAlta } from '@/components/ComboConAlta';
 import { ComboCliente, ComboProducto, useProductos } from '@/components/ComboCatalogo';
@@ -51,6 +56,11 @@ export function CotizacionesPage() {
   const qc = useQueryClient();
   const [verFormato, setVerFormato] = useState(false);
   const [editando, setEditando] = useState<string | 'nueva' | null>(null);
+  /* A quién se le está viendo la ficha, y qué se está bajando: el botón se
+   * apaga mientras tanto, porque un Excel tarda lo suficiente para que alguien
+   * lo pulse tres veces. */
+  const [verCliente, setVerCliente] = useState<string | null>(null);
+  const [bajando, setBajando] = useState<string | null>(null);
   const [texto, setTexto] = useState('');
   const [estado, setEstado] = useState('');
 
@@ -167,11 +177,50 @@ export function CotizacionesPage() {
                   </span>
                 </td>
                 <td className="px-3 py-1.5 text-right whitespace-nowrap">
-                  <button onClick={() => setEditando(c.id)}
-                    className="text-primary hover:underline text-xs">Abrir</button>
-                  <button
-                    onClick={() => api.abrirPdfCotizacion(c.id, `COTIZACION-${c.serie}-${c.folio}`)}
-                    className="ml-3 text-gray-500 hover:text-primary text-xs">PDF</button>
+                  <div className="flex items-center justify-end gap-1">
+                    <button onClick={() => setEditando(c.id)}
+                      className="text-primary hover:underline text-xs mr-1">Abrir</button>
+
+                    <button onClick={() => setVerCliente(c.id)} title="Ver a quién se le cotiza"
+                      className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50">
+                      <UserRound size={16} />
+                    </button>
+
+                    <button
+                      onClick={() => api.abrirPdfCotizacion(c.id, `COTIZACION-${c.serie}-${c.folio}`)}
+                      title="Imprimir el PDF que se le manda al cliente"
+                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50">
+                      <FileText size={16} />
+                    </button>
+
+                    <button
+                      onClick={async () => {
+                        setBajando(c.id);
+                        try { await api.bajarExcelCotizacion(c.id, `COTIZACION-${c.serie}-${c.folio}`); }
+                        finally { setBajando(null); }
+                      }}
+                      disabled={bajando === c.id}
+                      title="Bajar la misma cotización en Excel, con las cifras como números"
+                      className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
+                      {bajando === c.id ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
+                    </button>
+
+                    {/* Una cotización ya facturada NO se borra: el servidor lo
+                        rechaza, y ofrecer el botón sería ofrecer un error. */}
+                    {c.estado !== 'FACTURADA' && (
+                      <button
+                        onClick={async () => {
+                          if (!await confirmar(
+                            `¿Borrar la cotización ${c.serie}-${c.folio} de ${c.cliente_nombre}? No se puede deshacer.`)) return;
+                          await api.borrarCotizacion(c.id);
+                          qc.invalidateQueries({ queryKey: ['cotizaciones'] });
+                        }}
+                        title="Borrar esta cotización"
+                        className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50">
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -186,6 +235,151 @@ export function CotizacionesPage() {
         />
       )}
       {verFormato && <ModalFormato onCerrar={() => setVerFormato(false)} />}
+
+      {verCliente && <ModalCliente id={verCliente} onCerrar={() => setVerCliente(null)} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   A QUIÉN SE LE COTIZA — la ficha de quien pidió
+
+   POR QUÉ ES UNA PANTALLA Y NO UNA COLUMNA MÁS
+   De la lista se ve el nombre y poco más, y lo que hace falta para DARLE
+   SEGUIMIENTO es otra cosa: a qué correo se le contesta, a qué teléfono se le
+   habla, qué escribió en «algo que debamos saber». Eso son cinco datos que en
+   la tabla no caben y que, cuando la solicitud llegó por el catálogo web, son
+   lo único que se tiene de esa persona.
+
+   Y EL PASO QUE FALTABA
+   Si no está en el catálogo de clientes, de aquí sale el alta YA LLENA con lo
+   que escribió. Antes había que ir a Clientes, teclearlo de nuevo y volver;
+   el que lo teclea de nuevo es el que se equivoca en el RFC.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function ModalCliente({ id, onCerrar }: { id: string; onCerrar: () => void }) {
+  const navegar = useNavigate();
+  const q = useQuery({ queryKey: ['cotizacion', id], queryFn: () => api.getCotizacion(id) });
+  const c: any = q.data?.data;
+
+  const domicilio = c ? [
+    [c.cliente_calle, c.cliente_colonia ? `Col. ${c.cliente_colonia}` : ''].filter(Boolean).join(', '),
+    [c.cliente_cp ? `CP ${c.cliente_cp}` : '', c.cliente_ciudad].filter(Boolean).join(', '),
+  ].filter((x) => x && x.trim()) : [];
+
+  /* El alta se abre llena, pero NO se guarda sola: régimen fiscal y uso de CFDI
+   * no los escribió el visitante, y un cliente a medias es con el que después
+   * se rechaza una factura. */
+  const darDeAlta = () => {
+    navegar('/customers', {
+      state: {
+        altaCliente: {
+          businessName: c.cliente_nombre || '',
+          rfc: (c.cliente_rfc || '').toUpperCase(),
+          email: c.cliente_email || '',
+          phone: c.cliente_tel || '',
+          street: c.cliente_calle || '',
+          neighborhood: c.cliente_colonia || '',
+          postalCode: c.cliente_cp || '',
+          city: c.cliente_ciudad || '',
+        },
+      },
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[88vh] flex flex-col">
+        <div className="px-4 py-3 border-b flex items-center gap-2">
+          <UserRound size={18} className="text-sky-600" />
+          <b>A quién se le cotiza</b>
+          {c?.serie && <span className="font-mono text-xs text-gray-500">{c.serie}-{c.folio}</span>}
+          <button onClick={onCerrar} className="ml-auto text-gray-400 hover:text-gray-700"><X size={18} /></button>
+        </div>
+
+        <div className="p-4 space-y-3 overflow-y-auto text-sm">
+          {q.isLoading && <div className="py-8 text-center text-gray-500">Cargando…</div>}
+
+          {c && (
+            <>
+              <div>
+                <div className="text-lg font-bold text-gray-900">{c.cliente_nombre}</div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  {c.cliente_persona && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">
+                      {c.cliente_persona === 'MORAL' ? 'Empresa' : 'Persona física'}
+                    </span>
+                  )}
+                  {c.origen === 'WEB' && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">
+                      llegó por el catálogo web
+                    </span>
+                  )}
+                  {c.customer_id ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                      ya es cliente
+                    </span>
+                  ) : (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                      no está en el catálogo de clientes
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border divide-y">
+                <Dato icono={<FileText size={14} />} etiqueta="RFC" valor={c.cliente_rfc} />
+                <Dato icono={<Mail size={14} />} etiqueta="Correo" valor={c.cliente_email} enlace={c.cliente_email ? `mailto:${c.cliente_email}` : ''} />
+                <Dato icono={<Phone size={14} />} etiqueta="Teléfono" valor={c.cliente_tel} enlace={c.cliente_tel ? `tel:${String(c.cliente_tel).replace(/[^+\d]/g, '')}` : ''} />
+                <Dato icono={<MapPin size={14} />} etiqueta="Dónde entregar" valor={domicilio.join(' · ')} />
+              </div>
+
+              {c.notas && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-3">
+                  <div className="text-xs font-semibold text-amber-800 mb-0.5">Lo que escribió</div>
+                  <div className="text-amber-900 whitespace-pre-wrap">{c.notas}</div>
+                </div>
+              )}
+
+              {!c.customer_id && (
+                <div className="rounded-lg bg-sky-50 border border-sky-200 p-3">
+                  <p className="text-xs text-sky-900">
+                    Para facturarle hace falta su expediente: el CFDI pide RFC, régimen fiscal
+                    y código postal. El alta se abre con lo que ya escribió; sólo hay que
+                    completar el régimen.
+                  </p>
+                  <button onClick={darDeAlta}
+                    className="mt-2 bg-sky-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-sky-700 flex items-center gap-1.5">
+                    <UserPlus size={15} /> Dar de alta este cliente
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="px-4 py-3 border-t bg-gray-50 rounded-b-xl flex">
+          <button onClick={onCerrar} className="ml-auto border px-3 py-1.5 rounded-lg text-sm hover:bg-white">
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Dato({ icono, etiqueta, valor, enlace }: {
+  icono: React.ReactNode; etiqueta: string; valor?: string | null; enlace?: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 px-3 py-2">
+      <span className="text-gray-400">{icono}</span>
+      <span className="text-xs text-gray-500 w-28 shrink-0">{etiqueta}</span>
+      {valor
+        ? (enlace
+          ? <a href={enlace} className="text-primary hover:underline break-all">{valor}</a>
+          : <span className="text-gray-800 break-all">{valor}</span>)
+        : <span className="text-gray-300">no lo dejó</span>}
     </div>
   );
 }
