@@ -735,6 +735,14 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   capacidades **se piden al servidor** (`getMisCapacidades`) y se guardan cinco
   minutos, así que no hace falta volver a entrar, pero tampoco aparecen al
   instante.
+- **Al convertir en factura una solicitud de un PROSPECTO hay que ir a darlo de
+  alta a Clientes y volver.** El modal de «Convertir en factura» pide elegir el
+  cliente —el CFDI necesita RFC, régimen y código postal, y eso no se toma de lo
+  que teclee un desconocido— y para una cotización marcada «cliente nuevo» el
+  combo sale vacío. Funciona, pero son dos pantallas. Si estorba, el atajo es un
+  botón «Dar de alta este cliente» que abra el alta **ya llena** con el nombre,
+  RFC, correo, teléfono y domicilio que vinieron en la solicitud, para que sólo
+  se confirme el régimen fiscal.
 - **No hay capa para QUITAR una capacidad a un grupo.** Los módulos sí la
   tienen (`users.denied_modules`); las capacidades sólo suman. Si alguna vez
   hace falta un vendedor de VENTAS que **no** pueda prender el catálogo, hay que
