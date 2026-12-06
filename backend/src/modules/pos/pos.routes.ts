@@ -7,11 +7,14 @@
 
 import { Router, Request, Response } from 'express';
 import { authenticateToken, authorize, requireCapability } from '../../middleware/authentication';
-import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
+import { asyncHandler, ValidationError, ForbiddenError } from '../../middleware/errorHandler';
 import { requireModule } from '../../middleware/permissions';
 import { query } from '../../config/database';
 import { createSale, cancelSale, closeDay, todayMx } from './pos.service';
 import { facturarVenta } from './factura-individual.service';
+import {
+  estadoDeVenta, procesarCambio, listarMovimientos, ventasRecientes, viaDeVentaPorId,
+} from './pos-cambios.service';
 
 const router = Router();
 router.use(authenticateToken);
@@ -144,6 +147,74 @@ router.post(
       user: { userId: req.user?.userId, email: req.user?.email },
     });
     res.json({ success: true, data: r });
+  })
+);
+
+/* ─────────────────────  CAMBIOS Y DEVOLUCIONES  ───────────────────── */
+
+/**
+ * GET /pos/ventas-recientes?dias=7&q=  — para encontrar el ticket del cliente.
+ *
+ * La lista de la pantalla es sólo de HOY, y un cambio de hace tres días empieza
+ * justo por no poder encontrar esa venta. Busca por folio exacto o por producto.
+ */
+router.get(
+  '/ventas-recientes',
+  asyncHandler(async (req: Request, res: Response) => {
+    const ventas = await ventasRecientes(
+      companyId(req),
+      Number(req.query.dias || 7),
+      String(req.query.q || '')
+    );
+    res.json({ success: true, data: { ventas } });
+  })
+);
+
+/** GET /pos/cambios?date=YYYY-MM-DD — los cambios y devoluciones del día */
+router.get(
+  '/cambios',
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await listarMovimientos(companyId(req), req.query.date ? String(req.query.date) : undefined);
+    res.json({ success: true, data: r });
+  })
+);
+
+/**
+ * GET /pos/sales/:id/cambio — el ticket, lo que aún puede regresar, y POR DÓNDE
+ * va a ir el movimiento (directo o con nota de crédito) ANTES de tocar nada.
+ */
+router.get(
+  '/sales/:id/cambio',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estadoDeVenta(companyId(req), req.params.id) });
+  })
+);
+
+/**
+ * POST /pos/sales/:id/cambio — hace el cambio o la devolución.
+ *
+ * Quién puede: el cambio DIRECTO es trabajo de mostrador y lo hace el cajero
+ * (`pos:sell`, igual que vender o cancelar una venta del día). El que va con
+ * NOTA DE CRÉDITO emite un CFDI a nombre de la empresa, así que pide
+ * ADMIN/MANAGER —el mismo nivel que cerrar el día—. Si al cliente le urge y no
+ * hay quien autorice, eso se afloja cambiando esta línea, no el motor.
+ */
+router.post(
+  '/sales/:id/cambio',
+  requireCapability('pos:sell'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const via = await viaDeVentaPorId(companyId(req), req.params.id);
+    if (via === 'NOTA_CREDITO' && !['ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(req.user?.role || '')) {
+      throw new ForbiddenError(
+        'Esa venta ya está facturada: la devolución va con nota de crédito y eso lo autoriza ' +
+        'un administrador o el gerente.'
+      );
+    }
+    const r = await procesarCambio(companyId(req), req.params.id, req.body || {}, {
+      userId: req.user?.userId,
+      email: req.user?.email,
+    });
+    res.status(201).json({ success: true, data: r });
   })
 );
 

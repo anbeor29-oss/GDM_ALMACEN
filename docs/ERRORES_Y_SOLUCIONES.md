@@ -2937,3 +2937,99 @@ al imprimir o al quitar la cuadrícula. Por eso la comprobación visual se hizo
 exportando la hoja a imagen **con la cuadrícula apagada**.
 
 **Commit.** `a891eee`.
+
+---
+
+## 73. La columna que el punto de venta escribía y la tabla no tenía
+
+**Cuándo.** 05/12/2026, empezando los cambios y devoluciones de mostrador.
+
+**El síntoma.** Ninguno en producción: ahí el POS vende. Pero en la base local
+—y en cualquier base NUEVA— la primera venta reventaría con
+`column "line_total" of relation "pos_sale_items" does not exist`.
+
+**La causa.** `pos_sale_items` nació **dos veces**: GDM_FAC y GDM Almacén
+hicieron su propio punto de venta sobre el mismo nombre de tabla, y la fusión
+de julio (`2026-07-28_fusion_pos_unificado.sql`) resolvió el choque con un
+`IF`: si la tabla ya tenía la forma de Almacén, la deja como está —y ahí la
+columna se llama `line_total`—; si no, la **reemplaza** por un esquema nuevo en
+el que la columna se llama `total`. `pos.service.ts` siempre insertó
+`line_total`. Entonces el POS funciona en las bases que ya existían y falla en
+las que se crean desde cero. Un defecto que *no se ve* en la base donde se
+trabaja todos los días.
+
+**La solución.** La migración `2026-12-05c_pos_cambios.sql` agrega
+`line_total` si falta y la rellena de `total` cuando esa existe. **No se
+renombra `total`**: el renombre rompería cualquier consulta que ya la lea y
+desde la migración no hay forma de saber cuáles son. Las dos columnas conviven
+sin estorbarse porque ambas traen `DEFAULT 0`.
+
+**Cómo se detectó.** Leyendo el catálogo real de la base (`information_schema`)
+antes de escribir código nuevo sobre esa tabla, en lugar de confiar en el
+`CREATE TABLE` de la migración más vieja.
+
+**La lección.** Una migración con `IF` que crea **dos formas distintas** de la
+misma tabla deja el esquema dependiendo de la historia de cada base. El código
+que escribe en ella tiene que coincidir con **todas** las formas, o la
+migración tiene que normalizarlas a una.
+
+---
+
+## 74. Devolver dos veces la misma pieza al cancelar una venta con cambios
+
+**Cuándo.** 05/12/2026, al conectar los cambios de mostrador con la
+cancelación de ventas que ya existía.
+
+**El síntoma.** No alcanzó a aparecer en pantalla: salió al contar existencias
+en la prueba de punta a punta (`scripts/probar-pos-cambios.ts`). Después de un
+cambio —el cliente regresa la pieza roja y se lleva la azul—, **cancelar** esa
+venta dejaba la roja con **una pieza de más** en el almacén.
+
+**La causa.** `cancelSale` devuelve lo que el ticket descontó sumando sus
+`SALE_OUT`. Y el `SALE_OUT` de la pieza roja **sigue ahí**: la venta sí salió.
+Lo que la cancelación no sabía es que esa pieza **ya había vuelto** al almacén
+con el `CUSTOMER_RETURN` del cambio.
+
+**La solución.** La cancelación ahora devuelve el **neto**: los `SALE_OUT` del
+ticket menos los `CUSTOMER_RETURN` de los cambios de ese mismo ticket
+(`reference_type = 'pos_return'`), y descarta los renglones que quedan en cero
+o menos. La pieza del cambio —la azul— sí se devuelve, y es correcto: su
+`SALE_OUT` también está apuntado al ticket porque se la llevó el cliente.
+
+**Cómo se detectó.** Contando el inventario antes y después en una prueba que
+corre contra la base de desarrollo y la deja como estaba. Una prueba
+estructural no lo habría visto: el código «se lee bien» en los dos casos.
+
+**La lección.** Cuando un documento se puede corregir después de nacido, toda
+operación que lo *deshaga* tiene que mirar las correcciones, no sólo el
+documento original.
+
+**Commit.** `(ver BITACORA)`.
+
+---
+
+## 75. Un tope que restaba dos veces lo mismo, y dejaba el cambio en cero
+
+**Cuándo.** 05/12/2026, primera corrida de la prueba de cambios.
+
+**El síntoma.** Ticket con **dos** piezas del mismo producto. Se cambia una, y
+al intentar cambiar la segunda: *«el ticket trae 1 y ya se devolvieron 1:
+puedes regresar hasta 0»*. El cajero se quedaba sin poder hacer el segundo
+cambio.
+
+**La causa.** El tope se calculaba como *lo que trae el ticket* menos *lo ya
+devuelto*. Pero el cambio **directo reescribe el ticket** —le quita el renglón
+que regresó, porque ese ticket es lo que entra a la factura global del día—,
+así que la resta ya estaba hecha en la primera cifra. Restarla otra vez la
+contaba dos veces.
+
+**La solución.** Sólo lo devuelto **con nota de crédito** baja el tope: esos
+cambios dejan el ticket intacto a propósito, porque ya está dentro de un CFDI y
+ahí sigue diciendo lo que decía. Las dos cifras viajan **separadas** a la
+pantalla (`devuelta` y `devueltaDirecta`) en lugar de sumadas, para que el
+cajero vea las dos cosas: lo que aún se puede regresar y lo que ya se cambió.
+
+**La lección.** Si una operación corrige el documento, el saldo sale del
+documento. Si la operación lo deja intacto a propósito, el saldo sale del
+registro aparte. Mezclar los dos orígenes en una resta siempre cuenta algo dos
+veces.

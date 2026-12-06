@@ -1,20 +1,34 @@
 /**
- * Punto de Venta — venta de mostrador (Fase 5 ALMACEN).
+ * Punto de Venta — venta de mostrador, cambios y devoluciones.
  *
  *  · La venta descuenta inventario AL MOMENTO de cobrar.
  *  · Lo no facturado individualmente entra a la factura global del día
  *    (público en general, RFC XAXX010101000) — cierre manual o cron 23:55.
+ *  · Los cambios y devoluciones se hacen desde aquí: el mismo día, directo;
+ *    después del cierre, con nota de crédito (ver PanelCambio).
+ *
+ * POR QUÉ ESTA PANTALLA SE VE ASÍ
+ * En mostrador hay alguien esperando. Todo lo que se usa en cada venta tiene
+ * que estar a un clic y verse de lejos: la mercancía en una REJILLA CON FOTO
+ * —se reconoce más rápido una foto que un renglón de texto—, el ticket a la
+ * derecha siempre visible, el total en grande y un solo botón de cobrar. Lo
+ * que no es vender (lo del día, los cambios) vive en PESTAÑAS, para que no le
+ * quite espacio al mostrador pero esté a la mano cuando alguien llega a
+ * devolver algo.
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { confirmar } from '@/utils/avisos';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Store, Search, Trash2, Plus, Minus, Banknote, Receipt, XCircle, Lock, Barcode,
+  ArrowLeftRight, Package, ImageOff, RotateCcw, ShoppingBag, Printer, CalendarSearch,
 } from 'lucide-react';
 import api from '@/services/api';
-import { ComboCliente } from '@/components/ComboCatalogo';
+import { ComboCliente, useProductos } from '@/components/ComboCatalogo';
 import { useAuthStore } from '@/store/auth';
-import { horaMx } from '@/utils/fecha';
+import { horaMx, fechaHoraMx } from '@/utils/fecha';
+import { claseOpcion } from '@/utils/coloresOpciones';
+import { PanelCambio } from '@/pages/pos/PanelCambio';
 
 interface CartLine {
   productId: string;
@@ -41,12 +55,17 @@ const SALE_BADGE: Record<string, { label: string; cls: string }> = {
 const money = (n: number) =>
   Number(n ?? 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
+const PESTANAS = ['Vender', 'Ventas de hoy', 'Cambios y devoluciones'] as const;
+type Pestana = typeof PESTANAS[number];
+
 export function PointOfSalePage() {
   const qc = useQueryClient();
   const { user } = useAuthStore();
   const canManage = ['ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(user?.role || '');
 
+  const [pestana, setPestana] = useState<Pestana>('Vender');
   const [search, setSearch] = useState('');
+  const [categoria, setCategoria] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [paymentForm, setPaymentForm] = useState('01');
   const [busy, setBusy] = useState(false);
@@ -59,13 +78,34 @@ export function PointOfSalePage() {
   const [ticket, setTicket] = useState<any>(null);
   /** Producto recién escaneado: su línea destella un momento en el carrito. */
   const [flash, setFlash] = useState<string | null>(null);
+  /** Venta sobre la que se está haciendo un cambio. */
+  const [cambioDe, setCambioDe] = useState<string | null>(null);
 
-  const productsQ = useQuery({
-    queryKey: ['pos-products', search],
-    queryFn: () => api.getProducts(1, 8, search),
-    enabled: search.trim().length >= 2,
+  /* El catálogo completo, una vez y en memoria: en mostrador no se puede
+   * esperar una petición por cada letra mientras hay fila. */
+  const productos = useProductos();
+  const fotosQ = useQuery({
+    queryKey: ['pos-fotos'],
+    queryFn: () => api.getProductosFotos(),
+    staleTime: 10 * 60 * 1000,
   });
-  const found: any[] = productsQ.data?.data?.products || [];
+  const fotos: Record<string, string[]> = (fotosQ.data as any)?.data?.porProducto || {};
+
+  const categorias = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of productos) if (p.category) set.add(String(p.category));
+    return Array.from(set).sort().slice(0, 12);
+  }, [productos]);
+
+  const visibles = useMemo(() => {
+    const t = search.trim().toLowerCase();
+    return productos.filter((p: any) => {
+      if (categoria && String(p.category || '') !== categoria) return false;
+      if (!t) return true;
+      return [p.name, p.sku, p.barcode, p.clave_sat]
+        .some((x: any) => String(x || '').toLowerCase().includes(t));
+    }).slice(0, 60);
+  }, [productos, search, categoria]);
 
   const salesQ = useQuery({
     queryKey: ['pos-sales-today'],
@@ -78,17 +118,25 @@ export function PointOfSalePage() {
     queryFn: () => api.getCustomers(1, 300),
     refetchInterval: 60_000,
   });
-  const sales: any[] = salesQ.data?.data?.sales || [];
-  const summary = salesQ.data?.data?.summary;
+  const cambiosQ = useQuery({
+    queryKey: ['pos-cambios-hoy'],
+    queryFn: () => api.getCambiosPos(),
+  });
+
+  const sales: any[] = (salesQ.data as any)?.data?.sales || [];
+  const summary = (salesQ.data as any)?.data?.summary;
+  const movimientos: any[] = (cambiosQ.data as any)?.data?.movimientos || [];
+  const resumenCambios = (cambiosQ.data as any)?.data?.resumen;
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['pos-sales-today'] });
+    qc.invalidateQueries({ queryKey: ['pos-cambios-hoy'] });
     qc.invalidateQueries({ queryKey: ['inventory-stock'] });
     qc.invalidateQueries({ queryKey: ['inventory-value'] });
+    qc.invalidateQueries({ queryKey: ['catalogo-productos'] });
   };
 
   const addToCart = (p: any) => {
-    setSearch('');
     setCart((prev) => {
       const hit = prev.find((l) => l.productId === p.id);
       if (hit) {
@@ -113,6 +161,7 @@ export function PointOfSalePage() {
   };
 
   const total = cart.reduce((a, l) => a + l.unitPrice * l.quantity, 0);
+  const piezas = cart.reduce((a, l) => a + l.quantity, 0);
 
   /* ── Lector de código de barras (USB, keyboard-wedge) ──
    * El lector "teclea" el código y da Enter, muy rápido (<20 ms/tecla). Un
@@ -282,9 +331,12 @@ export function PointOfSalePage() {
     } finally { setBusy(false); }
   };
 
+  const abrirCambio = (saleId: string) => { setError(''); setCambioDe(saleId); };
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      {/* ── Encabezado y el día de un vistazo ── */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-4xl font-bold text-gray-900 flex items-center gap-3">
             <Store className="text-amber-600" size={36} /> Punto de venta
@@ -293,12 +345,32 @@ export function PointOfSalePage() {
             La venta descuenta inventario al momento · lo no facturado entra a la global del día (23:55)
           </p>
         </div>
-        {canManage && (
-          <button onClick={handleCloseDay} disabled={busy || (summary?.open ?? 0) === 0}
-            className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg disabled:opacity-50">
-            <Receipt size={18} /> Cerrar día (factura global)
+        <div className="flex items-center gap-3">
+          <Tarjeta titulo="Ventas de hoy" valor={String(summary?.sales ?? 0)}
+            nota={money(summary?.total ?? 0)} color="text-gray-900" />
+          <Tarjeta titulo="Por facturar" valor={String(summary?.open ?? 0)}
+            nota="entran a la global" color="text-sky-700" />
+          <Tarjeta titulo="Cambios" valor={String(resumenCambios?.movimientos ?? 0)}
+            nota={resumenCambios?.conNota ? `${resumenCambios.conNota} con nota` : 'ninguno con nota'}
+            color="text-violet-700" />
+          {canManage && (
+            <button onClick={handleCloseDay} disabled={busy || (summary?.open ?? 0) === 0}
+              className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white px-4 py-3 rounded-xl disabled:opacity-50">
+              <Receipt size={18} /> Cerrar día
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Pestañas (verde claro inactivas, azul la activa) ── */}
+      <div className="flex flex-wrap gap-2">
+        {PESTANAS.map((p, i) => (
+          <button key={p} onClick={() => setPestana(p)} className={claseOpcion(i, pestana === p)}>
+            {p}
+            {p === 'Ventas de hoy' && sales.length > 0 && ` (${sales.length})`}
+            {p === 'Cambios y devoluciones' && movimientos.length > 0 && ` (${movimientos.length})`}
           </button>
-        )}
+        ))}
       </div>
 
       {banner && <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-3 rounded-lg text-sm">{banner}</div>}
@@ -307,8 +379,8 @@ export function PointOfSalePage() {
           <span className="text-slate-700">Ticket de la venta <b>#{ticket.folio}</b> listo.</span>
           <div className="flex gap-2">
             <button onClick={imprimirTicket}
-              className="px-3 py-1.5 bg-slate-800 text-white rounded text-xs hover:bg-slate-900">
-              Imprimir ticket
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 text-white rounded text-xs hover:bg-slate-900">
+              <Printer size={13} /> Imprimir ticket
             </button>
             <button onClick={() => setTicket(null)}
               className="px-3 py-1.5 border border-slate-300 rounded text-xs hover:bg-white">
@@ -319,102 +391,130 @@ export function PointOfSalePage() {
       )}
       {error && <div className="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-lg text-sm">{error}</div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* ── Carrito ── */}
-        <div className="bg-white rounded-lg shadow border">
-          <div className="p-4 border-b">
-            <div className="relative">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)}
-                placeholder="Escanea el código de barras, o busca por nombre / SKU (mín. 2 letras)…"
-                className="input pl-9 w-full" autoFocus />
-              {search.trim().length >= 2 && found.length > 0 && (
-                <div className="absolute z-10 mt-1 w-full bg-white border rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                  {found.map((p) => (
-                    <button key={p.id} onClick={() => addToCart(p)}
-                      className="w-full text-left px-3 py-2 hover:bg-sky-50 flex justify-between items-center">
-                      <span>
-                        <span className="font-mono text-xs text-gray-500">{p.sku}</span>{' '}
-                        <span className="font-medium text-sm">{p.name}</span>
-                      </span>
-                      <span className="text-sm font-semibold">{money(p.base_price)}</span>
-                    </button>
+      {/* ══════════ VENDER ══════════ */}
+      {pestana === 'Vender' && (
+        <div className="grid grid-cols-1 xl:grid-cols-5 gap-5">
+          {/* Mercancía */}
+          <div className="xl:col-span-3 bg-white rounded-xl shadow border">
+            <div className="p-4 border-b space-y-3">
+              <div className="relative">
+                <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Escanea el código, o busca por nombre / clave…"
+                  className="input pl-10 w-full text-lg py-3" autoFocus />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                  <Chip activo={!categoria} onClick={() => setCategoria('')}>Todo</Chip>
+                  {categorias.map((c) => (
+                    <Chip key={c} activo={categoria === c} onClick={() => setCategoria(c)}>{c}</Chip>
                   ))}
                 </div>
+                <p className="text-[11px] text-gray-400 flex items-center gap-1 shrink-0">
+                  <Barcode size={12} /> escáner activo
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 max-h-[34rem] overflow-y-auto">
+              {visibles.length === 0 && (
+                <p className="col-span-full text-sm text-gray-400 italic text-center py-10">
+                  {productos.length === 0
+                    ? 'El catálogo está vacío — da de alta productos en Productos.'
+                    : 'Nada con esa búsqueda.'}
+                </p>
+              )}
+              {visibles.map((p: any) => (
+                <TarjetaProducto key={p.id} p={p} foto={fotos[p.id]?.[0]} onClick={() => addToCart(p)} />
+              ))}
+            </div>
+          </div>
+
+          {/* El ticket */}
+          <div className="xl:col-span-2 bg-white rounded-xl shadow border flex flex-col">
+            <div className="px-4 py-3 border-b flex items-center gap-2">
+              <ShoppingBag size={18} className="text-emerald-600" />
+              <h2 className="font-bold text-gray-900">Ticket</h2>
+              {piezas > 0 && (
+                <span className="text-xs bg-emerald-100 text-emerald-800 rounded-full px-2 py-0.5 font-medium">
+                  {piezas} pza{piezas === 1 ? '' : 's'}
+                </span>
+              )}
+              {cart.length > 0 && (
+                <button onClick={() => setCart([])}
+                  className="ml-auto text-xs text-gray-500 hover:text-rose-600">Vaciar</button>
               )}
             </div>
-            <p className="mt-1.5 text-[11px] text-gray-400 flex items-center gap-1">
-              <Barcode size={12} /> Escáner activo — pasa el lector por el código de barras y se agrega solo
-            </p>
-          </div>
 
-          <div className="p-4 space-y-2 min-h-40">
-            {cart.length === 0 && (
-              <p className="text-sm text-gray-400 italic text-center py-8">
-                Carrito vacío — busca un producto para empezar
-              </p>
-            )}
-            {cart.map((l) => (
-              <div key={l.productId}
-                className={`flex items-center gap-2 border rounded-lg p-2 transition-colors ${
-                  flash === l.productId ? 'border-emerald-400 ring-2 ring-emerald-300 bg-emerald-50/50' : 'border-gray-200'}`}>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{l.name}</p>
-                  <p className="text-xs text-gray-500 font-mono">{l.sku}</p>
+            <div className="p-3 space-y-2 flex-1 min-h-48 max-h-[26rem] overflow-y-auto">
+              {cart.length === 0 && (
+                <p className="text-sm text-gray-400 italic text-center py-10">
+                  Toca un producto de la izquierda o pasa el lector
+                </p>
+              )}
+              {cart.map((l) => (
+                <div key={l.productId}
+                  className={`flex items-center gap-2 border rounded-lg p-2 transition-colors ${
+                    flash === l.productId ? 'border-emerald-400 ring-2 ring-emerald-300 bg-emerald-50/50' : 'border-gray-200'}`}>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{l.name}</p>
+                    <p className="text-[11px] text-gray-500 font-mono">{l.sku}</p>
+                  </div>
+                  <div className="flex items-center gap-0.5">
+                    <button onClick={() => setQty(l.productId, -1)}
+                      className="p-1.5 text-gray-500 hover:bg-gray-100 rounded"><Minus size={14} /></button>
+                    <span className="w-8 text-center font-bold">{l.quantity}</span>
+                    <button onClick={() => setQty(l.productId, +1)}
+                      className="p-1.5 text-gray-500 hover:bg-gray-100 rounded"><Plus size={14} /></button>
+                  </div>
+                  <input type="number" min="0" step="any" value={l.unitPrice}
+                    onChange={(e) => setPrice(l.productId, e.target.value)}
+                    className="input w-20 text-right" />
+                  <span className="w-20 text-right text-sm font-semibold">
+                    {money(l.unitPrice * l.quantity)}
+                  </span>
+                  <button onClick={() => setQty(l.productId, -l.quantity)}
+                    className="p-1 text-rose-500 hover:bg-rose-50 rounded"><Trash2 size={14} /></button>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => setQty(l.productId, -1)}
-                    className="p-1 text-gray-500 hover:bg-gray-100 rounded"><Minus size={14} /></button>
-                  <span className="w-10 text-center font-semibold">{l.quantity}</span>
-                  <button onClick={() => setQty(l.productId, +1)}
-                    className="p-1 text-gray-500 hover:bg-gray-100 rounded"><Plus size={14} /></button>
-                </div>
-                <input type="number" min="0" step="any" value={l.unitPrice}
-                  onChange={(e) => setPrice(l.productId, e.target.value)}
-                  className="input w-24 text-right" />
-                <span className="w-24 text-right text-sm font-semibold">
-                  {money(l.unitPrice * l.quantity)}
-                </span>
-                <button onClick={() => setQty(l.productId, -l.quantity)}
-                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded"><Trash2 size={15} /></button>
-              </div>
-            ))}
-          </div>
-
-          <div className="p-4 border-t bg-gray-50 flex items-center gap-3">
-            <select value={paymentForm} onChange={(e) => setPaymentForm(e.target.value)} className="input w-auto">
-              {Object.entries(PAYMENT_FORMS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
               ))}
-            </select>
-            {/* Cliente. Vacío es lo normal —público general, va a la global del
-                día—; con cliente se emite su factura al cobrar. Se deja aquí,
-                junto a la forma de pago, porque las dos son decisiones del
-                momento de cobrar y no del armado del carrito. */}
-            <div className="w-[260px]" title="Déjalo en público general si no piden factura">
-              <ComboCliente items={((clientesQ.data as any)?.data?.customers ?? [])}
-                value={customerId} onChange={setCustomerId}
-                vacio="Público general (sin factura)"
-                placeholder="Público general (sin factura)" />
             </div>
-            {customerId && (
-              <span className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
-                Se emitirá factura a este cliente
-              </span>
-            )}
-            <div className="ml-auto text-right">
-              <p className="text-xs text-gray-500 uppercase">Total (IVA incluido)</p>
-              <p className="text-2xl font-bold text-gray-900">{money(total)}</p>
+
+            <div className="p-4 border-t bg-gray-50 space-y-3 rounded-b-xl">
+              <select value={paymentForm} onChange={(e) => setPaymentForm(e.target.value)}
+                className="input w-full">
+                {Object.entries(PAYMENT_FORMS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+              {/* Cliente. Vacío es lo normal —público general, va a la global del
+                  día—; con cliente se emite su factura al cobrar. */}
+              <div title="Déjalo en público general si no piden factura">
+                <ComboCliente items={((clientesQ.data as any)?.data?.customers ?? [])}
+                  value={customerId} onChange={setCustomerId}
+                  vacio="Público general (sin factura)"
+                  placeholder="Público general (sin factura)" />
+              </div>
+              {customerId && (
+                <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
+                  Se emitirá factura a este cliente
+                </p>
+              )}
+              <div>
+                <p className="text-[11px] text-gray-500 uppercase">Total (IVA incluido)</p>
+                <p className="text-4xl font-bold text-gray-900 tabular-nums">{money(total)}</p>
+              </div>
+              <button onClick={handleCharge} disabled={busy || cart.length === 0}
+                className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-4 rounded-xl font-bold text-lg disabled:opacity-50">
+                <Banknote size={22} /> {busy ? 'Cobrando…' : 'Cobrar'}
+              </button>
             </div>
-            <button onClick={handleCharge} disabled={busy || cart.length === 0}
-              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3 rounded-lg font-semibold disabled:opacity-50">
-              <Banknote size={18} /> {busy ? 'Cobrando…' : 'Cobrar'}
-            </button>
           </div>
         </div>
+      )}
 
-        {/* ── Ventas del día ── */}
-        <div className="bg-white rounded-lg shadow border">
+      {/* ══════════ VENTAS DE HOY ══════════ */}
+      {pestana === 'Ventas de hoy' && (
+        <div className="bg-white rounded-xl shadow border">
           <div className="p-4 border-b flex items-center justify-between">
             <h2 className="font-bold text-gray-900">Ventas de hoy</h2>
             {summary && (
@@ -425,31 +525,35 @@ export function PointOfSalePage() {
               </div>
             )}
           </div>
-          <div className="divide-y max-h-[32rem] overflow-y-auto">
+          <div className="divide-y max-h-[36rem] overflow-y-auto">
             {sales.length === 0 && (
-              <p className="text-sm text-gray-400 italic text-center py-8">Sin ventas hoy todavía</p>
+              <p className="text-sm text-gray-400 italic text-center py-10">Sin ventas hoy todavía</p>
             )}
             {sales.map((s) => {
               const badge = SALE_BADGE[s.status] || { label: s.status, cls: 'bg-gray-100 text-gray-600' };
               return (
                 <div key={s.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50">
                   <span className="font-mono font-semibold text-sm w-14">#{s.folio}</span>
-                  <span className="text-xs text-gray-500 w-14">
-                    {horaMx(s.sold_at)}
-                  </span>
-                  <span className="text-xs text-gray-500 w-20">
+                  <span className="text-xs text-gray-500 w-14">{horaMx(s.sold_at)}</span>
+                  <span className="text-xs text-gray-500 w-24">
                     {s.items_count} art · {PAYMENT_FORMS[s.payment_form] || s.payment_form}
                   </span>
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badge.cls}`}>
                     {badge.label}
                   </span>
                   <span className="ml-auto font-semibold text-sm">{money(s.total)}</span>
+                  {s.status !== 'CANCELLED' && (
+                    <button title="Cambio o devolución" onClick={() => abrirCambio(s.id)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-blue-700 border border-blue-200 bg-blue-50 hover:bg-blue-100 rounded-lg">
+                      <ArrowLeftRight size={14} /> Cambio
+                    </button>
+                  )}
                   {canManage && s.status === 'OPEN' && (
                     <button title="Cancelar venta" onClick={() => handleCancel(s)}
                       className="p-1.5 text-rose-500 hover:bg-rose-50 rounded"><XCircle size={16} /></button>
                   )}
                   {s.status === 'IN_GLOBAL' && (
-                    <span title="Incluida en la factura global — cancelar requiere NC">
+                    <span title="Incluida en la factura global — la devolución va con nota de crédito">
                       <Lock size={14} className="text-gray-400" />
                     </span>
                   )}
@@ -458,6 +562,211 @@ export function PointOfSalePage() {
             })}
           </div>
         </div>
+      )}
+
+      {/* ══════════ CAMBIOS Y DEVOLUCIONES ══════════ */}
+      {pestana === 'Cambios y devoluciones' && (
+        <div className="space-y-5">
+          <BuscarVenta onElegir={abrirCambio} />
+          <div className="bg-white rounded-xl shadow border">
+            <div className="p-4 border-b flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-gray-900">Movimientos de hoy</h2>
+              {resumenCambios && (
+                <div className="flex flex-wrap gap-3 text-sm">
+                  <span className="text-gray-500">{resumenCambios.cambios} cambios</span>
+                  <span className="text-gray-500">{resumenCambios.devoluciones} devoluciones</span>
+                  <span className="text-rose-700">regresó {money(resumenCambios.devuelto)}</span>
+                  <span className="text-emerald-700">se llevó {money(resumenCambios.entregado)}</span>
+                </div>
+              )}
+            </div>
+            <div className="divide-y max-h-[30rem] overflow-y-auto">
+              {movimientos.length === 0 && (
+                <p className="text-sm text-gray-400 italic text-center py-10">
+                  Ningún cambio ni devolución hoy
+                </p>
+              )}
+              {movimientos.map((m) => (
+                <div key={m.id} className="px-4 py-3 hover:bg-gray-50">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono font-semibold text-sm">#{m.folio}</span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                      m.tipo === 'CAMBIO' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'}`}>
+                      {m.tipo === 'CAMBIO' ? 'Cambio' : 'Devolución'}
+                    </span>
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                      m.via === 'NOTA_CREDITO' ? 'bg-violet-100 text-violet-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                      {m.via === 'NOTA_CREDITO' ? `Nota ${m.nc_serie}-${m.nc_folio}` : 'Directo'}
+                    </span>
+                    <span className="text-xs text-gray-500">
+                      ticket #{m.venta_folio}
+                      {m.nueva_venta_folio ? ` → ticket nuevo #${m.nueva_venta_folio}` : ''}
+                    </span>
+                    <span className="text-xs text-gray-400">{fechaHoraMx(m.created_at)}</span>
+                    <span className="ml-auto text-sm font-semibold">
+                      {Math.abs(Number(m.diferencia)) < 0.01
+                        ? <span className="text-gray-500">parejo</span>
+                        : Number(m.diferencia) > 0
+                          ? <span className="text-emerald-700">cobró {money(Number(m.diferencia))}</span>
+                          : <span className="text-rose-700">devolvió {money(Math.abs(Number(m.diferencia)))}</span>}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                    {(m.partidas || []).map((p: any, i: number) => (
+                      <span key={i} className={p.direccion === 'ENTRA' ? 'text-rose-700' : 'text-emerald-700'}>
+                        {p.direccion === 'ENTRA'
+                          ? <RotateCcw size={11} className="inline mr-1" />
+                          : <ShoppingBag size={11} className="inline mr-1" />}
+                        {p.cantidad} × {p.name} ({money(p.importe)})
+                      </span>
+                    ))}
+                  </div>
+                  {m.motivo && <p className="mt-1 text-[11px] text-gray-500 italic">{m.motivo}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cambioDe && (
+        <PanelCambio
+          saleId={cambioDe}
+          onCerrar={() => setCambioDe(null)}
+          onHecho={(r) => {
+            refresh();
+            setBanner(`🔄 Movimiento #${r.folio}: ${r.mensaje}`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ─────────────────────  PIEZAS DE LA PANTALLA  ───────────────────── */
+
+function Tarjeta({ titulo, valor, nota, color }: {
+  titulo: string; valor: string; nota?: string; color: string;
+}) {
+  return (
+    <div className="border rounded-xl bg-white px-4 py-2 min-w-[7.5rem]">
+      <p className="text-[11px] uppercase tracking-wide text-gray-500">{titulo}</p>
+      <p className={`text-2xl font-bold tabular-nums ${color}`}>{valor}</p>
+      {nota && <p className="text-[11px] text-gray-500">{nota}</p>}
+    </div>
+  );
+}
+
+function Chip({ activo, onClick, children }: {
+  activo: boolean; onClick: () => void; children: React.ReactNode;
+}) {
+  return (
+    <button onClick={onClick}
+      className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+        activo ? 'bg-blue-600 text-white border-blue-600'
+               : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
+      {children}
+    </button>
+  );
+}
+
+/**
+ * La mercancía como cuadro con foto. La existencia va de color: en verde se
+ * puede vender, en rojo no hay y conviene saberlo ANTES de prometerlo al
+ * cliente.
+ */
+function TarjetaProducto({ p, foto, onClick }: { p: any; foto?: string; onClick: () => void }) {
+  const stock = Number(p.stock_quantity ?? 0);
+  return (
+    <button onClick={onClick}
+      className="group text-left border rounded-xl overflow-hidden hover:border-emerald-400 hover:shadow-md transition-all bg-white">
+      <div className="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
+        {foto ? (
+          <img src={api.urlFotoProducto(foto, true)} alt={p.name}
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+        ) : (
+          <span className="text-gray-300 flex flex-col items-center gap-1">
+            <Package size={28} />
+            <ImageOff size={12} />
+          </span>
+        )}
+      </div>
+      <div className="p-2">
+        <p className="text-xs font-medium text-gray-900 line-clamp-2 leading-tight min-h-[2rem]">
+          {p.name}
+        </p>
+        <div className="flex items-center justify-between mt-1">
+          <span className="text-sm font-bold text-gray-900">{money(p.base_price)}</span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+            stock > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+            {stock > 0 ? `${stock}` : 'sin'}
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+/**
+ * Busca la venta que trae el cliente. La lista de la pantalla es sólo de HOY, y
+ * un cambio de hace tres días empieza justo por no poder encontrar ese ticket:
+ * se busca por folio —que es lo que trae impreso— o por producto.
+ */
+function BuscarVenta({ onElegir }: { onElegir: (saleId: string) => void }) {
+  const [texto, setTexto] = useState('');
+  const [dias, setDias] = useState(7);
+
+  const q = useQuery({
+    queryKey: ['pos-ventas-recientes', dias, texto],
+    queryFn: () => api.getVentasRecientesPos(dias, texto),
+  });
+  const ventas: any[] = (q.data as any)?.data?.ventas || [];
+
+  return (
+    <div className="bg-white rounded-xl shadow border">
+      <div className="p-4 border-b flex flex-wrap items-center gap-3">
+        <CalendarSearch size={18} className="text-blue-600" />
+        <h2 className="font-bold text-gray-900">Buscar la venta del cliente</h2>
+        <div className="relative flex-1 min-w-[16rem]">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={texto} onChange={(e) => setTexto(e.target.value)}
+            placeholder="Folio del ticket, o nombre / clave del producto…"
+            className="input pl-9 w-full" />
+        </div>
+        <select value={dias} onChange={(e) => setDias(Number(e.target.value))} className="input w-auto">
+          <option value={1}>Hoy</option>
+          <option value={7}>Últimos 7 días</option>
+          <option value={30}>Últimos 30 días</option>
+          <option value={90}>Últimos 90 días</option>
+        </select>
+      </div>
+      <div className="divide-y max-h-72 overflow-y-auto">
+        {ventas.length === 0 && (
+          <p className="text-sm text-gray-400 italic text-center py-8">
+            {q.isLoading ? 'Buscando…' : 'Sin ventas con ese dato'}
+          </p>
+        )}
+        {ventas.map((s) => (
+          <button key={s.id} onClick={() => onElegir(s.id)}
+            className="w-full flex flex-wrap items-center gap-3 px-4 py-2.5 hover:bg-blue-50 text-left">
+            <span className="font-mono font-semibold text-sm w-14">#{s.folio}</span>
+            <span className="text-xs text-gray-500 w-32">{fechaHoraMx(s.sold_at)}</span>
+            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+              s.via === 'NOTA_CREDITO' ? 'bg-violet-100 text-violet-700' : 'bg-emerald-100 text-emerald-700'}`}>
+              {s.via === 'NOTA_CREDITO'
+                ? `Factura ${s.factura_serie || ''}${s.factura_folio || ''} — va con nota`
+                : 'Sin facturar — cambio directo'}
+            </span>
+            <span className="text-xs text-gray-600 flex-1 min-w-[10rem] truncate">{s.productos}</span>
+            {s.tiene_movimientos && (
+              <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                ya tuvo cambios
+              </span>
+            )}
+            <span className="font-semibold text-sm">{money(s.total)}</span>
+            <ArrowLeftRight size={15} className="text-blue-600" />
+          </button>
+        ))}
       </div>
     </div>
   );

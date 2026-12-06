@@ -10026,3 +10026,78 @@ archivos, **600 pruebas**.
 
 **Consecuencia.** Esto es **sólo backend**: el ZIP del hosting no cambia, pero
 el Excel nuevo no sale hasta que Render redespliegue con el push.
+
+---
+
+## 2026-12-05 (punto de venta) — Cambios y devoluciones, y el mostrador rediseñado
+
+**Contexto.** En mostrador el cliente regresa mercancía todo el tiempo: se
+llevó la talla equivocada, el color no era, o quiere su dinero. El POS sólo
+sabía **cancelar la venta completa** —y se negaba en cuanto el ticket ya estaba
+en la factura global del día—, así que un cambio de un artículo por otro del
+mismo precio no tenía forma de hacerse sin descuadrar las existencias.
+
+**La decisión: el camino lo marca el COMPROBANTE, no el calendario.** La regla
+de la casa es «el mismo día no hay que cambiar nada; de dos o tres días atrás
+va con nota de crédito», y la razón de fondo es el CFDI:
+
+- **Ticket sin factura todavía → cambio DIRECTO.** No se emite nada: regresa la
+  pieza al almacén, sale la nueva, y **el ticket se corrige** —porque es lo que
+  luego entra a la factura global, y si el cliente cambió una blusa de $300 por
+  una de $450 la global tiene que decir $450—. Con precios iguales, el total no
+  se mueve y lo único que cambia es la existencia de cada artículo.
+- **Ticket ya facturado (global del día o su propia factura) → NOTA DE
+  CRÉDITO** tipo 03, devolución de mercancía, por el importe que regresa. Y
+  después el cliente escoge: **se lleva el dinero**, o **se lleva otro
+  producto**, que se cobra en un **ticket nuevo** —entra a la global de hoy,
+  como cualquier venta— **ligado a esa nota**.
+
+Se mira el comprobante y no la fecha porque la fecha miente en los dos
+sentidos: un ticket de hace tres días cuya caja nunca se cerró no tiene CFDI
+que acreditar, y uno de hoy que el cliente pidió facturado lo tiene desde el
+primer minuto. **La vía la decide el servidor**, no la pantalla: una pestaña
+abierta desde antes del cierre de caja creería que el ticket sigue sin
+facturar.
+
+**Lo que quedó ligado.** `pos_returns` + `pos_return_items` (una sola tabla de
+partidas, con `direccion` ENTRA/SALE) guardan en **una fila**: ticket viejo →
+nota de crédito → ticket nuevo, con el importe que regresó, el que se llevó y
+la **diferencia** (positiva: el cliente paga; negativa: se le devuelve). Eso es
+lo que antes eran tres cosas sueltas.
+
+**La devolución al inventario la hace el POS**, no `createCreditNote`. Esa
+función sabe devolver mercancía, pero valida cada producto contra las partidas
+de la **factura**, y en la global del día la partida es el producto genérico
+«VENTA MOSTRADOR»: el SKU real que regresó el cliente no aparece ahí. El tope
+correcto para un cambio de mostrador es **el ticket**.
+
+**El mostrador rediseñado.** La pantalla se armó para que se use de pie y con
+gente esperando: la mercancía en **rejilla con foto** (se reconoce más rápido
+una foto que un renglón de texto) con filtros por categoría y la existencia en
+verde/rojo; el **ticket a la derecha**, siempre visible, con el total en 4xl y
+un solo botón de cobrar; y tres **pestañas** (verde claro / azul, como el resto
+del sistema): *Vender*, *Ventas de hoy* y *Cambios y devoluciones*. Arriba, tres
+tarjetas con el día de un vistazo. El cambio se abre desde el renglón de
+cualquier venta, o buscando el ticket por folio o por producto hasta 90 días
+atrás —porque un cambio de hace tres días empieza justo por no poder encontrar
+esa venta—.
+
+**Quién puede.** El cambio directo es trabajo de mostrador: `pos:sell`, lo mismo
+que vender. El que emite nota de crédito pide **ADMIN o gerente**, el mismo
+nivel que cerrar el día.
+
+**Tres defectos que salieron en el camino** (ERRORES #73, #74 y #75): la columna
+`line_total` que el POS escribía y `pos_sale_items` no tenía en las bases
+nuevas; la cancelación que **devolvía dos veces** la pieza que ya había
+regresado por un cambio; y el tope de devolución que **restaba dos veces** lo
+mismo y dejaba el segundo cambio en cero.
+
+**Cómo se probó.** `scripts/probar-pos-cambios.ts` corre el movimiento completo
+contra la base de desarrollo —contando existencias antes y después, cerrando el
+día, timbrando la nota con el PAC mock— y **deja la base como estaba**: 32
+comprobaciones, todas en verde. Más 32 pruebas estructurales en
+`pos-cambios.test.ts` para las decisiones que, si alguien las deshace, no
+rompen ninguna pantalla. Suite completa: **38 archivos, 632 pruebas**.
+
+**Consecuencia.** Hay **migración** (`2026-12-05c_pos_cambios.sql`): corre sola
+al desplegar. El ZIP del hosting **sí cambia** (la pantalla es nueva).

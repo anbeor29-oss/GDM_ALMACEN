@@ -650,6 +650,39 @@ class APIClient {
     return r.data;
   }
 
+  /* ── Cambios y devoluciones de mostrador ───────────────────────────────── */
+
+  /** El ticket, lo que aún puede regresar y POR DÓNDE va (directo o con NC). */
+  async getCambioVenta(saleId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/pos/sales/${saleId}/cambio`);
+    return r.data;
+  }
+
+  /**
+   * Hace el cambio o la devolución. `entrega` vacío = el cliente quiere su
+   * dinero. El camino lo decide el servidor con el estado real de la venta.
+   */
+  async hacerCambioPos(saleId: string, body: {
+    devuelve: Array<{ productId: string; quantity: number }>;
+    entrega?: Array<{ productId: string; quantity: number; unitPrice?: number }>;
+    motivo?: string;
+  }) {
+    const r = await this.client.post<APIResponse<any>>(`/pos/sales/${saleId}/cambio`, body);
+    return r.data;
+  }
+
+  /** Los cambios y devoluciones de un día. */
+  async getCambiosPos(date?: string) {
+    const r = await this.client.get<APIResponse<any>>('/pos/cambios', { params: { date } });
+    return r.data;
+  }
+
+  /** Ventas de los últimos días: para encontrar el ticket que trae el cliente. */
+  async getVentasRecientesPos(dias = 7, q = '') {
+    const r = await this.client.get<APIResponse<any>>('/pos/ventas-recientes', { params: { dias, q } });
+    return r.data;
+  }
+
   /**
    * Envía por correo los archivos seleccionados (PDF y XML de factura, NCs y pagos).
    * El backend usa el `contact_email` de la empresa emisora como remitente si está

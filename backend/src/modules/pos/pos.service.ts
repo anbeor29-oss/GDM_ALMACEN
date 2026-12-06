@@ -207,12 +207,38 @@ export async function cancelSale(
       [saleId]
     );
     if (already.rows.length === 0) {
+      /* LO QUE SALIÓ MENOS LO QUE YA REGRESÓ POR UN CAMBIO.
+       *
+       * Antes esto sumaba nada más los SALE_OUT del ticket. Desde que existen
+       * los cambios de mostrador, un ticket puede tener mercancía que YA
+       * volvió al almacén (el cliente cambió la blusa roja por la azul): si la
+       * cancelación la devolviera otra vez, la existencia de la roja quedaría
+       * inflada y nadie lo notaría hasta el inventario físico.
+       *
+       * El producto del cambio sí se devuelve aquí, y es correcto: su SALE_OUT
+       * también está apuntado al ticket, porque se lo llevó el cliente. */
       const sales = await transactionQuery<any>(
         client,
-        `SELECT product_id, warehouse_from_id, SUM(quantity) AS quantity
-           FROM inventory_movements
-          WHERE reference_type = 'pos_sale' AND reference_id = $1 AND movement_type = 'SALE_OUT'
-          GROUP BY product_id, warehouse_from_id`,
+        `WITH salio AS (
+           SELECT product_id, warehouse_from_id AS warehouse_id, SUM(quantity) AS cantidad
+             FROM inventory_movements
+            WHERE reference_type = 'pos_sale' AND reference_id = $1
+              AND movement_type = 'SALE_OUT'
+            GROUP BY product_id, warehouse_from_id
+         ), regreso AS (
+           SELECT m.product_id, m.warehouse_to_id AS warehouse_id, SUM(m.quantity) AS cantidad
+             FROM inventory_movements m
+            WHERE m.reference_type = 'pos_return' AND m.movement_type = 'CUSTOMER_RETURN'
+              AND m.reference_id IN (SELECT id FROM pos_returns WHERE pos_sale_id = $1)
+            GROUP BY m.product_id, m.warehouse_to_id
+         )
+         SELECT s.product_id,
+                s.warehouse_id AS warehouse_from_id,
+                (s.cantidad - COALESCE(r.cantidad, 0)) AS quantity
+           FROM salio s
+           LEFT JOIN regreso r
+                  ON r.product_id = s.product_id AND r.warehouse_id = s.warehouse_id
+          WHERE (s.cantidad - COALESCE(r.cantidad, 0)) > 0`,
         [saleId]
       );
       for (const s of sales.rows) {

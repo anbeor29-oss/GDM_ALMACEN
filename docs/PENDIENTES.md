@@ -11,12 +11,14 @@ es **salir a Render y cotejarlo con datos reales**.
 **1. Empujar.** `gdmalmacen/main` está en `2251007` (confirmado contra el
 remoto el 05/12), así que Render ya desplegó Cotizaciones, el aviso de fechas,
 los combos buscables **y el catálogo web**. Faltan por empujar los commits de
-las **casillas de productos y catálogo web** y los del **aviso del catálogo +
-los cuatro botones del renglón**:
+las **casillas de productos y catálogo web**, los del **aviso del catálogo + los
+cuatro botones del renglón**, el del **Excel con el formato de la casa** y los
+de **cambios y devoluciones del punto de venta**:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
-**2. La migración de Cotizaciones se aplica SOLA al desplegar.** Render arranca
+**2. Las migraciones se aplican SOLAS al desplegar** (Cotizaciones, catálogo web
+y ahora `2026-12-05c_pos_cambios.sql`, la de cambios del POS). Render arranca
 con `npm run start:prod` → `scripts/arranque-produccion.js`, y lo PRIMERO que
 hace es `migrate-up.js`; si una migración falla, el servicio **no levanta**, a
 propósito. Correrla a mano en el Web Shell sólo hace falta si el deploy quedó en
@@ -24,9 +26,10 @@ rojo. Para confirmar que entró: abrir **Facturas → Cotizaciones**; si la tabl
 no estuviera, la pantalla contestaría error 500.
 
 **3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE —combos,
-Cotizaciones, el aviso del cierre, **el catálogo web**— es pantalla, y la copia
-de `hcgm.com.mx/erp` no se actualiza con el push: hay que subir
-`frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 209 KB) a
+Cotizaciones, el aviso del cierre, **el catálogo web** y **el punto de venta
+rediseñado**— es pantalla, y la copia de `hcgm.com.mx/erp` no se actualiza con
+el push: hay que subir
+`frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 234 KB) a
 `public_html/erp` y recargar con **Ctrl+F5**. Apunta al backend
 `gdm-almacen-backend.onrender.com` (rama `main`), que es el que se usa como
 producción. En `gdm-almacen-frontend.onrender.com` no hace falta: ése lo
@@ -63,6 +66,22 @@ sólo si hay usuarios de rol **USER** que daban de alta productos:
 - **«Prender el catálogo web y cambiar su dirección y precios»**
   (`catalogo_web:manage`). La trae **VENTAS**. Es la decisión comercial de
   publicar la lista de precios: conviene dejarla en pocas manos.
+
+**4 quáter. Probar el cambio de mostrador en vivo** (Punto de venta). El motor
+se probó de punta a punta contra la base local —existencias contadas antes y
+después, cierre del día, nota timbrada con el PAC **mock**—, pero la nota de
+crédito de verdad nunca se ha timbrado por este camino:
+
+- **Cambio del mismo día.** Cobrar un ticket, abrir «Cambio» en el renglón de
+  la venta y cambiar un artículo por otro **del mismo precio**: el total del
+  ticket NO debe moverse y las dos existencias sí. Después, **cancelar** esa
+  venta y revisar en el kárdex que la pieza devuelta **no vuelva dos veces**.
+- **Con nota de crédito.** Cerrar el día (factura global), buscar ese ticket en
+  «Cambios y devoluciones» y devolver una pieza. Debe salir una **NC tipo 03**
+  timbrada y, si el cliente se lleva otro producto, un **ticket nuevo ligado**.
+  Hacerlo primero en una empresa en **PRUEBAS**: es un CFDI real.
+- **La diferencia de caja.** Que el aviso diga bien quién paga y cuánto, y que
+  cuadre con el dinero del cajón al cierre.
 
 **5. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
 agrupadores SAT del catálogo migrado, la máscara por empresa, el mayor de
@@ -114,6 +133,17 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 
 ### Decisiones pendientes del usuario
 
+- **¿El cajero puede emitir la nota de crédito de un cambio?** Hoy **no**: el
+  cambio directo lo hace quien vende (`pos:sell`), pero el que emite nota pide
+  **ADMIN o gerente**, igual que cerrar el día. Si en la tienda no hay quién
+  autorice a media tarde, se afloja en una línea de `pos.routes.ts`.
+- **¿La devolución en efectivo sale del cajón o se da un vale?** El sistema
+  registra la **diferencia** y dice cuánto se devuelve, pero no maneja vales:
+  si la casa prefiere vale, hay que decidir si se guarda como saldo del cliente
+  o se resuelve a mano.
+- **¿A qué almacén entra la mercancía devuelta?** Hoy al **mismo** de donde
+  salió, como la cancelación de una venta. Si la ropa que regresa debe pasar por
+  revisión antes de volver a venderse, eso pide un almacén aparte.
 - **¿El RFC va público en el pie de la tienda?** Hoy el storefront muestra razón social y RFC del
   vendedor. Se ofreció quitarlo y no hubo respuesta.
 - **¿`PUT /companies/:id` debe exigir ADMIN?** Hoy cualquier usuario de la empresa puede editar datos
