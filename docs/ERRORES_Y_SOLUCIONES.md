@@ -2907,3 +2907,33 @@ revisar una pantalla nueva conviene abrir el panel y provocar el error a
 propósito: si el aviso no se ve sin cerrar nada, está mal puesto.
 
 **Commit.** `981108c` (codigo), esta nota en el que sigue.
+
+---
+
+## 72. En Excel, el borde de una celda combinada no se pinta celda por celda
+
+**Cuándo.** 05/12/2026, copiando el formato de cotización de la casa a Excel.
+
+**El síntoma.** El recuadro del cliente salía con **línea a la derecha de cada
+columna** —como si la combinación no existiera— y **sin la orilla izquierda**.
+
+**La causa.** Así se hace en Excel a mano, y así está en el archivo original:
+cada celda de `A7:G7` guarda su propio borde (la primera lleva el izquierdo, la
+última el derecho, todas el de arriba y el de abajo). Pero **ExcelJS hace que
+las celdas de un rango combinado COMPARTAN el estilo del maestro**: al
+escribirles el borde una por una, cada escritura pisa a la anterior y todas
+acaban con el de la última —derecha sí, izquierda no—.
+
+**La solución.** En una combinación, el borde se escribe **una sola vez, en la
+celda maestra**, con los lados que toquen. Para un recuadro de varios
+renglones, cada renglón es su propia combinación (`A8:G8`, `A9:G9`…) y se le
+dan los lados que le corresponden: el primero con tapa, el último con suelo,
+todos con los dos costados. Un ayudante `lados({t,l,b,r})` lo deja legible.
+
+**Cómo se detectó.** Leyendo el archivo generado con ExcelJS y comparando
+`cell.border` contra el del original, celda por celda. A ojo no se veía: en la
+pantalla de Excel las **líneas de cuadrícula** tapan el defecto, y sólo aparece
+al imprimir o al quitar la cuadrícula. Por eso la comprobación visual se hizo
+exportando la hoja a imagen **con la cuadrícula apagada**.
+
+**Commit.** (pendiente de anotar el hash)

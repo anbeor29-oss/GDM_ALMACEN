@@ -758,12 +758,15 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 
 ## 2026-12-05 (cotizaciones)
 
-- **El Excel de la cotización no se ha abierto en Excel de verdad.** Se generó
-  con una cotización real de la base local y se volvió a leer con ExcelJS
-  —encabezado, terna, renglones con descuento y las tres fórmulas—, pero nadie
-  lo ha abierto en Excel ni lo ha impreso. Lo que hay que mirar: que las
-  fórmulas calculen al abrir, que los anchos de columna no corten la
-  descripción, y que el membrete de arriba a la derecha no se encime.
+- **(HECHO 05/12)** ~~El Excel de la cotización no se ha abierto en Excel de
+  verdad.~~ Se abrió con Excel y se comparó en imagen contra «COTIZACIÓN
+  2688.xlsx»: ahora lleva la retícula, las bandas, el recuadro y el logotipo
+  del formato de la casa. Falta **imprimirlo**: el original trae márgenes en 0
+  y el nuestro 0.3", y eso sólo se ve en papel.
+- **El descuento del Excel va en PESOS, no en por ciento.** En la hoja de la
+  casa la columna «Descuento» es un `0%`; en NEXO el descuento del renglón es
+  un importe. Si se quiere la columna en por ciento hay que cambiar la CAPTURA
+  —y entonces también el PDF y la factura—, no sólo la hoja.
 - **El Excel usa UNA tasa de IVA**, la de la cotización, igual que el PDF y que
   la pantalla. Con productos exentos o a tasa 0 la fórmula del IVA quedaría de
   más: es el mismo pendiente de `cotizaciones.iva_tasa`, ahora también en la

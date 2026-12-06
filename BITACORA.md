@@ -9978,3 +9978,51 @@ fórmulas—; la cotización sembrada para la prueba se borró. 19 pruebas nueva
 **Consecuencia.** **Front tocado ⇒ regenerar el ZIP** `build:hosting` (hecho,
 8 215 KB). En la prueba del sitio en vivo quedó una cotización **COT-1** a
 nombre de «PRUEBA CLAUDE 05/12»: se borra con el icono nuevo.
+
+---
+
+## 2026-12-05 (cotizaciones) — El Excel, con el formato de la casa
+
+El Excel que salió esta mañana era una tabla limpia de siete columnas. Puesto
+al lado de «COTIZACIÓN 2688.xlsx» —el formato que PROKINESPORT lleva años
+mandando— no se parecía en nada. El formato **no es decoración**: el cliente
+reconoce el documento antes de leerlo, y quien lo llena sabe de memoria en qué
+celda va cada cosa.
+
+**Decisión — se copió medida por medida, leyendo el archivo, no a ojo.** De ahí
+salieron: los anchos de las NUEVE columnas (A=10.6 … I=13.4), las
+combinaciones (descripción C:E, cliente A:G, folio H:I), el recuadro de arriba
+con CLIENTE a la izquierda y FOLIO y FECHA a la derecha, la terna Vigencia ·
+Condiciones · Vendedor en sus cajones, los once renglones de captura que
+conservan la forma del cuadro aunque la cotización traiga tres, y el formato de
+moneda contable con el signo pegado a la orilla.
+
+**El color también se midió.** Las bandas son `accent3` del tema «Office 2007 -
+2010» del propio archivo, que es **#9BBB59** (verde olivo) con letra blanca; el
+título «COTIZACIÓN» es el blanco del tema oscurecido al 50 %, o sea **#808080**.
+
+**El logotipo de la empresa va arriba a la derecha**, como en el original (ahí
+tiene el suyo PROKINESPORT). Se escala para que quepa **sin deformarse**, lo
+que obligó a leer el ancho y el alto del PNG o del JPEG de su propia cabecera —
+ExcelJS no los dice—. Y como esa esquina queda ocupada, el **sello de GDM NEXO
+se va al pie**: `sellarNexo` acepta ahora `alPie`, porque su detector mira
+celdas y una imagen no la ve.
+
+**Lo único que no se pudo copiar: el descuento.** En la hoja de la casa es un
+PORCENTAJE y el importe sale de `=(F*G)-((F*G)*H)`. En NEXO el descuento del
+renglón es un **importe en pesos** —así se captura, así se guarda y así viaja a
+la factura—. Copiar la fórmula daría cifras falsas: la columna lleva pesos y el
+importe es `=(F*G)-H`. Misma cuenta, distinto significado de la columna.
+
+**Verificación.** Se generó con una cotización real de la base local y se
+**miró**: los dos archivos se abrieron con Excel y se exportaron a imagen con
+la cuadrícula apagada, para comparar el original contra el nuevo lado a lado.
+Así salieron tres defectos que a ojo en pantalla no se ven: los bordes de las
+combinaciones (ver `ERRORES_Y_SOLUCIONES.md` #72), el logotipo flotando a media
+hoja en vez de pegado a la derecha, y las descripciones largas cortadas porque
+**una celda combinada no se autoajusta de alto** (ahora el alto se calcula de lo
+que mide el texto). 26 pruebas en el archivo de salidas; suite completa: 37
+archivos, **600 pruebas**.
+
+**Consecuencia.** Esto es **sólo backend**: el ZIP del hosting no cambia, pero
+el Excel nuevo no sale hasta que Render redespliegue con el push.
