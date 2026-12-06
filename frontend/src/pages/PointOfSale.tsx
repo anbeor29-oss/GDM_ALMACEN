@@ -12,6 +12,7 @@ import {
   Store, Search, Trash2, Plus, Minus, Banknote, Receipt, XCircle, Lock, Barcode,
 } from 'lucide-react';
 import api from '@/services/api';
+import { ComboCliente } from '@/components/ComboCatalogo';
 import { useAuthStore } from '@/store/auth';
 import { horaMx } from '@/utils/fecha';
 
@@ -390,14 +391,12 @@ export function PointOfSalePage() {
                 día—; con cliente se emite su factura al cobrar. Se deja aquí,
                 junto a la forma de pago, porque las dos son decisiones del
                 momento de cobrar y no del armado del carrito. */}
-            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}
-                    className="input w-auto max-w-[260px]"
-                    title="Déjalo en público general si no piden factura">
-              <option value="">Público general (sin factura)</option>
-              {((clientesQ.data as any)?.data?.customers ?? []).map((c: any) => (
-                <option key={c.id} value={c.id}>{c.rfc} · {c.business_name}</option>
-              ))}
-            </select>
+            <div className="w-[260px]" title="Déjalo en público general si no piden factura">
+              <ComboCliente items={((clientesQ.data as any)?.data?.customers ?? [])}
+                value={customerId} onChange={setCustomerId}
+                vacio="Público general (sin factura)"
+                placeholder="Público general (sin factura)" />
+            </div>
             {customerId && (
               <span className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">
                 Se emitirá factura a este cliente

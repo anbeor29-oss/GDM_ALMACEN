@@ -16,6 +16,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import api from '@/services/api';
+import { ComboCliente } from '@/components/ComboCatalogo';
 import { fechaMx } from '@/utils/fecha';
 import { claseOpcion } from '@/utils/coloresOpciones';
 
@@ -109,16 +110,11 @@ export function ReceivablesReport() {
       <div className="bg-white rounded-lg shadow border p-4 flex flex-col md:flex-row gap-3 md:items-end">
         <label className="flex-1">
           <span className="text-xs uppercase tracking-wide text-gray-500">Cliente</span>
-          <select
-            value={customerId}
-            onChange={(e) => setCustomerId(e.target.value)}
-            className="input mt-1"
-          >
-            <option value="">— Todos los clientes con saldo —</option>
-            {(customersResp?.data?.customers || []).map((c: any) => (
-              <option key={c.id} value={c.id}>{c.business_name} · {c.rfc}</option>
-            ))}
-          </select>
+          <div className="mt-1">
+            <ComboCliente items={customersResp?.data?.customers || []} value={customerId}
+              onChange={setCustomerId} vacio="— Todos los clientes con saldo —"
+              placeholder="— Todos los clientes con saldo —" />
+          </div>
         </label>
         <button
           type="button"

@@ -21,6 +21,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Plus, Save, Trash2, X, Receipt, Settings, Search, Ban } from 'lucide-react';
 import { api } from '@/services/api';
 import { ComboConAlta } from '@/components/ComboConAlta';
+import { ComboCliente, ComboProducto, useProductos } from '@/components/ComboCatalogo';
 import { fechaMx } from '@/utils/fecha';
 import { CampoFecha } from '@/components/CampoFecha';
 
@@ -192,8 +193,7 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
   const cat = useQuery({ queryKey: ['cot-catalogos'], queryFn: () => api.getCatalogosCotizacion() });
   const catalogos: any = cat.data?.data || { vigencias: [], condiciones: [], vendedores: [] };
 
-  const prod = useQuery({ queryKey: ['productos-cot'], queryFn: () => api.getProducts(1, 500) });
-  const productos: any[] = (prod.data as any)?.data?.products || (prod.data as any)?.data || [];
+  const productos = useProductos();
 
   useEffect(() => {
     if (!id) return;
@@ -230,16 +230,37 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
   const cambiar = (i: number, campo: keyof Linea, valor: string) =>
     setLineas((prev) => prev.map((l, j) => (j === i ? { ...l, [campo]: valor } : l)));
 
-  /* Elegir un producto llena clave, unidad SAT y precio: es lo que evita que la
-   * misma pieza se cotice con tres descripciones distintas. Se puede sobrescribir. */
-  const elegirProducto = (i: number, sku: string) => {
-    const p = productos.find((x) => String(x.sku || '').toUpperCase() === sku.trim().toUpperCase());
-    if (!p) { cambiar(i, 'clave', sku); return; }
+  /* Elegir un producto llena clave, unidad SAT, descripción y precio: es lo que
+   * evita que la misma pieza se cotice con tres descripciones distintas. Todo se
+   * puede sobrescribir a mano después, y un renglón puede no ser del catálogo.
+   *
+   * Llega el REGISTRO del combo, no el texto: buscarlo de vuelta por el nombre se
+   * rompe en cuanto hay dos productos que se llaman igual. */
+  const elegirProducto = (i: number, p: any) => {
+    if (!p) return;
     setLineas((prev) => prev.map((l, j) => j === i ? {
-      ...l, productId: p.id, clave: p.sku || '', unidadSat: p.unit_code || '',
-      claveSat: p.clave_sat || '', descripcion: l.descripcion || p.name || '',
+      ...l, productId: p.id, clave: p.sku || l.clave, unidadSat: p.unit_code || l.unidadSat,
+      claveSat: p.clave_sat || l.claveSat, descripcion: p.name || l.descripcion,
       precio: l.precio || String(p.base_price ?? ''), cantidad: l.cantidad || '1',
     } : l));
+  };
+
+  /* Traer un cliente del catálogo llena el cuadro de CLIENTE. Se deja editable:
+   * una cotización se le manda a quien todavía no es cliente, y el domicilio del
+   * catalógo puede no ser al que va la mercancía. */
+  const elegirCliente = (c: any) => {
+    if (!c) return;
+    const calle = [c.street, c.ext_number].filter(Boolean).join(' ').trim() || (c.address || '');
+    const ciudad = [c.city || c.municipality, c.state].filter(Boolean).join(', ');
+    setCab((prev: any) => ({
+      ...prev,
+      customerId: c.id,
+      clienteNombre: c.business_name || prev.clienteNombre,
+      clienteCalle: calle || prev.clienteCalle,
+      clienteColonia: c.neighborhood || prev.clienteColonia,
+      clienteCp: c.postal_code || prev.clienteCp,
+      clienteCiudad: ciudad || prev.clienteCiudad,
+    }));
   };
 
   const guardar = async () => {
@@ -288,6 +309,16 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
           <div className="grid grid-cols-1 lg:grid-cols-[2fr,1fr] gap-3">
             <div className="border rounded-lg p-3">
               <p className="text-xs font-bold text-gray-700 mb-2">CLIENTE</p>
+              {!bloqueado && (
+                <div className="mb-2">
+                  <ComboCliente value={cab.customerId} onChange={(id) => setCab({ ...cab, customerId: id })}
+                    onElegir={elegirCliente}
+                    placeholder="Traer del catálogo — escribe nombre o RFC…" />
+                  <p className="text-[11px] text-gray-400 mt-0.5">
+                    O captura los datos a mano, si todavía no es cliente.
+                  </p>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <input className={`${campo} col-span-2`} placeholder="Nombre o razón social *"
                   value={cab.clienteNombre} disabled={bloqueado}
@@ -362,10 +393,13 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
                   <tr key={i} className={`border-t ${l.facturada ? 'bg-emerald-50/60' : ''}`}>
                     <td className="px-1 text-center text-gray-400">{i + 1}</td>
                     <td className="px-1">
-                      <input className={campo} value={l.clave} disabled={bloqueado}
-                        list="skus-cotizacion"
-                        onChange={(e) => cambiar(i, 'clave', e.target.value)}
-                        onBlur={(e) => elegirProducto(i, e.target.value)} />
+                      {bloqueado ? (
+                        <input className={campo} value={l.clave} disabled />
+                      ) : (
+                        <ComboProducto modo="sku" items={productos} value={l.clave}
+                          onChange={(t) => cambiar(i, 'clave', t)}
+                          onElegir={(p) => elegirProducto(i, p)} />
+                      )}
                     </td>
                     <td className="px-1">
                       <input className={campo} value={l.unidadSat} disabled={bloqueado}
@@ -373,8 +407,13 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
                         onChange={(e) => cambiar(i, 'unidadSat', e.target.value.toUpperCase())} />
                     </td>
                     <td className="px-1">
-                      <input className={campo} value={l.descripcion} disabled={bloqueado}
-                        onChange={(e) => cambiar(i, 'descripcion', e.target.value)} />
+                      {bloqueado ? (
+                        <input className={campo} value={l.descripcion} disabled />
+                      ) : (
+                        <ComboProducto modo="descripcion" items={productos} value={l.descripcion}
+                          onChange={(t) => cambiar(i, 'descripcion', t)}
+                          onElegir={(p) => elegirProducto(i, p)} />
+                      )}
                     </td>
                     <td className="px-1">
                       <input className={`${campo} text-right`} value={l.cantidad} disabled={bloqueado}
@@ -415,9 +454,6 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
                 </tr>
               </tfoot>
             </table>
-            <datalist id="skus-cotizacion">
-              {productos.map((p) => <option key={p.id} value={p.sku}>{p.name}</option>)}
-            </datalist>
           </div>
         </div>
 

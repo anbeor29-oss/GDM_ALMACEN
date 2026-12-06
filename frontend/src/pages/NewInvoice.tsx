@@ -15,6 +15,7 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { ArrowLeft, Trash2, Search, Save, Building2, User, X } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import api from '@/services/api';
+import { ComboCliente, ComboProducto, useClientes, useProductos } from '@/components/ComboCatalogo';
 import { aTextoMx } from '@/components/CampoFecha';
 
 /* ─────────────── formatos es-MX ─────────────── */
@@ -214,11 +215,8 @@ export function NewInvoicePage() {
     queryFn: () => api.getCompany(user!.companyId!),
     enabled: !!user?.companyId,
   });
-  const { data: customers } = useQuery({
-    queryKey: ['customers-all'],
-    queryFn: () => api.getCustomers(1, 200, { sortBy: 'name', sortOrder: 'ASC' }),
-  });
-  const customer = (customers?.data?.customers || []).find((c: any) => c.id === customerId);
+  const clientes = useClientes();
+  const customer = clientes.find((c: any) => c.id === customerId);
   // ¿Factura al público en general? Dispara el panel de factura global.
   const esGlobal = (customer?.rfc || '').toUpperCase() === 'XAXX010101000';
 
@@ -541,17 +539,12 @@ export function NewInvoicePage() {
           <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-gray-500 mb-2">
             <User size={14} /> Receptor
           </div>
-          <select
-            value={customerId}
-            onChange={(e) => setCustomerId(e.target.value)}
-            className="input mb-2"
-            required
-          >
-            <option value="">— seleccionar cliente —</option>
-            {(customers?.data?.customers || []).map((c: any) => (
-              <option key={c.id} value={c.id}>{c.business_name} ({c.rfc})</option>
-            ))}
-          </select>
+          {/* Buscador: con 400 clientes, bajar la lista con el ratón era el cuello
+              de botella de la captura. Se teclean tres letras —del nombre o del
+              RFC— y se elige con Enter. */}
+          <div className="mb-2">
+            <ComboCliente items={clientes} value={customerId} onChange={setCustomerId} />
+          </div>
           {customer && (
             <div className="space-y-0.5">
               <p className="font-semibold text-gray-900 uppercase">{customer.business_name}</p>
@@ -810,6 +803,9 @@ function LineRow({
   const [showPicker, setShowPicker] = useState(false);
   const subtotal = (line.cantidad || 0) * (line.precioUnit || 0);
   const customerForLines = customer;
+  /* Una sola peticion para toda la tabla: react-query comparte la respuesta
+   * entre los renglones (misma clave) y con las demas pantallas. */
+  const productosCat = useProductos();
 
   /* ── Inputs numéricos con buffer de texto local ──
    * Si bindeáramos el value al fmtQty del número, cada keystroke re-formatea
@@ -860,13 +856,30 @@ function LineRow({
       </td>
 
       <td className="px-2 py-2">
+        {/* Se teclea y el catálogo filtra (nombre, SKU, clave SAT o código de
+            barras); elegir llena clave, unidad y precio. Sigue admitiendo texto
+            libre: no todo lo que se factura es una pieza dada de alta. La lupa
+            queda para quien prefiera la lista completa. */}
         <div className="flex items-center gap-2">
-          <input
-            type="text"
+          <ComboProducto
+            items={productosCat}
+            modo="descripcion"
+            mayusculas
             value={line.description}
-            onChange={(e) => onChange({ description: e.target.value.toUpperCase() })}
-            placeholder="Descripción"
-            className="flex-1 px-2 py-1 border border-gray-300 rounded uppercase text-sm"
+            onChange={(t) => onChange({ description: t })}
+            onElegir={(p) => onChange({
+              productId: p.id,
+              sku: p.sku,
+              claveSat: p.clave_sat,
+              unitCode: p.unit_code,
+              unitLabel: p.unit_name,
+              description: (p.name || '').toUpperCase(),
+              precioUnit: Math.max(0, Number(p.base_price) || line.precioUnit),
+              cantidad: line.cantidad || 1,
+              taxPresetId: pickLinePreset(p, customerForLines),
+            })}
+            className="flex-1"
+            inputClassName="uppercase"
           />
           <button type="button" onClick={() => setShowPicker(true)}
             className="p-1.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100" title="Buscar producto">

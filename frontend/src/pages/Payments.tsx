@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Wallet, FileDown, Eye, Ban, Download, Plus, X, Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import { fechaMx } from '@/utils/fecha';
+import { ComboCliente } from '@/components/ComboCatalogo';
 
 export default function Payments() {
   const qc = useQueryClient();
@@ -392,11 +393,8 @@ function NuevoComplementoPago({ onClose, onDone }: { onClose: () => void; onDone
               <div className="grid sm:grid-cols-2 gap-3">
                 <label className="block">
                   <span className="text-xs font-medium text-slate-600 block mb-1">Cliente</span>
-                  <select value={clienteId} onChange={(e) => setClienteId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm">
-                    <option value="">— Elige el cliente —</option>
-                    {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-                  </select>
+                  <ComboCliente items={clientes} value={clienteId} onChange={setClienteId}
+                    placeholder="— Elige el cliente —" />
                 </label>
                 <label className="block">
                   <span className="text-xs font-medium text-slate-600 block mb-1">Fecha del pago</span>

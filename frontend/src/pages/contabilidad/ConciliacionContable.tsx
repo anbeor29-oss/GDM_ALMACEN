@@ -20,6 +20,7 @@ import { confirmar } from '@/utils/avisos';
 import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { aniosContables } from '@/utils/anios';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
+import { ComboBuscable } from '@/components/ComboBuscable';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -958,10 +959,10 @@ function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; mon
         Elige las facturas del proveedor que cuadran con el egreso. Cargo Proveedores + IVA acreditable (pagado) / abono Banco + IVA acreditable por pagar. Se marcan pagadas (no dejan el pasivo volando).
       </div>
       <div className="flex gap-2 flex-wrap">
-        <select value={rfc} onChange={(e) => setRfc(e.target.value)} className="input text-xs py-1 flex-1 min-w-[9rem]">
-          <option value="">Todos los proveedores</option>
-          {proveedores.map(([r, n]) => <option key={r} value={r}>{n}</option>)}
-        </select>
+        <ComboBuscable className="flex-1 min-w-[9rem]" inputClassName="text-xs py-1"
+          value={rfc} onChange={setRfc} placeholder="Todos los proveedores"
+          opciones={[{ valor: '', etiqueta: 'Todos los proveedores' },
+                     ...proveedores.map(([r, n]) => ({ valor: r, etiqueta: n, nota: r }))]} />
         <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="input text-xs py-1" title="Desde" />
         <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="input text-xs py-1" title="Hasta" />
       </div>
@@ -1022,10 +1023,10 @@ function ClientePorCobrar({ monto, busy, onContabilizar }: { monto: number; busy
     <div className="space-y-2">
       <div className="text-xs text-gray-500">Elige las facturas emitidas que cuadran con el depósito. Cargo Banco / abono al Cliente de cada una. Se marcan cobradas.</div>
       <div className="flex gap-2 flex-wrap">
-        <select value={rfc} onChange={(e) => setRfc(e.target.value)} className="input text-xs py-1 flex-1 min-w-[9rem]">
-          <option value="">Todos los clientes</option>
-          {clientes.map(([r, n]) => <option key={r} value={r}>{n}</option>)}
-        </select>
+        <ComboBuscable className="flex-1 min-w-[9rem]" inputClassName="text-xs py-1"
+          value={rfc} onChange={setRfc} placeholder="Todos los clientes"
+          opciones={[{ valor: '', etiqueta: 'Todos los clientes' },
+                     ...clientes.map(([r, n]) => ({ valor: r, etiqueta: n, nota: r }))]} />
         <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="input text-xs py-1" title="Desde" />
         <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="input text-xs py-1" title="Hasta" />
       </div>

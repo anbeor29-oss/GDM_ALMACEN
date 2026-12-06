@@ -28,6 +28,11 @@ export interface OpcionCombo {
   etiqueta: string;
   /** Texto secundario opcional (se usa al buscar). */
   nota?: string;
+  /** El registro completo detrás de la opción (producto, cliente, proveedor…).
+   *  Viaja hasta `onElegirOpcion` para que quien lo use pueda llenar los demás
+   *  campos —precio, unidad, domicilio— sin volver a buscarlo por el texto, que
+   *  se rompe en cuanto hay dos registros que se llaman igual. */
+  dato?: any;
 }
 
 export interface PieCombo {
@@ -40,7 +45,7 @@ export interface PieCombo {
 export function ComboBuscable({
   opciones, value, onChange, placeholder = '', className = '', autoFocus = false,
   libre = false, maximo = 60, pie, renderOpcion, textoElegido, onBlurGuardar,
-  anchoMinimo = 300, inputClassName,
+  anchoMinimo = 300, inputClassName, onElegirOpcion,
 }: {
   opciones: OpcionCombo[];
   value: string | null | undefined;
@@ -62,6 +67,8 @@ export function ComboBuscable({
   textoElegido?: (valor: string, o: OpcionCombo | undefined) => string;
   /** Se llama al salir del campo (para guardar en el servidor). */
   onBlurGuardar?: (valor: string) => void;
+  /** Se llama al ELEGIR de la lista, con la opción entera (no al teclear libre). */
+  onElegirOpcion?: (o: OpcionCombo) => void;
   anchoMinimo?: number;
 }) {
   const [abierto, setAbierto] = useState(false);
@@ -125,7 +132,9 @@ export function ComboBuscable({
 
   const abrir = () => { setBusca(''); setIdx(0); setTecleado(false); setAbierto(true); };
   const cerrar = () => { setAbierto(false); setBusca(''); setTecleado(false); };
-  const elegir = (o: OpcionCombo) => { onChange(o.valor); cerrar(); onBlurGuardar?.(o.valor); };
+  const elegir = (o: OpcionCombo) => {
+    onChange(o.valor); cerrar(); onElegirOpcion?.(o); onBlurGuardar?.(o.valor);
+  };
   const aceptarLibre = () => {
     const txt = busca.trim();
     cerrar();

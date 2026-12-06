@@ -15,6 +15,7 @@ import {
   XCircle, Plus,
 } from 'lucide-react';
 import api from '@/services/api';
+import { ComboProveedor } from '@/components/ComboCatalogo';
 import { RemesasDePago } from '@/components/RemesasDePago';
 import { fechaMx } from '@/utils/fecha';
 import { CampoFecha } from '@/components/CampoFecha';
@@ -296,10 +297,7 @@ function ManualPaymentModal({ onClose, onSaved }: { onClose: () => void; onSaved
 
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Proveedor *</label>
-            <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="input">
-              <option value="">— Selecciona —</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.business_name} ({s.rfc})</option>)}
-            </select>
+            <ComboProveedor items={suppliers} value={supplierId} onChange={setSupplierId} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

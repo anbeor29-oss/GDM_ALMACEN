@@ -19,6 +19,7 @@ import {
   FileDown,
 } from 'lucide-react';
 import api from '@/services/api';
+import { ComboProveedor } from '@/components/ComboCatalogo';
 import { fechaMx } from '@/utils/fecha';
 import { CampoFecha } from '@/components/CampoFecha';
 
@@ -164,16 +165,9 @@ export function RemesasDePago({ canManage }: { canManage: boolean }) {
               Ahora va a quién, luego qué, luego cuándo. */}
           <div>
             <label className="block text-xs text-gray-600 mb-1">1 · Proveedor</label>
-            <select value={supplierId}
-              onChange={(e) => { setSupplierId(e.target.value); setSeleccion({}); setFiltroFactura(''); }}
-              className="input w-full md:max-w-md">
-              <option value="">— Elige un proveedor —</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.business_name}{s.rfc ? ` · ${s.rfc}` : ''}
-                </option>
-              ))}
-            </select>
+            <ComboProveedor items={suppliers} value={supplierId} className="w-full md:max-w-md"
+              onChange={(id) => { setSupplierId(id); setSeleccion({}); setFiltroFactura(''); }}
+              placeholder="— Elige un proveedor —" />
           </div>
 
           {/* 2 · las facturas que se le deben.

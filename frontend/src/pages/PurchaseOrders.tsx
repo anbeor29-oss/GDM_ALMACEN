@@ -14,6 +14,7 @@ import {
   ShoppingCart, Eye, Receipt,
 } from 'lucide-react';
 import api from '@/services/api';
+import { ComboProveedor } from '@/components/ComboCatalogo';
 import { CAP, useCapacidades } from '@/utils/capacidades';
 import { usePresencia } from '@/hooks/usePresencia';
 import { AvisoDeConcurrencia } from '@/components/AvisoDeConcurrencia';
@@ -507,20 +508,10 @@ function OrderDetailModal({ orderId, puedeCapturar, puedeAprobar, onClose, onCha
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={order.supplier_id || ''}
-                    disabled={busy}
-                    onChange={(e) => cambiarProveedor(e.target.value)}
-                    className="input flex-1 min-w-[16rem] max-w-lg">
-                    <option value="">— Sin asignar —</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.business_name}
-                        {s.rfc && !String(s.rfc).startsWith('SINRFC-')
-                          ? ` · ${s.rfc}` : ' · sin RFC'}
-                      </option>
-                    ))}
-                  </select>
+                  <ComboProveedor items={suppliers} value={order.supplier_id || ''}
+                    onChange={cambiarProveedor} vacio="— Sin asignar —"
+                    className="flex-1 min-w-[16rem] max-w-lg"
+                    placeholder="Buscar proveedor…" />
                   <button
                     type="button"
                     onClick={() => setAltaProveedor((v) => !v)}

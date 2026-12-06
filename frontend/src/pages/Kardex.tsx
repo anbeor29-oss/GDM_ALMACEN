@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Loader2, ArrowDownLeft, ArrowUpRight, Printer } from 'lucide-react';
 import api from '@/services/api';
+import { ComboProductoId } from '@/components/ComboCatalogo';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -80,12 +81,8 @@ export function KardexPage() {
       <div className="bg-white rounded-lg border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-4 gap-3 print:hidden">
         <label className="block md:col-span-2">
           <span className="block text-xs text-slate-500 mb-1">Producto</span>
-          <select value={productId} onChange={(e) => setProductId(e.target.value)} className="input">
-            <option value="">— elige el producto —</option>
-            {productos.map((p) => (
-              <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>
-            ))}
-          </select>
+          <ComboProductoId items={productos} value={productId} onChange={setProductId}
+            placeholder="— elige el producto —" />
         </label>
         <label className="block">
           <span className="block text-xs text-slate-500 mb-1">Mes</span>

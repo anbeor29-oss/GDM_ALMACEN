@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, ChevronRight, TrendingUp, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { ReceivablesReport } from './Reports';
 import api from '@/services/api';
+import { ComboCliente } from '@/components/ComboCatalogo';
 
 const fmt = (n: number) =>
   `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -268,10 +269,8 @@ function HistorialFacturas() {
           <label className="text-[11px] text-gray-500">Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="input block py-1.5 text-sm" /></label>
           <label className="text-[11px] text-gray-500">Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="input block py-1.5 text-sm" /></label>
           <label className="text-[11px] text-gray-500">Cliente
-            <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="input block py-1.5 text-sm w-44">
-              <option value="">Todos</option>
-              {customers.map((c) => <option key={c.id} value={c.id}>{c.business_name}</option>)}
-            </select>
+            <ComboCliente items={customers} value={customerId} onChange={setCustomerId}
+              vacio="Todos" placeholder="Todos" className="w-44" inputClassName="py-1.5 text-sm" />
           </label>
           <button type="button" onClick={() => setVerPron((v) => !v)} title="Pronóstico de cobranza por antigüedad"
             className={`inline-flex items-center gap-1.5 border px-3 py-2 rounded-lg text-sm ${verPron ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'text-gray-600 hover:bg-gray-50'}`}>

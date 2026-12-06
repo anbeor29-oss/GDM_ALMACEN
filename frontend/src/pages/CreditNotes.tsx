@@ -10,6 +10,7 @@ import { confirmar } from '@/utils/avisos';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Receipt, X, FileText, ArrowDownCircle, FileDown, Eye, Ban } from 'lucide-react';
 import api from '@/services/api';
+import { ComboCliente } from '@/components/ComboCatalogo';
 import { fechaMx } from '@/utils/fecha';
 
 export function CreditNotesPage() {
@@ -350,13 +351,8 @@ function CreateCreditNoteModal({
 
           <label className="block">
             <span className="text-sm font-medium text-gray-700 block mb-1">Cliente *</span>
-            <select value={customerId} onChange={(e) => { setCustomerId(e.target.value); setInvoiceId(''); }}
-              className="input">
-              <option value="">— seleccionar cliente —</option>
-              {(customers.data?.data?.customers || []).map((c: any) => (
-                <option key={c.id} value={c.id}>{c.business_name} ({c.rfc})</option>
-              ))}
-            </select>
+            <ComboCliente items={customers.data?.data?.customers || []} value={customerId}
+              onChange={(id) => { setCustomerId(id); setInvoiceId(''); }} />
           </label>
 
           {customerId && (
