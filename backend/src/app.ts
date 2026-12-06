@@ -91,6 +91,7 @@ import autofacturaRoutes     from './modules/autofactura/autofactura.routes';
 import cotizacionesRoutes   from './modules/cotizaciones/cotizaciones.routes';
 import catalogoWebRoutes    from './modules/cotizaciones/catalogo-web.routes';
 import productsFotosRoutes  from './modules/products/products-fotos.routes';
+import productsCatalogoWebRoutes from './modules/products/products-catalogo-web.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -203,8 +204,10 @@ export function createApp(): Express {
   // OJO: products-import debe ir ANTES de productsRoutes para que /products/import-xml
   // se matchee antes de la ruta /:id de products.
   app.use(`/api/${config.apiVersion}/products`, productsImportRoutes);
-  // fotos ANTES de productsRoutes: /products/:id/fotos no debe caer en /:id.
+  // fotos y catalogo web ANTES de productsRoutes: /products/:id no debe
+  // comerse /products/:id/fotos ni /products/catalogo-web.
   app.use(`/api/${config.apiVersion}/products`, productsFotosRoutes);
+  app.use(`/api/${config.apiVersion}/products`, productsCatalogoWebRoutes);
   app.use(`/api/${config.apiVersion}/products`, productsRoutes);
   app.use(`/api/${config.apiVersion}/invoices`, invoicesRoutes);
   app.use(`/api/${config.apiVersion}/cfdi`, cfdiRoutes);

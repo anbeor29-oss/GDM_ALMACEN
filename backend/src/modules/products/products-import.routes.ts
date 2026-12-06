@@ -7,7 +7,7 @@
 
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import { authenticateToken } from '../../middleware/authentication';
+import { authenticateToken, requireCapability } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { importXMLs } from './products-import.service';
 import logger from '../../middleware/logger';
@@ -20,8 +20,11 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024, files: 100 },
 });
 
+/* Esto da de alta productos en el catalogo: pide la misma llave que el alta
+ * manual. Si no, la casilla se brincaria subiendo un XML. */
 router.post(
   '/import-xml',
+  requireCapability('producto:manage'),
   upload.array('files', 100),
   asyncHandler(async (req: Request, res: Response) => {
     if (!req.user?.companyId) throw new ValidationError('Company ID is required');

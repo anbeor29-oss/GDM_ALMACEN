@@ -6,11 +6,27 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import * as productsController from './products.controller';
 import * as plantilla from './products-plantilla.service';
-import { authenticateToken } from '../../middleware/authentication';
+import { authenticateToken, requireCapability } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 
 const router = Router();
 const uploadXlsx = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+/**
+ * ESCRIBIR el catálogo pide capacidad, consultarlo no.
+ *
+ * Hasta hoy cualquier usuario con sesión podía dar de alta, editar o borrar un
+ * producto: las rutas sólo pedían estar autenticado. Eso incluye al cajero del
+ * punto de venta y al inquilino de la tienda, que no tienen por qué tocar
+ * precios ni claves del SAT. `producto:manage` la da el rol (ADMIN, MANAGER) y
+ * los grupos que capturan productos —Ventas, Almacén, Compras—; a cualquier
+ * otro usuario se le palomea en Usuarios → Permisos.
+ *
+ * CONSECUENCIA, para que no sorprenda: un USER sin grupo de trabajo, o de un
+ * grupo que no la trae (Punto de venta, Tesorería, Nómina, E-commerce), deja
+ * de poder dar de alta productos hasta que se la otorguen. LEER no cambia.
+ */
+const puedeEscribirProductos = requireCapability('producto:manage');
 
 // All routes require authentication
 router.use(authenticateToken);
@@ -50,7 +66,7 @@ router.get('/plantilla.xlsx', asyncHandler(async (req: Request, res: Response) =
  * POST /api/v1/products/importar-plantilla  (multipart: file = .xlsx)
  * Carga productos en lote desde la plantilla Excel (crea/actualiza por SKU).
  */
-router.post('/importar-plantilla', uploadXlsx.single('file'), asyncHandler(async (req: Request, res: Response) => {
+router.post('/importar-plantilla', puedeEscribirProductos, uploadXlsx.single('file'), asyncHandler(async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId;
   if (!companyId) throw new ValidationError('Company ID is required');
   const file = (req as any).file;
@@ -65,6 +81,7 @@ router.post('/importar-plantilla', uploadXlsx.single('file'), asyncHandler(async
  */
 router.post(
   '/',
+  puedeEscribirProductos,
   asyncHandler(productsController.createProduct)
 );
 
@@ -137,6 +154,7 @@ router.get(
  */
 router.put(
   '/:id',
+  puedeEscribirProductos,
   asyncHandler(productsController.updateProduct)
 );
 
@@ -146,6 +164,7 @@ router.put(
  */
 router.delete(
   '/:id',
+  puedeEscribirProductos,
   asyncHandler(productsController.deleteProduct)
 );
 

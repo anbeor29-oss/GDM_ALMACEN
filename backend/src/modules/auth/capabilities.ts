@@ -27,6 +27,8 @@ export const CAPABILITIES: Record<string, string> = {
   'treasury:pay':        'Autorizar pagos a proveedores',
   'nomina:manage':       'Capturar, calcular y cerrar la nómina',
   'suppliers:manage':    'Dar de alta y mantener expedientes de proveedores',
+  'producto:manage':     'Dar de alta y editar productos, y subirles fotos',
+  'catalogo_web:manage': 'Prender el catálogo web y cambiar su dirección y precios',
   'contabilidad:catalogo': 'Mantener el catálogo de cuentas',
   'contabilidad:capturar': 'Capturar pólizas en borrador',
   'contabilidad:asentar':  'Asentar y reversar pólizas',
@@ -57,7 +59,7 @@ const ALL_CAPS = Object.keys(CAPABILITIES);
  * dato no sea sensible: cerrar un periodo es un candado, y un gerente que lo
  * cierra por error deja al contador sin poder capturar el mes —sin haber
  * pedido nunca esa facultad. */
-const NO_HEREDA_MANAGER = ['nomina:manage', 'contabilidad:cerrar'];
+export const NO_HEREDA_MANAGER = ['nomina:manage', 'contabilidad:cerrar'];
 
 /** Capacidades base que un USER tiene sin necesidad de otorgamiento. */
 const USER_BASELINE = ['inventory:view', 'reports:view', 'pos:sell'];
@@ -88,14 +90,18 @@ const USER_BASELINE = ['inventory:view', 'reports:view', 'pos:sell'];
  */
 export const GROUP_CAPABILITIES: Record<string, string[]> = {
   ADMIN_ALL:   ALL_CAPS,
-  VENTAS:      ['inventory:view', 'pos:sell', 'reports:view'],
+  /* Ventas da de alta productos —es quien descubre que falta el que acaban de
+   * pedir— y es también quien reparte el catálogo web, que es su herramienta. */
+  VENTAS:      ['inventory:view', 'pos:sell', 'reports:view',
+                'producto:manage', 'catalogo_web:manage'],
   ALMACEN:     ['inventory:view', 'inventory:adjust', 'warehouse:transfer',
                 'warehouse:manage', 'physical:count', 'physical:authorize',
-                'reports:view'],
+                'reports:view', 'producto:manage'],
   /* Captura órdenes y recibe mercancía. NO aprueba: la aprobación es un
    * segundo par de ojos, y si el mismo que captura aprueba, deja de serlo.
    * Quien deba aprobar recibe 'purchasing:approve' a título individual. */
-  COMPRAS:     ['inventory:view', 'purchasing:capture', 'suppliers:manage', 'reports:view'],
+  COMPRAS:     ['inventory:view', 'purchasing:capture', 'suppliers:manage', 'reports:view',
+                'producto:manage'],
   /* Ésta es la que faltaba: sin ella el grupo veía tesorería sin poder mover
    * nada. Programar la remesa, autorizarla y marcarla pagada son los tres
    * pasos del trabajo, y los tres piden esta capacidad. */

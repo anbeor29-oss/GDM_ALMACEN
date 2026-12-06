@@ -19,15 +19,22 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   Globe, ArrowLeft, Save, Loader2, Copy, Check, ExternalLink, Search,
-  ImagePlus, Trash2, ImageOff, AlertTriangle, Eye, EyeOff,
+  ImagePlus, Trash2, ImageOff, AlertTriangle, Eye, EyeOff, Lock,
 } from 'lucide-react';
 import api from '@/services/api';
 import { confirmar } from '@/utils/avisos';
+import { useCapacidades, CAP } from '@/utils/capacidades';
 
 const money = (n: any) => `$${Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`;
 
 export function CatalogoWebAdminPage() {
   const qc = useQueryClient();
+  /* Dos llaves distintas: una abre el enlace público (decisión comercial) y la
+   * otra toca el producto. Quien no las tenga ve la pantalla en sólo lectura,
+   * con el motivo escrito; el servidor rechaza igual si alguien insiste. */
+  const { puede } = useCapacidades();
+  const puedeCatalogo = puede(CAP.catalogoWeb);
+  const puedeProducto = puede(CAP.producto);
   const [busq, setBusq] = useState('');
   const [texto, setTexto] = useState('');
   const [msg, setMsg] = useState('');
@@ -146,6 +153,26 @@ export function CatalogoWebAdminPage() {
       {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-sm text-emerald-900">{msg}</div>}
       {err && <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-sm text-rose-900">{err}</div>}
 
+      {!puedeCatalogo && (
+        <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 text-sm text-slate-700 flex items-start gap-2">
+          <Lock className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>
+            Puedes <strong>ver</strong> el enlace y copiarlo, pero no cambiarlo ni prenderlo:
+            eso pide la casilla <strong>«Prender el catálogo web…»</strong> en Usuarios → Permisos.
+          </span>
+        </div>
+      )}
+      {cfg.verEnFacturas === false && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-sm text-amber-900 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>
+            Esta empresa <strong>no tiene el módulo Facturas</strong>, y las solicitudes del
+            catálogo caen en Facturas → Cotizaciones. Si prendes el catálogo, te llegarían
+            solicitudes que nadie de la casa podría abrir.
+          </span>
+        </div>
+      )}
+
       {/* ── 1. La dirección ─────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5">
         <div className={`p-4 rounded-xl border-2 ${cfg.activo ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200'}`}>
@@ -176,7 +203,8 @@ export function CatalogoWebAdminPage() {
             <input
               value={cfg.slug || ''}
               onChange={(e) => setBorrador({ ...cfg, slug: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none font-mono text-sm"
+              disabled={!puedeCatalogo}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none font-mono text-sm disabled:bg-slate-100"
             />
             <p className="mt-1 text-xs text-slate-500">Sin acentos ni espacios: se dicta por teléfono.</p>
           </div>
@@ -185,8 +213,9 @@ export function CatalogoWebAdminPage() {
             <input
               value={cfg.titulo || ''}
               onChange={(e) => setBorrador({ ...cfg, titulo: e.target.value })}
+              disabled={!puedeCatalogo}
               placeholder={cfg.empresa || 'El nombre de la empresa'}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm disabled:bg-slate-100"
             />
           </div>
         </div>
@@ -197,8 +226,9 @@ export function CatalogoWebAdminPage() {
             value={cfg.mensaje || ''}
             onChange={(e) => setBorrador({ ...cfg, mensaje: e.target.value })}
             rows={3}
+            disabled={!puedeCatalogo}
             placeholder="Horario de atención, tiempos de entrega, a quién llamar…"
-            className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm"
+            className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:border-blue-500 outline-none text-sm disabled:bg-slate-100"
           />
         </div>
 
@@ -208,6 +238,7 @@ export function CatalogoWebAdminPage() {
               type="checkbox"
               checked={!!cfg.activo}
               onChange={(e) => setBorrador({ ...cfg, activo: e.target.checked })}
+              disabled={!puedeCatalogo}
               className="w-4 h-4"
             />
             <span className="text-sm font-semibold text-slate-700">Catálogo en línea</span>
@@ -217,6 +248,7 @@ export function CatalogoWebAdminPage() {
               type="checkbox"
               checked={cfg.mostrarPrecios !== false}
               onChange={(e) => setBorrador({ ...cfg, mostrarPrecios: e.target.checked })}
+              disabled={!puedeCatalogo}
               className="w-4 h-4"
             />
             <span className="text-sm font-semibold text-slate-700 flex items-center gap-1.5">
@@ -226,7 +258,7 @@ export function CatalogoWebAdminPage() {
           </label>
           <button
             onClick={guardar}
-            disabled={guardando}
+            disabled={guardando || !puedeCatalogo}
             className="ml-auto px-5 py-2.5 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-60 flex items-center gap-2"
           >
             {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
@@ -250,6 +282,12 @@ export function CatalogoWebAdminPage() {
             <p className="text-sm text-slate-500">
               Hasta 6 por producto. En la rejilla se ven chicas (~2.5 cm) y al hacer clic se abren grandes.
             </p>
+            {!puedeProducto && (
+              <p className="mt-1 text-sm text-slate-600 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                Sólo de vista: subir o quitar fotos pide la casilla «Dar de alta y editar productos».
+              </p>
+            )}
           </div>
           <form
             onSubmit={(e) => { e.preventDefault(); setTexto(busq.trim()); }}
@@ -280,6 +318,7 @@ export function CatalogoWebAdminPage() {
                 p={p}
                 fotos={porProducto[p.id] || []}
                 fuera={motivoFuera(p)}
+                puedeEditar={puedeProducto}
                 subiendo={subiendo === p.id}
                 onSubir={(f) => subir(p.id, f)}
                 onBorrar={borrar}
@@ -293,9 +332,9 @@ export function CatalogoWebAdminPage() {
 }
 
 function Renglon({
-  p, fotos, fuera, subiendo, onSubir, onBorrar,
+  p, fotos, fuera, puedeEditar, subiendo, onSubir, onBorrar,
 }: {
-  p: any; fotos: string[]; fuera: string; subiendo: boolean;
+  p: any; fotos: string[]; fuera: string; puedeEditar: boolean; subiendo: boolean;
   onSubir: (f: File | null) => void; onBorrar: (mediaId: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -311,7 +350,10 @@ function Renglon({
             />
             <button
               onClick={() => onBorrar(id)}
-              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white opacity-0 group-hover:opacity-100 grid place-items-center"
+              disabled={!puedeEditar}
+              className={`absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white grid place-items-center ${
+                puedeEditar ? 'opacity-0 group-hover:opacity-100' : 'hidden'
+              }`}
               title="Quitar"
             >
               <Trash2 className="w-3 h-3" />
@@ -345,7 +387,7 @@ function Renglon({
       />
       <button
         onClick={() => input.current?.click()}
-        disabled={subiendo || fotos.length >= 6}
+        disabled={subiendo || fotos.length >= 6 || !puedeEditar}
         className="px-3 py-1.5 rounded-xl border-2 border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 flex items-center gap-1.5 shrink-0"
         title={fotos.length >= 6 ? 'Ya tiene 6 fotos' : 'Subir una foto'}
       >

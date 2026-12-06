@@ -4815,14 +4815,14 @@ class APIClient {
 
   /** La dirección pública, si está prendido y lo que dice su portada. */
   async getCatalogoWeb() {
-    const r = await this.client.get<APIResponse<any>>('/cotizaciones/catalogo-web');
+    const r = await this.client.get<APIResponse<any>>('/products/catalogo-web');
     return r.data;
   }
   async setCatalogoWeb(data: {
     slug: string; activo: boolean; titulo?: string | null;
     mensaje?: string | null; mostrarPrecios?: boolean;
   }) {
-    const r = await this.client.put<APIResponse<any>>('/cotizaciones/catalogo-web', data);
+    const r = await this.client.put<APIResponse<any>>('/products/catalogo-web', data);
     return r.data;
   }
 

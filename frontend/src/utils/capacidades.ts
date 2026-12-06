@@ -40,6 +40,8 @@ export const CAP = {
   reportes:           'reports:view',
   nomina:             'nomina:manage',
   proveedores:        'suppliers:manage',
+  producto:           'producto:manage',
+  catalogoWeb:        'catalogo_web:manage',
   ctaCatalogo:        'contabilidad:catalogo',
   ctaCapturar:        'contabilidad:capturar',
   ctaAsentar:         'contabilidad:asentar',

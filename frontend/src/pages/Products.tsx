@@ -9,9 +9,10 @@ import { confirmar } from '@/utils/avisos';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, Trash2, Edit2, FileUp, Loader2, X, CheckCircle, Search, AlertCircle, Boxes, Download,
+  Plus, Trash2, Edit2, FileUp, Loader2, X, CheckCircle, Search, AlertCircle, Boxes, Download, Lock,
 } from 'lucide-react';
 import api from '@/services/api';
+import { useCapacidades, CAP } from '@/utils/capacidades';
 
 /* ─── Helper: mapa preset → tasas visibles en la tabla ─── */
 function ratesFor(presetId?: string, taxType?: string, taxRate?: number): {
@@ -39,6 +40,13 @@ function ratesFor(presetId?: string, taxType?: string, taxRate?: number): {
 }
 
 export function ProductsPage() {
+  /* Quien no trae la casilla «Dar de alta y editar productos» ve el catalogo
+   * completo y puede exportarlo, pero no da de alta, ni edita, ni borra. No es
+   * el candado: el candado esta en el servidor. Es no ofrecer lo que va a ser
+   * negado. */
+  const { puede } = useCapacidades();
+  const puedeEditar = puede(CAP.producto);
+
   const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -79,6 +87,7 @@ export function ProductsPage() {
           >
             <Download size={18} /> Exportar plantilla
           </button>
+          {puedeEditar && (
           <label
             title="Cargar productos desde la plantilla Excel (crea/actualiza por SKU)"
             className="flex items-center gap-2 border border-gray-300 text-gray-700 px-4 py-3 rounded-lg hover:bg-gray-50 transition-colors cursor-pointer"
@@ -100,14 +109,24 @@ export function ProductsPage() {
               }
             }} />
           </label>
-          <ImportXMLButton onDone={refresh} />
-          <button
-            onClick={() => setShowCreate(true)}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-colors shadow"
-          >
-            <Plus size={20} />
-            Nuevo Producto
-          </button>
+          )}
+          {puedeEditar && <ImportXMLButton onDone={refresh} />}
+          {puedeEditar ? (
+            <button
+              onClick={() => setShowCreate(true)}
+              className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-colors shadow"
+            >
+              <Plus size={20} />
+              Nuevo Producto
+            </button>
+          ) : (
+            <span
+              className="flex items-center gap-2 border border-gray-300 text-gray-500 px-4 py-3 rounded-lg bg-gray-50"
+              title="Pide la casilla «Dar de alta y editar productos» en Usuarios → Permisos"
+            >
+              <Lock size={16} /> Sólo de vista
+            </span>
+          )}
         </div>
       </div>
 
@@ -188,20 +207,26 @@ export function ProductsPage() {
                   </td>
                   <td className="px-4 py-2">
                     <div className="flex items-center justify-center gap-1">
-                      <button
-                        onClick={() => setEditingId(p.id)}
-                        className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"
-                        title="Editar"
-                      >
-                        <Edit2 size={18} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(p.id, p.name)}
-                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-                        title="Eliminar"
-                      >
-                        <Trash2 size={18} />
-                      </button>
+                      {puedeEditar ? (
+                        <>
+                          <button
+                            onClick={() => setEditingId(p.id)}
+                            className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"
+                            title="Editar"
+                          >
+                            <Edit2 size={18} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(p.id, p.name)}
+                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
+                            title="Eliminar"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-gray-300" title="Sólo de vista">—</span>
+                      )}
                     </div>
                   </td>
                 </tr>

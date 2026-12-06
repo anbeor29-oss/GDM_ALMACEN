@@ -13,7 +13,7 @@
  */
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
-import { authenticateToken } from '../../middleware/authentication';
+import { authenticateToken, requireCapability } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as media from '../ecommerce/ecommerce-media.service';
 
@@ -44,8 +44,12 @@ router.get('/:id/fotos', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: { imagenes } });
 }));
 
+/* La foto es parte del producto: subirla o quitarla pide la misma capacidad
+ * que editarlo. Verla no pide nada —la sirve el catálogo público—. */
+const puedeEscribirProductos = requireCapability('producto:manage');
+
 /** POST /products/:id/fotos — campo «file». */
-router.post('/:id/fotos', upload.single('file'), asyncHandler(async (req: Request, res: Response) => {
+router.post('/:id/fotos', puedeEscribirProductos, upload.single('file'), asyncHandler(async (req: Request, res: Response) => {
   const buffer = (req.file as any)?.buffer;
   if (!buffer) throw new ValidationError('Elige una imagen.');
   const r = await media.subirImagen(companyId(req), req.params.id, buffer);
@@ -53,7 +57,7 @@ router.post('/:id/fotos', upload.single('file'), asyncHandler(async (req: Reques
 }));
 
 /** DELETE /products/fotos/:mediaId */
-router.delete('/fotos/:mediaId', asyncHandler(async (req: Request, res: Response) => {
+router.delete('/fotos/:mediaId', puedeEscribirProductos, asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await media.eliminarImagen(companyId(req), req.params.mediaId) });
 }));
 

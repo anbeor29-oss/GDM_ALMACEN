@@ -89,14 +89,21 @@ async function slugLibre(propuesto: string, companyId: string): Promise<string> 
 export async function leerConfig(companyId: string) {
   const r = await query<any>(
     `SELECT w.slug, w.activo, w.titulo, w.mensaje, w.mostrar_precios,
-            c.business_name, c.rfc
+            c.business_name, c.rfc,
+            -- Lo que llegue cae en Facturas -> Cotizaciones. Si la empresa no
+            -- tiene ese modulo contratado, el catalogo recibiria solicitudes
+            -- que nadie de la casa puede abrir: la pantalla lo avisa.
+            (c.modulos_habilitados IS NULL
+             OR 'invoices' = ANY(c.modulos_habilitados)) AS ver_en_facturas
        FROM catalogo_web w
        JOIN companies c ON c.id = w.company_id
       WHERE w.company_id = $1`, [companyId]);
 
   if (!r.rows[0]) {
     const emp = await query<any>(
-      `SELECT business_name, rfc FROM companies WHERE id = $1`, [companyId]);
+      `SELECT business_name, rfc,
+              (modulos_habilitados IS NULL OR 'invoices' = ANY(modulos_habilitados)) AS ver_en_facturas
+         FROM companies WHERE id = $1`, [companyId]);
     if (!emp.rows[0]) throw new NotFoundError('Empresa no encontrada');
     const slug = await slugLibre(slugificar(emp.rows[0].business_name) || slugificar(emp.rows[0].rfc), companyId);
     await query(
@@ -105,6 +112,7 @@ export async function leerConfig(companyId: string) {
     return {
       slug, activo: false, titulo: null, mensaje: null, mostrarPrecios: true,
       empresa: emp.rows[0].business_name, enlace: enlaceDe(slug),
+      verEnFacturas: !!emp.rows[0].ver_en_facturas,
     };
   }
 
@@ -112,6 +120,7 @@ export async function leerConfig(companyId: string) {
   return {
     slug: f.slug, activo: f.activo, titulo: f.titulo, mensaje: f.mensaje,
     mostrarPrecios: f.mostrar_precios, empresa: f.business_name, enlace: enlaceDe(f.slug),
+    verEnFacturas: !!f.ver_en_facturas,
   };
 }
 
