@@ -2906,4 +2906,4 @@ un cajón o un modal cuyo aviso viva en el estado de la página de atrás. Al
 revisar una pantalla nueva conviene abrir el panel y provocar el error a
 propósito: si el aviso no se ve sin cerrar nada, está mal puesto.
 
-**Commit.** (pendiente de anotar el hash)
+**Commit.** `981108c` (codigo), esta nota en el que sigue.
