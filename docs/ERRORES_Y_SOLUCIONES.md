@@ -3355,6 +3355,8 @@ error no sale en el `import`, sale después, en `chromium.launch()`.
 **La lección.** Compartir `node_modules` entre carpetas funciona con `require`
 y no con `import`. Si el script es `.mjs`, la ruta va en el código.
 
+**Commit.** `ad50eca`.
+
 ## 84. El `$$` que se convirtió en `$` solo
 
 **Cuándo.** 06/12/2026, parchando el generador del PDF con un script de Node.
@@ -3389,6 +3391,8 @@ En parches sobre código —que viven llenos de `$$`, `$1`, `${}`— el reemplaz
 siempre como función. Y conviene que el script avise de lo que hizo: aquí el
 `console.log` decía que el parche se había aplicado, y era cierto; lo que no
 era cierto es que hubiera quedado lo que se escribió.
+
+**Commit.** `ad50eca`.
 
 ## 85. El PDF de once hojas que salió de veintidós
 
@@ -3428,3 +3432,5 @@ const desbordadas = await pagina.evaluate(() => [...document.querySelectorAll('.
 los márgenes: o margen cero y el aire adentro, o caja = hoja − márgenes. Y
 contar las hojas del PDF (`grep -ao "/Type */Page" archivo.pdf | wc -l`) no es
 lo mismo que contar las secciones del HTML.
+
+**Commit.** `ad50eca`.
