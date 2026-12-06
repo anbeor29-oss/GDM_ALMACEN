@@ -10213,3 +10213,49 @@ niveles **cobrando en el mostrador** hay que verlo con una venta de prueba.
 
 **Consecuencia.** Hay **migración** (`2026-12-06_niveles_precio_venta_rapida.sql`):
 corre sola al desplegar. El ZIP del hosting **sí cambia** (tres pantallas).
+
+---
+
+## 2026-12-06 (documentación) — Mapa de módulos en PDF: Facturación, Compras y Almacén
+
+Hacía falta una referencia corta para contestar «¿qué hace esto y cómo lo
+hace?» sin leer el código. Se generó un PDF de once hojas, carta horizontal,
+en `E:\Banco\GDM_NEXO_Mapa_Facturacion_Compras_Almacen.pdf`.
+
+**Qué trae.** Por cada módulo —Facturación, Compras, Almacén— tres hojas:
+
+1. **Mapa mental.** La raíz al centro y las ramas a los dos lados, con una hoja
+   por función: emitir, timbrar, entregar, cobrar, corregir, cancelar y los
+   catálogos del ciclo; faltantes, propuesta, orden, recepción, cierre y costo;
+   existencias, movimientos, kardex, inventario físico y valuación.
+2. **Diagrama de flujo.** Tres carriles por módulo, de izquierda a derecha, con
+   las decisiones en rombo, lo que se queda guardado en verde y, colgando de
+   cada paso, la nota de lo que puede salir mal. Abajo, la tira «lo que pasa
+   solo».
+3. **Tabla** de función · qué hace · cómo lo hace, con el detalle técnico
+   (cuentas, estados, claves del SAT, reglas de la base).
+
+Cierra con **dónde se tocan los tres** entre sí y con Contabilidad, en tabla y
+en dibujo: la venta descuenta existencias y la cancelación las devuelve, el
+mínimo por almacén dispara el faltante, la recepción recalcula el costo
+promedio, y de ahí salen el 401 / 115 / 601 con su IVA.
+
+**Decisión: el contenido se sacó del código, no de la memoria.** Los doce tipos
+de movimiento, los tres métodos de costeo (`companies.inventory_costing_method`,
+promedio por omisión), los siete estados de la orden de compra, los cuatro
+motivos de cancelación del SAT y los seis formatos de PDF se leyeron de las
+fuentes antes de escribirlos. De paso salió a la luz que la ficha de costo del
+módulo de compras describía los tres métodos como si corrieran a la vez.
+
+**Se guarda la herramienta, no sólo el PDF**, en `tools/mapa-modulos`:
+`datos.mjs` tiene el contenido —lo único que se edita cuando el sistema
+cambia— y `generar.mjs` el dibujo, que calcula el acomodo en lugar de ponerlo
+a ojo: el mapa mental se escala solo hasta llenar la hoja y el script avisa si
+alguna página se desborda antes de imprimir. Imprime con el Chromium de
+Playwright que ya vive en `tools/imss-opinion`, que es lo que permite que los
+iconos salgan a color.
+
+**Errores del camino**, en `docs/ERRORES_Y_SOLUCIONES.md`: `NODE_PATH` no
+aplica a módulos ESM (#83), un `$$` que se volvió `$` en un `replace` (#84) y
+el PDF que salió de veintidós hojas porque la caja de la página no cabía
+dentro de los márgenes de impresión (#85).

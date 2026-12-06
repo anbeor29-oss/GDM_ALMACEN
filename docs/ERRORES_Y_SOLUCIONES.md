@@ -3311,3 +3311,120 @@ aparecer»— hay que quitar los comentarios primero; en las positivas, muchas
 veces el comentario es justo lo que se quiere exigir.
 
 **Commit.** `f9534cc`.
+
+---
+
+## 83. `NODE_PATH` no sirve para un módulo ESM
+
+**Cuándo.** 06/12/2026, al generar el PDF del mapa de módulos con el Playwright
+que ya está instalado en `tools/imss-opinion`.
+
+**El síntoma.**
+
+```
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'playwright'
+Did you mean to import "playwright/index.js"?
+```
+
+a pesar de correr el script con `NODE_PATH=.../tools/imss-opinion/node_modules`.
+
+**Lo que no era.** No faltaba la instalación: el paquete estaba ahí y la ruta
+era la correcta.
+
+**La causa.** `NODE_PATH` lo lee el resolvedor de **CommonJS** (`require`). Un
+archivo `.mjs` resuelve por el algoritmo de ESM, que **no mira `NODE_PATH`**:
+sólo sube por `node_modules` desde la carpeta del archivo.
+
+**La solución.** Importar por ruta, y construir la URL con `pathToFileURL` en
+lugar de pegar `'file:///'` a mano (en Windows la ruta trae `\` y hay que
+escaparlas, que es justo donde se rompe el siguiente):
+
+```js
+import { pathToFileURL } from 'url';
+const RUTA_PW = process.env.RUTA_PLAYWRIGHT
+  || path.join(AQUI, '..', 'imss-opinion', 'node_modules', 'playwright', 'index.js');
+const pw = await import(pathToFileURL(RUTA_PW).href);
+const chromium = pw.chromium || (pw.default && pw.default.chromium);
+```
+
+La última línea es la segunda mitad del mismo tropiezo: `playwright` es
+CommonJS, así que al importarlo desde ESM **todo cuelga de `.default`** y
+`const { chromium } = await import(...)` deja `chromium` en `undefined`; el
+error no sale en el `import`, sale después, en `chromium.launch()`.
+
+**La lección.** Compartir `node_modules` entre carpetas funciona con `require`
+y no con `import`. Si el script es `.mjs`, la ruta va en el código.
+
+## 84. El `$$` que se convirtió en `$` solo
+
+**Cuándo.** 06/12/2026, parchando el generador del PDF con un script de Node.
+
+**El síntoma.** Después de aplicar un parche que no tocaba esa línea, el script
+imprimió `páginas: undefined` y dejó de escribir las capturas, sin error. La
+línea había pasado de
+
+```js
+const secciones = await pagina.$$('.pagina');   // todos los elementos
+```
+
+a
+
+```js
+const secciones = await pagina.$('.pagina');    // uno solo
+```
+
+**La causa.** El parche usaba `String.prototype.replace(a, b)` con el reemplazo
+**como cadena**, y ahí `$$` es una secuencia de escape que significa «un `$`
+literal». El texto nuevo contenía `pagina.$$(...)`, así que se insertó con un
+solo `$`. Lo mismo pasa con `$&`, `` $` ``, `$'` y `$1`.
+
+**La solución.** Pasar el reemplazo **como función**, que no interpreta nada:
+
+```js
+s = s.replace(a, () => b);
+```
+
+**La lección.** Un `replace` con texto que trae `$` cambia el texto en silencio.
+En parches sobre código —que viven llenos de `$$`, `$1`, `${}`— el reemplazo va
+siempre como función. Y conviene que el script avise de lo que hizo: aquí el
+`console.log` decía que el parche se había aplicado, y era cierto; lo que no
+era cierto es que hubiera quedado lo que se escribió.
+
+## 85. El PDF de once hojas que salió de veintidós
+
+**Cuándo.** 06/12/2026, al imprimir el mapa de módulos con Chromium.
+
+**El síntoma.** El HTML tenía once secciones, el script decía `páginas: 11`,
+pero el PDF traía **22**: cada hoja de diseño salía seguida de una hoja casi
+vacía con una tira de dos centímetros.
+
+**La causa.** La sección medía `745px` de alto y la impresión pedía
+`height: '745px'` **más** márgenes de `14px` arriba y `12px` abajo. El área
+imprimible quedaba en `719px`, así que los `745px` no cabían y los `26px`
+sobrantes se iban a la hoja siguiente.
+
+**La solución.** Que la caja de la página mida **exactamente** la hoja, con
+margen de impresión cero, y que el aire vaya dentro:
+
+```css
+.pagina { width:1056px; height:816px; padding:16px 18px 14px; }  /* 11 x 8.5 in */
+```
+
+```js
+await pagina.pdf({ width: '11in', height: '8.5in', printBackground: true,
+                   margin: { top: '0', right: '0', bottom: '0', left: '0' } });
+```
+
+Y, ya que `.pagina` lleva `overflow:hidden` —que recortaría en silencio un
+renglón de más—, el script revisa y avisa antes de imprimir:
+
+```js
+const desbordadas = await pagina.evaluate(() => [...document.querySelectorAll('.pagina')]
+  .map((p, i) => ({ n: i + 1, sobra: Math.round(p.scrollHeight - p.clientHeight) }))
+  .filter((x) => x.sobra > 1));
+```
+
+**La lección.** En impresión, el alto de la caja y el de la hoja se suman con
+los márgenes: o margen cero y el aire adentro, o caja = hoja − márgenes. Y
+contar las hojas del PDF (`grep -ao "/Type */Page" archivo.pdf | wc -l`) no es
+lo mismo que contar las secciones del HTML.
