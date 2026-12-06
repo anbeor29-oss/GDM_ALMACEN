@@ -2866,4 +2866,4 @@ le quitó nada a quien ya trabajaba.
 candado: al cerrar una pantalla hay que listar *todas* las rutas que escriben
 ese dato, importadores incluidos, no sólo el botón visible.
 
-**Commit.** (pendiente de anotar el hash)
+**Commit.** `df29d80` (código), `f53b973` (esta nota).
