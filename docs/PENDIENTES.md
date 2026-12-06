@@ -8,10 +8,10 @@ Lo de abajo está vivo pero es largo. Este bloque es el orden en que conviene
 retomar. Todo lo de hoy está **codificado, probado y comiteado**; lo que falta
 es **salir a Render y cotejarlo con datos reales**.
 
-**1. Empujar — los 5 commits del día YA ESTÁN EMPUJADOS.** `gdmalmacen/main`
-está en `ccbefaf` (confirmado contra el remoto el 05/12), así que Render ya
-desplegó Cotizaciones, el aviso de fechas, el permiso de almacén y los combos
-buscables. Queda sólo `d71561d`, que es **nada más documentación**:
+**1. Empujar.** `gdmalmacen/main` está en `2251007` (confirmado contra el
+remoto el 05/12), así que Render ya desplegó Cotizaciones, el aviso de fechas,
+los combos buscables **y el catálogo web**. Lo único que queda por empujar es el
+commit de las **casillas de productos y catálogo web** (el último del día):
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
@@ -25,7 +25,7 @@ no estuviera, la pantalla contestaría error 500.
 **3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE —combos,
 Cotizaciones, el aviso del cierre, **el catálogo web**— es pantalla, y la copia
 de `hcgm.com.mx/erp` no se actualiza con el push: hay que subir
-`frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 175 KB) a
+`frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 209 KB) a
 `public_html/erp` y recargar con **Ctrl+F5**. Apunta al backend
 `gdm-almacen-backend.onrender.com` (rama `main`), que es el que se usa como
 producción. En `gdm-almacen-frontend.onrender.com` no hace falta: ése lo
@@ -49,6 +49,19 @@ redesplegó el push.
 subirle fotos a unos productos y mandarse la dirección a uno mismo para pedir
 una cotización de prueba. **Nace apagado a propósito**: hasta que alguien lo
 prenda, el enlace no abre para nadie.
+
+**4 ter. Repartir las dos casillas nuevas** (Súper Admin → Usuarios → Permisos),
+sólo si hay usuarios de rol **USER** que daban de alta productos:
+
+- **«Dar de alta y editar productos, y subirles fotos»** (`producto:manage`).
+  Desde este cambio, un USER sin ella **ve** el catálogo y lo exporta, pero no
+  da de alta, no edita, no borra y no sube fotos — ni por la plantilla de Excel
+  ni por los XMLs. Los grupos **VENTAS, ALMACEN y COMPRAS ya la traen**, y
+  ADMIN, SUPER_ADMIN y MANAGER la heredan: sólo hay que otorgarla a un USER
+  suelto, de otro grupo, que antes capturaba productos.
+- **«Prender el catálogo web y cambiar su dirección y precios»**
+  (`catalogo_web:manage`). La trae **VENTAS**. Es la decisión comercial de
+  publicar la lista de precios: conviene dejarla en pocas manos.
 
 **5. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
 agrupadores SAT del catálogo migrado, la máscara por empresa, el mayor de
@@ -712,6 +725,20 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   `STOREFRONT_PUBLIC_URL`, y si tampoco, de `https://hcgm.com.mx/erp`. Si el
   hosting cambia, hay que ponerla en Render; el enlace que muestra la pantalla
   sale de ahí.
+- **Las dos casillas nuevas no se probaron con un USER de verdad.** Se fijaron
+  con 19 pruebas estructurales (que la llave esté puesta en cada ruta que
+  escribe, y en ninguna que lee) y con `tsc`, pero **no se entró a la aplicación
+  con una cuenta sin la capacidad** para ver la pantalla en sólo lectura: eso
+  está detrás del login. Lo que hay que mirar en vivo: que un USER sin
+  `producto:manage` siga **viendo** el catálogo y pueda exportar la plantilla,
+  y que con la casilla puesta los botones reaparezcan al recargar: las
+  capacidades **se piden al servidor** (`getMisCapacidades`) y se guardan cinco
+  minutos, así que no hace falta volver a entrar, pero tampoco aparecen al
+  instante.
+- **No hay capa para QUITAR una capacidad a un grupo.** Los módulos sí la
+  tienen (`users.denied_modules`); las capacidades sólo suman. Si alguna vez
+  hace falta un vendedor de VENTAS que **no** pueda prender el catálogo, hay que
+  sacarlo del grupo o añadir esa capa.
 
 ## 2026-12-05 (cotizaciones)
 

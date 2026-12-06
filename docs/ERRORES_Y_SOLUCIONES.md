@@ -2825,3 +2825,45 @@ descripción, a qué empresa pertenece el producto, si el cliente existe— se l
 de la base, nunca de la petición.
 
 **Commit.** `5596121` (código), `1a0de58` (esta nota).
+
+---
+
+## 70. Una pantalla del menú de Productos, cerrada con el módulo de Facturas
+
+**Cuándo.** 05/12/2026, al extender el catálogo web a todas las empresas.
+
+**El síntoma que habría llegado.** «Entro a Productos → Catálogo web y me dice
+que no tengo permiso», de una empresa que **sí** tiene el módulo de Productos.
+No pasó en GRUPO HCGM porque tiene todos los módulos; se habría visto hasta el
+primer cliente con Productos y sin Facturas.
+
+**La causa.** La configuración del catálogo nació del lado que la usa al final
+—la cotización— y quedó colgada de `/cotizaciones`, que se monta con
+`gated('invoices')`. La opción del menú, en cambio, vive bajo Productos, que no
+pide ese módulo. Así que la pantalla **se ofrecía** y al abrirse contestaba 403.
+
+**La regla que faltaba, y que vale para cualquier pantalla nueva:** *la puerta
+de un endpoint tiene que pedir el mismo módulo que el menú donde está la
+opción.* No el módulo del dato que produce — el catálogo devuelve cotizaciones,
+pero eso es su salida, no su puerta.
+
+**La solución.** La configuración se movió a su propio router,
+`products-catalogo-web.routes.ts`, montado sobre `/products` (sin módulo, igual
+que el resto de Productos) y **antes** de `productsRoutes`, para que `/:id` no
+se coma `/catalogo-web`. La pantalla además **avisa** —no bloquea— cuando la
+empresa no tiene Facturas: las solicitudes caen en Facturas → Cotizaciones, y
+prender el catálogo sin ese módulo sería recibir pedidos que nadie puede abrir.
+
+**De paso, un hueco más viejo.** El catálogo de productos se escribía con sólo
+tener sesión: cualquier usuario de la empresa daba de alta, editaba y borraba, y
+los **dos importadores** (plantilla Excel y XMLs de CFDI) también. Ahora piden
+`producto:manage`; prender el catálogo público y cambiar su dirección o sus
+precios pide `catalogo_web:manage`, que es una decisión comercial. **Leer no
+cambió** para nadie, y ADMIN, SUPER_ADMIN y MANAGER las heredan, así que no se
+le quitó nada a quien ya trabajaba.
+
+**Lo que se aprende.** Un candado que se brinca subiendo un archivo no es un
+candado: al cerrar una pantalla hay que listar *todas* las rutas que escriben
+ese dato, importadores incluidos, no sólo el botón visible.
+
+**Commit.** (pendiente de anotar el hash)

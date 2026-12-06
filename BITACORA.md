@@ -9873,3 +9873,58 @@ lo que deben. 26 pruebas nuevas. Migración `2026-12-05b_catalogo_web.sql`.
 **Consecuencia.** **Front tocado ⇒ regenerar el ZIP** `build:hosting`. Y el
 catálogo no existe para nadie hasta que alguien lo **prenda** en Productos →
 Catálogo web. Ver `ERRORES_Y_SOLUCIONES.md` #69.
+
+---
+
+## 2026-12-05 (permisos) — El catálogo web, para todas las empresas; y dos casillas para productos
+
+El catálogo web quedó listo esta misma mañana pero colgaba de `/cotizaciones`,
+que se monta con `gated('invoices')`. Como la opción del menú vive bajo
+**Productos** —que no pide ese módulo—, una empresa con Productos y sin Facturas
+veía la opción y recibía **403** al entrar. Nunca se vio en GRUPO HCGM, que
+tiene todos los módulos; se habría visto con el primer cliente que no.
+
+**Decisión 1 — la puerta se pide donde está la opción, no donde cae el dato.**
+La configuración se mudó a su propio router, `products-catalogo-web.routes.ts`,
+sobre `/products` (sin módulo, igual que el resto de Productos) y **antes** de
+`productsRoutes`, para que `/:id` no se coma `/catalogo-web`. El catálogo
+devuelve cotizaciones, pero eso es su salida, no su puerta. La pantalla **avisa
+sin bloquear** cuando la empresa no tiene Facturas: las solicitudes caen en
+Facturas → Cotizaciones, y prender el catálogo sin ese módulo sería recibir
+pedidos que nadie de la casa puede abrir.
+
+**Decisión 2 — dos capacidades finas, no una.** Se separan porque son dos
+trabajos distintos:
+
+- `producto:manage` — «Dar de alta y editar productos, y subirles fotos». Tapa
+  un hueco viejo: el catálogo de productos se escribía **con sólo tener
+  sesión**. Ahora la piden el alta, la edición, el borrado, la **plantilla de
+  Excel** y la **importación de XMLs** (un candado que se brinca subiendo un
+  archivo no es un candado). La traen VENTAS, ALMACEN y COMPRAS.
+- `catalogo_web:manage` — «Prender el catálogo web y cambiar su dirección y
+  precios». Prenderlo publica la lista de precios de la casa a quien tenga el
+  enlace: es decisión comercial. La trae **VENTAS**.
+
+**Lo que NO cambió, a propósito.** Leer. Quien consultaba el catálogo lo sigue
+consultando, exporta su plantilla y copia el enlace del catálogo. ADMIN,
+SUPER_ADMIN y MANAGER heredan las dos, así que a nadie que ya trabajaba se le
+quitó algo. El router **público** del catálogo sigue sin pedir nada: el
+visitante no tiene sesión.
+
+**En pantalla.** Productos esconde alta, importadores y los dos botones del
+renglón, y pone «Sólo de vista» con la razón en el tooltip. Catálogo web deja
+ver y **copiar** el enlace —lo único que sirve al que sólo mira— y apaga slug,
+título, mensaje y las dos palomitas; las fotos se apagan por separado, porque
+dependen de la otra casilla.
+
+**Verificación.** 19 pruebas nuevas (`capacidades-producto.test.ts`) que fijan
+las cuatro cosas que, si alguien las deshace, no rompen ninguna pantalla: que
+las llaves estén en `CAPABILITIES` (de ahí sale la casilla), que **toda** ruta
+que escribe las pida, que ningún GET las pida, y que el router público no las
+pida. Suite completa: 36 archivos, **574 pruebas**, todo en verde. `tsc` limpio
+en los dos lados y `vite build` sin errores.
+
+**Consecuencia.** **Front tocado ⇒ regenerar el ZIP** `build:hosting` (hecho,
+8 209 KB). Si hay usuarios de rol **USER** que capturaban productos y no son de
+VENTAS, ALMACEN ni COMPRAS, hay que otorgarles la casilla en Usuarios →
+Permisos. Ver `ERRORES_Y_SOLUCIONES.md` #70.
