@@ -610,6 +610,17 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   directo a 118, los pagos ya generados lo duplicaron (118 de más, 119 en
   negativo). El arreglo evita que vuelva a pasar, no corrige lo hecho.
 
+## 2026-12-05 (combos buscables)
+
+- **Si un catálogo pasa de 1000 registros, la búsqueda hay que llevarla al
+  servidor.** Hoy `ComboCatalogo` trae hasta 1000 clientes / proveedores /
+  productos y filtra en el navegador, que va de sobra para lo que hay. Subir el
+  tope no es la solución: lo que toca es `GET /productos?search=` con «debounce»,
+  como ya hace el buscador del Punto de venta.
+- **Probar con el catálogo real de PROKINESPORT**: que el cliente traído del
+  catálogo llene bien el cuadro de la cotización (calle + número, colonia, CP y
+  «ciudad, estado») y que al elegir producto queden clave, unidad SAT y precio.
+
 ## 2026-12-05 (cotizaciones)
 
 - **Correr la migración y probar con la 2688 real.** `node scripts/migrate-up.js`

@@ -9773,3 +9773,36 @@ sale al cerrar octubre y otra vez al cerrar noviembre.
 largo, lo que hay que mirar primero son las **ventas migradas del respaldo**:
 traen la fecha del respaldo —correcto— y su CFDI puede ser de otro mes. Ver
 ERRORES #66. Commit `2a8a990`.
+
+---
+
+## 2026-12-05 (captura) — Cliente, proveedor y producto se buscan escribiendo
+
+**Contexto.** Un `<select>` con 400 clientes obliga a bajar con el ratón hasta
+encontrarlo. En una pantalla de captura —una factura, una cotización— ése es el
+cuello de botella, y lo mismo pasa con el producto y con el proveedor.
+
+**Decisión.** No se inventó otro combo: se **reusa `ComboBuscable`**, el motor de
+teclado (↑ ↓, Enter, Tab, Esc) y panel flotante que ya usaban las cuentas del
+catálogo. Lo único que le faltaba era **devolver el registro elegido** y no sólo
+su texto (`OpcionCombo.dato` + `onElegirOpcion`): buscarlo de vuelta por el
+nombre se rompe en cuanto hay dos que se llaman igual.
+
+Encima quedan tres envolturas en `components/ComboCatalogo.tsx`:
+**ComboCliente**, **ComboProveedor** y **ComboProducto** —más `ComboProductoId`
+para los filtros, que guardan el id y no el texto—. Se busca por **nombre y
+RFC**, y el producto además por **SKU, clave SAT y código de barras**. La lista
+se carga **una vez** y se comparte entre pantallas (react-query, misma clave,
+5 min de vigencia); el filtrado es en el navegador.
+
+**Dónde quedó.** Cotizaciones (cliente con autollenado del cuadro completo, y
+las columnas Clave y Descripción de los 30 renglones), Nueva factura (receptor y
+descripción de cada renglón), Nota de crédito, Cobros, Cobranza detallada, Punto
+de venta, Reportes de cobranza, Órdenes de compra, Tesorería, Remesas de pago,
+Conciliación contable (los dos filtros por RFC) y Kárdex.
+
+**Consecuencia.** Los filtros llevan un renglón de «todos» para poder vaciarlos;
+sin él, un combo buscable no deja volver atrás. Y el tope de carga es de **1000
+registros por catálogo**: si alguno lo pasa, lo que toca es buscar en el
+servidor, no subir el tope. Commit `4f1b16c`.
+
