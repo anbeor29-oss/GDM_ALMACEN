@@ -2936,4 +2936,4 @@ pantalla de Excel las **líneas de cuadrícula** tapan el defecto, y sólo apare
 al imprimir o al quitar la cuadrícula. Por eso la comprobación visual se hizo
 exportando la hoja a imagen **con la cuadrícula apagada**.
 
-**Commit.** (pendiente de anotar el hash)
+**Commit.** `a891eee`.
