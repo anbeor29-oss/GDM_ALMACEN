@@ -315,6 +315,7 @@ export function ProductsPage() {
       {nivelesDe && (
         <PanelNiveles
           productId={nivelesDe}
+          soloLectura={!puedeEditar}
           onCerrar={() => setNivelesDe(null)}
           onGuardado={refresh}
         />

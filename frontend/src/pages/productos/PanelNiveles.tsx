@@ -46,11 +46,15 @@ const n2 = (v: any) => {
 };
 
 export function PanelNiveles({
-  productId, onCerrar, onGuardado,
+  productId, onCerrar, onGuardado, soloLectura = false,
 }: {
   productId: string;
   onCerrar: () => void;
   onGuardado?: () => void;
+  /** Quien no trae «Dar de alta y editar productos» puede VER los escalones,
+   * pero no guardarlos: los botones no se ofrecen. El candado de verdad está
+   * en el servidor; esto es no ofrecer lo que va a ser negado. */
+  soloLectura?: boolean;
 }) {
   const [niveles, setNiveles] = useState<Nivel[]>([]);
   const [mayoreo, setMayoreo] = useState<number | null>(null);
@@ -177,20 +181,21 @@ export function PanelNiveles({
                         className={`border-t ${esMayoreo ? 'bg-emerald-50' : x.activo ? '' : 'bg-gray-50 text-gray-400'}`}>
                         <td className="px-2 py-1.5 text-center">
                           <input type="checkbox" className="w-4 h-4 accent-emerald-600"
-                            checked={x.activo} onChange={() => prender(i)} />
+                            checked={x.activo} disabled={soloLectura}
+                            onChange={() => prender(i)} />
                         </td>
                         <td className="px-2 py-1.5 text-center font-bold text-gray-500">{x.n}</td>
                         <td className="px-2 py-1.5">
                           <input
                             className="w-full border rounded px-2 py-1 text-sm focus:ring-2 focus:ring-sky-200"
-                            value={x.nombre} disabled={!x.activo}
+                            value={x.nombre} disabled={!x.activo || soloLectura}
                             onChange={(e) => renombrar(i, e.target.value)} />
                         </td>
                         <td className="px-2 py-1.5">
                           <div className="flex items-center gap-1">
                             <input
                               className="w-full border rounded px-2 py-1 text-sm text-right tabular-nums focus:ring-2 focus:ring-sky-200"
-                              inputMode="decimal" disabled={!x.activo}
+                              inputMode="decimal" disabled={!x.activo || soloLectura}
                               value={x.pct} onChange={(e) => cambiarPct(i, e.target.value)} />
                             <span className="text-gray-500">%</span>
                           </div>
@@ -198,7 +203,7 @@ export function PanelNiveles({
                         <td className="px-2 py-1.5">
                           <input
                             className={`w-full border rounded px-2 py-1 text-sm text-right tabular-nums focus:ring-2 focus:ring-sky-200 ${x.manual ? 'border-amber-400 bg-amber-50' : ''}`}
-                            inputMode="decimal" disabled={!x.activo}
+                            inputMode="decimal" disabled={!x.activo || soloLectura}
                             title={x.manual ? 'Precio escrito a mano: no se recalcula si cambia el precio de lista' : ''}
                             value={x.precio} onChange={(e) => cambiarPrecio(i, e.target.value)} />
                         </td>
@@ -209,7 +214,7 @@ export function PanelNiveles({
                               <Store size={13} /> Es el mayoreo
                             </button>
                           ) : (
-                            <button type="button" disabled={!x.activo}
+                            <button type="button" disabled={!x.activo || soloLectura}
                               onClick={() => setMayoreo(x.n)}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs text-gray-600 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-40">
                               Usar este
@@ -265,6 +270,18 @@ export function PanelNiveles({
         )}
 
         {/* Pie */}
+        {soloLectura ? (
+          <div className="flex items-center justify-between gap-2 px-5 py-4 border-t bg-gray-50 rounded-b-xl">
+            <p className="text-xs text-gray-500">
+              Sólo de vista: pide la casilla «Dar de alta y editar productos» en
+              Usuarios → Permisos para cambiar los niveles.
+            </p>
+            <button type="button" onClick={onCerrar}
+              className="px-4 py-2 rounded-lg border text-sm text-gray-700 hover:bg-white">
+              Cerrar
+            </button>
+          </div>
+        ) : (
         <div className="flex items-center justify-between gap-2 px-5 py-4 border-t bg-gray-50 rounded-b-xl">
           <button type="button" onClick={guardarParaLaCasa} disabled={busy || q.isLoading}
             title="Deja estos por cientos como los de arranque de los productos nuevos"
@@ -283,6 +300,7 @@ export function PanelNiveles({
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
