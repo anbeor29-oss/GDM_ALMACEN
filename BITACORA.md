@@ -9928,3 +9928,53 @@ en los dos lados y `vite build` sin errores.
 8 209 KB). Si hay usuarios de rol **USER** que capturaban productos y no son de
 VENTAS, ALMACEN ni COMPRAS, hay que otorgarles la casilla en Usuarios →
 Permisos. Ver `ERRORES_Y_SOLUCIONES.md` #70.
+
+---
+
+## 2026-12-05 (cotizaciones) — El aviso que no se veía, y cuatro botones en el renglón
+
+Con el catálogo ya en vivo llegó el primer reporte real: «pulso Enviar y no
+pasa nada». Se reprodujo en el sitio de producción. El servidor contestaba
+bien —faltaba correo o teléfono— pero el aviso se pintaba **en el catálogo**,
+detrás del panel abierto. Con el mismo carrito y un correo escrito, la
+solicitud entró a la primera y devolvió **COT-1**: el motor nunca estuvo roto.
+
+**Decisión — el aviso de una acción se pinta donde está el botón.** Estado
+aparte para el envío, dibujado pegado al botón; Correo y Teléfono en rojo
+cuando son los que faltan; y la revisión del nombre y del contacto se hace
+**antes** de salir a la red, para contestar sin ir y volver (el servidor sigue
+revisando lo mismo). Ver `ERRORES_Y_SOLUCIONES.md` #71.
+
+**Cuatro botones en el renglón de la lista**, que antes sólo tenía «Abrir» y un
+«PDF» en texto:
+
+- **Ficha del cliente** (icono de persona). Abre a quién se le cotiza: correo,
+  teléfono, RFC, dónde entregar y **lo que escribió**. Es lo que hace falta para
+  darle seguimiento y lo único que se tiene cuando la solicitud llegó por el
+  catálogo. Distingue al que **ya es cliente** del que no.
+- **PDF** — el mismo papel de siempre, ahora con icono.
+- **Excel** — nuevo. La misma cotización en hoja de cálculo, con las cifras como
+  **números** y los totales como **fórmulas**: si el vendedor mueve un precio,
+  la hoja se recalcula sola. El PDF es lo que se le manda al cliente; el Excel
+  es para la casa. Lleva el sello de GDM NEXO como todo Excel del sistema.
+- **Borrar** — sólo cuando no está facturada. Una facturada el servidor la
+  rechaza, y ofrecer un botón que va a fallar es peor que no ofrecerlo.
+
+**Y el paso que faltaba para el prospecto.** Desde la ficha, «Dar de alta este
+cliente» abre el alta de Clientes **ya llena** con lo que escribió. Los datos
+viajan en el **state** de la navegación, no en la dirección: el nombre, el RFC y
+el teléfono de una persona no tienen por qué quedarse en el historial del
+navegador. **No se guarda solo**: faltan régimen fiscal y uso de CFDI, y un
+cliente a medias es con el que después se rechaza una factura.
+
+**Verificación.** El arreglo del aviso se vio **en ejecución** (local, con los
+dos servidores): el aviso sale en rojo dentro del panel y los dos campos se
+marcan; con el correo escrito, el folio sale igual. El Excel se generó con una
+cotización real de la base local, se volvió a abrir con ExcelJS y se revisó
+renglón por renglón —encabezado, terna, tres productos con descuento y las tres
+fórmulas—; la cotización sembrada para la prueba se borró. 19 pruebas nuevas
+(`cotizacion-salidas.test.ts`); suite completa: 37 archivos, **593 pruebas**.
+
+**Consecuencia.** **Front tocado ⇒ regenerar el ZIP** `build:hosting` (hecho,
+8 215 KB). En la prueba del sitio en vivo quedó una cotización **COT-1** a
+nombre de «PRUEBA CLAUDE 05/12»: se borra con el icono nuevo.

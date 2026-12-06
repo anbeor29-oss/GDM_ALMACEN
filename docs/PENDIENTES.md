@@ -10,8 +10,9 @@ es **salir a Render y cotejarlo con datos reales**.
 
 **1. Empujar.** `gdmalmacen/main` está en `2251007` (confirmado contra el
 remoto el 05/12), así que Render ya desplegó Cotizaciones, el aviso de fechas,
-los combos buscables **y el catálogo web**. Lo único que queda por empujar es el
-commit de las **casillas de productos y catálogo web** (el último del día):
+los combos buscables **y el catálogo web**. Faltan por empujar los commits de
+las **casillas de productos y catálogo web** y los del **aviso del catálogo +
+los cuatro botones del renglón**:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
@@ -721,6 +722,13 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 - **El freno es de 30 solicitudes por empresa y por hora.** Para lo que hay, de
   sobra; si alguna empresa reparte el enlace en masa, hay que subirlo (una
   constante en `catalogo-web.service.ts`).
+- **(HECHO 05/12)** ~~El aviso del envío se pintaba detrás del panel~~, y por
+  eso parecía que «Enviar mi solicitud» no hacía nada. Arreglado y visto en
+  ejecución; el motor nunca estuvo roto (se comprobó en vivo: devolvió COT-1).
+  Ver `ERRORES_Y_SOLUCIONES.md` #71.
+- **Borrar la cotización de prueba `COT-1`** («PRUEBA CLAUDE 05/12») que quedó
+  en producción al comprobar el flujo en el sitio en vivo. Se borra con el
+  **icono de bote** nuevo del renglón, en Facturas → Cotizaciones.
 - **La dirección pública sale de `CATALOGO_PUBLIC_URL`** y, si no está, de
   `STOREFRONT_PUBLIC_URL`, y si tampoco, de `https://hcgm.com.mx/erp`. Si el
   hosting cambia, hay que ponerla en Render; el enlace que muestra la pantalla
@@ -750,6 +758,22 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 
 ## 2026-12-05 (cotizaciones)
 
+- **El Excel de la cotización no se ha abierto en Excel de verdad.** Se generó
+  con una cotización real de la base local y se volvió a leer con ExcelJS
+  —encabezado, terna, renglones con descuento y las tres fórmulas—, pero nadie
+  lo ha abierto en Excel ni lo ha impreso. Lo que hay que mirar: que las
+  fórmulas calculen al abrir, que los anchos de columna no corten la
+  descripción, y que el membrete de arriba a la derecha no se encime.
+- **El Excel usa UNA tasa de IVA**, la de la cotización, igual que el PDF y que
+  la pantalla. Con productos exentos o a tasa 0 la fórmula del IVA quedaría de
+  más: es el mismo pendiente de `cotizaciones.iva_tasa`, ahora también en la
+  hoja.
+- **La ficha del cliente no se vio en ejecución** (está detrás del login): se
+  fijó con pruebas estructurales. Lo que hay que mirar en vivo es el camino
+  completo del prospecto — icono de persona → «Dar de alta este cliente» → que
+  el alta de Clientes abra **llena** y que al guardar el cliente quede ligado.
+  Ojo: hoy el alta nueva **no se liga sola** a la cotización; hay que abrirla y
+  elegir al cliente en «Convertir en factura».
 - **Probar con la 2688 real.** La migración ya la corrió Render al desplegar
   (`arranque-produccion.js` la aplica antes de levantar el servicio). Capturar en
   PROKINESPORT la cotización que hoy se hace en Excel y **comparar el PDF contra

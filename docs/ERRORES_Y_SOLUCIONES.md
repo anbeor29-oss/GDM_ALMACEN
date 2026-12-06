@@ -2867,3 +2867,43 @@ candado: al cerrar una pantalla hay que listar *todas* las rutas que escriben
 ese dato, importadores incluidos, no sólo el botón visible.
 
 **Commit.** `df29d80` (código), `f53b973` (esta nota).
+
+---
+
+## 71. El botón que «no hacía nada»: un aviso pintado detrás del panel
+
+**Cuándo.** 05/12/2026, con el catálogo web ya en vivo en `hcgm.com.mx/erp`.
+
+**El síntoma.** Un visitante eligió dos productos, escribió su nombre y pulsó
+**«Enviar mi solicitud»**. No pasó nada: ni folio, ni error, ni nada. La
+conclusión natural —y la que llegó— fue que el catálogo no mandaba la
+cotización a NEXO.
+
+**Lo que de verdad pasaba.** El servidor contestaba **bien**: faltaba el correo
+o el teléfono, y lo decía con esas palabras. El aviso se pintaba con el estado
+`msg`, que vive **en el catálogo**, y el panel de datos estaba abierto encima.
+El texto salía arriba a la izquierda, fuera de donde el visitante tenía los
+ojos. En un teléfono, donde el panel ocupa la pantalla completa, habría sido
+**invisible del todo**.
+
+Se comprobó en el sitio en vivo: con el mismo carrito y un correo escrito, la
+solicitud entró a la primera y devolvió **COT-1**. El motor nunca estuvo roto;
+lo que estaba roto era dónde se pintaba la respuesta.
+
+**La regla.** *El aviso de una acción se pinta donde está el botón que la
+dispara.* No en la pantalla de atrás, no arriba del todo, no en una franja que
+hay que ir a buscar. Si el botón está dentro de un panel, el aviso va dentro del
+panel.
+
+**La solución.** Un estado aparte (`errEnvio`) que se dibuja **pegado al botón**,
+en rojo; los campos Correo y Teléfono se pintan de rojo cuando son los que
+faltan (`faltaContacto`), y la pantalla revisa nombre y contacto **antes** de
+salir a la red, para contestar sin ir y volver. El servidor sigue revisando lo
+mismo: esto es cortesía, no candado.
+
+**Dónde más puede estar el mismo defecto.** En cualquier pantalla con un panel,
+un cajón o un modal cuyo aviso viva en el estado de la página de atrás. Al
+revisar una pantalla nueva conviene abrir el panel y provocar el error a
+propósito: si el aviso no se ve sin cerrar nada, está mal puesto.
+
+**Commit.** (pendiente de anotar el hash)
