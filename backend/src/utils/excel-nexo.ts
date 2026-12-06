@@ -54,6 +54,15 @@ export interface OpcionesSello {
   plantilla?: boolean;
   /** Renglones en blanco entre los datos y la marca, cuando va al pie. */
   separacion?: number;
+  /**
+   * Obliga a la marca a irse al pie.
+   *
+   * Para las hojas que YA llevan algo arriba a la derecha y el detector no
+   * puede verlo: la cotización pone ahí el logotipo de la empresa, que es una
+   * IMAGEN, y el detector sólo mira celdas. Sin esto, las dos marcas caen en
+   * la misma esquina, una encima de la otra.
+   */
+  alPie?: boolean;
 }
 
 /**
@@ -85,7 +94,7 @@ export function sellarNexo(wb: ExcelJS.Workbook, o: OpcionesSello = {}): void {
       ws.headerFooter = { ...(ws.headerFooter || {}), oddFooter: `&C&"Helvetica"&8${LEYENDA_EXCEL}` };
       if (o.plantilla) return;
 
-      const col = columnaMembrete(ws);
+      const col = o.alPie ? 0 : columnaMembrete(ws);
       if (col) membrete(ws, col, imagenId);
       else alPie(ws, imagenId, o.separacion ?? 1);
     } catch { /* una hoja sin sellar no justifica perder el reporte */ }

@@ -31,6 +31,7 @@ const AQUI = __dirname;
 const leer = (...p: string[]) => fs.readFileSync(path.join(AQUI, ...p), 'utf8');
 
 const EXCEL = leer('cotizacion-excel.service.ts');
+const SELLO = leer('..', '..', 'utils', 'excel-nexo.ts');
 const RUTAS = leer('cotizaciones.routes.ts');
 
 const FRONT = path.join(AQUI, '..', '..', '..', '..', 'frontend', 'src');
@@ -72,23 +73,72 @@ describe('el aviso se pinta donde está el botón', () => {
   });
 });
 
-describe('el Excel de la cotización', () => {
-  it('suma con FÓRMULAS, para que la hoja se recalcule si mueven un precio', () => {
-    expect(EXCEL).toMatch(/formula: sumaImportes/);
-    expect(EXCEL).toMatch(/formula: `ROUND\(G\$\{fSub\.number\}\*\$\{tasa\},2\)`/);
-    expect(EXCEL).toMatch(/formula: `G\$\{fSub\.number\}\+G\$\{fIva\.number\}`/);
+describe('el Excel de la cotización: la hoja de la casa', () => {
+  /* La hoja se copió MEDIDA POR MEDIDA de «COTIZACIÓN 2688.xlsx». Lo que se
+   * fija aquí son esas medidas: si alguien las cambia sin querer, el documento
+   * deja de ser reconocible para el cliente que lo recibe. */
+
+  it('usa la retícula de NUEVE columnas del original, con sus anchos', () => {
+    expect(EXCEL).toMatch(/const ANCHOS = \[10\.6, 7\.9, 13\.4, 12\.1, 13\.0, 8\.1, 12\.1, 10\.9, 13\.4\]/);
   });
 
-  it('las cifras van como NÚMEROS con formato, no como texto', () => {
-    /* `money()` del PDF devuelve "$1,234.00": pegado en una celda, Excel no lo
-     * suma. Aquí se escribe el número y se le pone numFmt. */
-    expect(EXCEL).toMatch(/const DINERO = '#,##0\.00'/);
+  it('respeta las combinaciones: descripción C:E, cliente A:G, folio H:I', () => {
+    expect(EXCEL).toMatch(/mergeCells\(`C\$\{f\}:E\$\{f\}`\)/);
+    expect(EXCEL).toMatch(/mergeCells\(`A\$\{f\}:G\$\{f\}`\)/);
+    expect(EXCEL).toContain("banda('H7:I7', 'FOLIO')");
+    expect(EXCEL).toContain("banda('A7:G7', 'CLIENTE')");
+    expect(EXCEL).toContain("banda('H10:I10', 'FECHA')");
+  });
+
+  it('las bandas son el verde olivo del original, con letra blanca', () => {
+    /* #9BBB59 es `accent3` del tema «Office 2007 - 2010» del archivo. */
+    expect(EXCEL).toMatch(/const OLIVO = 'FF9BBB59'/);
+    expect(EXCEL).toMatch(/color: \{ argb: BLANCO \}/);
+  });
+
+  it('conserva once renglones de captura aunque la cotización traiga tres', () => {
+    expect(EXCEL).toMatch(/const RENGLONES_MINIMOS = 11/);
+    expect(EXCEL).toMatch(/Math\.max\(lineas\.length, RENGLONES_MINIMOS\)/);
+  });
+
+  it('el borde de una combinación se escribe UNA vez, en el maestro', () => {
+    /* ExcelJS comparte el estilo dentro de una combinación: escribirlo celda
+     * por celda, como hace Excel, deja a todas con el borde de la última. */
+    expect(EXCEL).toMatch(/const lados = \(o: \{ t\?: boolean/);
+    expect(sinComentarios(EXCEL)).not.toMatch(/for \(let k = 1; k <= 9; k\+\+\) ws\.getCell\(6, k\)/);
+  });
+
+  it('suma con FÓRMULAS, para que la hoja se recalcule si mueven un precio', () => {
+    expect(EXCEL).toMatch(/renglonTotal\(fSub, 'SUB-TOTAL', `SUM\(I\$\{PRIMERA\}:I\$\{ULTIMA\}\)`\)/);
+    expect(EXCEL).toMatch(/renglonTotal\(fIva, `IVA`, `I\$\{fTot\}-I\$\{fSub\}`\)/);
+    expect(EXCEL).toMatch(/renglonTotal\(fTot, 'TOTAL', `I\$\{fSub\}\*\$\{1 \+ tasa\}`/);
+    expect(EXCEL).toMatch(/formula: `\(F\$\{f\}\*G\$\{f\}\)-H\$\{f\}`/);
+  });
+
+  it('el descuento va en PESOS, no en por ciento como el original', () => {
+    /* La hoja de PROKINESPORT usa `0%` y `=(F*G)-((F*G)*H)`. En NEXO el
+     * descuento del renglón es un importe: copiar esa fórmula daría cifras
+     * falsas. Misma cuenta, distinta columna. */
+    expect(EXCEL).not.toMatch(/\(\(F\$\{f\}\*G\$\{f\}\)\*H\$\{f\}\)/);
+    expect(EXCEL).toMatch(/poner\(`H\$\{f\}`, n\(l\.descuento\), \{ numFmt: DINERO/);
+  });
+
+  it('usa el formato de moneda contable del original', () => {
+    expect(EXCEL).toContain('_-"$"* #,##0.00_-;-"$"* #,##0.00_-');
+    /* Y nunca pega el signo a mano: eso daría texto que Excel no suma. */
     expect(sinComentarios(EXCEL)).not.toMatch(/'\$' \+|money\(/);
   });
 
-  it('lleva el sello de la casa, como todo Excel del sistema', () => {
-    expect(EXCEL).toMatch(/import \{ sellarNexo \}/);
-    expect(EXCEL).toMatch(/sellarNexo\(wb\)/);
+  it('el logotipo de la empresa va arriba a la derecha, sin deformarse', () => {
+    expect(EXCEL).toMatch(/function ponerLogo/);
+    expect(EXCEL).toMatch(/Math\.min\(CAJA\.ancho \/ medida\.ancho, CAJA\.alto \/ medida\.alto\)/);
+    expect(EXCEL).toMatch(/function medirImagen/);
+  });
+
+  it('y entonces el sello de NEXO se va al pie, para no encimarse', () => {
+    expect(EXCEL).toMatch(/sellarNexo\(wb, \{ alPie: conLogo \}\)/);
+    expect(SELLO).toMatch(/alPie\?: boolean/);
+    expect(SELLO).toMatch(/const col = o\.alPie \? 0 : columnaMembrete\(ws\)/);
   });
 
   it('no imprime los renglones vacíos de la captura', () => {
@@ -103,9 +153,6 @@ describe('el Excel de la cotización', () => {
   });
 
   it('se pide por la misma puerta que el PDF, no por una nueva', () => {
-    /* Las dos salidas cuelgan del router de cotizaciones, que ya está cerrado
-     * con el módulo `invoices`: nadie que no pueda ver la cotización puede
-     * bajarla en Excel. */
     const excel = RUTAS.indexOf(`'/:id/excel'`);
     const pdf = RUTAS.indexOf(`'/:id/pdf'`);
     expect(excel).toBeGreaterThan(0);
