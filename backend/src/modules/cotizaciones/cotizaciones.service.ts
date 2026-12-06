@@ -149,6 +149,9 @@ export async function listar(
     `SELECT c.id, c.serie, c.folio, TO_CHAR(c.fecha,'YYYY-MM-DD') AS fecha,
             c.cliente_nombre, c.vendedor, c.vigencia, c.condiciones,
             c.subtotal::float, c.iva::float, c.total::float, c.estado,
+            -- De dónde vino y si quien pidió ya era cliente: la que llegó por
+            -- el catálogo web no se atiende igual que la que capturó el vendedor.
+            c.origen, c.cliente_nuevo, c.cliente_email, c.cliente_tel,
             c.invoice_id, i.folio AS factura_folio, i.serie AS factura_serie,
             (SELECT COUNT(*) FROM cotizacion_lineas l WHERE l.cotizacion_id = c.id) AS renglones
        FROM cotizaciones c

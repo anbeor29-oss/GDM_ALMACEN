@@ -9,6 +9,7 @@
 import { Router, Request, Response } from 'express';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as svc from './cotizaciones.service';
+import * as cat from './catalogo-web.service';
 import { pdfDeCotizacion } from './cotizacion-pdf.service';
 
 const router = Router();
@@ -35,6 +36,17 @@ router.get('/config', asyncHandler(async (req: Request, res: Response) => {
 
 router.put('/config', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await svc.guardarConfig(companyId(req), req.body) });
+}));
+
+/* ── El catálogo web: la dirección pública y si está prendido ──
+ * Va ANTES de `/:id`, o «catalogo-web» se leería como el id de una
+ * cotización y contestaría «no encontrada». */
+router.get('/catalogo-web', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await cat.leerConfig(companyId(req)) });
+}));
+
+router.put('/catalogo-web', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await cat.guardarConfig(companyId(req), req.body) });
 }));
 
 /* ── Las cotizaciones ── */

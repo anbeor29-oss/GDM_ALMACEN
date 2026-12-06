@@ -34,6 +34,9 @@ const TerminosPage = lazy(() => import('@/pages/LegalDoc').then((m) => ({ defaul
 const PrivacidadPage = lazy(() => import('@/pages/LegalDoc').then((m) => ({ default: m.PrivacidadPage })));
 /* Storefront público (la tienda del comprador): ruta pública /t/:slug, SIN login. */
 const StorefrontPage = lazy(() => import('@/pages/storefront/Storefront').then((m) => ({ default: m.StorefrontPage })));
+/* Catálogo web público (el enlace que la empresa reparte para que le pidan
+   cotización): ruta pública /c/:slug, SIN login. */
+const CatalogoPublicoPage = lazy(() => import('@/pages/catalogo/CatalogoPublico').then((m) => ({ default: m.CatalogoPublicoPage })));
 
 /** Se ve un instante mientras baja el pedazo del ERP (solo la primera vez). */
 function CargandoErp() {
@@ -274,6 +277,10 @@ export function App() {
           <Route path="/privacidad" element={<PrivacidadPage />} />
           {/* Tienda pública del comprador (SIN login): hcgm.com.mx/erp/t/<slug>. */}
           <Route path="/t/:slug" element={<Suspense fallback={<CargandoErp />}><StorefrontPage /></Suspense>} />
+          {/* Catálogo web público, el que acaba en cotización (SIN login):
+              hcgm.com.mx/erp/c/<slug>. Es un enlace que se reparte a quien lo
+              pida, así que no lleva nada de la cáscara del ERP. */}
+          <Route path="/c/:slug" element={<Suspense fallback={<CargandoErp />}><CatalogoPublicoPage /></Suspense>} />
 
           {/* PANTALLA COMPLETA, SIN la cáscara del ERP (sidebar/header): el checador
               corre en tabletas y celulares y debe verse solo él —no "todo el

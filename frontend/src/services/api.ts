@@ -4810,6 +4810,57 @@ class APIClient {
     const r = await this.client.get(`/cotizaciones/${id}/pdf`, { responseType: 'blob' });
     await this.downloadFile(new Blob([r.data], { type: 'application/pdf' }), `${nombre}.pdf`);
   }
+
+  /* ── Catálogo web (el enlace público que acaba en cotización) ──────────── */
+
+  /** La dirección pública, si está prendido y lo que dice su portada. */
+  async getCatalogoWeb() {
+    const r = await this.client.get<APIResponse<any>>('/cotizaciones/catalogo-web');
+    return r.data;
+  }
+  async setCatalogoWeb(data: {
+    slug: string; activo: boolean; titulo?: string | null;
+    mensaje?: string | null; mostrarPrecios?: boolean;
+  }) {
+    const r = await this.client.put<APIResponse<any>>('/cotizaciones/catalogo-web', data);
+    return r.data;
+  }
+
+  /* ── Fotos del producto (desde el menú de Productos) ───────────────────── */
+
+  /** Todas las fotos del catálogo, agrupadas por producto (sólo ids). Una
+   *  petición para pintar una tabla de 500 renglones. */
+  async getProductosFotos() {
+    const r = await this.client.get<APIResponse<any>>('/products/fotos');
+    return r.data;
+  }
+  async getFotosProducto(productId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/products/${productId}/fotos`);
+    return r.data;
+  }
+  async subirFotoProducto(productId: string, file: File) {
+    const fd = new FormData();
+    fd.append('file', file);
+    const r = await this.client.post<APIResponse<any>>(`/products/${productId}/fotos`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return r.data;
+  }
+  async borrarFotoProducto(mediaId: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/products/fotos/${mediaId}`);
+    return r.data;
+  }
+  /**
+   * La URL de una foto. `mini` para las rejillas (~10 KB) y la grande para el
+   * clic. Van por el endpoint PÚBLICO del catálogo a propósito: un `<img>` no
+   * manda cabeceras, así que no puede llevar el token de la sesión.
+   */
+  urlFotoProducto(mediaId: string, mini = false) {
+    const base = import.meta.env.VITE_API_BASE
+      ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`
+      : '/api/v1';
+    return `${base}/catalogo-web/${mini ? 'mini' : 'img'}/${mediaId}`;
+  }
 }
 
 export const api = new APIClient();

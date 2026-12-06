@@ -89,6 +89,8 @@ import storefrontRoutes      from './modules/ecommerce/ecommerce-storefront.rout
 import accountingRoutes      from './modules/accounting/accounting.routes';
 import autofacturaRoutes     from './modules/autofactura/autofactura.routes';
 import cotizacionesRoutes   from './modules/cotizaciones/cotizaciones.routes';
+import catalogoWebRoutes    from './modules/cotizaciones/catalogo-web.routes';
+import productsFotosRoutes  from './modules/products/products-fotos.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -201,6 +203,8 @@ export function createApp(): Express {
   // OJO: products-import debe ir ANTES de productsRoutes para que /products/import-xml
   // se matchee antes de la ruta /:id de products.
   app.use(`/api/${config.apiVersion}/products`, productsImportRoutes);
+  // fotos ANTES de productsRoutes: /products/:id/fotos no debe caer en /:id.
+  app.use(`/api/${config.apiVersion}/products`, productsFotosRoutes);
   app.use(`/api/${config.apiVersion}/products`, productsRoutes);
   app.use(`/api/${config.apiVersion}/invoices`, invoicesRoutes);
   app.use(`/api/${config.apiVersion}/cfdi`, cfdiRoutes);
@@ -270,6 +274,10 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/pld`,             ...gated('contabilidad'), pldRoutes);
   app.use(`/api/${config.apiVersion}/autofactura`,     ...gated('invoices'), autofacturaRoutes);
   app.use(`/api/${config.apiVersion}/cotizaciones`,    ...gated('invoices'), cotizacionesRoutes);
+  // Catalogo web PUBLICO (el enlace que la empresa reparte): SIN login, por slug.
+  // No va gated: quien lo abre no tiene sesion ni empresa, y el slug es el que
+  // dice de que empresa es el catalogo.
+  app.use(`/api/${config.apiVersion}/catalogo-web`,    catalogoWebRoutes);
   // app.use(`/api/${config.apiVersion}/payments`, paymentRoutes);
   // app.use(`/api/${config.apiVersion}/reports`, reportRoutes);
 

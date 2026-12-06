@@ -546,7 +546,10 @@ export function Layout() {
                     Productos quedaría inalcanzable. Sólo en ese caso se muestra
                     suelto. */}
                 {show('products') && !show('inventory') && (
-                  <NavItem to="/products" icon={emoji3D('📦')} accent="fuchsia" label="Productos" open={sidebarOpen} />
+                  <>
+                    <NavItem to="/products" icon={emoji3D('📦')} accent="fuchsia" label="Productos" open={sidebarOpen} />
+                    <NavItem to="/products/catalogo-web" icon={emoji3D('🌐')} accent="fuchsia" label="Catálogo web" open={sidebarOpen} />
+                  </>
                 )}
                 {/* «Lector de XML» general se quitó del sidebar: el de Carta Porte
                     vive dentro de su menú, y a la lectura general de XML se llega
@@ -569,6 +572,10 @@ export function Layout() {
                        * existencia. */
                       ...(show('products') ? [
                         { to: '/products',       icon: emoji3D('📦'), label: 'Productos' },
+                        /* El catálogo que se reparte por enlace. Cuelga de
+                         * Productos porque es el catálogo de productos con
+                         * fotos; lo que devuelve son cotizaciones. */
+                        { to: '/products/catalogo-web', icon: emoji3D('🌐'), label: 'Catálogo web' },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },

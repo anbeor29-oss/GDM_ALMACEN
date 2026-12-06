@@ -96,6 +96,7 @@ import { ImportarContpaqiPage } from '@/pages/contabilidad/ImportarContpaqi';
 import { CfdiContabilidadPage } from '@/pages/contabilidad/CfdiContabilidad';
 import { AutofacturacionPage } from '@/pages/contabilidad/Autofacturacion';
 import { CotizacionesPage } from '@/pages/Cotizaciones';
+import { CatalogoWebAdminPage } from '@/pages/catalogo/CatalogoWebAdmin';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
 import { CedulasFiscalesPage } from '@/pages/contabilidad/CedulasFiscales';
@@ -205,6 +206,11 @@ export default function ErpPrivado() {
         <Route path="contabilidad/importar-contpaqi"  element={<ModuleRoute module="contabilidad"><ImportarContpaqiPage /></ModuleRoute>} />
         <Route path="contabilidad/cfdi"               element={<ModuleRoute module="contabilidad"><CfdiContabilidadPage /></ModuleRoute>} />
         <Route path="invoices/cotizaciones"          element={<ModuleRoute module="invoices"><CotizacionesPage /></ModuleRoute>} />
+        {/* El catálogo web: la configuración del enlace público y las fotos.
+            Va bajo `products` —es el catálogo de productos— aunque lo que
+            devuelva sean cotizaciones. La página pública es /c/:slug y vive
+            fuera de aquí, sin login. */}
+        <Route path="products/catalogo-web"          element={<ModuleRoute module="products"><CatalogoWebAdminPage /></ModuleRoute>} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />

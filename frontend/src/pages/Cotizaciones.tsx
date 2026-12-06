@@ -138,7 +138,24 @@ export function CotizacionesPage() {
               <tr key={c.id} className="hover:bg-sky-50">
                 <td className="px-3 py-1.5 font-mono text-xs">{c.serie}-{c.folio}</td>
                 <td className="px-3 py-1.5 whitespace-nowrap">{fechaMx(c.fecha)}</td>
-                <td className="px-3 py-1.5">{c.cliente_nombre}</td>
+                <td className="px-3 py-1.5">
+                  {c.cliente_nombre}
+                  {/* La que llegó por el catálogo web no se atiende igual: hay
+                      que hablarle a alguien, y si además es cliente nuevo, hay
+                      que abrirle expediente antes de poder facturar. */}
+                  {c.origen === 'WEB' && (
+                    <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold align-middle"
+                          title={[c.cliente_email, c.cliente_tel].filter(Boolean).join(' · ') || 'Llegó por el catálogo web'}>
+                      web
+                    </span>
+                  )}
+                  {c.cliente_nuevo && (
+                    <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold align-middle"
+                          title="No está en el catálogo de clientes: hay que darlo de alta para poder facturar">
+                      cliente nuevo
+                    </span>
+                  )}
+                </td>
                 <td className="px-3 py-1.5 text-gray-600">{c.vendedor || '—'}</td>
                 <td className="px-3 py-1.5 text-center text-gray-600">{c.renglones}</td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{mx(c.total)}</td>
