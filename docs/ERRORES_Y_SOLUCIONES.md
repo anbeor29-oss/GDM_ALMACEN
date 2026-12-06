@@ -2773,3 +2773,55 @@ que alguien hace `git bisect` buscando otra cosa y la compilación revienta en u
 punto que nada tiene que ver. Si un cambio incluye un **renombrado o un
 movimiento**, va solo en su commit: es el que más fácil se cuela, porque git lo
 tiene que registrar en el índice para detectarlo.
+
+---
+
+## 69. Lo que se rompe al abrir una pantalla al público (catálogo web)
+
+**Fecha.** 2026-12-05 · `modules/cotizaciones/catalogo-web.*` ·
+`pages/catalogo/CatalogoPublico.tsx`
+
+**El cambio de reglas.** El catálogo web es, con la tienda, la única pantalla de
+NEXO que cualquiera puede abrir sin cuenta. Lo que hay que vigilar deja de ser
+que la cuenta cuadre y pasa a ser que un desconocido no pueda hacer de más.
+Cuatro cosas se vieron al armarlo, y ninguna se nota leyendo el código después:
+
+**1. El precio del navegador.** Lo natural es mandar el carrito completo
+—producto, cantidad, precio, importe— y guardarlo. Entonces basta abrir la
+consola, editar el JSON y cotizarse un tractor en un peso; y la cotización sale
+bien formada, con folio, y nadie se entera hasta que alguien la factura. Del
+visitante se cree **sólo qué producto y cuántas piezas**: el precio y la
+descripción se vuelven a leer de `products` al crear la cotización. Comprobado
+mandando `precio: 1`: lo que queda grabado es el del catálogo.
+
+**2. «No existe» y «está apagado» tienen que sonar igual.** Un 404 distinto para
+cada caso convierte el enlace en una forma de averiguar qué empresas son
+clientes de NEXO: se prueban direcciones y las que contestan «apagado» existen.
+Las dos contestan *Este catálogo no está disponible*.
+
+**3. Dar de alta al visitante como cliente.** Es la tentación obvia —ya escribió
+nombre, RFC y domicilio—, y es basura en el catálogo de clientes: datos que
+nadie verificó, con los que después se factura. Sus datos viajan **en la
+cotización**, se marca `cliente_nuevo`, y abrir el expediente fiscal sigue
+siendo un acto de alguien de la casa. Si **ya** es cliente, se liga por RFC (y
+si no lo dio, por correo) y se completa lo que no escribió.
+
+**4. El tope de 50 abiertas, que era una ayuda, se vuelve una puerta.** Con el
+catálogo público, un script deja cientos de cotizaciones en una noche, el tope
+se llena y entonces **el vendedor ya no puede capturar la suya**. Se le puso
+freno aparte: 30 solicitudes web por empresa y por hora.
+
+**Y una de peso, no de seguridad: la foto.** Las que había son de 900 px (~80
+KB). Una rejilla de 60 productos son casi 5 MB para pintar cuadros de 95 px: en
+un teléfono con datos eso es la diferencia entre ver el catálogo y cerrarlo. Se
+guarda una **miniatura** en `ec_product_media.mini`, generada al subir y, en las
+viejas, la primera vez que alguien las pide (y se guarda, así sólo pasa una
+vez). La grande se reserva para el clic.
+
+**Lo que se aprende.** Al abrir una pantalla al público no basta con quitarle el
+login: hay que volver a preguntarse, dato por dato, **cuál de los que llegan es
+del visitante y cuál es de la casa**. Todo lo que sea de la casa —precio,
+descripción, a qué empresa pertenece el producto, si el cliente existe— se lee
+de la base, nunca de la petición.
+
+**Commit.** (ver BITACORA del 2026-12-05).

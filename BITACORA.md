@@ -9806,3 +9806,70 @@ sin él, un combo buscable no deja volver atrás. Y el tope de carga es de **100
 registros por catálogo**: si alguno lo pasa, lo que toca es buscar en el
 servidor, no subir el tope. Commit `4f1b16c`.
 
+---
+
+## 2026-12-05 (ventas) — Catálogo web: un enlace que devuelve cotizaciones
+
+**Contexto.** La cotización ya existía, pero se captura de este lado: alguien
+escucha al cliente y teclea los renglón. Falta el camino contrario —que el
+cliente elija él mismo—, y eso es lo que pidió el usuario: un **enlace que se
+reparte a quien lo pida**, con fotos, carrito y, al aceptar, una cotización.
+
+**Decisión: NO es la tienda de e-commerce, y se apoya en lo que ya hay.** En la
+tienda se compra y se paga; aquí se pide precio y no hay dinero. Por eso no
+cuelga de `ec_store` ni del módulo `ecommerce` —una empresa que sólo factura
+reparte su catálogo sin contratar la tienda—. Pero reusa sus piezas: las fotos
+son **`ec_product_media`** (las mismas), los productos son **`products`** (el
+catálogo real, no un espejo) y el documento es **`cotizaciones`**, creado con
+`cotizaciones.guardar`, así que trae el mismo folio, el mismo tope de abiertas
+y el mismo PDF que una capturada a mano.
+
+**Lo que se ve.**
+
+- **Página pública `/c/<dirección>`**, sin login. Arriba, el **nombre de la
+  empresa**; luego la rejilla de productos con miniatura, nombre y precio;
+  buscador; y «Mi lista» con subtotal, IVA y total. Al hacer clic en la foto se
+  abre la grande.
+- **Tres pasos**: catálogo → quién eres (persona física o moral) → **tu folio**.
+  La ventanita del folio **no se cierra sola**: es lo único que se lleva quien
+  pidió, y sin él no tiene con qué preguntar.
+- **Productos → Catálogo web** (adentro): la dirección con botón de copiar, el
+  interruptor de prendido/apagado, título, mensaje, «mostrar precios» y **las
+  fotos de cada producto** —hasta 6, que antes sólo se podían subir desde
+  e-commerce—. La pantalla dice además **qué productos no van a salir y por
+  qué** (sin precio o inactivos).
+- En **Facturas → Cotizaciones**, las que llegaron por ahí traen la etiqueta
+  **web** y, si quién pidió no estaba en el catálogo, **cliente nuevo**.
+
+**Las cuatro reglas de una página que cualquiera puede abrir.**
+
+1. **El precio lo pone el servidor.** Del navegador sólo se cree qué producto y
+   cuántas piezas. Probado: mandando `precio: 1` en la petición, lo que queda
+   grabado es $446.12, el del catálogo.
+2. **Nace apagado.** `catalogo_web.activo = FALSE`, y la fila que se crea sola al
+   abrir la pantalla también. Publicar los precios de la casa lo decide una
+   persona.
+3. **Apagado e inexistente contestan lo mismo.** Si dijera «existe pero está
+   apagado», el enlace sería una forma de averiguar quién es cliente de NEXO.
+4. **El visitante NO se da de alta como cliente.** Se marca `cliente_nuevo` y su
+   correo y teléfono viajan en la cotización. Si ya es cliente —se busca por RFC
+   y si no, por correo— se liga a su expediente y se completa lo que no escribió.
+
+**Miniatura de ~2.5 cm, no de medio.** El usuario pidió 0.5 × 0.5 cm: a 96 ppp
+son **19 píxeles**, más chico que una letra, y entonces la foto no dice qué es el
+producto. Se usó 95 px, con la de 900 px al hacer clic. Y como servir la foto
+buena para pintar cuadros chicos son varios megas en un teléfono, se guarda una
+**miniatura** en `ec_product_media.mini`, que se genera al subir y, en las fotos
+viejas, la primera vez que alguien las pide.
+
+**Comprobado en ejecución** (base local, servidores levantados): la página pinta
+con el nombre de la empresa y 35 productos, el carrito suma bien, el envío deja
+la cotización `COT-1` ABIERTA con `origen=WEB`, `cliente_nuevo`, los renglón con
+el precio del catálogo y la nota de seguimiento; y los diez intentos de hacer
+trampa (precio falso, producto de otra empresa, catálogo apagado, sin contacto,
+RFC chueco, carrito vacío, cantidad de 99 millones, producto repetido) contestan
+lo que deben. 26 pruebas nuevas. Migración `2026-12-05b_catalogo_web.sql`.
+
+**Consecuencia.** **Front tocado ⇒ regenerar el ZIP** `build:hosting`. Y el
+catálogo no existe para nadie hasta que alguien lo **prenda** en Productos →
+Catálogo web. Ver `ERRORES_Y_SOLUCIONES.md` #69.

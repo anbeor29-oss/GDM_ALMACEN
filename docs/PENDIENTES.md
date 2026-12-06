@@ -23,8 +23,8 @@ rojo. Para confirmar que entró: abrir **Facturas → Cotizaciones**; si la tabl
 no estuviera, la pantalla contestaría error 500.
 
 **3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE —combos,
-Cotizaciones, el aviso del cierre— es pantalla, y la copia de `hcgm.com.mx/erp`
-no se actualiza con el push: hay que subir
+Cotizaciones, el aviso del cierre, **el catálogo web**— es pantalla, y la copia
+de `hcgm.com.mx/erp` no se actualiza con el push: hay que subir
 `frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 175 KB) a
 `public_html/erp` y recargar con **Ctrl+F5**. Apunta al backend
 `gdm-almacen-backend.onrender.com` (rama `main`), que es el que se usa como
@@ -44,6 +44,11 @@ redesplegó el push.
 - **Aviso de CFDI en otro mes**: al cerrar **noviembre** de LOGJ9010071V0 debe
   salir `EWNZYE-I-14` (devengada 31/10, facturada 03/11) y el cierre debe
   dejarse hacer igual.
+
+**4 bis. Prender el catálogo web** (Productos → Catálogo web): copiar el enlace,
+subirle fotos a unos productos y mandarse la dirección a uno mismo para pedir
+una cotización de prueba. **Nace apagado a propósito**: hasta que alguien lo
+prenda, el enlace no abre para nadie.
 
 **5. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
 agrupadores SAT del catálogo migrado, la máscara por empresa, el mayor de
@@ -678,6 +683,35 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 - **Probar con el catálogo real de PROKINESPORT**: que el cliente traído del
   catálogo llene bien el cuadro de la cotización (calle + número, colonia, CP y
   «ciudad, estado») y que al elegir producto queden clave, unidad SAT y precio.
+
+## 2026-12-05 (catálogo web)
+
+- **Probarlo con el catálogo de verdad.** Se comprobó en ejecución contra la
+  base local (35 productos, fotos generadas para la prueba): la página pinta,
+  el carrito suma, la cotización cae con `origen=WEB` y los diez intentos de
+  hacer trampa los rechaza. Falta con **fotos reales y muchos productos**:
+  cuánto tarda la rejilla, si la miniatura de 95 px deja reconocer el producto
+  y si el buscador alcanza. La **pantalla de adentro** (Productos → Catálogo
+  web) NO se pudo ver en ejecución: está detrás del login.
+- **Decidir si una solicitud nueva AVISA por correo.** Hoy sólo aparece en
+  Facturas → Cotizaciones con la etiqueta «web»; si nadie entra a mirar, el
+  prospecto espera. Mandar correo es fácil (el módulo ya existe), pero **a quién
+  y con qué texto** es decisión del usuario, y mandar correos sin pedirlo no se
+  hace solo.
+- **El IVA de la cotización es UNO para todo el documento** (`cotizaciones.iva_tasa`,
+  16 %). Es de antes del catálogo, pero ahí se nota más: si el catálogo mezcla
+  productos **exentos o a tasa 0**, el total que el visitante ve y el de la
+  cotización se separan. Arreglarlo es tasa por renglón en `cotizacion_lineas`.
+- **No hay forma de esconder UN producto** del catálogo sin desactivarlo o
+  quitarle el precio. Se hizo así a propósito —una tercera lista que mantener es
+  la primera que se queda vieja—, pero si hace falta, es una columna.
+- **El freno es de 30 solicitudes por empresa y por hora.** Para lo que hay, de
+  sobra; si alguna empresa reparte el enlace en masa, hay que subirlo (una
+  constante en `catalogo-web.service.ts`).
+- **La dirección pública sale de `CATALOGO_PUBLIC_URL`** y, si no está, de
+  `STOREFRONT_PUBLIC_URL`, y si tampoco, de `https://hcgm.com.mx/erp`. Si el
+  hosting cambia, hay que ponerla en Render; el enlace que muestra la pantalla
+  sale de ahí.
 
 ## 2026-12-05 (cotizaciones)
 
