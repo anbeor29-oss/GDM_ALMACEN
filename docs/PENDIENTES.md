@@ -8,16 +8,30 @@ Lo de abajo está vivo pero es largo. Este bloque es el orden en que conviene
 retomar. Todo lo de hoy está **codificado, probado y comiteado**; lo que falta
 es **salir a Render y cotejarlo con datos reales**.
 
-**1. Empujar (lo hace el usuario, en SU PowerShell).** Hay **5 commits** sin
-empujar: `2a8a990` · `638b436` · `1c91285` · `4f1b16c` · `ccbefaf`.
+**1. Empujar — los 5 commits del día YA ESTÁN EMPUJADOS.** `gdmalmacen/main`
+está en `ccbefaf` (confirmado contra el remoto el 05/12), así que Render ya
+desplegó Cotizaciones, el aviso de fechas, el permiso de almacén y los combos
+buscables. Queda sólo `d71561d`, que es **nada más documentación**:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
-**2. Correr la migración de Cotizaciones** (Web Shell de Render, desde
-`~/project/src/backend`): `node scripts/migrate-up.js`. Sin esto, el menú
-Cotizaciones existe pero la tabla no, y la pantalla contesta error 500.
+**2. La migración de Cotizaciones se aplica SOLA al desplegar.** Render arranca
+con `npm run start:prod` → `scripts/arranque-produccion.js`, y lo PRIMERO que
+hace es `migrate-up.js`; si una migración falla, el servicio **no levanta**, a
+propósito. Correrla a mano en el Web Shell sólo hace falta si el deploy quedó en
+rojo. Para confirmar que entró: abrir **Facturas → Cotizaciones**; si la tabla
+no estuviera, la pantalla contestaría error 500.
 
-**3. Cotejar en vivo, en este orden** (el detalle está en los bloques
+**3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE —combos,
+Cotizaciones, el aviso del cierre— es pantalla, y la copia de `hcgm.com.mx/erp`
+no se actualiza con el push: hay que subir
+`frontend/dist-hosting/nexo-erp-hosting.zip` (ya regenerado, 8 175 KB) a
+`public_html/erp` y recargar con **Ctrl+F5**. Apunta al backend
+`gdm-almacen-backend.onrender.com` (rama `main`), que es el que se usa como
+producción. En `gdm-almacen-frontend.onrender.com` no hace falta: ése lo
+redesplegó el push.
+
+**4. Cotejar en vivo, en este orden** (el detalle está en los bloques
 «2026-12-05 (cotizaciones)» y «2026-12-05 (combos buscables)» de más abajo):
 
 - **Combos**: en PROKINESPORT, teclear tres letras en cliente, proveedor y
@@ -31,7 +45,7 @@ Cotizaciones existe pero la tabla no, y la pantalla contesta error 500.
   salir `EWNZYE-I-14` (devengada 31/10, facturada 03/11) y el cierre debe
   dejarse hacer igual.
 
-**4. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
+**5. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
 agrupadores SAT del catálogo migrado, la máscara por empresa, el mayor de
 PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 
@@ -55,8 +69,8 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 
 ### Acción del usuario — nada de esto es código
 
-- **EMPUJAR `0a876f2`** (LISR 2027: tope del RESICO por año + recargos 2027). Es sólo backend: Render
-  despliega y corre la migración. Lo anterior ya está empujado.
+- **(HECHO)** ~~EMPUJAR `0a876f2`~~ (LISR 2027: tope del RESICO por año + recargos 2027). Confirmado el
+  05/12: ya está en `gdmalmacen/main`, así que Render lo desplegó y corrió su migración.
 - **Facturas capturadas ANTES del 25/11 con precio de más de 2 decimales: hay que RETECLEAR el precio.**
   La columna `invoice_items.unit_price` era `DECIMAL(15,2)` y Postgres redondeaba al guardar; esos
   decimales **no se recuperan**. Volver a guardar la factura sin tocar el precio **no sirve** (recargaría
@@ -667,8 +681,8 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 
 ## 2026-12-05 (cotizaciones)
 
-- **Correr la migración y probar con la 2688 real.** `node scripts/migrate-up.js`
-  en el Web Shell de Render, desde `~/project/src/backend`. Luego capturar en
+- **Probar con la 2688 real.** La migración ya la corrió Render al desplegar
+  (`arranque-produccion.js` la aplica antes de levantar el servicio). Capturar en
   PROKINESPORT la cotización que hoy se hace en Excel y **comparar el PDF contra
   la hoja**: anchos de columna, el pie y los colores. Lo que esté torcido se
   ajusta en `cotizacion-pdf.service.ts`.
