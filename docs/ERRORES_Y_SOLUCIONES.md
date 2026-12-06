@@ -3206,7 +3206,7 @@ nadie lo estaría esperando. Fue 1 de 14 consultas; las otras 13 pasaron.
 resolver. Y la regla de la casa —EXPLAIN antes de entregar SQL— se acaba de
 pagar sola otra vez.
 
-**Commit.** `(este)`.
+**Commit.** `f9534cc`.
 
 ---
 
@@ -3250,7 +3250,7 @@ formulario que manda todo, son dos preguntas muy distintas, y la segunda es casi
 siempre la que se quería preguntar. Antes de colgar un efecto secundario de la
 presencia de un campo, hay que mirar quién lo manda y cuándo.
 
-**Commit.** `(este)`.
+**Commit.** `f9534cc`.
 
 ---
 
@@ -3275,7 +3275,7 @@ ayudante existe justamente para recibir lo que venga de una pantalla.
 aparecieron en el primer `tsc --noEmit`, en segundos. Correrlo **antes** de
 pedirle a nadie que pruebe es más rápido que explicar por qué no arrancó.
 
-**Commit.** `(este)`.
+**Commit.** `f9534cc`.
 
 ---
 
@@ -3310,4 +3310,4 @@ escrito para humanos. En las afirmaciones **negativas** —«esto no debe
 aparecer»— hay que quitar los comentarios primero; en las positivas, muchas
 veces el comentario es justo lo que se quiere exigir.
 
-**Commit.** `(este)`.
+**Commit.** `f9534cc`.
