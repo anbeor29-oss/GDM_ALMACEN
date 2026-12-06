@@ -2824,4 +2824,4 @@ del visitante y cuál es de la casa**. Todo lo que sea de la casa —precio,
 descripción, a qué empresa pertenece el producto, si el cliente existe— se lee
 de la base, nunca de la petición.
 
-**Commit.** (ver BITACORA del 2026-12-05).
+**Commit.** `5596121` (código), `1a0de58` (esta nota).
