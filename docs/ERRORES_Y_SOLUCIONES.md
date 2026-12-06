@@ -2701,3 +2701,75 @@ sí avisa. Ocho pruebas fijan esas decisiones: la regla vive en una **consulta**
 no en una función, así que lo que se vigila es la consulta.
 
 **Commit.** `2a8a990` (código), `638b436` (esta nota).
+
+---
+
+## 67. Un combo buscable que sólo devuelve texto elige al tercero equivocado
+
+**Fecha.** 2026-12-05 · `frontend/src/components/ComboBuscable.tsx` ·
+`ComboCatalogo.tsx`
+
+**El punto de partida.** Un `<select>` con 400 clientes se recorre con el ratón.
+En una pantalla de captura —factura, cotización— ése es el cuello de botella,
+y lo mismo con el producto y con el proveedor. El motor para arreglarlo **ya
+existía**: `ComboBuscable`, el de las cuentas del catálogo (teclado completo y
+panel flotante que no recorta la tabla). Reusarlo era la decisión obvia.
+
+**Primera trampa: el texto no identifica al registro.** `ComboBuscable` avisaba
+el **valor** elegido, y la pantalla tenía que volver a buscar el registro por él
+para autollenar RFC, domicilio o precio. Con dos clientes que se llaman igual
+—«GRUPO CONSTRUCTOR DEL NORTE» y «GRUPO CONSTRUCTOR DEL NORTE SA DE CV», o el
+mismo nombre en dos empresas— eso **llena el cuadro con los datos del otro**, y
+sin error: la factura sale bien formada y dirigida a quien no era. No es un
+problema de rendimiento; es de identidad.
+
+**Solución.** `OpcionCombo` lleva ahora `dato` (el registro completo) y el combo
+avisa con `onElegirOpcion`. Quien elige recibe **el renglón**, no su etiqueta:
+
+    const elegir = (o: OpcionCombo) => {
+      onChange(o.valor); cerrar(); onElegirOpcion?.(o); onBlurGuardar?.(o.valor);
+    };
+
+Encima van tres envolturas (`ComboCliente`, `ComboProveedor`, `ComboProducto`,
+más `ComboProductoId` para filtros que guardan el id) con un solo `onElegir`
+que entrega el registro.
+
+**Segunda trampa: el filtro ya no se podía vaciar.** Un `<select>` de filtro
+trae su `<option value="">Todos</option>`; un combo buscable, no. Al cambiarlos
+—Cobranza detallada, Órdenes de compra, Punto de venta— quedaba un filtro que
+se podía poner pero **no quitar**: había que recargar la pantalla. Se resolvió
+con `vacio`, que mete adelante un renglón con valor vacío y la etiqueta que
+corresponda («Todos», «— Sin asignar —», «Público general (sin factura)»).
+
+**Lo que se aprende.** Al sustituir un control nativo por uno propio, lo que se
+rompe no es lo que el control hacía de bonito, sino **lo que hacía gratis**: el
+`<option>` vacío, el poder deseleccionar, el nombre que ya venía amarrado a un
+id. Y el autollenado de la cotización quedó **editable a propósito**: una
+cotización se le manda a quien **todavía no es cliente**, y el domicilio del
+catálogo puede no ser el de la entrega.
+
+**Commit.** `4f1b16c` (código), `ccbefaf` (bitácora).
+
+---
+
+## 68. Un commit que no compilaba, por arrastrar un archivo renombrado de otro cambio
+
+**Fecha.** 2026-12-05 · historia de `erp-unificado`
+
+**Síntoma.** El commit del arreglo de la prueba (#65) se llevó, además, un
+archivo **movido de carpeta** que pertenecía al cambio siguiente. Resultado: ese
+punto de la historia **no compila** —el modal de empleados seguía importando la
+ruta vieja— aunque el antes y el después estén bien.
+
+**Causa.** El movimiento ya estaba en el índice de git de un rato antes, y el
+`commit` tomó lo que había en el índice en vez de sólo los archivos del arreglo.
+
+**Solución.** `git reset HEAD~2` y volver a hacer cada commit **nombrando sus
+archivos**, uno por cambio. Se corrigió antes de empujar, así que la historia
+publicada está limpia.
+
+**Lo que se aprende.** Un commit que no compila no molesta hoy: molesta el día
+que alguien hace `git bisect` buscando otra cosa y la compilación revienta en un
+punto que nada tiene que ver. Si un cambio incluye un **renombrado o un
+movimiento**, va solo en su commit: es el que más fácil se cuela, porque git lo
+tiene que registrar en el índice para detectarlo.

@@ -1,6 +1,40 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-11-30. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-05. Lo hecho se documenta en `BITACORA.md`.
+
+## ⭐ SIGUIENTE PASO (al 05/12/2026) — empezar por aquí
+
+Lo de abajo está vivo pero es largo. Este bloque es el orden en que conviene
+retomar. Todo lo de hoy está **codificado, probado y comiteado**; lo que falta
+es **salir a Render y cotejarlo con datos reales**.
+
+**1. Empujar (lo hace el usuario, en SU PowerShell).** Hay **5 commits** sin
+empujar: `2a8a990` · `638b436` · `1c91285` · `4f1b16c` · `ccbefaf`.
+
+    git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
+
+**2. Correr la migración de Cotizaciones** (Web Shell de Render, desde
+`~/project/src/backend`): `node scripts/migrate-up.js`. Sin esto, el menú
+Cotizaciones existe pero la tabla no, y la pantalla contesta error 500.
+
+**3. Cotejar en vivo, en este orden** (el detalle está en los bloques
+«2026-12-05 (cotizaciones)» y «2026-12-05 (combos buscables)» de más abajo):
+
+- **Combos**: en PROKINESPORT, teclear tres letras en cliente, proveedor y
+  producto. Que el cliente traído del catálogo llene el cuadro de la cotización
+  y que el producto deje clave, unidad SAT y precio.
+- **Cotización 2688** capturada en NEXO contra la hoja de Excel: anchos, pie y
+  colores del PDF.
+- **«Convertir en factura»** de punta a punta: factura en BORRADOR, descuento
+  del renglón como precio unitario bajado, renglones no elegidos borrados.
+- **Aviso de CFDI en otro mes**: al cerrar **noviembre** de LOGJ9010071V0 debe
+  salir `EWNZYE-I-14` (devengada 31/10, facturada 03/11) y el cierre debe
+  dejarse hacer igual.
+
+**4. Lo que sigue sin tocarse y pesa más que lo de hoy** (detalle abajo):
+agrupadores SAT del catálogo migrado, la máscara por empresa, el mayor de
+PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
+
 
 ## 🔜 Abierto (2026-11-30) — cédula de retenciones
 
@@ -372,6 +406,16 @@ Prueba en vivo del módulo; el usuario pidió seguir con las pantallas. Lo que f
 - **IVA.HTML por SatGo** (al desplegar).
 
 ## ✅ Terminado recientemente (resumen; detalle en BITACORA)
+
+**2026-12-05 — Cotizaciones, aviso de fechas, permiso de almacén y combos buscables.** (1) **Cotizaciones**: módulo
+nuevo entre Facturas y Autofacturación (30 renglones, descuento por línea, tope de 50 abiertas, «Convertir en
+factura» que nace en BORRADOR); falta correr su migración en Render. (2) **El cierre avisa cuando la póliza y su
+CFDI caen en meses distintos** (Cierre del ejercicio + Periodos); es aviso, no corrección, y deja cerrar igual.
+Fuera cobros y pagos, sólo comprobantes I y E. Ver ERRORES #66. (3) **Dar de alta almacenes** pasó de ser rol
+(ADMIN) a **permiso fino** `warehouse:manage`, que aparece solo como casilla en Usuarios; borrar sigue siendo de
+admin. Ver ERRORES #64. (4) **Cliente, proveedor y producto se buscan escribiendo** en 12 pantallas (factura,
+cotización, nota de crédito, cobros, cobranza, POS, órdenes de compra, tesorería, remesas, conciliación, kárdex,
+reportes): reusa `ComboBuscable` y devuelve el **registro**, no su texto. Ver ERRORES #67. Detalle en BITACORA.
 
 **2026-11-03 — Lote contable + factura global + horas extra.** (1) **Factura global al público en general**: el nodo
 `InformacionGlobal` ya sale (RFC XAXX010101000, tipo I) con periodo capturable; POS = Diario. (2) **Cuentas
