@@ -2906,7 +2906,7 @@ un cajón o un modal cuyo aviso viva en el estado de la página de atrás. Al
 revisar una pantalla nueva conviene abrir el panel y provocar el error a
 propósito: si el aviso no se ve sin cerrar nada, está mal puesto.
 
-**Commit.** `981108c` (codigo), esta nota en el que sigue.
+**Commit.** `981108c` (código), `ec2b405` (esta nota).
 
 ---
 
@@ -2973,6 +2973,8 @@ misma tabla deja el esquema dependiendo de la historia de cada base. El código
 que escribe en ella tiene que coincidir con **todas** las formas, o la
 migración tiene que normalizarlas a una.
 
+**Commit.** `bcceef2` (migración `2026-12-05c_pos_cambios.sql`).
+
 ---
 
 ## 74. Devolver dos veces la misma pieza al cancelar una venta con cambios
@@ -3033,3 +3035,133 @@ cajero vea las dos cosas: lo que aún se puede regresar y lo que ya se cambió.
 documento. Si la operación lo deja intacto a propósito, el saldo sale del
 registro aparte. Mezclar los dos orígenes en una resta siempre cuenta algo dos
 veces.
+
+**Commit.** `bcceef2`.
+
+---
+
+## 76. Lo que falló al copiar el formato de la casa a Excel (y cómo se vio)
+
+**Cuándo.** 05/12/2026, llevando la cotización de NEXO al formato de la hoja de
+PROKINESPORT. Complementa la #72, que fue sólo el borde de las combinadas.
+
+**Los síntomas, en orden de aparición.** Cuatro, y ninguno se veía leyendo el
+código:
+
+1. **Un renglón vacío entre las partidas y el SUB-TOTAL.** Los totales se
+   colocaban en `ÚLTIMA + 2` en lugar de `ÚLTIMA + 1`: un fuera-de-uno de los
+   de siempre, invisible hasta abrir el archivo.
+2. **El logo flotando a medio pliego.** ExcelJS ancla las imágenes por columna
+   y desplazamiento en EMU, no en píxeles ni en centímetros: puesto «en la
+   columna I» quedaba donde la columna I *empieza*, no pegado al margen
+   derecho.
+3. **El logo estirado.** Se le daba un alto y un ancho fijos sin mirar la
+   proporción real del archivo.
+4. **Las descripciones largas, cortadas.** Las celdas combinadas **no ajustan
+   el alto solas**: `wrapText` parte el texto y Excel no crece el renglón.
+
+**Las soluciones.** El renglón vacío, corrigiendo el índice. El logo, pasando
+los anchos de columna a píxeles (`ancho * 7 + 5`) para saber dónde termina la
+hoja y restando el ancho de la imagen, con `nativeColOff` en EMU
+(1 px = 9525). La proporción, **midiendo el archivo**: `medirImagen()` lee el
+IHDR del PNG y recorre los marcadores SOF del JPEG, y la imagen se escala
+dentro de una caja de 300 × 72 sin deformarse. El alto del renglón, calculado
+del largo del texto (`15 * ceil(largo / 40)`, con tope de tres líneas) y todas
+las celdas centradas en vertical, para que la cantidad y el precio queden a la
+altura de una descripción de dos líneas.
+
+**Lo que no compiló.** `paperSize: 1` para Carta: en ExcelJS el tamaño Carta se
+expresa **omitiendo** la propiedad, y el literal `1` no está en su tipo. Se
+quitó.
+
+**Cómo se vio — esto es lo que vale de la nota.** A ojo en la pantalla de Excel
+no se notaba casi nada: las **líneas de cuadrícula** tapan los defectos de
+borde y de alineación. La comprobación que sí los encontró fue **exportar la
+hoja a imagen con la cuadrícula apagada** (`DisplayGridlines = $false`) por COM
+y mirar el PNG. Dos trampas de la herramienta en esta máquina:
+
+- Con `Visible = $false`, Excel devuelve archivos **de 1 KB, vacíos**. Hay que
+  abrirlo visible y darle un `Start-Sleep -Milliseconds 800` antes de exportar.
+- `pdftoppm` y `unzip` **no están instalados**; para abrir el `.xlsx` se usó
+  `Expand-Archive`, y el panel del navegador no toma captura de archivos
+  locales.
+
+**La lección.** Un formato no se da por copiado hasta **verlo impreso o
+exportado sin cuadrícula**. Y al comparar contra un archivo de muestra, los
+números (anchos, combinaciones, formatos, fórmulas) se **miden** leyendo el
+archivo, no se estiman a ojo.
+
+**Commit.** `a891eee` (código), `d4aba3e` (notas).
+
+---
+
+## 77. Una prueba que escribe en la base y no alcanza a limpiar
+
+**Cuándo.** 05/12/2026, primera corrida de `scripts/probar-pos-cambios.ts`.
+
+**El síntoma.** Las 32 comprobaciones del movimiento pasaron, y la prueba
+reventó **al limpiar**:
+
+    update o delete en «invoices» viola la llave foránea
+    «stamp_usage_invoice_id_fkey» en la tabla «stamp_usage»
+
+Y como la excepción salió desde el `finally`, **el resto de la limpieza no
+corrió**: quedaron la factura global de prueba y una pieza de menos en la
+existencia de un producto.
+
+**La causa.** Dos llaves foráneas que no se habían mirado:
+
+- `stamp_usage.invoice_id` y `stamp_usage.credit_note_id` son `ON DELETE NO
+  ACTION`: el consumo de timbres **sobrevive** a propósito a la factura, para
+  que nadie borre el registro de lo que ya se timbró.
+- `stock_cost_layers.movement_id` cuelga de cada movimiento de **entrada**:
+  borrar el movimiento sin su capa de costo deja la tabla de costos apuntando
+  a nada.
+
+**La solución.** La limpieza borra en orden de dependencia y el orden se leyó
+del catálogo, no se supuso: primero `stamp_usage`, luego las capas de costo por
+`movement_id`, luego los movimientos, luego las partidas y al final el
+documento. Y la restauración de existencias va **después pero por su cuenta**,
+de modo que un fallo en un borrado no se lleve lo demás.
+
+**Cómo se detectó.** Corriendo la prueba. El rastro del fallo se cerró
+consultando `information_schema` por todas las FK que apuntan a `invoices`,
+`credit_notes` y `pos_sales` con su `delete_rule`, en lugar de ir arreglando
+un error a la vez.
+
+**La lección.** Una prueba que escribe en una base real no está terminada
+cuando pasa: está terminada cuando **deja la base como estaba**, incluso si
+falla a medias. Y antes de escribir su limpieza conviene pedirle a la base su
+mapa de llaves foráneas.
+
+**Commit.** `bcceef2`.
+
+---
+
+## 78. Un parche que «no hacía nada»: el script con acentos por la entrada estándar
+
+**Cuándo.** 05/12/2026, editando archivos del repo con scripts de un solo uso.
+
+**El síntoma.** Un script de Python que busca un texto con acentos y lo
+reemplaza **no encontraba nada** (`AssertionError`), aunque el texto estaba ahí
+tal cual. Peor: en una de las veces el aviso se perdió entre la salida de la
+prueba que corría después, y se probó el archivo **sin el parche aplicado**.
+
+**La causa.** El script iba por la **entrada estándar**
+(`python - <<'EOF' … EOF`). Python lee ese código con la **página de códigos
+del sistema** —cp1252 en esta máquina—, no en UTF-8, así que las cadenas con
+acentos y comillas españolas quedaban con otros bytes y no casaban con el
+archivo. El mismo script, idéntico, funciona guardado en disco.
+
+**La solución.** Los parches se escriben a un archivo `.py` —con
+`# -*- coding: utf-8 -*-` y leyendo/escribiendo con `io.open(..., encoding='utf-8')`—
+y se corre `python ese-archivo.py`. Y cada parche termina imprimiendo lo que
+hizo, para que su silencio no se confunda con éxito.
+
+**La lección.** Una herramienta que falla **callada** es peor que una que
+falla: el `assert` estaba bien puesto y aun así se trabajó un rato sobre un
+archivo sin cambiar. Si un paso puede no hacer nada, tiene que **decirlo**, y
+hay que leer su línea antes de seguir.
+
+**Commit.** No aplica: es una trampa de la herramienta de trabajo, no del
+producto.
