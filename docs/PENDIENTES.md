@@ -8,11 +8,11 @@ Lo de abajo está vivo pero es largo. Este bloque es el orden en que conviene
 retomar. Todo lo de hoy está **codificado, probado y EMPUJADO** (el usuario pidió
 empujar esta vez); lo que falta es **cotejarlo con datos reales** y subir el ZIP.
 
-**1. Empujar — HECHO el 06/12.** Se empujaron de un golpe los commits que se
-habían ido acumulando: las **casillas de productos y catálogo web**, el **aviso
-del catálogo y los cuatro botones del renglón**, el **Excel con el formato de la
-casa**, los **cambios y devoluciones del punto de venta** y lo de hoy —**niveles
-de precio, descuento en por ciento y venta rápida**—. Render ya está
+**1. Empujar — HECHO el 06/12.** `gdmalmacen/main` iba en `5077cca` (ahí ya
+estaban las casillas de productos, el catálogo web, el Excel con el formato de la
+casa y los **cambios y devoluciones del punto de venta**: eso lo empujó el
+usuario). Hoy se empujó `5077cca..bfb10c4`, que trae **los niveles de precio, el
+descuento en por ciento, la venta rápida** y la documentación. Render ya está
 redesplegando. Si hiciera falta repetirlo:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
