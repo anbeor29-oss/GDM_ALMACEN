@@ -3004,7 +3004,7 @@ estructural no lo habría visto: el código «se lee bien» en los dos casos.
 operación que lo *deshaga* tiene que mirar las correcciones, no sólo el
 documento original.
 
-**Commit.** `(ver BITACORA)`.
+**Commit.** `bcceef2`.
 
 ---
 
