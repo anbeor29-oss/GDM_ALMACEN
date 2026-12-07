@@ -499,7 +499,7 @@ export const TABLAS = [...TABLAS_BASE, ...TABLAS_EXTRA];
    ═══════════════════════════════════════════════════════════════════════ */
 
 export const ENLACES = {
-  titulo: 'Dónde se tocan los tres módulos',
+  titulo: 'Dónde se tocan los módulos',
   nota: 'Ningún módulo toca las existencias por su cuenta: todos pasan por el mismo motor. '
       + 'Eso es lo que hace que el kardex cuadre con lo que se facturó y con lo que se compró.',
   filas: [
@@ -517,6 +517,26 @@ export const ENLACES = {
       texto: 'Comparten el catálogo de proveedores; el XML recibido preregistra al que no esté.' },
     { de: '🏭 Almacén', a: '📚 Contabilidad', icono: '💵',
       texto: 'La valuación del inventario y el costo promedio alimentan la póliza y los estados financieros.' },
+    { de: '🧮 Punto de venta', a: '🧾 Facturación', icono: '🌐',
+      texto: 'Lo que no se facturó en el mostrador se agrupa en la factura global del día, con periodicidad diaria.' },
+    { de: '🧮 Punto de venta', a: '🏭 Almacén', icono: '📉',
+      texto: 'La venta descuenta en la misma transacción; cancelarla devuelve exactamente lo que se descontó.' },
+    { de: '🗓️ Checador', a: '👥 Nómina', icono: '⏱️',
+      texto: 'Las checadas del periodo alimentan la prenómina: asistencia, retardos, faltas y tiempo extra sin recaptura.' },
+    { de: '👥 Nómina', a: '📚 Contabilidad', icono: '📔',
+      texto: 'Cada concepto lleva su cuenta asignada y de ahí sale la póliza de nómina con su pasivo.' },
+    { de: '🗂️ XML del SAT', a: '📚 Contabilidad', icono: '🗃️',
+      texto: 'La bóveda guarda el XML completo: las pólizas, la balanza, la DIOT y las cédulas se generan desde ahí.' },
+    { de: '🏦 Tesorería', a: '📚 Contabilidad', icono: '🤝',
+      texto: 'Cada movimiento del banco se casa con su comprobante por importe y fecha, y genera su póliza.' },
+    { de: '🛒 Compras', a: '🏦 Tesorería', icono: '📅',
+      texto: 'La compra a crédito programa sola su vencimiento: fecha del CFDI más los días de crédito del proveedor.' },
+    { de: '🛍️ Comercio electrónico', a: '🧾 Facturación', icono: '🛒',
+      texto: 'El pedido pagado se convierte en factura con el mismo motor y descuenta del mismo inventario.' },
+    { de: '🧭 Panel fiscal', a: '🧾 Facturación', icono: '⏳',
+      texto: 'Si el sello o la e.firma están por vencer avisa, y a cinco días bloquea: timbrar con sello vencido no sirve de nada.' },
+    { de: '🏛️ Plataforma', a: '🧭 Todo el menú', icono: '🧩',
+      texto: 'Lo que ve un usuario es la intersección de los módulos de su grupo con los que la empresa tiene contratados, más sus módulos extra.' },
     { de: '🧾 Facturación', a: '📚 Contabilidad', icono: '📚',
       texto: 'Cada CFDI genera su póliza: ingreso 401, IVA en 208 o 209 según PUE o PPD, y el cobro lo mueve.' },
   ],

@@ -10259,3 +10259,68 @@ iconos salgan a color.
 aplica a módulos ESM (#83), un `$$` que se volvió `$` en un `replace` (#84) y
 el PDF que salió de veintidós hojas porque la caja de la página no cabía
 dentro de los márgenes de impresión (#85).
+
+---
+
+## 2026-12-06 (documentación · lectura de PDF) — El mapa crece a todo el sistema y aprendemos a leer facturas en PDF
+
+Dos trabajos del mismo día que acabaron tocándose.
+
+### El mapa deja de ser tres módulos
+
+Lo que en la mañana fue un PDF de once hojas sobre facturación, compras y
+almacén es ahora **«Mapa del sistema»**, en `E:\Banco\GDM_NEXO_Mapa_del_Sistema.pdf`:
+**48 hojas, 14 módulos**. Se agregaron **Contabilidad, Nómina, XML del SAT,
+Tesorería, Punto de venta, Carta Porte, Checador, Panel fiscal, Comercio
+electrónico, Plataforma** (lo que ve el súper administrador) y **Bases del
+sistema** (acceso, permisos, aislamiento, monedas, mensajes y las reglas de
+pantalla que valen para todos).
+
+Cada módulo conserva el mismo trato: mapa mental, diagrama de flujo y tabla de
+«qué hace y cómo lo hace». Cierran el documento una hoja nueva —**el sistema de
+un vistazo**, con lo que cada módulo le entrega a la contabilidad— y la tabla de
+enlaces, que pasó de 8 a 18 renglones.
+
+**La herramienta se reorganizó para que esto se pueda mantener.** Antes todo el
+contenido vivía en un `datos.mjs`; ahora hay `tools/mapa-modulos/modulos/`, un
+archivo por módulo y un `indice.mjs` que fija el orden de las hojas. Agregar un
+módulo es copiar un archivo y meterlo en la lista.
+
+**De paso se corrigió una ficha equivocada**: la de costo en Compras describía
+los tres métodos de costeo —promedio ponderado, último costo y capas— como si
+corrieran a la vez. Son excluyentes, se eligen por empresa en
+`companies.inventory_costing_method` y el de arranque es el promedio.
+
+**Y dos cosas del propio generador:** la portada se volvió una rejilla que se
+acomoda sola, el contenido se mudó a hoja aparte, y el dibujo del cierre pasó de
+«los tres módulos» a un concentrador con la contabilidad al centro. Un SVG se
+agranda angostando su `viewBox`, no estirándolo: eso es lo que hizo legibles los
+diagramas de flujo.
+
+### Leer facturas en PDF (hacia la pantalla de prefactura)
+
+Muchas compras se hacen en países sin CFDI: no hay XML, sólo el PDF. Se probó la
+lectura contra **cinco documentos reales** de dos clientes —facturas de
+Anthropic, HeyGen y HOLO AI (Lituania), una confirmación de pago de un plan
+401K y un estado de cuenta de Interactive Brokers de diez hojas— y de todos
+salió lo que hace falta: folio, fechas, proveedor, a quién se le factura con su
+RFC, las partidas con cantidad, unitario e importe, periodo, totales y moneda.
+
+**Dos hallazgos que cambian el plan de la pantalla:**
+
+1. **`pdf-parse` no alcanza.** Es la librería que hoy usa `leerPdf` del módulo
+   de cumplimiento y trae un pdf.js de 2018: falló en 2 de los 5 documentos, que
+   abren sin problema en cualquier lector. Con `pdfjs-dist` 6.5 se leyeron los
+   cinco. Para leer PDF de terceros hay que agregar esa dependencia.
+2. **La hoja girada.** El estado de Interactive Brokers viene impreso de lado
+   (`rotate 90`): agrupando el texto por Y salen las columnas en lugar de los
+   renglones. Hay que mirar la rotación y cambiar de eje.
+
+A favor: **`tesseract.js` ya está instalado** en el backend —lo usa el OCR de
+estados de cuenta escaneados de Tesorería—, así que el caso «hoja sin una sola
+letra» ya tiene salida.
+
+El plan de la pantalla, con la clasificación de los cuatro tipos de documento y
+las dos lecturas posibles de dónde colgarla del menú, quedó en
+`docs/PENDIENTES.md`. Los tres tropiezos del día, en
+`docs/ERRORES_Y_SOLUCIONES.md` #86 a #88.

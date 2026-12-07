@@ -13,6 +13,9 @@ import * as pos from './punto-de-venta.mjs';
 import * as cartaPorte from './carta-porte.mjs';
 import * as checador from './checador.mjs';
 import * as panelFiscal from './panel-fiscal.mjs';
+import * as ecommerce from './ecommerce.mjs';
+import * as plataforma from './plataforma.mjs';
+import * as bases from './bases.mjs';
 
 const TODOS = [
   contabilidad,
@@ -23,6 +26,9 @@ const TODOS = [
   cartaPorte,
   checador,
   panelFiscal,
+  ecommerce,
+  plataforma,
+  bases,
 ];
 
 export const MODULOS_EXTRA = TODOS.map((m) => m.modulo);

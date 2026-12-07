@@ -169,6 +169,23 @@ parsers hacen falta):
 backend, así que el caso «hoja sin una sola letra» —que en la prueba lo dio la
 hoja 4 del 401K— tiene salida por OCR sin agregar nada nuevo.
 
+## 🔜 Abierto (2026-12-06) — Mapa del sistema: lo que falta mapear
+
+El PDF `E:BancoGDM_NEXO_Mapa_del_Sistema.pdf` ya cubre 14 módulos en 48
+hojas (se genera con `node tools/mapa-modulos/generar.mjs`). Quedan fuera, a
+propósito o por alcanzar:
+
+- **Tablero (dashboard).** No tiene hoja propia; es pantalla de resumen, no un
+  módulo con funciones. Si se quiere, va como una hoja corta.
+- **Importador masivo de XML del súper admin.** Se menciona dentro de
+  Plataforma, pero no tiene su propio renglón en la tabla.
+- **Cotizaciones y Autofacturación** viven como ramas de Facturación; si
+  crecen, merecen hoja aparte.
+
+Cuando una de esas partes cambie, se edita su archivo en
+`tools/mapa-modulos/modulos/` y se vuelve a generar: el contenido está separado
+del dibujo justamente para eso.
+
 ## 🔜 Abierto (2026-11-30) — cédula de retenciones
 
 - **Cotejar la cédula de retenciones contra el papel de trabajo del contador**, un mes real, antes de

@@ -377,58 +377,74 @@ function paginaContenido(indice) {
   </section>`;
 }
 
-/** Dibujo de los tres modulos y la contabilidad, para cerrar el documento. */
+/** Dibujo del sistema: cada modulo y lo que le entrega a la contabilidad. */
 function diagramaEnlaces() {
-  const caja = (x, y, w, h, color, fondo, icono, texto, grande) =>
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="${fondo}" stroke="${color}" `
-    + `stroke-width="2.2"/>`
-    + `<text x="${x + w / 2}" y="${y + h / 2 - 4}" font-size="${grande ? 20 : 17}" text-anchor="middle">${esc(icono)}</text>`
-    + `<text x="${x + w / 2}" y="${y + h / 2 + 16}" font-size="${grande ? 13 : 11.5}" font-weight="800" `
-    + `text-anchor="middle" fill="${color}" letter-spacing="0.4">${esc(texto)}</text>`;
+  const ALTO = 420, ANCHO_D = 740;   /* mas angosto y mas alto: el SVG escala y se lee */
+  const BW = 188, BH = 56, GAP = 36;
+  const COL_IZQ = 8, COL_DER = ANCHO_D - BW - 8;
+  const CX = ANCHO_D / 2, CY = ALTO / 2;
+  const CW = 150, CH = 76;
 
-  const flecha = (d, color, guion) =>
-    `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" ${guion ? 'stroke-dasharray="5 3"' : ''} `
-    + `marker-end="url(#fl)" opacity="0.85"/>`;
+  /* Modulo -> que le manda a la contabilidad. El orden pinta las dos columnas. */
+  const SATELITES = [
+    { icono: '🧾', titulo: 'Facturación', texto: 'ingreso 401 · IVA en 208 o 209', color: '#b45309' },
+    { icono: '🛒', titulo: 'Compras', texto: 'inventario 115 o gasto 601 · IVA 119.01', color: '#047857' },
+    { icono: '🏭', titulo: 'Almacén', texto: 'valuación del inventario y costo', color: '#1d4ed8' },
+    { icono: '🧮', titulo: 'Punto de venta', texto: 'factura global del día', color: '#9d174d' },
+    { icono: '👥', titulo: 'Nómina', texto: 'sueldos y su pasivo', color: '#be123c' },
+    { icono: '🏦', titulo: 'Tesorería', texto: 'cobros, pagos y conciliación', color: '#0369a1' },
+    { icono: '🗂️', titulo: 'XML del SAT', texto: 'la bóveda de donde salen las pólizas', color: '#0f766e' },
+    { icono: '🛍️', titulo: 'Comercio electrónico', texto: 'el pedido pagado se factura', color: '#a21caf' },
+  ];
 
-  const nota = (x, y, lineas, ancla = 'middle') => lineas.map((t, i) =>
-    `<text x="${x}" y="${y + i * 10.5}" font-size="8.8" text-anchor="${ancla}" fill="#475569" `
-    + `paint-order="stroke" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round">${esc(t)}</text>`).join('');
+  const mitad = Math.ceil(SATELITES.length / 2);
+  const alturaCol = mitad * BH + (mitad - 1) * GAP;
+  const y0 = (ALTO - alturaCol) / 2;
 
-  const NARANJA = '#b45309', VERDE = '#047857', AZUL = '#1d4ed8', TINTA = '#0f2f5c';
+  let svg = `<svg viewBox="0 0 ${ANCHO_D} ${ALTO}" xmlns="http://www.w3.org/2000/svg" class="mapa">`;
+  svg += `<defs><marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" `
+       + `orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>`;
 
-  let s = `<svg viewBox="0 0 980 300" xmlns="http://www.w3.org/2000/svg" class="mapa">`;
-  s += `<defs><marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" `
-     + `orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>`;
+  SATELITES.forEach((m, i) => {
+    const der = i >= mitad;
+    const fila = der ? i - mitad : i;
+    const x = der ? COL_DER : COL_IZQ;
+    const y = y0 + fila * (BH + GAP);
 
-  /* Aristas primero, para que las cajas queden encima */
-  s += flecha('M 222 50 C 290 50, 300 120, 368 132', NARANJA);
-  s += nota(292, 96, ['la venta descuenta y la', 'cancelación devuelve']);
+    /* Flecha hacia el centro */
+    const xa = der ? x : x + BW;
+    const xb = der ? CX + CW / 2 + 4 : CX - CW / 2 - 4;
+    const dx = (xb - xa) * 0.45;
+    svg += `<path d="M ${xa} ${y + BH / 2} C ${xa + dx} ${y + BH / 2}, ${xb - dx} ${CY}, ${xb} ${CY}" `
+         + `fill="none" stroke="${m.color}" stroke-width="1.8" opacity="0.7" marker-end="url(#fl)"/>`;
 
-  s += flecha('M 222 243 C 290 243, 300 172, 368 160', VERDE);
-  s += nota(292, 212, ['la recepción entra y', 'recalcula el costo']);
+    svg += `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="10" fill="#ffffff" `
+         + `stroke="${m.color}" stroke-width="1.8"/>`;
+    svg += `<text x="${x + 11}" y="${y + 22}" font-size="11.5" font-weight="800" fill="${m.color}">`
+         + `${esc(m.icono)}  ${esc(m.titulo)}</text>`;
+    envolver(m.texto, 34).slice(0, 2).forEach((ln, k) => {
+      svg += `<text x="${x + 11}" y="${y + 36 + k * 10.5}" font-size="8.8" fill="#475569">${esc(ln)}</text>`;
+    });
+  });
 
-  s += flecha('M 400 184 C 330 250, 260 285, 178 273', AZUL, true);
-  s += nota(300, 268, ['el mínimo dispara el faltante']);
+  svg += `<rect x="${CX - CW / 2}" y="${CY - CH / 2}" width="${CW}" height="${CH}" rx="14" `
+       + `fill="#0f2f5c"/>`;
+  svg += `<text x="${CX}" y="${CY - 10}" font-size="22" text-anchor="middle">📚</text>`;
+  svg += `<text x="${CX}" y="${CY + 12}" font-size="12.5" font-weight="800" text-anchor="middle" `
+       + `fill="#ffffff" letter-spacing="0.4">CONTABILIDAD</text>`;
+  svg += `<text x="${CX}" y="${CY + 27}" font-size="8.6" text-anchor="middle" fill="#cbd5e1">`
+       + `todo acaba aquí</text>`;
+  svg += `</svg>`;
+  return svg;
+}
 
-  s += flecha('M 582 145 L 736 145', AZUL);
-  s += nota(659, 136, ['valuación y costo']);
-
-  s += flecha('M 200 20 C 420 -16, 700 40, 806 104', NARANJA);
-  s += nota(520, 22, ['ingreso 401 · IVA en 208 o 209 según PUE o PPD']);
-
-  s += flecha('M 200 272 C 430 305, 700 250, 806 188', VERDE);
-  s += nota(520, 290, ['inventario 115 o gasto 601 · IVA acreditable 119.01']);
-
-  s += `<path d="M 130 80 L 130 211" fill="none" stroke="#94a3b8" stroke-width="1.8" `
-     + `marker-end="url(#fl)" marker-start="url(#fl)"/>`;
-  s += nota(142, 142, ['mismo catálogo de', 'proveedores y clientes'], 'start');
-
-  s += caja(42, 20, 180, 60, NARANJA, '#fffbeb', '🧾', 'FACTURACIÓN');
-  s += caja(42, 213, 180, 60, VERDE, '#ecfdf5', '🛒', 'COMPRAS');
-  s += caja(370, 108, 212, 74, AZUL, '#eff6ff', '🏭', 'ALMACÉN', true);
-  s += caja(736, 108, 202, 74, TINTA, '#f1f5f9', '📚', 'CONTABILIDAD', true);
-  s += `</svg>`;
-  return s;
+function paginaDibujo() {
+  return `<section class="pagina">
+    ${encabezado(null, 'El sistema de un vistazo', 'Cada módulo y lo que le entrega a la contabilidad')}
+    <div class="dibujo">${diagramaEnlaces()}</div>
+    <footer class="pie">Las flechas dicen qué le entrega cada módulo a la contabilidad; lo que los módulos
+      se hacen entre sí va en la hoja siguiente.</footer>
+  </section>`;
 }
 
 function paginaEnlaces() {
@@ -444,7 +460,6 @@ function paginaEnlaces() {
       <thead><tr><th>Desde</th><th></th><th>Hacia</th><th>Qué ocurre</th></tr></thead>
       <tbody>${filas}</tbody>
     </table>
-    <div class="dibujo">${diagramaEnlaces()}</div>
     <div class="regla">🥇 ${esc(ENLACES.nota)}</div>
   </section>`;
 }
@@ -546,6 +561,8 @@ function html() {
       paginas.push(paginaTabla(mod, t, i + 1, trozos.length));
     });
   }
+  anota('🗺️', 'El sistema de un vistazo', 'qué le entrega cada módulo');
+  paginas.push(paginaDibujo());
   anota('🔗', ENLACES.titulo, 'lo que un módulo le hace al otro');
   paginas.push(paginaEnlaces());
 
