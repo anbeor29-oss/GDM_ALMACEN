@@ -291,6 +291,71 @@ export async function updateExchangeRates(
   return { actualizadas, fallidas };
 }
 
+export interface ResultadoAlDia {
+  /** Monedas que ya tenían guardado el tipo de cambio que rige hoy. */
+  alDia: Moneda[];
+  actualizadas: TipoCambio[];
+  fallidas: { moneda: Moneda; error: string }[];
+  /** Si viene, no se pudo ni intentar y aquí está el motivo. */
+  omitido?: string;
+}
+
+/**
+ * Deja puesto el tipo de cambio que rige HOY, sin consultar de más.
+ *
+ * Es la red de la red. El reloj propio de las 05:30 (`exchange-rate-cron`) ya
+ * actualiza a diario; esto lo vuelve a revisar enganchado al mantenimiento
+ * diario del SAT, para que una corrida perdida —el servicio reiniciando,
+ * Banxico sin responder— no deje a nadie facturando con el dato de ayer.
+ *
+ * La diferencia con `updateExchangeRates` es que aquí se MIRA ANTES la base:
+ * si ya hay un valor cuya fecha de aplicación es hoy o posterior, no se le
+ * pega a Banxico. En fin de semana y días festivos eso se cumple solo, porque
+ * el FIX del último día hábil ya quedó guardado rigiendo el día siguiente.
+ *
+ * El tipo de cambio es UNO para toda la instalación (`exchange_rates` no
+ * tiene empresa), así que una sola corrida deja a todos los usuarios con el
+ * mismo dato del día.
+ */
+export async function asegurarTiposDeCambioDelDia(
+  origen: 'CRON' | 'MANUAL' | 'API' = 'CRON',
+): Promise<ResultadoAlDia> {
+  if (!process.env.BANXICO_TOKEN) {
+    const detalle = 'BANXICO_TOKEN no configurado: el tipo de cambio sólo se puede '
+      + 'capturar a mano (Facturas → Tipos de cambio)';
+    await log(null, 'OMITIDO', detalle, undefined, origen);
+    return { alDia: [], actualizadas: [], fallidas: [], omitido: detalle };
+  }
+
+  const hoy = hoyMexico();
+  const { rows } = await pool.query<{ moneda: Moneda; ultima: string }>(
+    `SELECT moneda, MAX(fecha)::text AS ultima
+       FROM exchange_rates
+      WHERE moneda = ANY($1) AND activo = TRUE
+      GROUP BY moneda`,
+    [MONEDAS_EXTRANJERAS],
+  );
+  const ultima = new Map(rows.map((r) => [r.moneda, r.ultima]));
+
+  const alDia: Moneda[] = [];
+  const actualizadas: TipoCambio[] = [];
+  const fallidas: { moneda: Moneda; error: string }[] = [];
+
+  for (const m of MONEDAS_EXTRANJERAS) {
+    // Las dos fechas son aaaa-mm-dd: compararlas como texto es compararlas como fechas.
+    const u = ultima.get(m);
+    if (u && u >= hoy) { alDia.push(m); continue; }
+    try {
+      actualizadas.push(await updateExchangeRate(m, origen));
+    } catch (e: any) {
+      fallidas.push({ moneda: m, error: e?.message || String(e) });
+    }
+  }
+
+  return { alDia, actualizadas, fallidas };
+}
+
+
 /**
  * Captura manual. El MD la pide expresamente y es la red de seguridad: sin
  * token, sin internet o con Banxico caído, la facturación sigue.

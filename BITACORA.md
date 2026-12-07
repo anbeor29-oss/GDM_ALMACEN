@@ -10324,3 +10324,50 @@ El plan de la pantalla, con la clasificación de los cuatro tipos de documento y
 las dos lecturas posibles de dónde colgarla del menú, quedó en
 `docs/PENDIENTES.md`. Los tres tropiezos del día, en
 `docs/ERRORES_Y_SOLUCIONES.md` #86 a #88.
+
+---
+
+## 2026-12-06 (tipos de cambio) — El tipo de cambio se repasa también en el mantenimiento diario del SAT
+
+El usuario pidió colgar la actualización de monedas del cron de descarga y
+limpieza del SAT, «para que todos los usuarios tengan el tipo de cambio
+actualizado». Al mirarlo salieron dos cosas.
+
+**El reloj ya existía.** `jobs/exchange-rate-cron.ts` actualiza USD, EUR y GBP
+todos los días a las **05:30** (America/Mexico_City), reintenta una vez treinta
+minutos después y hace una corrida de arranque veinte segundos después de que el
+servicio levanta. Y el tipo de cambio es **uno para toda la instalación**:
+`exchange_rates` no tiene `company_id`, así que no había nada que repartir por
+usuario — una sola corrida ya deja a todos con el mismo dato. El hueco real no
+era «a quién le llega», era «si la corrida se pierde, nadie se entera».
+
+**Dónde se colgó y por qué ahí.** No en el cron de **descarga**: ése corre cada
+15 minutos, depende de `ENABLE_SAT_DESCARGA_CRON` —una bandera que se puede
+apagar por motivos que nada tienen que ver con las monedas— y es el motor que
+firma con la e.firma. Una tarea diaria ahí queda atada a un reloj que no le
+corresponde. Se colgó del de **limpieza**, que es diario (**06:30**), viene
+**encendido por omisión** y no firma nada: queda como la segunda oportunidad,
+una hora después del 05:30. Los dos pasos van en su propio `try/catch`, porque
+no se deben nada: que Banxico no responda no puede dejar la base sin limpiar.
+
+**Lo que se agregó** es `asegurarTiposDeCambioDelDia()` en el servicio de tipos
+de cambio, y lo que importa de él es que **mira la base antes de salir a la
+red**: si ya hay un valor cuya fecha de aplicación es hoy o posterior, no
+consulta Banxico. En fin de semana y días festivos eso se cumple solo, porque el
+FIX del último día hábil ya quedó guardado rigiendo el día siguiente. Probado
+contra la base de desarrollo: con el dato del día sembrado, las tres monedas
+salen «al día», `actualizadas` queda vacío y las llamadas a la red son **cero**.
+
+**El interruptor de verdad es `BANXICO_TOKEN`.** Sin esa variable no hay
+actualización posible: el servicio de tipos de cambio es el único autorizado a
+consultar fuentes externas y la única fuente configurada es Banxico
+(`exchange_rate_sources`: SF43718 el dólar, SF46410 el euro, SF46407 la libra).
+Antes, faltando el token, el reloj se saltaba con un aviso de arranque que nadie
+vuelve a leer. Ahora el repaso diario deja el motivo en la **bitácora**
+(`exchange_rate_log`, resultado `OMITIDO`), que es justo lo que se ve en el panel
+de la pantalla **Facturas → Tipos de cambio**: si ese renglón aparece todos los
+días, falta la variable en Render.
+
+La captura manual sigue siendo la red de seguridad: con Banxico caído o sin
+token, el tipo de cambio se pone a mano en esa misma pantalla y la facturación no
+se detiene. Detalle del tropiezo en `docs/ERRORES_Y_SOLUCIONES.md` #89.

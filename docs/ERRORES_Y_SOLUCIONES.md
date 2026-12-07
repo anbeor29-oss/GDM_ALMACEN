@@ -3551,3 +3551,54 @@ antes de correrlo; la mitad de las veces el error no avisa, sólo cambia lo que
 hace el programa.
 
 **Commit.** `9deba2b`.
+
+---
+
+## 89. El tipo de cambio que «no se actualiza»: un reloj que se salta solo y no vuelve a avisar
+
+**Síntoma.** La sospecha de que las monedas no se están refrescando: «que todos
+los usuarios tengan el tipo de cambio actualizado».
+
+**Lo primero que hay que descartar.** El reloj existe desde julio
+(`jobs/exchange-rate-cron.ts`, diario 05:30 America/Mexico_City) y el tipo de
+cambio es **global** — `exchange_rates`, `exchange_rate_log` y
+`exchange_rate_sources` no tienen `company_id` —, así que no hay nada que
+repartir por usuario ni por empresa: una corrida sirve para todos. Si se ve
+viejo, es que la corrida no ocurrió.
+
+**Por qué no ocurría y nadie lo veía.** El registro del cron arranca con
+
+    if (!process.env.BANXICO_TOKEN) { logger.warn(...); return; }
+
+Faltando la variable, el aviso sale **una vez, al levantar el servicio**, y
+después no vuelve a aparecer nunca. En Render, donde el log se va hacia arriba y
+el servicio se reinicia solo, ese aviso es invisible: el sistema se comporta como
+si el reloj estuviera corriendo.
+
+**Lo que se intentó primero y por qué no va ahí.** Lo pedido era colgar la
+actualización del **cron de descarga** del SAT. Tres razones para no hacerlo:
+corre **cada 15 minutos** (una tarea diaria colgada de ese reloj se dispara 96
+veces al día), depende de `ENABLE_SAT_DESCARGA_CRON` —bandera que se puede
+apagar por motivos que nada tienen que ver con las monedas— y es el motor que
+**firma con la e.firma**, el que menos conviene cargar de tareas ajenas. Se
+colgó del cron de **limpieza**: diario, 06:30, encendido por omisión y sin
+firmar nada.
+
+**Solución.** `asegurarTiposDeCambioDelDia()` en
+`modules/exchange-rates/exchange-rate.service.ts`, llamado al final del
+mantenimiento de las 06:30:
+
+- **Mira la base antes de salir a la red** (`MAX(fecha)` por moneda) y sólo
+  consulta Banxico si no hay valor que rija hoy. Así el paso extra no multiplica
+  las consultas: en un día normal el 05:30 ya dejó el dato y el 06:30 no hace
+  nada. En fin de semana se cumple solo, porque el FIX del último día hábil ya
+  quedó guardado rigiendo el día siguiente.
+- **Cuando falta el token, escribe el motivo en `exchange_rate_log`** en cada
+  corrida, no sólo al arrancar. Esa bitácora es la que se ve en la pantalla
+  **Facturas → Tipos de cambio**, así que el apagado dejó de ser silencioso: si
+  ahí sale un renglón `OMITIDO` diario, falta la variable en Render.
+
+**La lección.** Un cron que se salta solo tiene que dejar rastro **cada vez que
+le tocaba correr**, no nada más al arrancar; si no, «no se actualiza» se
+diagnostica a ciegas. Y una tarea diaria se cuelga de un reloj diario que venga
+encendido, no del que esté más a mano.

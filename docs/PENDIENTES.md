@@ -497,6 +497,16 @@ Prueba en vivo del módulo; el usuario pidió seguir con las pantallas. Lo que f
 - **(2026-10-29) Aguinaldo 2026:** recalcular el especial #2 si sigue abierto; si ya se cerró con el cálculo viejo
   (sueldo × días), reabrir/rehacer antes de timbrar.
 
+- **(2026-12-06) `BANXICO_TOKEN` en Render** — es el interruptor del tipo de cambio: sin esa variable **no hay
+  actualización automática posible** (Banxico es la única fuente configurada) y el reloj de las 05:30 se salta solo.
+  Ponerla en `gdm-almacen-backend` → **Environment** (el token del SIE de Banxico se obtiene gratis en su portal);
+  al guardarla Render reinicia y el cron se registra solo.
+  **Cómo saber si falta, sin entrar a Render:** **Facturas → Tipos de cambio**, panel **Bitácora**. Si aparece un
+  renglón diario `OMITIDO` que dice «BANXICO_TOKEN no configurado», falta. Si en su lugar hay renglones `OK` con la
+  fecha de hoy, está puesta y funcionando. Mientras no esté, el tipo de cambio se captura **a mano** en esa misma
+  pantalla y la facturación no se detiene (eso ya estaba previsto).
+
+
 ## 🟡 Por construir
 
 - **(HECHO 2026-10-20) Despacho contable como entidad + precio por despacho + panel de cobro por usuarios.**

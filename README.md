@@ -271,13 +271,16 @@ solo la porción cobrada.
 vigente, se marca como arrastrado y queda la advertencia en la bitácora; se
 reintenta una vez a los 30 minutos. La captura manual está siempre disponible.
 
-Pantallas: **Monedas → Tipos de cambio** (cuadro del día, captura manual,
-histórico y bitácora) y **Monedas → Diferencia cambiaria** (utilidad, pérdida,
-efecto neto y detalle por pago).
+Pantallas: **Tipos de cambio** (cuadro del día, captura manual, histórico y
+bitácora) y **Diferencia cambiaria** (utilidad, pérdida, efecto neto y detalle
+por pago). Las dos viven dentro del grupo **Facturas**; quien no ve facturas
+—Tesorería, por ejemplo— las encuentra en un grupo **Monedas** aparte.
 
-Configuración: `BANXICO_TOKEN` en el entorno activa el cron de lunes a viernes
-a las 12:05 hora de México. Las series SIE viven en `exchange_rate_sources`,
-editables sin deploy.
+Configuración: `BANXICO_TOKEN` en el entorno activa la actualización
+automática, que corre **todos los días a las 05:30** hora de México (con un
+reintento treinta minutos después) y se **repasa** en el mantenimiento diario de
+las 06:30, que sólo consulta Banxico si falta el dato del día. Las series SIE
+viven en `exchange_rate_sources`, editables sin deploy.
 
 > **Pendiente de verificar**: la serie de USD es `SF43718` (FIX, alta
 > confianza). Las de EUR y GBP quedaron tentativas — conviene confirmarlas
@@ -536,7 +539,7 @@ En el log de arranque, dos líneas dicen casi todo:
 | Variable | Para qué | Si falta |
 |---|---|---|
 | `PAC_PROVIDER` + token | Timbrado real con SW Sapien | cae a MOCK |
-| `BANXICO_TOKEN` | Actualización diaria de tipos de cambio | el cron no se registra; se capturan a mano |
+| `BANXICO_TOKEN` | Actualización diaria de tipos de cambio | el cron no se registra y el repaso de las 06:30 deja un `OMITIDO` diario en la bitácora de la pantalla; se capturan a mano |
 | `ENABLE_BILLING_CRON` | Cierre mensual de facturación | el cron no corre |
 | `ENCRYPTION_KEY` | CSD y contraseñas SMTP | no se pueden desencriptar |
 
