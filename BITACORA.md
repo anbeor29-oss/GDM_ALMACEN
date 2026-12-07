@@ -10765,3 +10765,46 @@ abrir y guarda» arregla de verdad.
 Documentado en ERRORES #97. 14 pruebas nuevas en
 `backend/src/modules/cfdi/build-cfdi-redondeo.test.ts`, con los dos casos reales
 y uno con retenciones; 709 en total, todas pasan.
+
+---
+
+## 2026-12-07 (tesorería) — BBVA de persona física: la fila venía partida en tres
+
+**Contexto.** Dos estados de BBVA de un cliente (enero y febrero de 2026) se
+cargaban y no salía **ni un solo movimiento**. Es la misma plantilla OPER/LIQ
+que ya se leía —mismas columnas, mismo encabezado—, pero el contrato de persona
+física («TARJETA BASICA BBVA») la imprime de otra forma y el extractor de PDF
+la entrega partida: las dos fechas en un renglón, la descripción en otro, y el
+importe con sus dos saldos en un tercero. El lector ancla el movimiento en un
+renglón que trae las fechas **y** el resto, así que no encontraba nada.
+
+**Decisión.** No un lector nuevo: **primero la fila**. Un pliegue previo junta
+los tres renglones en uno con la forma que el lector ya entiende, y de ahí el
+motor completo —los grupos que cierran en un saldo, el diccionario de conceptos,
+los volteos, lo aprendido dentro del propio estado— funciona sin tocarse. El
+pliegue es inerte en la plantilla de empresa, donde el renglón de fechas nunca
+viene solo.
+
+**Dos trampas por el camino.** El despachador ya separaba los importes pegados
+antes que cualquier lector, así que la prueba de «renglón de puros importes»
+dejaba fuera justo los que traen saldo —22 de 39 movimientos, ninguno con
+saldo—. Y la lista de ruido, que lleva `DEPOSITOS?` para tumbar el encabezado de
+columnas, se comía `DEPOSITO EFECTIVO PRACTIC`, que es un concepto de verdad.
+
+**Consecuencia.** Enero: 39 movimientos, **28 cargos + 11 abonos**, exactamente
+los que declara el banco, con cargos y abonos al centavo contra el resumen del
+propio estado. Febrero: 34, **23 + 11**, igual. Cero en duda en los dos. Los
+seis estados de la tanda anterior siguen dando cifra por cifra lo mismo.
+
+El método se lució en un renglón: `DISPOS.EFECTIVO` de 30,000.00 suena a retiro
+y cualquier diccionario lo pondría de cargo; es una disposición de la tarjeta de
+crédito que **cae** en la cuenta. Lo zanjó el saldo, no la palabra.
+
+De paso se calló un aviso que salía en TODOS los estados de BBVA («los importes
+venían pegados… revisa que los saldos cuadren»): ahí el pegado es como imprime
+la plantilla, y ese lector ya verifica el saldo final y los totales declarados
+por su cuenta.
+
+Documentado en ERRORES #98. 11 pruebas nuevas en
+`backend/src/modules/treasury/extractor-bbva-vertical.test.ts`; 720 en total,
+todas pasan.

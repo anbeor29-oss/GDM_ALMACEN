@@ -1167,8 +1167,23 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   Es del lector genérico, no del de BBVA, y es anterior a este trabajo. Hay que
   ver qué renglón del PDF trae ese año y si es el documento o la lectura.
 
-- **BBVA: el aviso de «importes pegados» sale siempre.** Es del despachador, no
-  del lector de BBVA, y en esta plantilla los importes vienen pegados *por
-  diseño*. Decir «revisa que los saldos cuadren» cuando el lector ya verificó el
-  saldo final Y los totales declarados es ruido. Conviene callarlo cuando el
-  lector que atendió el documento ya cuadró.
+- ~~**BBVA: el aviso de «importes pegados» sale siempre.**~~ **HECHO
+  (07/12/2026).** Se calla cuando el documento lo atiende el lector de BBVA
+  OPER/LIQ, que verifica el saldo final y los totales declarados por su cuenta.
+
+- **El separador de importes puede cortar donde no es, y ya no hay vuelta
+  atrás.** `separarImportesPegados` corre en el despachador, **antes** que
+  cualquier lector, y su corte es definitivo. En
+  `OneDrive/1.-JOMARSA/5.-ImssPagos/2021/08 Agosto/Estado de Cuenta de cheques 2021.pdf`
+  parte `IMSS/INF/AFORE VIA ELECT.504.69` como `…ELECT.50` + `4.69`, cuando lo
+  que corresponde es `…ELECT.` + `504.69`. El estado sale 500.00 abajo (cargos
+  162,352.46 contra 162,852.46 que declara el resumen) y deja 4 movimientos en
+  duda del 17/08/2021.
+  *Lo irónico:* el lector de BBVA tiene justo para esto su enumeración de
+  variantes —la que resolvió `FARM GUAD 1259` + `67.00` dejando que el saldo
+  eligiera—, pero no puede usarla porque el corte le llega hecho desde arriba.
+  *Qué falta:* que el lector de BBVA trabaje sobre el texto SIN separar, o que
+  el separador marque los cortes dudosos para que el saldo los revise. Tocar el
+  separador afecta a todos los bancos, así que hay que medirlo antes.
+  *Es anterior a este trabajo:* el mismo archivo da exactamente lo mismo con el
+  código de antes del pliegue.

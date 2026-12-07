@@ -3946,3 +3946,72 @@ y el XML declaraba 193.10.
 
 Pruebas: `backend/src/modules/cfdi/build-cfdi-redondeo.test.ts`, con los dos
 casos reales del 07/12/2026 (1,400.02 y 1,400.00) y uno con retenciones.
+
+---
+
+## 98. El estado de cuenta que daba CERO movimientos: la fila venía partida en tres
+
+**Síntoma.** Dos estados de BBVA de un cliente (persona física, enero y febrero
+de 2026) se cargaban y no salía **ni un solo movimiento**. Ningún error, ninguna
+advertencia útil: una lista vacía.
+
+**Causa.** Es la misma plantilla OPER/LIQ que ya se leía —las mismas columnas,
+el mismo encabezado—, pero el contrato de persona física («TARJETA BASICA
+BBVA») la imprime de otra forma y `pdf-parse` la entrega **partida en tres
+renglones**:
+
+```
+27/DIC29/DIC                 <- las dos fechas, SOLAS
+RECARGAS Y PAQUETES BMOV     <- la descripción
+300.008,204.146,890.86       <- importe + saldo operación + saldo liquidación
+   27/DIC 13:51 AUT:087735…  <- la referencia, sangrada
+```
+
+El lector ancla el movimiento en un renglón que trae las dos fechas **y** el
+resto. Aquí el renglón de fechas viene solo, así que no había de dónde sacar
+importe ni descripción y el movimiento se descartaba entero.
+
+**Solución.** No un lector nuevo: **primero la fila**. Un pliegue previo
+(`plegarRenglonesBbva`) junta los tres renglones en uno con la forma que el
+lector ya entiende, y de ahí en adelante todo el motor —los grupos que cierran
+en un saldo, el diccionario de conceptos, los volteos, lo aprendido— funciona
+sin tocarse. El pliegue es **inerte** en la plantilla de empresa: allí el
+renglón de fechas nunca viene solo.
+
+**Dos trampas, las dos reales:**
+
+1. **El despachador ya había separado los importes.** `separarImportesPegados`
+   corre antes que cualquier lector, así que `300.008,204.146,890.86` llegaba
+   como `300.00 8,204.14 6,890.86`. La prueba de «renglón de puros importes»
+   exigía que vinieran pegados, y dejaba fuera **justo los renglones que traen
+   saldo** —los que sostienen todo el cuadre—. Resultado: se leían 22 de 39
+   movimientos, ninguno con saldo, y nada cuadraba.
+
+2. **`RX_RUIDO` se comía la descripción.** Esa lista lleva `DEPOSITOS?` y
+   `CARGOS?` para tumbar el encabezado de columnas cuando se cuela entre hojas.
+   Aplicada al pliegue, se tragó `DEPOSITO EFECTIVO PRACTIC`, que es un concepto
+   de verdad, y ese movimiento salió sin nombre. Dentro del pliegue se nombra
+   sólo lo que es mobiliario de la hoja, y el renglón de importes se reconoce
+   **antes** que el mobiliario (si no, un importe de seis cifras se confundiría
+   con un número de cuenta).
+
+También se relajó el saldo final: esta plantilla escribe `Saldo Final10,198.56`
+sin el `(+)` que pone la de empresa, y sin ese número no hay contra qué cuadrar.
+
+**El regalo del método.** En enero hay un `7136886727DISPOS.EFECTIVO` de
+30,000.00. Suena a retiro y cualquier diccionario lo pondría de cargo: es una
+disposición de la tarjeta de crédito que **cae** en la cuenta, y el pago de la
+tarjeta que viene enseguida sí es cargo. Lo zanjó el saldo, no la palabra:
+`1,770.58 + 30,000.00 − 21,000.00 − 2,365.89 = 8,404.69`.
+
+**Resultado.** Enero: 39 movimientos, **28 cargos + 11 abonos**, exactamente los
+que declara el banco; cargos 38,806.18 y abonos 41,221.88, al centavo contra el
+resumen del propio estado. Febrero: 34 movimientos, **23 + 11**, igual. Cero en
+duda en los dos. Los seis estados de la tanda anterior siguen dando cifra por
+cifra lo mismo.
+
+**La lección.** Cuando un documento «no se lee», la pregunta no es siempre qué
+columna se interpretó mal: a veces es **dónde empieza y dónde acaba una fila**.
+Si el renglón está bien armado, el resto del motor ya sabía qué hacer.
+
+Pruebas: `backend/src/modules/treasury/extractor-bbva-vertical.test.ts`.

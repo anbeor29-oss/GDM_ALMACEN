@@ -1228,6 +1228,101 @@ function pareceBbvaOperLiq(texto: string): boolean {
   return false;
 }
 
+/* ───────────────────────────────────────────────────────────────────────────
+   LA FILA, PRIMERO
+   ───────────────────────────────────────────────────────────────────────────
+   La misma plantilla OPER/LIQ sale de dos maneras según el contrato. En la de
+   empresa, el movimiento cabe en UN renglón de texto. En la de persona física
+   («TARJETA BASICA BBVA»), el extractor de PDF lo parte en TRES:
+
+       27/DIC29/DIC                        <- las dos fechas, solas
+       RECARGAS Y PAQUETES BMOV            <- la descripción
+       300.008,204.146,890.86              <- importe + saldo oper + saldo liq
+          27/DIC 13:51 AUT:087735 …        <- la referencia, sangrada
+
+   Las columnas son las mismas y el método para deducir el lado también: lo
+   único distinto es DÓNDE EMPIEZA Y TERMINA UNA FILA. Así que no hay un lector
+   nuevo — se arma la fila y se le entrega al que ya existe.
+
+   El pliegue es inerte en la plantilla de empresa: allí el renglón de fechas
+   nunca viene solo, y sin eso no se pliega nada.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Un renglón que es SÓLO importes: "300.008,204.146,890.86".
+ *
+ * Admite que vengan ya separados ("300.00 8,204.14 6,890.86"): el despachador
+ * corre `separarImportesPegados` antes que cualquier lector, así que aquí
+ * pueden llegar de las dos formas. Exigir una sola dejaba fuera justo los
+ * renglones que traen saldo —los que sostienen todo el cuadre—.
+ */
+const RX_BBVA_SOLO_IMPORTES = /^-?\d[\d,]*\.\d{2}(?:\s*-?\d[\d,]*\.\d{2})*$/;
+
+/**
+ * Lo que BBVA mete entre hoja y hoja, por si parte un movimiento en dos.
+ *
+ * OJO: aquí NO sirve `RX_RUIDO`. Esa lista lleva «DEPOSITOS?» y «CARGOS?» para
+ * tumbar el ENCABEZADO de columnas cuando se cuela como continuación, pero en
+ * esta plantilla hay descripciones REALES que empiezan igual —«DEPOSITO
+ * EFECTIVO PRACTIC»— y usarla se comía el concepto del movimiento. Aquí se
+ * nombra sólo lo que de verdad es mobiliario de la hoja.
+ */
+const RX_BBVA_CORTE = new RegExp(
+  [
+    '^No\\.\\s*de\\s*(Cuenta|Cliente)$',
+    '^Estado de Cuenta$',
+    '^TARJETA\\b.*BBVA$',
+    '^BBVA MEXICO,',
+    '^Av\\. Paseo de la Reforma',
+    '^Detalle de Movimientos',
+    '^FECHA\\s*SALDO$',
+    '^OPER\\s*LIQ',        // el encabezado de columnas, pegado o no
+    '^P[ÁA]GINA\\s',
+    '^\\d{6,}$',           // el número de cuenta, suelto bajo su etiqueta
+    '^[A-Z]\\d{6,}$',      // el número de cliente, suelto
+  ].join('|'),
+  'i'
+);
+
+/**
+ * Pliega el movimiento repartido en varios renglones a UNO solo, con la forma
+ * que el lector ya entiende: «OPER LIQ DESCRIPCIÓN IMPORTE [SALDOS]».
+ *
+ * Se pliega sólo cuando el renglón de fechas viene SOLO. De ahí se busca una
+ * línea de texto (la descripción) y una de importes, saltando lo que el corte
+ * de hoja mete en medio. Si antes de los importes aparece una SEGUNDA línea de
+ * texto, o llega el siguiente movimiento, no se pliega: eso ya no es esta
+ * forma y adivinarla sería inventar.
+ */
+function plegarRenglonesBbva(texto: string): string {
+  const lineas = texto.split(/\r?\n/);
+  const salida: string[] = [];
+
+  for (let i = 0; i < lineas.length; i++) {
+    const m = RX_BBVA_ANCLA.exec(lineas[i].trim());
+    if (!m || m[3].trim()) { salida.push(lineas[i]); continue; }
+
+    let desc = '', nums = '', hasta = -1;
+    for (let j = i + 1; j < lineas.length && j <= i + 14; j++) {
+      const t = lineas[j].trim();
+      if (!t) continue;
+      if (RX_BBVA_ANCLA.test(t)) break;             // el siguiente movimiento
+      /* El renglón de importes se reconoce ANTES que el mobiliario: así un
+       * importe de seis cifras no se confunde con un número de cuenta. */
+      if (RX_BBVA_SOLO_IMPORTES.test(t)) { nums = t; hasta = j; break; }
+      if (RX_BBVA_CORTE.test(t)) continue;
+      if (desc) break;                              // dos textos antes del importe
+      desc = t;
+    }
+
+    if (!nums) { salida.push(lineas[i]); continue; }
+    salida.push(`${m[1]} ${m[2]} ${desc} ${nums}`.replace(/\s+/g, ' ').trim());
+    i = hasta;
+  }
+
+  return salida.join('\n');
+}
+
 /** Importe mexicano estricto: la parte entera NO pasa de 3 dígitos sin coma. */
 const RX_BBVA_IMPORTE = /\d{1,3}(?:,\d{3})*\.\d{2}/g;
 const RX_BBVA_SOLO = /^\d{1,3}(?:,\d{3})*\.\d{2}$/;
@@ -1347,10 +1442,16 @@ function repartosBbva(valores: number[], objetivo: number): {
 function extraerBbvaOperLiq(
   texto: string, opciones: { anio?: number; mes?: number }, avisos: string[]
 ): ResultadoExtraccion {
+  /* Primero la FILA: si el PDF repartió el movimiento en varios renglones, se
+   * arma antes de leer nada. El resto del documento no se toca. */
+  texto = plegarRenglonesBbva(texto);
+
   const periodo = detectarPeriodo(texto, opciones.anio);
   const leer = (re: RegExp) => { const m = re.exec(texto); return m ? aCentavos(m[1]) : null; };
   const saldoIniC = leer(/Saldo\s*(?:Anterior|(?:de\s*Liquidaci[óo]n\s*)?Inicial)[^\d]{0,4}(\d{1,3}(?:,\d{3})*\.\d{2})/i);
-  const saldoFinC = leer(/Saldo\s*Final\s*\(\+\)[^\d]{0,4}(\d{1,3}(?:,\d{3})*\.\d{2})/i);
+  /* El "(+)" sólo lo pone la plantilla de empresa; la de persona física escribe
+   * "Saldo Final10,198.56" a secas. Sin este saldo no hay contra qué cuadrar. */
+  const saldoFinC = leer(/Saldo\s*Final\s*(?:\(\+\))?[^\d]{0,4}(\d{1,3}(?:,\d{3})*\.\d{2})/i);
 
   /* El año de "01/FEB" lo pone el periodo del documento: el estado puede ir del
    * 27 de diciembre al 26 de enero y entonces hay dos años en juego. */
@@ -2358,12 +2459,12 @@ function extraerMovimientosBase(
 
   /* Si el PDF trajo los importes pegados (pdf-parse colapsa espacios), se
    * separan por sus centavos ANTES de nada. Es determinista y no inventa cifras. */
+  const AVISO_PEGADOS =
+    'Los importes venían pegados en el PDF; se separaron por sus centavos ' +
+    '(cada importe termina en .dd). Revisa que los saldos cuadren.';
   const separado = separarImportesPegados(texto);
   if (separado !== texto) {
-    avisos.push(
-      'Los importes venían pegados en el PDF; se separaron por sus centavos ' +
-      '(cada importe termina en .dd). Revisa que los saldos cuadren.'
-    );
+    avisos.push(AVISO_PEGADOS);
     texto = separado;
   }
 
@@ -2404,7 +2505,13 @@ function extraerMovimientosBase(
    * liquidación), el importe en UNA sola columna —el PDF no dice si salió de
    * CARGOS o de ABONOS— y el saldo sólo en algunos renglones. El lado se deduce
    * de la aritmética del propio banco, por grupos. Tiene su propio lector. */
-  if (banco === 'BBVA' && pareceBbvaOperLiq(texto)) return extraerBbvaOperLiq(texto, opciones, avisos);
+  if (banco === 'BBVA' && pareceBbvaOperLiq(texto)) {
+    /* Aquí los importes vienen pegados SIEMPRE —es como imprime la plantilla—,
+     * y este lector verifica por su cuenta el saldo final y los totales que el
+     * propio estado declara. El aviso genérico salía en todos los estados de
+     * BBVA pidiendo revisar algo que ya quedó revisado. */
+    return extraerBbvaOperLiq(texto, opciones, avisos.filter((a) => a !== AVISO_PEGADOS));
+  }
 
   /* Consubanco (CONSUCUENTA): cada movimiento es "DD mmm YYYY <concepto><monto> <saldo>"
    * con líneas de descripción y "Referencia" debajo. El ÚLTIMO importe de la línea de
