@@ -3661,3 +3661,84 @@ el contenido estaba bien y el problema era el pie.
 
 **La lección.** Cuando un PDF trae hojas de sobra, el sospechoso no es el
 contenido: es lo que se pinta en los márgenes.
+
+---
+
+## 91. La flecha que salió impresa como `!”`: pdfkit no escribe más que WinAnsi
+
+**El síntoma.** En la portada de la guía de la conciliación, el renglón del
+índice decía:
+
+```
+El cotejo manual: banco !” auxiliar
+```
+
+En el código fuente ese renglón está bien escrito, con su flecha de doble
+punta. El PDF no.
+
+**La causa.** Con las fuentes estándar (Helvetica y compañía) pdfkit escribe
+**WinAnsiEncoding**, o sea lo que cabe en CP1252. Los acentos, las comillas
+«», la raya —, el punto volado ·, los puntos suspensivos … y el ± sí están
+ahí; las flechas (↔ ↓ →), la sigma, el visto bueno y los recuadros de dibujo
+**no**. Lo que no está no truena: se imprime el byte que cae en su lugar, y
+salen dos letras cualesquiera. Nadie se entera hasta que el PDF ya se entregó.
+
+**La solución, en dos partes.**
+
+1. Las flechas se cambiaron por palabras: «banco **contra** auxiliar», y el
+   botón de la plantilla se nombra por su texto («Plantilla Excel») en lugar
+   de copiar la flechita que trae en la pantalla.
+2. Para que no vuelva a pasar, `lib/guia-pdf.mjs` trae un **guardia**: cada
+   texto que se va a dibujar pasa por `vigilar()`, y al terminar `cerrar()`
+   reclama lo que no se pudo escribir, con el carácter y la frase donde
+   apareció:
+
+```
+LETRAS QUE NO SE PUDIERON ESCRIBIR (2):
+  ↔   en: Banco ↔ auxiliar
+  Σ   en: Y aqui una suma: Σ total.
+```
+
+El guardia se probó al revés —metiéndole una flecha a propósito— para
+comprobar que reclama de verdad, no que se quedó callado por suerte.
+
+**La lección.** Un PDF no se revisa leyendo el código que lo genera: se
+revisa **extrayendo su texto** (`pdf-parse`). Ahí fue donde apareció el `!”`.
+Si la guía hubiera necesitado flechas de verdad, el camino es cargar una
+fuente TrueType con `doc.registerFont()`, que sí usa Unicode.
+
+---
+
+## 92. La portada que se desbordó: el revisor de acomodo no ve lo que debería caber
+
+**El síntoma.** La misma guía salió con 13 hojas y la segunda traía un solo
+renglón: *«OJO. Lo que no se puede deshacer, o lo que hoy el programa no hace
+solo.»* Era el último renglón de la leyenda de la portada, solo en una hoja.
+
+**La causa.** La portada lleva el índice y la leyenda. Con cuatro renglones de
+índice (la guía de flujos) cabe; con **seis** (ésta), y dos de ellos de dos
+líneas, el último renglón de la leyenda se pasa por quince puntos y el salto
+de página se lo lleva a la hoja siguiente.
+
+**Por qué `GUIA_REVISAR=1` no lo marcó.** El revisor mide cada bloque y avisa
+si se sale del área útil o si encima al anterior. Aquí **nada estaba mal
+puesto**: el renglón se fue a la hoja 2 y ahí estaba perfectamente acomodado.
+El revisor no sabe que la portada debería ser UNA hoja; eso es intención, no
+geometría. La forma de verlo es preguntar en qué hoja empieza el primer flujo:
+si dice `hoja 3`, la portada se desbordó.
+
+**La solución.** Dos cosas, y ninguna fue quitar contenido:
+
+- Las descripciones del índice se acortaron a una línea cada una (el ancho da
+  para unos 95 caracteres a 8.8 puntos).
+- Se apretó el relleno de cada tarjeta del índice (de 10/3 a 9/2 puntos) y un
+  punto la separación entre renglones. Son 24 puntos que no se notan a la
+  vista y alcanzan de sobra.
+
+De paso, el índice y la leyenda ahora también pasan por `marcar()`, así que
+`GUIA_REVISAR=1` enseña renglón por renglón en qué hoja cayó la portada.
+
+**La lección.** Un revisor automático contesta la pregunta que le hicieron.
+«¿Está bien acomodado?» y «¿cabe donde debe caber?» son dos preguntas, y la
+segunda hay que hacerla a mano: contar las hojas y ver dónde empieza cada
+cosa.

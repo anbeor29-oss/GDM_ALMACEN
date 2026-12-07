@@ -10517,3 +10517,41 @@ aplica en ninguna parte:
 La guía lo dice en un «OJO» en lugar de repetir la promesa de la pantalla, y las dos cosas
 quedaron en `docs/PENDIENTES.md`. Prometer en una pantalla lo que el motor no hace es peor que
 no tener la función.
+
+---
+
+## 2026-12-07 (documentación) — Guía de la conciliación bancaria, y el dibujante que ahora se comparte
+
+Mismo formato que la guía de flujos, ahora para la conciliación: del archivo que manda el banco
+al documento de saldos ajustados. Seis flujos —lo que se prepara una vez, subir el estado de
+cuenta, «Conciliar todo» y los tres pasos que hace por dentro, lo que queda suelto, el cotejo
+manual de varios contra varios, y el documento con las dos formas de volver atrás— más dos hojas
+de referencia: qué quiere decir cada etiqueta (los seis estados y las nueve clasificaciones) y
+dónde está cada botón. Doce hojas, en `E:BancoGDM_NEXO_Guia_conciliacion_bancaria.pdf`.
+
+El texto salió de leer `conciliacion-contable.service.ts` y `ConciliacionContable.tsx`: las
+reglas del match (2 días, medio centavo para casar solo, diez para preguntar, depósito contra
+XML emitido y retiro contra recibido), la ventana ancha del cotejo, los cinco modos de «Otro» y
+los avisos son los del código. Incluye el remanente del egreso que se programó esta misma
+mañana, con el lado que decide el signo.
+
+### El dibujante salió a `lib/guia-pdf.mjs`
+
+La segunda guía era el momento de no duplicar: las cajas, las flechas, el hexágono de la
+pregunta, los caminos lado a lado, la portada y el pie viven ahora en `scripts/lib/guia-pdf.mjs`,
+y cada guía es puro contenido. `guia-flujos-pdf.mjs` se reescribió encima (de 393 líneas a 40 de
+armado) y sigue saliendo igual: diez hojas, sin avisos.
+
+### Dos cosas que el PDF enseñó de sí mismo
+
+1. **pdfkit no escribe flechas.** Con las fuentes estándar escribe WinAnsi: los acentos y las
+   comillas «» sí, un ↔ **no** —salía impreso como `!”`—. Se cambió por palabras, y el dibujante
+   trae un guardia que al terminar reclama cualquier letra que no pudo escribir, con la frase
+   donde apareció (ERRORES #91). Se probó al revés, metiéndole una flecha a propósito.
+2. **El revisor de acomodo no ve lo que debería caber.** `GUIA_REVISAR=1` no marcó nada y la
+   portada se había desbordado a una segunda hoja con un solo renglón: estaba bien puesto, nada
+   más estaba en la hoja equivocada. Se apretó la portada y ahora el índice y la leyenda también
+   se marcan (ERRORES #92).
+
+Y la regla que vale para las dos guías: un PDF no se revisa leyendo el código que lo genera, se
+revisa extrayendo su texto. Ahí fue donde apareció la flecha rota.

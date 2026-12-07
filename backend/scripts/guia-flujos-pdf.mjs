@@ -1,5 +1,5 @@
 /**
- * GUÍA DE FLUJOS (PDF) — los pasos de cuatro actividades, dibujados para el
+ * GUÍA DE FLUJOS (PDF) — cuatro actividades del día, paso a paso, para el
  * usuario final: catálogo web → cotización → factura, el cambio de producto en
  * el punto de venta, la venta rápida y los niveles de precio 1 a 5.
  *
@@ -7,324 +7,47 @@
  * pantalla se para la persona, qué botón toca y qué pasa después, y marca con
  * un «OJO» lo que hoy NO hace solo el programa.
  *
- * Uso: node scripts/guia-flujos-pdf.mjs [ruta_salida.pdf]
+ * Uso:  node scripts/guia-flujos-pdf.mjs [ruta_salida.pdf]
  * Por omisión: E:/Banco/GDM_NEXO_Guia_de_flujos.pdf
+ * Revisar el acomodo sin visor de PDF:  GUIA_REVISAR=1 node scripts/guia-flujos-pdf.mjs
  *
- * Todo el texto sale del código que está en el repositorio (los módulos
- * cotizaciones, pos y products) y de las pantallas que lo usan. Si una pantalla
- * cambia, esta guía se vuelve a generar.
+ * El texto salió de leer `cotizaciones`, `catalogo-web`, `pos-cambios`,
+ * `venta-rapida` y `precios-nivel`, y las pantallas que los usan. Si una
+ * pantalla cambia, esta guía se vuelve a generar. La FORMA (cajas, flechas,
+ * caminos) vive en `lib/guia-pdf.mjs`.
  */
-import PDFDocument from 'pdfkit';
-import fs from 'fs';
-import path from 'path';
+import { crearGuia } from './lib/guia-pdf.mjs';
 
-const SALIDA = process.argv[2] || 'E:/Banco/GDM_NEXO_Guia_de_flujos.pdf';
-const FECHA = '07/12/2026';
-
-/* ── Paleta ───────────────────────────────────────────────────────────────── */
-const MARINO = '#0f2a4a';
-const BLANCO = '#ffffff';
-const GRIS = '#4b5563';
-const GRIS2 = '#9ca3af';
-const LINEA = '#e5e7eb';
-
-const T = {
-  paso:     { fg: '#1d4ed8', bg: '#eff6ff', bd: '#bfdbfe' },
-  pregunta: { fg: '#6d28d9', bg: '#f5f3ff', bd: '#ddd6fe' },
-  verde:    { fg: '#047857', bg: '#ecfdf5', bd: '#a7f3d0' },
-  ambar:    { fg: '#b45309', bg: '#fffbeb', bd: '#fde68a' },
-  rojo:     { fg: '#b91c1c', bg: '#fef2f2', bd: '#fecaca' },
-  gris:     { fg: '#374151', bg: '#f9fafb', bd: '#e5e7eb' },
-};
-
-const doc = new PDFDocument({
-  size: 'LETTER', margin: 48, bufferPages: true,
-  info: {
-    Title: 'GDM NEXO — Guía de flujos',
-    Author: 'GDM NEXO',
-    Subject: 'Catálogo web, cotización y factura; cambio de producto en el punto de venta; venta rápida; niveles de precio 1 a 5',
-  },
+const g = crearGuia({
+  salida: process.argv[2] || 'E:/Banco/GDM_NEXO_Guia_de_flujos.pdf',
+  titulo: 'Cómo se hace, paso a paso',
+  bajada: 'Cuatro actividades del día, dibujadas de principio a fin: dónde se para la persona, '
+        + 'qué botón toca y qué pasa después.',
+  fecha: '07/12/2026',
+  asunto: 'Catálogo web, cotización y factura; cambio de producto en el punto de venta; '
+        + 'venta rápida; niveles de precio 1 a 5',
 });
+const { doc, portada, bandaFlujo, paso, flecha, pregunta, caminos, nota, puntos,
+  setFlujo, hojaTitulo, tabla, cerrar } = g;
 
-const dir = path.dirname(SALIDA);
-if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-doc.pipe(fs.createWriteStream(SALIDA));
-
-const M = 48;
-const W = doc.page.width - M * 2;
-const HOJA = doc.page.height;
-const FONDO = () => HOJA - M - 34;
-
-const estado = { flujo: '' };
-
-/* ── Utilidades de medida y salto de página ───────────────────────────────── */
-function altoDe(txt, w, size, bold = false, lineGap = 1.5) {
-  doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size);
-  return doc.heightOfString(String(txt), { width: w, lineGap });
-}
-
-function nuevaPagina() {
-  doc.addPage();
-  if (estado.flujo) {
-    doc.fillColor(GRIS2).font('Helvetica-Oblique').fontSize(8.5)
-      .text(estado.flujo + '  (continúa)', M, M, { width: W });
-    doc.moveTo(M, doc.y + 2).lineTo(M + W, doc.y + 2).strokeColor(LINEA).lineWidth(0.6).stroke();
-    doc.y += 10;
-  }
-}
-
-function salto(h) { if (doc.y + h > FONDO()) nuevaPagina(); }
-
-/* ── Revisión del acomodo ─────────────────────────────────────────────────────
- * Con GUIA_REVISAR=1 cada bloque dice en qué hoja cayó y qué franja vertical
- * ocupó, y se marca el que se sale del área útil o el que encima al anterior.
- * Es la forma de revisar el armado sin un visor de PDF a la mano, que es lo que
- * hay en esta máquina. No cambia el documento: sólo imprime. */
-const REVISAR = process.env.GUIA_REVISAR === '1';
-const avisos = [];
-let hoja = 1;
-let finAnterior = 0;
-doc.on('pageAdded', () => { hoja += 1; finAnterior = 0; });
-function marcar(tipo, y0) {
-  if (!REVISAR) return;
-  const y1 = doc.y;
-  const sePasa = y1 > HOJA - M;
-  const encima = y0 + 0.5 < finAnterior;
-  if (sePasa) avisos.push(`hoja ${hoja}: ${tipo} termina en ${y1.toFixed(0)} (el área útil acaba en ${HOJA - M})`);
-  if (encima) avisos.push(`hoja ${hoja}: ${tipo} empieza en ${y0.toFixed(0)} y el bloque anterior acabó en ${finAnterior.toFixed(0)}`);
-  console.log(`hoja ${hoja}  ${String(tipo).padEnd(9)} ${y0.toFixed(0).padStart(4)} -> ${y1.toFixed(0).padStart(4)}`
-    + (sePasa ? '  SE PASA' : '') + (encima ? '  ENCIMA' : ''));
-  finAnterior = y1;
-}
-
-/* ── Encabezado de cada flujo ─────────────────────────────────────────────── */
-function bandaFlujo(num, titulo, paraQue) {
-  const hT = altoDe(titulo, W - 70, 15.5, true);
-  const hP = altoDe(paraQue, W - 24, 9.5);
-  const h = 16 + hT + 6 + hP;
-  const y = doc.y;
-  doc.roundedRect(M, y, W, h, 7).fillColor(MARINO).fill();
-  doc.circle(M + 26, y + 12 + hT / 2, 14).fillColor('#f59e0b').fill();
-  doc.fillColor(MARINO).font('Helvetica-Bold').fontSize(13)
-    .text(String(num), M + 12, y + 12 + hT / 2 - 6, { width: 28, align: 'center' });
-  doc.fillColor(BLANCO).font('Helvetica-Bold').fontSize(15.5)
-    .text(titulo, M + 50, y + 12, { width: W - 70 });
-  doc.fillColor('#cbd5e1').font('Helvetica').fontSize(9.5)
-    .text(paraQue, M + 12, y + 12 + hT + 6, { width: W - 24, lineGap: 1.5 });
-  doc.y = y + h + 12;
-  marcar('banda', y);
-}
-
-/* ── Un paso ──────────────────────────────────────────────────────────────── */
-function paso(num, titulo, detalle, tono = 'paso') {
-  const c = T[tono];
-  const wt = W - 48;
-  const hT = altoDe(titulo, wt, 10.2, true);
-  const hD = detalle ? altoDe(detalle, wt, 8.8) : 0;
-  const h = Math.max(36, 11 + hT + (detalle ? 4 + hD : 0) + 11);
-  salto(h + 18);
-  const y = doc.y;
-  doc.roundedRect(M, y, W, h, 6).fillColor(c.bg).fill();
-  doc.roundedRect(M, y, W, h, 6).strokeColor(c.bd).lineWidth(1).stroke();
-  doc.circle(M + 20, y + 20, 11).fillColor(c.fg).fill();
-  doc.fillColor(BLANCO).font('Helvetica-Bold').fontSize(9.5)
-    .text(String(num), M + 9, y + 16.5, { width: 22, align: 'center' });
-  doc.fillColor('#111827').font('Helvetica-Bold').fontSize(10.2)
-    .text(titulo, M + 38, y + 11, { width: wt });
-  if (detalle) {
-    doc.fillColor(GRIS).font('Helvetica').fontSize(8.8)
-      .text(detalle, M + 38, y + 11 + hT + 4, { width: wt, lineGap: 1.5 });
-  }
-  doc.y = y + h;
-  marcar('paso', y);
-}
-
-/* ── La flecha entre dos pasos ────────────────────────────────────────────── */
-function flecha(alto = 15) {
-  salto(alto + 6);
-  const x = M + 20;
-  const y = doc.y + 2;
-  doc.moveTo(x, y).lineTo(x, y + alto - 5).strokeColor(GRIS2).lineWidth(1.4).stroke();
-  doc.moveTo(x - 4, y + alto - 6).lineTo(x + 4, y + alto - 6).lineTo(x, y + alto)
-    .fillColor(GRIS2).fill();
-  doc.y = y + alto + 2;
-  marcar('flecha', y);
-}
-
-/* ── La pregunta que parte el camino (hexágono) ───────────────────────────── */
-function pregunta(txt) {
-  const c = T.pregunta;
-  const wt = W - 90;
-  const hT = altoDe(txt, wt, 10.2, true);
-  const h = Math.max(44, hT + 22);
-  salto(h + 18);
-  const y = doc.y;
-  const puntosHex = () => {
-    doc.moveTo(M + 22, y).lineTo(M + W - 22, y).lineTo(M + W, y + h / 2)
-      .lineTo(M + W - 22, y + h).lineTo(M + 22, y + h).lineTo(M, y + h / 2).closePath();
-  };
-  puntosHex(); doc.fillColor(c.bg).fill();
-  puntosHex(); doc.strokeColor(c.bd).lineWidth(1.2).stroke();
-  doc.fillColor(c.fg).font('Helvetica-Bold').fontSize(10.2)
-    .text(txt, M + 45, y + (h - hT) / 2, { width: wt, align: 'center' });
-  doc.y = y + h;
-  marcar('pregunta', y);
-}
-
-/* ── Dos caminos, lado a lado ─────────────────────────────────────────────── */
-function caminos(cols) {
-  const gap = 16;
-  const cw = (W - gap) / 2;
-  const medir = (col) => {
-    let h = 10 + altoDe(col.titulo, cw - 20, 9.8, true) + 8;
-    for (const p of col.pasos) h += altoDe(p, cw - 40, 8.8) + 7;
-    if (col.nota) h += 6 + altoDe(col.nota, cw - 34, 8.2) + 8;
-    return h + 8;
-  };
-  const h = Math.max(...cols.map(medir));
-  salto(h + 16);
-  const y0 = doc.y;
-
-  cols.forEach((col, i) => {
-    const c = T[col.tono || 'gris'];
-    const x = M + i * (cw + gap);
-    const hCab = 10 + altoDe(col.titulo, cw - 20, 9.8, true) + 8;
-    doc.roundedRect(x, y0, cw, h, 6).fillColor(c.bg).fill();
-    doc.roundedRect(x, y0, cw, h, 6).strokeColor(c.bd).lineWidth(1).stroke();
-    doc.roundedRect(x, y0, cw, hCab, 6).fillColor(c.fg).fill();
-    doc.rect(x, y0 + hCab - 6, cw, 6).fillColor(c.fg).fill();
-    doc.fillColor(BLANCO).font('Helvetica-Bold').fontSize(9.8)
-      .text(col.titulo, x + 10, y0 + 9, { width: cw - 20 });
-
-    let y = y0 + hCab + 8;
-    col.pasos.forEach((p, k) => {
-      doc.fillColor(c.fg).font('Helvetica-Bold').fontSize(8.8)
-        .text(String(k + 1) + ')', x + 10, y, { width: 14 });
-      doc.fillColor('#1f2937').font('Helvetica').fontSize(8.8)
-        .text(p, x + 26, y, { width: cw - 40, lineGap: 1.5 });
-      y += altoDe(p, cw - 40, 8.8) + 7;
-    });
-    if (col.nota) {
-      const hN = altoDe(col.nota, cw - 34, 8.2);
-      doc.rect(x + 10, y + 2, 2.5, hN + 6).fillColor(c.fg).fill();
-      doc.fillColor(GRIS).font('Helvetica-Oblique').fontSize(8.2)
-        .text(col.nota, x + 20, y + 5, { width: cw - 34, lineGap: 1.3 });
-    }
-  });
-  doc.y = y0 + h;
-  marcar('caminos', y0);
-}
-
-/* ── Notas: la regla de la casa, un aviso, y el «OJO» ─────────────────────── */
-function nota(etiqueta, txt, tono = 'gris') {
-  const c = T[tono];
-  const wt = W - 28;
-  const hE = etiqueta ? altoDe(etiqueta, wt, 8.6, true) + 3 : 0;
-  const hT = altoDe(txt, wt, 8.8);
-  const h = 10 + hE + hT + 10;
-  salto(h + 14);
-  const y = doc.y;
-  doc.roundedRect(M, y, W, h, 5).fillColor(c.bg).fill();
-  doc.roundedRect(M, y, W, h, 5).strokeColor(c.bd).lineWidth(1).stroke();
-  doc.rect(M, y + 1, 3.5, h - 2).fillColor(c.fg).fill();
-  if (etiqueta) {
-    doc.fillColor(c.fg).font('Helvetica-Bold').fontSize(8.6)
-      .text(etiqueta, M + 14, y + 9, { width: wt });
-  }
-  doc.fillColor('#1f2937').font('Helvetica').fontSize(8.8)
-    .text(txt, M + 14, y + 9 + hE, { width: wt, lineGap: 1.6 });
-  doc.y = y + h + 10;
-  marcar('nota', y);
-}
-
-/* ── Lista de puntos (los campos de una pantalla, los detalles de un paso) ── */
-function puntos(items) {
-  const x = M + 38;
-  const w = W - 50;
-  for (const it of items) {
-    const h = altoDe(it, w - 14, 8.8);
-    salto(h + 8);
-    const y = doc.y;
-    doc.circle(x + 3, y + 4.5, 1.8).fillColor(GRIS2).fill();
-    doc.fillColor(GRIS).font('Helvetica').fontSize(8.8)
-      .text(it, x + 12, y, { width: w - 14, lineGap: 1.5 });
-    doc.y = y + h + 5;
-  }
-  doc.y += 3;
-}
-
-function tituloChico(txt) {
-  salto(altoDe(txt, W, 11, true) + 14);
-  doc.fillColor(MARINO).font('Helvetica-Bold').fontSize(11).text(txt, M, doc.y, { width: W });
-  doc.y += 6;
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   PORTADA
-   ═══════════════════════════════════════════════════════════════════════════ */
-doc.rect(0, 0, doc.page.width, 190).fillColor(MARINO).fill();
-doc.fillColor('#f59e0b').font('Helvetica-Bold').fontSize(10)
-  .text('GDM NEXO', M, 48, { width: W, characterSpacing: 2 });
-doc.fillColor(BLANCO).font('Helvetica-Bold').fontSize(27)
-  .text('Cómo se hace, paso a paso', M, 68, { width: W - 40 });
-doc.fillColor('#cbd5e1').font('Helvetica').fontSize(11)
-  .text('Cuatro actividades del día, dibujadas de principio a fin: dónde se para la persona, '
-      + 'qué botón toca y qué pasa después.', M, 112, { width: W - 40, lineGap: 2 });
-doc.fillColor('#94a3b8').font('Helvetica').fontSize(9).text(FECHA, M, 162, { width: W });
-
-doc.y = 215;
-tituloChico('Lo que viene en estas hojas');
-[
-  ['1', 'Del catálogo web a la factura',
-    'El enlace que se reparte, la cotización que regresa y la factura que sale de ella.'],
-  ['2', 'Cambio de producto en el Punto de Venta',
-    'El cliente trae algo: cuándo se corrige el ticket y cuándo va con nota de crédito.'],
-  ['3', 'Venta rápida',
-    'Vender algo que no está en el catálogo, sin hacer esperar al cliente.'],
-  ['4', 'Niveles de precio 1 a 5',
-    'Los cinco escalones de descuento y cómo se le cobra a cada cliente el suyo.'],
-].forEach(([n, t, d]) => {
-  const hT = altoDe(t, W - 70, 10.5, true);
-  const hD = altoDe(d, W - 70, 8.8);
-  const h = 10 + hT + 3 + hD + 10;
-  const y = doc.y;
-  doc.roundedRect(M, y, W, h, 6).fillColor('#f8fafc').fill();
-  doc.roundedRect(M, y, W, h, 6).strokeColor(LINEA).lineWidth(1).stroke();
-  doc.circle(M + 22, y + h / 2, 12).fillColor(MARINO).fill();
-  doc.fillColor(BLANCO).font('Helvetica-Bold').fontSize(11)
-    .text(n, M + 11, y + h / 2 - 5.5, { width: 22, align: 'center' });
-  doc.fillColor('#111827').font('Helvetica-Bold').fontSize(10.5)
-    .text(t, M + 44, y + 10, { width: W - 70 });
-  doc.fillColor(GRIS).font('Helvetica').fontSize(8.8)
-    .text(d, M + 44, y + 10 + hT + 3, { width: W - 70, lineGap: 1.4 });
-  doc.y = y + h + 8;
-});
-
-doc.y += 10;
-tituloChico('Cómo leer los dibujos');
-[
-  ['paso', 'Un paso que hay que hacer. Van en orden, de arriba hacia abajo.'],
-  ['pregunta', 'Una pregunta que parte el camino en dos. La contesta el sistema solo: no se escoge.'],
-  ['verde', 'Camino corto: no hay comprobante fiscal de por medio.'],
-  ['ambar', 'Camino con CFDI: hay algo timbrado, y hay que emitir un documento.'],
-  ['rojo', 'OJO. Lo que no se puede deshacer, o lo que hoy el programa no hace solo.'],
-].forEach(([tono, txt]) => {
-  const c = T[tono];
-  const h = Math.max(18, altoDe(txt, W - 64, 8.8) + 8);
-  const y = doc.y;
-  doc.roundedRect(M, y + 2, 44, h - 4, 4).fillColor(c.bg).fill();
-  doc.roundedRect(M, y + 2, 44, h - 4, 4).strokeColor(c.bd).lineWidth(1).stroke();
-  doc.rect(M, y + 3, 3, h - 6).fillColor(c.fg).fill();
-  doc.fillColor(GRIS).font('Helvetica').fontSize(8.8)
-    .text(txt, M + 54, y + 4, { width: W - 64, lineGap: 1.4 });
-  doc.y = y + h + 4;
+portada({
+  indice: [
+    ['1', 'Del catálogo web a la factura',
+      'El enlace que se reparte, la cotización que regresa y la factura que sale de ella.'],
+    ['2', 'Cambio de producto en el Punto de Venta',
+      'El cliente trae algo: cuándo se corrige el ticket y cuándo va con nota de crédito.'],
+    ['3', 'Venta rápida',
+      'Vender algo que no está en el catálogo, sin hacer esperar al cliente.'],
+    ['4', 'Niveles de precio 1 a 5',
+      'Los cinco escalones de descuento y cómo se le cobra a cada cliente el suyo.'],
+  ],
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
    FLUJO 1 — CATÁLOGO WEB · COTIZACIÓN · FACTURA
    ═══════════════════════════════════════════════════════════════════════════ */
 doc.addPage();
-estado.flujo = 'FLUJO 1 · Del catálogo web a la factura';
+setFlujo('FLUJO 1 · Del catálogo web a la factura');
 bandaFlujo(1, 'Del catálogo web a la factura',
   'Un enlace con las fotos y los precios de la casa, que cualquiera abre sin usuario ni contraseña. '
   + 'Lo que regresa son COTIZACIONES, no pedidos pagados: aquí no hay dinero ni inventario comprometido.');
@@ -402,7 +125,7 @@ paso(9, 'Revísala y tímbrala',
    FLUJO 2 — PUNTO DE VENTA: EL CAMBIO DEL PRODUCTO
    ═══════════════════════════════════════════════════════════════════════════ */
 doc.addPage();
-estado.flujo = 'FLUJO 2 · Cambio de producto en el Punto de Venta';
+setFlujo('FLUJO 2 · Cambio de producto en el Punto de Venta');
 bandaFlujo(2, 'Cambio de producto en el Punto de Venta',
   'El cliente regresa con algo y quiere otro producto, o quiere su dinero. Son dos caminos distintos, y el '
   + 'programa dice cuál toca ANTES de que el cajero haga nada.');
@@ -468,7 +191,7 @@ nota('OJO',
    FLUJO 3 — VENTA RÁPIDA
    ═══════════════════════════════════════════════════════════════════════════ */
 doc.addPage();
-estado.flujo = 'FLUJO 3 · Venta rápida';
+setFlujo('FLUJO 3 · Venta rápida');
 bandaFlujo(3, 'Venta rápida',
   'Vender algo que la casa consigue fácil pero que nunca se dio de alta, sin hacer esperar al cliente y sin que '
   + 'el ticket diga una mentira.');
@@ -523,7 +246,7 @@ nota('Y queda capturado',
    FLUJO 4 — NIVELES DE PRECIO 1 A 5
    ═══════════════════════════════════════════════════════════════════════════ */
 doc.addPage();
-estado.flujo = 'FLUJO 4 · Niveles de precio 1 a 5';
+setFlujo('FLUJO 4 · Niveles de precio 1 a 5');
 bandaFlujo(4, 'Niveles de precio 1 a 5',
   'Cinco escalones de descuento sobre el PRECIO DE LISTA de cada producto: el del que compra cuatro, el del que '
   + 'surte su changarro y el del cliente grande. De arranque son 5%, 7%, 10%, 15% y 20%.');
@@ -587,15 +310,8 @@ nota('OJO — lo que hoy NO pasa solo',
 /* ═══════════════════════════════════════════════════════════════════════════
    DÓNDE ESTÁ CADA COSA
    ═══════════════════════════════════════════════════════════════════════════ */
-doc.addPage();
-estado.flujo = '';
-doc.fillColor(MARINO).font('Helvetica-Bold').fontSize(16)
-  .text('Dónde está cada cosa', M, M, { width: W });
-doc.moveTo(M, doc.y + 4).lineTo(M + W, doc.y + 4).strokeColor('#f59e0b').lineWidth(1.5).stroke();
-doc.y += 16;
-
-const WC1 = W * 0.52;
-[
+hojaTitulo('Dónde está cada cosa');
+tabla([
   ['Configurar el catálogo web', 'Almacén » Productos » Catálogo web'],
   ['El catálogo que ve el cliente', 'El enlace «…/c/tu-empresa» — sin usuario ni contraseña'],
   ['Cotizaciones (las de la casa y las que llegan por la web)', 'Facturas » Cotizaciones'],
@@ -608,40 +324,11 @@ const WC1 = W * 0.52;
   ['Venta rápida', 'Botón amarillo, en Punto de Venta y en la factura nueva'],
   ['Productos y la columna Mayoreo', 'Almacén » Productos'],
   ['Los cinco niveles de un producto', 'Doble clic en la columna «Mayoreo» de ese producto'],
-].forEach(([a, b], i) => {
-  const h = Math.max(22, Math.max(altoDe(a, WC1 - 20, 9, true), altoDe(b, W - WC1 - 10, 9)) + 12);
-  salto(h + 4);
-  const y = doc.y;
-  if (i % 2 === 0) doc.rect(M, y, W, h).fillColor('#f8fafc').fill();
-  doc.fillColor('#111827').font('Helvetica-Bold').fontSize(9).text(a, M + 10, y + 6, { width: WC1 - 20 });
-  doc.fillColor(GRIS).font('Helvetica').fontSize(9).text(b, M + WC1, y + 6, { width: W - WC1 - 10 });
-  doc.moveTo(M, y + h).lineTo(M + W, y + h).strokeColor(LINEA).lineWidth(0.5).stroke();
-  doc.y = y + h;
-});
+]);
 
-doc.y += 18;
+doc.y += 10;
 nota('Si algo de estas hojas no coincide con la pantalla',
   'Esta guía se genera del propio sistema. Cuando una pantalla cambie, se vuelve a generar con '
   + '«node scripts/guia-flujos-pdf.mjs».');
 
-/* ── Pie de todas las páginas ─────────────────────────────────────────────────
- * El pie se escribe DEBAJO del margen inferior, y ahí pdfkit da un salto de
- * página automático: cada pie habría agregado una hoja en blanco (el primer
- * intento salió de 30 páginas). Se apaga el margen de abajo mientras se
- * escribe, que es la forma documentada de pintar en esa franja. */
-const rango = doc.bufferedPageRange();
-for (let i = 0; i < rango.count; i++) {
-  doc.switchToPage(rango.start + i);
-  const abajo = doc.page.margins.bottom;
-  doc.page.margins.bottom = 0;
-  const y = HOJA - M + 6;
-  doc.moveTo(M, y).lineTo(M + W, y).strokeColor(LINEA).lineWidth(0.5).stroke();
-  doc.fillColor(GRIS2).font('Helvetica').fontSize(7.5)
-    .text('GDM NEXO · Cómo se hace, paso a paso · ' + FECHA, M, y + 5, { width: W / 2, lineBreak: false });
-  doc.fillColor(GRIS2).font('Helvetica').fontSize(7.5)
-    .text((i + 1) + ' de ' + rango.count, M + W / 2, y + 5, { width: W / 2, align: 'right', lineBreak: false });
-  doc.page.margins.bottom = abajo;
-}
-
-doc.end();
-console.log('Listo: ' + SALIDA);
+cerrar();
