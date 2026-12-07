@@ -9,12 +9,12 @@
 import {
   asegLinea, afilLinea, movtLinea, credLinea, nombreSua,
   sexoDesdeCurp, entidadDesdeCurp, valorDescuentoSua, validarArchivoSua,
-  generarAltas, TrabajadorSua,
+  generarAltas, digitoVerificadorNss, nssValido, TrabajadorSua,
 } from './sua-export';
 
 const trabajador: TrabajadorSua = {
-  registroPatronal: 'A0168727103',
-  nss: '51018203185',
+  registroPatronal: 'Z9999999999',
+  nss: '01999999905',
   rfc: 'PEGJ850315HN1',
   curp: 'PEGJ850315HASRRN08',
   apellidoPaterno: 'PEREZ',
@@ -30,10 +30,10 @@ describe('longitudes de renglón', () => {
   it('Aseg.txt mide 168, Afil.txt 80, Movt.txt 49 y Cred.txt 52', () => {
     expect(asegLinea(trabajador)).toHaveLength(168);
     expect(afilLinea(trabajador)).toHaveLength(80);
-    expect(movtLinea({ registroPatronal: 'A0168727103', nss: '51018203185', tipo: 'BAJA', fecha: '2026-02-28' }))
+    expect(movtLinea({ registroPatronal: 'Z9999999999', nss: '01999999905', tipo: 'BAJA', fecha: '2026-02-28' }))
       .toHaveLength(49);
     expect(credLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185', numCredito: '0122000615',
+      registroPatronal: 'Z9999999999', nss: '01999999905', numCredito: '0122000615',
       tipo: 'INICIO', fecha: '2022-02-04', tipoDescuento: 'cuota_fija', valorDescuento: 1424.91,
     })).toHaveLength(52);
   });
@@ -43,8 +43,8 @@ describe('Aseg.txt', () => {
   const l = asegLinea(trabajador);
 
   it('pone registro patronal, NSS, RFC y CURP en su lugar', () => {
-    expect(l.slice(0, 11)).toBe('A0168727103');
-    expect(l.slice(11, 22)).toBe('51018203185');
+    expect(l.slice(0, 11)).toBe('Z9999999999');
+    expect(l.slice(11, 22)).toBe('01999999905');
     expect(l.slice(22, 35)).toBe('PEGJ850315HN1');
     expect(l.slice(35, 53)).toBe('PEGJ850315HASRRN08');
   });
@@ -100,7 +100,7 @@ describe('Afil.txt', () => {
 describe('Movt.txt', () => {
   it('la baja va con tipo 02 y salario en ceros', () => {
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185',
+      registroPatronal: 'Z9999999999', nss: '01999999905',
       tipo: 'BAJA', fecha: '2026-04-29', sbc: 185.91,
     });
     expect(l.slice(22, 24)).toBe('02');
@@ -111,7 +111,7 @@ describe('Movt.txt', () => {
 
   it('la modificación de salario va con tipo 07 y el salario en centavos', () => {
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185',
+      registroPatronal: 'Z9999999999', nss: '01999999905',
       tipo: 'MODIFICACION', fecha: '2026-01-01', sbc: 217.67,
     });
     expect(l.slice(22, 24)).toBe('07');
@@ -121,7 +121,7 @@ describe('Movt.txt', () => {
   it('la falta va con tipo 11, sus días y sin salario', () => {
     // Verificado contra la base del SUA: los días van en 41-42 y el salario en 43-49.
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185',
+      registroPatronal: 'Z9999999999', nss: '01999999905',
       tipo: 'FALTA', fecha: '2026-04-20', dias: 5, sbc: 185.91,
     });
     expect(l).toHaveLength(49);
@@ -134,7 +134,7 @@ describe('Movt.txt', () => {
   it('la incapacidad va con tipo 12, folio y días', () => {
     // Caso real de la base: 14 días, folio OT814072, se escribe 140000000.
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '02169463128',
+      registroPatronal: 'Z9999999999', nss: '02169463128',
       tipo: 'INCAPACIDAD', fecha: '2025-02-12', dias: 14, folioIncapacidad: 'OT814072',
     });
     expect(l.slice(22, 24)).toBe('12');
@@ -145,7 +145,7 @@ describe('Movt.txt', () => {
 
   it('los días de la modificación van en cero, que es como el SUA los escribe', () => {
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185',
+      registroPatronal: 'Z9999999999', nss: '01999999905',
       tipo: 'MODIFICACION', fecha: '2026-01-01', sbc: 185.91,
     });
     expect(l.slice(40, 42)).toBe('00');
@@ -154,7 +154,7 @@ describe('Movt.txt', () => {
 
   it('no deja pasar más de 99 días en el campo de dos posiciones', () => {
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185',
+      registroPatronal: 'Z9999999999', nss: '01999999905',
       tipo: 'INCAPACIDAD', fecha: '2026-01-01', dias: 140, folioIncapacidad: 'OT900001',
     });
     expect(l).toHaveLength(49);
@@ -163,7 +163,7 @@ describe('Movt.txt', () => {
 
   it('el reingreso va con tipo 08', () => {
     const l = movtLinea({
-      registroPatronal: 'A0168727103', nss: '51018203185',
+      registroPatronal: 'Z9999999999', nss: '01999999905',
       tipo: 'REINGRESO', fecha: '2026-03-01', sbc: 292.54,
     });
     expect(l.slice(22, 24)).toBe('08');
@@ -173,7 +173,7 @@ describe('Movt.txt', () => {
 
 describe('Cred.txt', () => {
   const base = {
-    registroPatronal: 'A0168727103', nss: '51018203185', numCredito: '0122000615',
+    registroPatronal: 'Z9999999999', nss: '01999999905', numCredito: '0122000615',
     fecha: '2022-02-04',
   } as const;
 
@@ -259,7 +259,7 @@ describe('archivos y revisión', () => {
     const bueno = generarAltas([trabajador], {}, false)[0].contenido;
     expect(validarArchivoSua('Aseg', bueno).ok).toBe(true);
 
-    const malo = 'A0168727103ABCDEFGHIJK' + ' '.repeat(50);
+    const malo = 'Z9999999999ABCDEFGHIJK' + ' '.repeat(50);
     const r = validarArchivoSua('Aseg', malo);
     expect(r.ok).toBe(false);
     expect(r.problemas.some((p) => /NSS inválido/.test(p.texto))).toBe(true);
@@ -267,17 +267,108 @@ describe('archivos y revisión', () => {
   });
 
   it('la revisión caza una ausencia sin días y una incapacidad sin folio', () => {
-    const sinDias = 'A0168727103' + '51018203185' + '11' + '20042026' + ' '.repeat(8) + '0'.repeat(9);
+    const sinDias = 'Z9999999999' + '01999999905' + '11' + '20042026' + ' '.repeat(8) + '0'.repeat(9);
     expect(validarArchivoSua('Movt', sinDias).problemas.some((p) => /0 días/.test(p.texto))).toBe(true);
 
-    const sinFolio = 'A0168727103' + '51018203185' + '12' + '20042026' + ' '.repeat(8) + '05' + '0'.repeat(7);
+    const sinFolio = 'Z9999999999' + '01999999905' + '12' + '20042026' + ' '.repeat(8) + '05' + '0'.repeat(7);
     expect(validarArchivoSua('Movt', sinFolio).problemas.some((p) => /sin folio/.test(p.texto))).toBe(true);
   });
 
   it('la revisión rechaza un tipo de movimiento que el SUA no espera en Movt.txt', () => {
-    const linea = 'A0168727103' + '51018203185' + '01' + '16012026' + ' '.repeat(8) + '0'.repeat(9);
+    const linea = 'Z9999999999' + '01999999905' + '01' + '16012026' + ' '.repeat(8) + '0'.repeat(9);
     const r = validarArchivoSua('Movt', linea);
     expect(r.ok).toBe(false);
     expect(r.problemas[0].texto).toMatch(/Tipo de movimiento "01"/);
+  });
+});
+
+/* ───────────────────────────────────────────────────────────────────────────
+ * Forma medida contra el EXPORT REAL del SUA (06/12/2026)
+ *
+ * El SUA exporta sus propios datos con Utilerías > Exportar Datos a TXT's. Esos
+ * archivos (Aseg 168, Afil 80, Movt 49, Cred 52 e Incap 57) son la vara: si
+ * NEXO escribe un campo distinto de como lo escribe el SUA, el import se
+ * rechaza sin decir por qué. Lo de abajo son las formas que se midieron ahí,
+ * renglón por renglón, no una copia de lo que hace el código.
+ * ─────────────────────────────────────────────────────────────────────────── */
+describe('forma medida contra el export del propio SUA', () => {
+  it('sin crédito, el bloque 138-164 va con 10 blancos, 00000000, 0 y 00000000', () => {
+    /* El SUA NO deja el tipo de descuento en blanco: escribe 0. */
+    const l = asegLinea(trabajador);
+    expect(l.slice(137, 147)).toBe(' '.repeat(10));
+    expect(l.slice(147, 155)).toBe('00000000');
+    expect(l.slice(155, 156)).toBe('0');
+    expect(l.slice(156, 164)).toBe('00000000');
+  });
+
+  it('la clave de ubicación son 17 blancos cuando no se configura', () => {
+    expect(asegLinea(trabajador).slice(120, 137)).toBe(' '.repeat(17));
+  });
+
+  it('el factor VSM 8.51 se escribe 00085100, como el renglón real del SUA', () => {
+    const conCredito = {
+      ...trabajador, numCredito: '0107028664', tipoDescuento: 'vsm' as const,
+      valorDescuento: 8.51, fechaDescuento: '2020-01-01',
+    };
+    const l = asegLinea(conCredito);
+    expect(l.slice(137, 164)).toBe('0107028664' + '01012020' + '3' + '00085100');
+  });
+
+  it('la baja cierra con 8 blancos, 00 días y el salario en ceros', () => {
+    const l = movtLinea({ registroPatronal: 'Z9999999999', nss: '01999999905', tipo: 'BAJA', fecha: '2024-01-01' });
+    expect(l.slice(32)).toBe(' '.repeat(8) + '00' + '0'.repeat(7));
+  });
+
+  it('la modificación de salario cierra con 8 blancos, 00 días y el salario', () => {
+    const l = movtLinea({ registroPatronal: 'Z9999999999', nss: '01999999905', tipo: 'MODIFICACION', fecha: '2024-01-01', sbc: 185.91 });
+    expect(l.slice(32)).toBe(' '.repeat(8) + '00' + '0018591');
+  });
+
+  it('la incapacidad cierra con el folio de 8, los días y el salario en ceros', () => {
+    const l = movtLinea({
+      registroPatronal: 'Z9999999999', nss: '01999999905', tipo: 'INCAPACIDAD',
+      fecha: '2025-02-12', dias: 14, folioIncapacidad: 'OT814072',
+    });
+    expect(l.slice(32)).toBe('OT814072' + '14' + '0'.repeat(7));
+  });
+
+  it('el crédito cierra con tipo de descuento, valor de 8 y la tabla en N', () => {
+    const l = credLinea({
+      registroPatronal: 'Z9999999999', nss: '01999999905', numCredito: '0122000615',
+      tipo: 'INICIO', fecha: '2022-02-04', tipoDescuento: 'cuota_fija', valorDescuento: 1424.91,
+    });
+    expect(l.slice(42)).toBe('2' + '01424910' + 'N');
+  });
+
+  it('Afil deja la UMF en 000, la ocupación en blanco y la jornada en blanco', () => {
+    const l = afilLinea(trabajador);
+    expect(l.slice(62, 65)).toBe('000');
+    expect(l.slice(65, 77)).toBe(' '.repeat(12));
+    expect(l.slice(79, 80)).toBe(' ');
+  });
+
+  it('cuando el CURP no dice la entidad, Afil escribe 00 y no blancos', () => {
+    /* Así lo escribe el SUA en los renglones sin lugar de nacimiento. */
+    const sinEntidad = { ...trabajador, curp: 'PEGJ850315HXXRRN08' };
+    const l = afilLinea(sinEntidad);
+    expect(l.slice(35, 60)).toBe(' '.repeat(25));
+    expect(l.slice(60, 62)).toBe('00');
+  });
+});
+
+describe('dígito verificador del NSS', () => {
+  it('sale de duplicar las posiciones pares de los primeros diez', () => {
+    /* Medido contra los 25 NSS del export real: 25 de 25. */
+    expect(digitoVerificadorNss('0199999990')).toBe('5');
+    expect(nssValido('01999999905')).toBe(true);
+    expect(nssValido('01999999900')).toBe(false);
+    expect(nssValido('123')).toBe(false);
+  });
+
+  it('la revisión AVISA, no falla, cuando el dígito no cuadra', () => {
+    const linea = 'Z9999999999' + '01999999900' + '02' + '25122026' + ' '.repeat(8) + '0'.repeat(9);
+    const r = validarArchivoSua('Movt', linea);
+    expect(r.ok).toBe(true);
+    expect(r.problemas.some((p) => p.nivel === 'aviso' && p.texto.includes('dígito verificador'))).toBe(true);
   });
 });

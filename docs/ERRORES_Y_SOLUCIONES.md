@@ -3552,6 +3552,17 @@ hace el programa.
 
 **Commit.** `9deba2b`.
 
+**PRECISIÓN (06/12/2026).** Volvió a morder y ya se sabe la regla exacta: el heredoc
+—incluso con el delimitador entre comillas, `<<'JS'`— **colapsa `\\` en `\`**.
+Una diagonal escrita UNA vez sobrevive (`/^\d{11}$/` sale bien); escrita DOS veces llega
+sola, que es justo lo que rompe una cadena de JavaScript: `'\\d'` queda como `'\d'` y JS lo
+lee como la letra `d`. El síntoma fue un `includes` que no encontraba una línea idéntica,
+y el `\d` del archivo generado convertido en `d`.
+
+La salida sigue siendo la misma —escribir esos archivos con la herramienta Write— y, si
+se usa heredoc, escribir la diagonal **una sola vez**. Para texto que HABLA de diagonales
+invertidas, armarlas con `String.fromCharCode(92)` y no escribirlas.
+
 ---
 
 ## 89. El tipo de cambio que «no se actualiza»: un reloj que se salta solo y no vuelve a avisar

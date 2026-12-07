@@ -41,7 +41,8 @@
     "probar:estados": "ts-node --files -r dotenv/config scripts/probar-estados-financieros.ts",
     "probar:periodos": "ts-node --files -r dotenv/config scripts/probar-periodos.ts",
     "probar:descarga": "ts-node --files -r dotenv/config scripts/probar-descarga-sat.ts",
-    "probar:migraciones": "ts-node --files -r dotenv/config scripts/probar-migraciones-tolerantes.ts"
+    "probar:migraciones": "ts-node --files -r dotenv/config scripts/probar-migraciones-tolerantes.ts",
+    "sua:lote": "ts-node --transpile-only scripts/sua-lote-prueba.ts"
   },
   "keywords": [
     "cfdi",

@@ -138,3 +138,7 @@ scripts/logs/
 
 # Artefactos de deploy manual a hosting México (ZIPs generados)
 dist-uploads/
+
+# Lote de prueba del SUA: lo genera npm run sua:lote y trae el registro patronal real
+sua-lote-prueba/
+backend/sua-lote-prueba/

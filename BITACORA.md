@@ -10371,3 +10371,65 @@ días, falta la variable en Render.
 La captura manual sigue siendo la red de seguridad: con Banxico caído o sin
 token, el tipo de cambio se pone a mano en esa misma pantalla y la facturación no
 se detiene. Detalle del tropiezo en `docs/ERRORES_Y_SOLUCIONES.md` #89.
+
+---
+
+## 2026-12-06 (SUA) — Pruebas de inyección: el lote, el verificador y el layout de incapacidades que faltaba
+
+NEXO ya generaba los archivos que el SUA importa y 28 pruebas cuidaban el formato. Lo que
+nadie había hecho es **meterlos de verdad**: el formato se puede probar en frío, pero si
+el SUA los acepta o no, sólo lo dice el SUA. Esta vuelta se armó ese camino completo.
+
+### Dos herramientas
+
+**El lote** (`backend/scripts/sua-lote-prueba.ts`, `npm run sua:lote`). Tres trabajadores
+inventados —apellido `ZZPRUEBA`— y la secuencia entera: alta con y sin crédito,
+ausentismo, modificación de salario, incapacidad con folio, baja, reingreso y los cuatro
+movimientos de crédito. Más cuatro archivos con casos que el SUA **debe** rechazar, cada
+uno aparte para que un renglón malo no tire a los buenos. Usa el **mismo motor que la
+pantalla**, así que lo que se inyecta es lo que produce el sistema, no una maqueta.
+
+**El verificador** (`tools/sua-pruebas/verificar-sua.ps1`). El SUA no devuelve acuse:
+acepta o rechaza en silencio y deja los renglones malos en sus `ErrImp*.txt`. El script
+abre una **copia** de `SUA.MDB` —`SUA.exe` toma el archivo en exclusiva— y dice, para cada
+NSS de prueba, qué quedó en `Asegura`, `Afiliacion`, `Movtos` e `Incapacidades`; luego saca
+de los cinco archivos de error los rechazos que son de esa prueba. Sólo lee. Se corre dos
+veces: antes de importar, para confirmar que esos NSS no existen, y después.
+
+El guion completo —las dos rutas para no ensuciar la empresa real, el orden de importación
+y qué debe demostrar cada caso— quedó en `docs/PENDIENTES.md`.
+
+### Lo que salió de medir contra la base real
+
+Mirar el export del propio SUA y su base dejó cinco cosas que no se sabían:
+
+1. **`Incap.txt` (57 posiciones) quedó VERIFICADO**, 16 renglones contra los 230 de la
+   tabla `Incapacidades`: 16 de 16. Los días van en **tres** posiciones —existe una
+   incapacidad de 84 días— y no en dos como en `Movt.txt`; y el bloque final es ramo de
+   seguro, tipo de riesgo, secuela y **control** (2 inicial · 3 subsecuente · 7 prenatal).
+   Era el layout que llevaba meses «sin verificar». Lo honesto: la posición 48 no se pudo
+   separar, porque `Secuela` y `Consecuencia` valen lo mismo en los 16 renglones.
+2. **El dígito verificador del NSS** es un Luhn que duplica las posiciones pares: 25 de 25
+   contra el export real. Ya está en el motor (`digitoVerificadorNss`) y la revisión del
+   archivo **avisa** —no falla— cuando un NSS no cuadra.
+3. **Cuando el CURP no dice la entidad, el SUA escribe `00`**, no dos blancos. NEXO
+   escribía blancos. Corregido.
+4. **Lo que el SUA rechaza y el archivo no puede saber.** De una importación real:
+   una modificación de salario con el **mismo SBC** no entra, un reinicio de crédito
+   anterior a su suspensión no entra, y el número de crédito es único por registro
+   patronal. El primero es el que más pega y NEXO hoy la manda: quedó en pendientes.
+5. **Hay tres tipos de movimiento que NEXO no conoce** —`09`, `13` y `18`— y el catálogo
+   `TIP_MOVS` no está en la base. El `13` son 689 renglones que caen **siempre el día 1**.
+   No se escribió nada en el generador: eso se coteja con el IMSS, no se deduce.
+
+De paso: la ayuda del SUA (`sua.chm`) se descompila con `hh.exe -decompile`, y ahí está
+documentado dónde se importa cada archivo —**Actualizar → Trabajadores → pestaña «Importar
+Datos»**, cinco rutinas distintas— y el layout de `Patron.txt` (313 posiciones), con el que
+se podría armar solo el registro patronal de pruebas.
+
+### Lo demás
+
+Las pruebas del formato pasaron de 28 a **40**, y las doce nuevas no comparan contra el
+código: comparan contra el export del propio SUA. También salieron del archivo de pruebas
+**un registro patronal y un NSS reales** que se habían quedado como datos de ejemplo; se
+cambiaron por inventados, que es lo que el encabezado del archivo ya prometía.

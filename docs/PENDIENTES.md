@@ -103,6 +103,92 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
 
+## 🔜 Abierto (2026-12-06) — Pruebas de inyección al SUA: altas, bajas y todos los movimientos
+
+El formato ya está probado en frío; lo que falta es **meter un lote de verdad** y ver qué
+dice el SUA. Las herramientas quedaron listas el 06/12; la corrida necesita el SUA, que
+sólo está en la máquina del usuario.
+
+### Lo que YA está hecho (no repetir)
+
+- **40 pruebas automáticas** del formato (`backend/src/modules/nomina/sua-export.test.ts`,
+  antes 28). Las nuevas 12 no comparan contra el código: comparan contra el **export real
+  del propio SUA** —el bloque de crédito vacío, la cola de cada tipo de movimiento, la
+  escala de la cuota fija y del factor VSM, la UMF y la ocupación de `Afil`—.
+- **Generador del lote** (`npm run sua:lote -- --nrp <patronal>`): tres trabajadores
+  inventados y la secuencia completa (alta, ausentismo, modificación de salario,
+  incapacidad, baja, reingreso, y los cuatro movimientos de crédito), más cuatro archivos
+  con casos que el SUA **debe** rechazar. Usa el mismo motor que la pantalla.
+- **Verificador** (`tools/sua-pruebas/verificar-sua.ps1`): abre una copia de `SUA.MDB` y
+  dice qué quedó en `Asegura`, `Afiliacion`, `Movtos` e `Incapacidades`, y saca de los
+  cinco `ErrImp*.txt` los rechazos de esos NSS. Probado: corre y reporta.
+- **`Incap.txt` (57 posiciones) VERIFICADO**, 16 de 16 contra la tabla `Incapacidades`.
+  Días en **tres** posiciones (no dos), ramo de seguro, tipo de riesgo y control de la
+  incapacidad (2 inicial · 3 subsecuente · 7 prenatal). Está en `docs/NEXO_A_SUA.md`.
+- **Dígito verificador del NSS**, medido 25 de 25 contra el export real
+  (`digitoVerificadorNss`). La revisión del archivo ahora **avisa** si un NSS no cuadra.
+- Los layouts documentados del propio SUA: la ayuda `sua.chm` se descompila con
+  `hh.exe -decompile <carpeta> sua.chm` y ahí está el layout de `Patron.txt` (313) y el
+  detalle de las cinco rutinas de importación.
+
+### La corrida, en este orden
+
+1. **Decidir la ruta.** **A (recomendada):** dar de alta un **registro patronal de
+   prueba** en Actualizar → Patrones, inyectar ahí y borrarlo al final; la empresa real no
+   se toca. **B:** Utilerías → **Respaldar Información**, inyectar en el patrón real y
+   **Restaurar** al terminar. Sin una de las dos, los trabajadores de prueba quedan en la
+   liquidación del mes.
+2. **Verificar ANTES** (confirma que los NSS de prueba no existen todavía):
+   `powershell -File tools\sua-pruebas\verificar-sua.ps1 -Nrp <patronal> -Nss "<los tres>"`.
+   La clave de la base va en `-Clave` o en `$env:SUA_PWD`.
+3. **Generar el lote** con el registro patronal que toque y leer su `00-LEEME.txt`.
+4. **Importar en Actualizar → Trabajadores → pestaña «Importar Datos»**, en orden:
+   `01-Aseg.txt` (Importar Trabajadores) → `01-Afil.txt` (Datos Afiliatorios) →
+   `02-Movt.txt` (Movimientos) → `03-Cred.txt` (Créditos INFONAVIT).
+5. **Importar al final, de uno en uno, los cuatro `9x-`** y anotar el texto exacto con que
+   el SUA los rechaza.
+6. **Verificar DESPUÉS** con el mismo comando y guardar la salida.
+7. **Deshacer**: borrar el patrón de prueba (ruta A) o restaurar el respaldo (ruta B).
+
+### Qué debe demostrar cada caso
+
+| Caso | Qué prueba | Se sabe que pasó cuando |
+|---|---|---|
+| 3 altas (`01-Aseg`) | el alta completa, con y sin crédito en el propio alta | las tres salen en `Asegura`; la tercera con `PAG_INFO`, `TIP_DSC`=3 y `VAL_DSC`=8.51 |
+| afiliatorios (`01-Afil`) | sexo y entidad **deducidos del CURP** | `SEXO` y `ENT_TRAB` correctos; el tercero en DISTRITO FEDERAL (09) |
+| **07** modificación | el salario sube de 500 a 650 | renglón 07 en `Movtos` con `SAL_MOVT` 650.00 |
+| **11** ausentismo | 2 días, sin salario. **Es el menos probado: no hay un solo tipo 11 en el export real**, aunque la base tiene 401 | renglón 11 con `NUM_DIAS`=2 y `SAL_MOVT`=0 |
+| **12** incapacidad | folio de 8 + días, dentro de `Movt.txt` | renglón 12 con `FOL_INC`=ZZ999901 y `NUM_DIAS`=5 |
+| **02** baja | la baja **no lleva causa** (eso es del IDSE) | renglón 02 y `Asegura.FEC_BAJ` puesta |
+| **08** reingreso | después de la baja, con salario | renglón 08 con su salario |
+| créditos **15·16·17·19** | los cuatro movimientos en orden cronológico | cuatro renglones con `Num_Cre`, `Tip_Des` y `Val_Des` |
+| `90` salario igual | que el SUA **sí** rechaza una 07 con el mismo SBC | aparece en `ErrImpMv.txt` con «no puede ser igual al anterior» |
+| `91` trabajador desconocido | que el orden alta→movimiento no es negociable | aparece en `ErrImpMv.txt` |
+| `92` reinicio anterior | que el 17 tiene que ser posterior al 16 | aparece en `ErrImpCr.txt` |
+| `93` crédito duplicado | que el número de crédito es único por patronal | aparece en `ErrImpCr.txt` |
+
+Si alguno de los cuatro últimos **entra**, es hallazgo al revés: el SUA no valida lo que
+creíamos y la pantalla no necesita cuidarlo.
+
+### Lo que la corrida va a dejar por programar
+
+- **Cazar la modificación de salario con el MISMO SBC antes de generarla.** Es el rechazo
+  más común de una importación real y hoy NEXO la manda: `candidatos` compara el alta sin
+  fecha y lo demás con fecha, pero no compara el **salario contra el vigente en el SUA**.
+  El arreglo va en `sua-export.service.ts`, no en el motor de formato.
+- **Generar `Incap.txt`.** El layout ya está verificado; falta de dónde salen ramo, tipo
+  de riesgo y control de la incapacidad en el expediente de NEXO (hoy no se capturan).
+- **Identificar los tipos `09`, `13` y `18`** de `Movtos`, que existen en la base real y
+  NEXO no conoce. El catálogo `TIP_MOVS` no está en la base: hay que cotejarlo con el IMSS.
+  Pista de los datos: el `13` (689 renglones) cae **siempre el día 1** y lleva salario; el
+  `18` (14) es de crédito.
+- **La escala del descuento por porcentaje** sigue sin un solo caso real que la confirme.
+  Si la corrida de prueba incluye un crédito por porcentaje y el SUA lo acepta, se cierra.
+- **`Patron.txt` (313 posiciones)**, para que NEXO arme solo el registro patronal de
+  pruebas y la ruta A no dependa de capturar a mano.
+- **La pantalla `/nomina/sua` sigue sin verse con sesión** (no hay usuario de dev). Las
+  cuatro pestañas y el flujo de la bitácora no se han visto funcionar en vivo.
+
 ## 🔜 Abierto (2026-12-06) — prefactura: leer facturas extranjeras en PDF
 
 **De dónde sale.** Muchas compras se hacen en países donde no hay CFDI, así que

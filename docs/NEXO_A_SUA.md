@@ -6,8 +6,11 @@ no es negociable:
 
 1. **Altas** → `Aseg.txt` (y opcionalmente `Afil.txt`). Hasta que el trabajador existe
    en el SUA, cualquier movimiento suyo se rechaza.
-2. **Movimientos** → `Movt.txt` (bajas, modificaciones de salario, reingresos) y
-   `Cred.txt` (créditos INFONAVIT).
+2. **Movimientos** → `Movt.txt` (bajas, modificaciones de salario, reingresos,
+   ausentismos e incapacidades) y `Cred.txt` (créditos INFONAVIT).
+
+El SUA importa un quinto archivo, `Incap.txt`, con el **certificado** de la
+incapacidad. Su layout ya quedó verificado aquí abajo, pero NEXO todavía no lo genera.
 
 ## De dónde salen estos layouts
 
@@ -116,6 +119,41 @@ formato. Verificado en los 21 renglones de `SuaMovCr.txt`:
 
 No hay un solo crédito por porcentaje en esta base, así que esa escala es inferencia por
 analogía con el factor. El generador avisa cuando emite uno.
+
+### `Incap.txt` — 57 posiciones (certificados de incapacidad)
+
+Es el **quinto** archivo y va aparte de `Movt.txt`: una incapacidad se manda **dos
+veces** y por caminos distintos. En `Movt.txt` viaja el movimiento afiliatorio (tipo
+**12**, con sus días), que es lo que descuenta de la liquidación; en `Incap.txt` viaja el
+**certificado** —ramo, riesgo, fechas— que alimenta la tabla `Incapacidades` y el cálculo
+de la prima de riesgo.
+
+Layout **verificado el 06/12/2026**: 16 renglones de un `Incap.txt` real cotejados contra
+los 230 de la tabla `Incapacidades` de la base. **16 de 16**, campo por campo.
+
+| Pos | Largo | Campo | Tabla SUA |
+|---|---|---|---|
+| 1–11 | 11 | Registro patronal | `Incapacidades.Reg_Pat` |
+| 12–22 | 11 | NSS | `Num_Afi` |
+| 23 | 1 | `0` en los 16 renglones; no se pudo identificar | — |
+| 24–31 | 8 | Fecha del accidente / inicio, DDMMAAAA | `Fec_Acc` |
+| 32–39 | 8 | Folio del certificado | `Fol_Inc` |
+| 40–42 | 3 | **Días subsidiados** (tres posiciones, no dos) | `Dia_Sub` |
+| 43–45 | 3 | `000` en los 16; es donde cae el **porcentaje** | `Por_Inc` (0 en todos) |
+| 46 | 1 | **Ramo de seguro**: 1 riesgos de trabajo · 2 enfermedad general · 3 maternidad | `Ram_Seg` |
+| 47 | 1 | **Tipo de riesgo**: 0 · 1 accidente de trabajo | `Tip_Rie` |
+| 48 | 1 | **Secuela / consecuencia**: 0 · 1 incapacidad temporal | `Secuela` y `Consecuencia` |
+| 49 | 1 | **Control**: 2 inicial · 3 subsecuente · 7 prenatal | `Con_Inc` |
+| 50–57 | 8 | Fecha de término, DDMMAAAA | `Fec_Ter` |
+
+Dos advertencias honestas sobre esta tabla:
+
+- **Los días van en TRES posiciones**, al contrario que en `Movt.txt`, donde son dos. Una
+  incapacidad de 84 días existe en la base real (`084`), así que el tope de 99 del
+  movimiento afiliatorio no aplica aquí.
+- **La posición 48 no se pudo separar**: `Secuela` y `Consecuencia` valen lo mismo en los
+  16 renglones (1 sólo cuando el ramo es riesgo de trabajo), así que no hay forma de decir
+  cuál de las dos es. Se sabrá con una incapacidad que las tenga distintas.
 
 ## Mapeo campo por campo
 
@@ -228,7 +266,9 @@ los valores que predominan en la base real ya puestos.
 |---|---|
 | Motor de formato (no toca la base) | `backend/src/modules/nomina/sua-export.ts` |
 | Puente con la base y reglas de selección | `backend/src/modules/nomina/sua-export.service.ts` |
-| Pruebas del formato (24) | `backend/src/modules/nomina/sua-export.test.ts` |
+| Pruebas del formato (40) | `backend/src/modules/nomina/sua-export.test.ts` |
+| Generador del lote de prueba | `backend/scripts/sua-lote-prueba.ts` (`npm run sua:lote`) |
+| Verificador contra la base del SUA | `tools/sua-pruebas/verificar-sua.ps1` |
 | Rutas | `backend/src/modules/nomina/nomina.routes.ts` (bloque «SUA») |
 | Bitácora | `backend/src/database/migrations/2026-11-26b_sua_lotes.sql` |
 | Pantalla | `frontend/src/pages/nomina/SuaImportacion.tsx` (ruta `/nomina/sua`) |
@@ -261,6 +301,113 @@ Las tres de generación devuelven `{ archivos: [{ nombre, contenido, renglones }
 loteId }`: JSON y no el archivo pelado como el IDSE, porque las altas son **dos** archivos
 y los avisos hay que leerlos antes de importar.
 
+## Pruebas de inyección: meter un lote de verdad en el SUA
+
+Las 40 pruebas automáticas (`sua-export.test.ts`) cuidan el **formato**: que cada campo
+caiga en su posición y con su escala. Lo que ninguna prueba de escritorio puede contestar
+es si **el SUA lo acepta**, porque el SUA valida cosas que el archivo no dice —que el
+trabajador exista, que el salario haya cambiado, que un reinicio sea posterior a su
+suspensión—. Para eso hay que inyectar.
+
+### El lote
+
+```powershell
+cd E:\Obsidian\GDM_NEXO\backend
+npm run sua:lote -- --nrp A1234567890 --municipio A01
+```
+
+Deja en `backend/sua-lote-prueba/` los archivos listos y un `00-LEEME.txt` con el guion
+completo. Usa el **mismo motor que la pantalla**, así que lo que se inyecta es lo que
+produce el sistema. Tres trabajadores inventados (apellido `ZZPRUEBA`) y la secuencia
+completa:
+
+| Archivo | Qué lleva |
+|---|---|
+| `01-Aseg.txt` | 3 altas; la tercera con crédito INFONAVIT (factor VSM) ya en el alta |
+| `01-Afil.txt` | sus datos afiliatorios; sexo y entidad salen del CURP |
+| `02-Movt.txt` | ausentismo **11**, modificación de salario **07**, incapacidad **12** con folio, baja **02** y reingreso **08** |
+| `03-Cred.txt` | crédito **15** inicio, **16** suspensión, **17** reinicio y **19** modificación de valor |
+| `90`…`93` | cuatro casos que el SUA **debe rechazar**, uno por archivo |
+
+Los NSS de prueba se generan con **dígito verificador válido** (`digitoVerificadorNss`):
+sin eso el SUA rechaza al trabajador antes de mirar nada más.
+
+### Antes de importar: dos rutas, y ninguna es «nomás darle»
+
+Esto escribe en la base del SUA y **cambia la liquidación del mes**. Una de dos:
+
+- **Ruta A (recomendada) — registro patronal de prueba.** Dar de alta un patrón ficticio
+  en **Actualizar → Patrones**, correr el generador con ese registro, inyectar ahí y al
+  terminar **eliminar el patrón**. La empresa real no se toca. El propio SUA documenta el
+  layout de importación de patrones (**313 posiciones**), por si se quiere armar también.
+- **Ruta B — respaldo y restauración.** **Utilerías → Respaldar Información** antes de
+  importar, inyectar en el patrón real, verificar y **Utilerías → Restaurar Información**
+  para volver atrás.
+
+### Dónde se importa
+
+**Actualizar → Trabajadores → pestaña «Importar Datos»**. Son cinco rutinas distintas y
+cada archivo va en la suya:
+
+| Rutina del SUA | Archivo |
+|---|---|
+| Importar Trabajadores | `Aseg.txt` (168) |
+| Importar Datos Afiliatorios | `Afil.txt` (80) |
+| Importar Movimientos | `Movt.txt` (49) — bajas, reingresos, modificaciones, **incapacidades y ausentismos** |
+| Importar Incapacidades | `Incap.txt` (57) |
+| Importar Movimientos de Créditos INFONAVIT | `Cred.txt` (52) |
+
+**El orden importa**: primero las altas. Un movimiento de alguien que el SUA todavía no
+conoce se rechaza.
+
+### Cómo se verifica
+
+El SUA no devuelve acuse: deja los renglones rechazados en su propia carpeta, en
+`ErrImpTr.txt` (trabajadores), `ErrImpAf.txt` (afiliatorios), `ErrImpMv.txt`
+(movimientos), `ErrImpCr.txt` (créditos) e `ErrImpIn.txt` (incapacidades). El formato de
+cada renglón es **el original tal cual + `!Error: <mensaje>`**.
+
+```powershell
+powershell -File tools\sua-pruebas\verificar-sua.ps1 -Nrp A1234567890 -Nss "01999999905,01999999913,01999999921"
+```
+
+Abre una **copia** de `SUA.MDB` (sólo lectura) y dice, para cada NSS de prueba, qué quedó
+en `Asegura`, `Afiliacion`, `Movtos` e `Incapacidades`, y saca de los cinco `ErrImp*.txt`
+los rechazos que son de esos NSS. Correrlo **dos veces**: antes de importar —para
+confirmar que esos NSS todavía no existen— y después. La clave de la base se pasa con
+`-Clave` o en `$env:SUA_PWD`; no se versiona.
+
+### Lo que el SUA rechaza y el archivo no puede saber
+
+Sacado de los `ErrImp*.txt` de una importación real. Son reglas **semánticas**: el renglón
+está perfecto y aun así no entra.
+
+| Mensaje del SUA | Qué significa |
+|---|---|
+| `El Salario Diario Integrado no puede ser igual al anterior` | una modificación **07** con el mismo SBC que ya tiene el trabajador no entra |
+| `Ya existe un Movimiento de Crédito en esta fecha o posterior` | los movimientos de crédito van en orden y no se repiten |
+| `No se acepta Movimiento de Reinicio por ser de fecha anterior a la última suspensión registrada` | el **17** tiene que ser posterior al último **16** |
+| `Número de Crédito ya existe en el N.R.P.: […] con NSS […]` | el número de crédito es único dentro del registro patronal |
+
+El primero es el que más pega en la práctica: NEXO puede generar una modificación de
+salario con el mismo SBC y el SUA la tira. Cazarlo antes está en los pendientes.
+
+### Los tipos de movimiento que NEXO no conoce
+
+En la tabla `Movtos` de la base real conviven catorce tipos. NEXO escribe nueve
+(01 por `Aseg.txt`, 02, 07, 08, 11, 12 por `Movt.txt`, y 15, 16, 17, 19 por `Cred.txt`).
+Quedan tres sin identificar, y el catálogo `TIP_MOVS` **no está en la base**:
+
+| Tipo | Renglones | Lo que se ve en los datos |
+|---|---|---|
+| `09` | 3 | lleva salario, sin días; sólo en 2013 |
+| `13` | 689 | lleva salario, sin días, y **siempre el día 1 del mes** (508 de 689 el 1 de enero) |
+| `18` | 14 | de crédito: trae número de crédito, tipo y valor de descuento |
+
+El `13` huele a modificación de salario por revisión anual y el `18` a un cambio del
+crédito, pero **eso es deducción, no dato**: hay que cotejarlo con el IMSS o con la ayuda
+del SUA antes de escribirlo en el generador.
+
 ## Cómo volver a verificar los layouts
 
 Si el SUA se actualiza y algo deja de entrar, el método que sirvió —y que no depende de
@@ -277,7 +424,14 @@ ningún manual— es cotejar contra la base del propio SUA:
 
 ## Lo que NEXO no manda
 
-- **Incapacidades** (`Incap.txt`) y ausentismos: el layout de 57 posiciones no quedó
-  verificado campo por campo y no estaban en el alcance.
+- **El certificado de incapacidad** (`Incap.txt`, 57 posiciones). El **movimiento**
+  afiliatorio de la incapacidad sí se manda, en `Movt.txt` tipo 12 con sus días; lo que
+  falta es el certificado con ramo, riesgo y fechas. El layout ya quedó **verificado**
+  (arriba, 16 de 16 contra la base), así que es código, no investigación.
 - **El descuento por porcentaje** sigue sin confirmarse contra el SUA: no hay un solo caso
-  en la base real. Se escribe con 4 decimales y el generador avisa cada vez.
+  en la base real —ni en la tabla `Asegura`, ni en los 21 renglones de crédito del
+  export—. Se escribe con 4 decimales y el generador avisa cada vez.
+- **Los tipos 09, 13 y 18**, que existen en la base del SUA y no están identificados (ver
+  «Los tipos de movimiento que NEXO no conoce», arriba).
+- **El registro patronal** (`Patron.txt`, 313 posiciones). El SUA lo importa y su propia
+  ayuda documenta el layout; a NEXO le serviría para armar solo el patrón de pruebas.

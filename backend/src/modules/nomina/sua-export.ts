@@ -94,6 +94,34 @@ export function sexoDesdeCurp(curp: string | null | undefined): 'M' | 'F' | ' ' 
   return ' ';
 }
 
+/**
+ * Dígito verificador del NSS (la posición 11). Es un Luhn que duplica las
+ * posiciones PARES de los primeros diez dígitos.
+ *
+ * Medido el 06/12/2026 contra los 25 NSS del export real del SUA: 25 de 25.
+ * Sirve para cazar un NSS mal teclado ANTES de mandar el archivo, porque el
+ * SUA rechaza el renglón sin decir que lo que falla es el dígito.
+ */
+export function digitoVerificadorNss(diez: string): string {
+  const d = String(diez ?? '').replace(/[^0-9]/g, '').slice(0, 10);
+  if (d.length !== 10) return '';
+  let suma = 0;
+  for (let i = 0; i < 10; i++) {
+    let x = Number(d[i]);
+    if ((i + 1) % 2 === 0) { x *= 2; if (x > 9) x -= 9; }
+    suma += x;
+  }
+  return String((10 - (suma % 10)) % 10);
+}
+
+/** Once dígitos y el verificador cuadra. */
+export function nssValido(nss: string | null | undefined): boolean {
+  const n = String(nss ?? '');
+  if (!/^[0-9]{11}$/.test(n)) return false;
+  return digitoVerificadorNss(n.slice(0, 10)) === n[10];
+}
+
+
 /* ─────────────────────────  Tipos de descuento INFONAVIT  ─────────────────── */
 
 export const TIPO_DESCUENTO_SUA = { porcentaje: '1', cuota_fija: '2', vsm: '3' } as const;
@@ -247,7 +275,7 @@ export function afilLinea(t: TrabajadorSua, cfg: ConfigSua = {}): string {
     ceros(t.codigoPostal, 5) +                                        // 23-27
     (t.fechaNacimiento ? fechaDDMMAAAA(t.fechaNacimiento) : cer(8)) + // 28-35
     txtIzq(ent.nombre, 25) +                                          // 36-60
-    (ent.clave || '  ') +                                             // 61-62
+    (ent.clave || '00') +                                             // 61-62
     ceros(cfg.umf ?? '000', 3) +                                      // 63-65
     txtIzq(cfg.ocupacion, 12) +                                       // 66-77
     sexoDesdeCurp(t.curp) +                                           // 78
@@ -384,10 +412,14 @@ export function validarArchivoSua(
   lineas.forEach((l, i) => {
     const renglon = i + 1;
     const err = (texto: string) => problemas.push({ renglon, nivel: 'error', texto });
+    const avi = (texto: string) => problemas.push({ renglon, nivel: 'aviso', texto });
     if (l.length !== largo) err(`Longitud ${l.length}: ${archivo}.txt mide exactamente ${largo}.`);
     if (!l.slice(0, 11).trim()) err('Falta el registro patronal (posiciones 1-11).');
     const nss = l.slice(11, 22);
     if (!/^\d{11}$/.test(nss)) err(`NSS inválido "${nss}" (posiciones 12-22): once dígitos.`);
+    /* Aviso y no error: si algún NSS legítimo del padrón no cuadrara, un error
+     * dejaría sin generar el archivo entero por un dato que ya está en el IMSS. */
+    else if (!nssValido(nss)) avi(`El NSS "${nss}" no cuadra con su dígito verificador: revisar antes de importar.`);
     if (archivo === 'Movt') {
       const tipo = l.slice(22, 24);
       if (!Object.values(MOVTO_SUA).includes(tipo as any)) {
