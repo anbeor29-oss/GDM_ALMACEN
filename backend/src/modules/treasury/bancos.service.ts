@@ -25,6 +25,7 @@ import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
 import { extraerMovimientos, ResultadoExtraccion } from './extractor-movimientos.service';
+import { fechaMx } from '../../utils/fecha-mx';
 import { BANKS_MX } from '../suppliers/banks-mx';
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
 import ExcelJS from 'exceljs';
@@ -377,41 +378,90 @@ export async function cargarEstadoDeCuenta(
     );
   }
 
-  /* ── EL SALDO INICIAL TIENE QUE SER EL FINAL DEL MES ANTERIOR ──
+  /* ── EL PERIODO QUE CUBRE ESTE DOCUMENTO ──
    *
-   * Es la comprobación que ata un mes con el siguiente. Sin ella, cada estado
+   * No todo banco cierra a fin de mes: Banamex corta el 26, así que un estado
+   * va del 27 de un mes al 26 del siguiente y NINGÚN mes calendario lo
+   * describe. El periodo real es lo que manda; (año, mes) se queda nada más
+   * como etiqueta —el mes del corte—, que es como el usuario lo busca.
+   *
+   * De dónde sale, en orden: lo que diga la carátula; si no, el primero y el
+   * último movimiento; si tampoco hay movimientos, el mes completo, que es lo
+   * que el sistema suponía antes. */
+  const diaMes = (a: number, m: number, fin = false) =>
+    fin ? new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10)
+        : `${a}-${String(m).padStart(2, '0')}-01`;
+  const fechas = extraccion.movimientos
+    .filter((m) => !m.inferido && m.fecha)
+    .map((m) => m.fecha)
+    .sort();
+  const periodoInicio = extraccion.periodo?.inicio || fechas[0] || diaMes(anio, mes);
+  const periodoFin =
+    extraccion.periodo?.fin || fechas[fechas.length - 1] || diaMes(anio, mes, true);
+
+  /* Si el corte cae en otro mes del que se eligió, se dice. No se corrige solo:
+   * la etiqueta la puso una persona y puede tener su razón (un estado que cubre
+   * del 27 de octubre al 26 de noviembre se archiva en noviembre, pero también
+   * hay quien lo quiere en octubre). */
+  const mesDelCorte = Number(periodoFin.slice(5, 7));
+  const anioDelCorte = Number(periodoFin.slice(0, 4));
+  if (mesDelCorte !== mes || anioDelCorte !== anio) {
+    extraccion.avisos.push(
+      `Este documento cubre del ${fechaMx(periodoInicio)} al ${fechaMx(periodoFin)}, ` +
+      `y lo estás archivando en ${String(mes).padStart(2, '0')}/${anio}. Se guarda así ` +
+      'porque tú lo elegiste; los movimientos conservan su fecha real, de modo que cada ' +
+      'uno cae en su mes para la conciliación y las pólizas.'
+    );
+  }
+
+  /* ── EL SALDO INICIAL TIENE QUE SER EL FINAL DEL ESTADO ANTERIOR ──
+   *
+   * Es la comprobación que ata un estado con el siguiente. Sin ella, cada uno
    * cuadra consigo mismo y la serie completa puede estar rota: basta con que
-   * falte un mes de por medio para que todos los saldos posteriores arrastren
-   * el hueco, y cada uno por separado se vea perfecto.
+   * falte un periodo de por medio para que todos los saldos posteriores
+   * arrastren el hueco, y cada uno por separado se vea perfecto.
+   *
+   * El anterior es el que CERRÓ ANTES de que éste abriera — por periodo, no por
+   * mes. Para un banco que cierra a fin de mes es exactamente lo de siempre;
+   * para uno con fecha de corte, ahora la cadena existe de verdad.
    *
    * Se avisa, no se bloquea. Bloquear impediría cargar agosto antes que julio
    * —que es como llegan cuando alguien se pone al corriente— y dejaría sin
-   * manera de corregir el mes que está mal. */
+   * manera de corregir el que está mal. */
   const anterior = await query<any>(
-    `SELECT anio, mes, saldo_final FROM bancos_estados_cuenta
-      WHERE cuenta_id = $1 AND (anio < $2 OR (anio = $2 AND mes < $3))
-      ORDER BY anio DESC, mes DESC LIMIT 1`,
-    [d.cuentaId, anio, mes]
+    `SELECT anio, mes, saldo_final,
+            TO_CHAR(periodo_inicio,'YYYY-MM-DD') AS periodo_inicio,
+            TO_CHAR(periodo_fin,'YYYY-MM-DD')    AS periodo_fin
+       FROM bancos_estados_cuenta
+      WHERE cuenta_id = $1 AND periodo_fin < $2::date
+      ORDER BY periodo_fin DESC LIMIT 1`,
+    [d.cuentaId, periodoInicio]
   );
+
+  /** Cómo nombrar el estado anterior en un aviso: por su periodo si lo tiene. */
+  const nombreAnterior = (r: any) =>
+    r.periodo_inicio && r.periodo_fin
+      ? `${fechaMx(r.periodo_inicio)} al ${fechaMx(r.periodo_fin)}`
+      : `${String(r.mes).padStart(2, '0')}/${r.anio}`;
 
   let enlaza: boolean | null = null;
   if (anterior.rows.length > 0 && anterior.rows[0].saldo_final !== null) {
     const finAnterior = pesos(anterior.rows[0].saldo_final);
     if (extraccion.saldoInicial === null) {
       extraccion.avisos.push(
-        `El mes anterior (${String(anterior.rows[0].mes).padStart(2, '0')}/` +
-        `${anterior.rows[0].anio}) cerró en ${finAnterior.toFixed(2)}, pero este ` +
-        'documento no declara saldo inicial: no hay contra qué compararlo.'
+        `El estado anterior (${nombreAnterior(anterior.rows[0])}) cerró en ` +
+        `${finAnterior.toFixed(2)}, pero este documento no declara saldo inicial: ` +
+        'no hay contra qué compararlo.'
       );
     } else {
       enlaza = Math.abs(extraccion.saldoInicial - finAnterior) <= 0.02;
       if (!enlaza) {
         extraccion.avisos.push(
-          `NO ENLAZA CON EL MES ANTERIOR: ${String(anterior.rows[0].mes).padStart(2, '0')}/` +
-          `${anterior.rows[0].anio} cerró en ${finAnterior.toFixed(2)} y éste abre en ` +
+          `NO ENLAZA CON EL ESTADO ANTERIOR: el del ${nombreAnterior(anterior.rows[0])} ` +
+          `cerró en ${finAnterior.toFixed(2)} y éste abre en ` +
           `${extraccion.saldoInicial.toFixed(2)}. Faltan ` +
           `${pesos(Math.abs(extraccion.saldoInicial - finAnterior)).toFixed(2)} — ` +
-          'o falta un mes de por medio, o una de las dos cargas está incompleta.'
+          'o falta un periodo de por medio, o una de las dos cargas está incompleta.'
         );
       }
     }
@@ -420,9 +470,9 @@ export async function cargarEstadoDeCuenta(
     const partida = pesos(cuenta.rows[0].saldo_inicial);
     if (Math.abs(extraccion.saldoInicial - partida) > 0.02) {
       extraccion.avisos.push(
-        `Es el primer mes de esta cuenta y su saldo inicial (${extraccion.saldoInicial.toFixed(2)}) ` +
+        `Es el primer estado de esta cuenta y su saldo inicial (${extraccion.saldoInicial.toFixed(2)}) ` +
         `no coincide con el saldo de partida capturado (${partida.toFixed(2)}). ` +
-        'Revisa cuál de los dos es el bueno antes de seguir cargando meses.'
+        'Revisa cuál de los dos es el bueno antes de seguir cargando periodos.'
       );
     } else {
       enlaza = true;
@@ -434,9 +484,24 @@ export async function cargarEstadoDeCuenta(
      * llave foránea en cascada. */
     const previo = await transactionQuery<any>(
       client,
+      /* Reemplazo POR TRASLAPE DE PERIODO, no por mes.
+       *
+       * Lo que de verdad no puede pasar es cargar dos veces los mismos días: el
+       * dinero se contaría doble y el saldo saldría del doble sin que nadie lo
+       * note. Por mes esa protección fallaba en los dos sentidos con un banco
+       * que corta a mitad: dos estados distintos de Banamex caían en el mismo
+       * mes y el segundo borraba al primero, y el mismo documento archivado en
+       * otro mes se cargaba dos veces sin estorbo.
+       *
+       * Se borra lo que se encime, aunque sea sólo un día; el mes que tengan
+       * puesto da igual. */
       `DELETE FROM bancos_estados_cuenta
-        WHERE cuenta_id = $1 AND anio = $2 AND mes = $3 RETURNING id`,
-      [d.cuentaId, anio, mes]
+        WHERE cuenta_id = $1
+          AND COALESCE(periodo_inicio, MAKE_DATE(anio, mes, 1)) <= $3::date
+          AND COALESCE(periodo_fin,
+                       (MAKE_DATE(anio, mes, 1) + INTERVAL '1 month - 1 day')::date) >= $2::date
+        RETURNING id`,
+      [d.cuentaId, periodoInicio, periodoFin]
     );
     const reemplazo = previo.rows.length > 0;
 
@@ -446,13 +511,14 @@ export async function cargarEstadoDeCuenta(
        * desglosada: sin eso se queda metida en el neto depositado y ni el gasto
        * ni el IVA acreditable aparecen en ningún lado. NULL en una chequera. */
       `INSERT INTO bancos_estados_cuenta
-         (company_id, cuenta_id, anio, mes, saldo_inicial, saldo_final, origen,
+         (company_id, cuenta_id, anio, mes, periodo_inicio, periodo_fin,
+          saldo_inicial, saldo_final, origen,
           archivo_nombre, banco_detectado, movimientos_total, total_retiros,
           total_depositos, con_advertencia, cuadra, procesado_por,
           comision_total, comision_base, comision_iva)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+       VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
        RETURNING *`,
-      [companyId, d.cuentaId, anio, mes,
+      [companyId, d.cuentaId, anio, mes, periodoInicio, periodoFin,
        extraccion.saldoInicial, extraccion.saldoFinal,
        d.origen || 'TEXTO', d.archivoNombre || null, extraccion.banco,
        extraccion.movimientos.length, extraccion.totalRetiros,

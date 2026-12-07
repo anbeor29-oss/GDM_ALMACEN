@@ -3742,3 +3742,37 @@ De paso, el índice y la leyenda ahora también pasan por `marcar()`, así que
 «¿Está bien acomodado?» y «¿cabe donde debe caber?» son dos preguntas, y la
 segunda hay que hacerla a mano: contar las hojas y ver dónde empieza cada
 cosa.
+
+---
+
+## 93. El rescate que armó un periodo de once meses
+
+**Síntoma.** Una prueba del lector de periodos esperaba `null` y recibió un
+periodo: el texto `DEL 26 DE NOVIEMBRE AL 5 DE NOVIEMBRE DE 2026` —que no es un
+periodo: o se leyó mal, o era otra cosa— salía convertido en
+`2025-11-26 → 2026-11-05`. Once meses y diez días.
+
+**Causa.** El lector tenía una regla legítima para el **cruce de año**: cuando el
+estado va «del 27 de diciembre al 26 de enero de 2027», el año impreso es el del
+cierre, así que el inicio pertenece al año anterior. Esa regla estaba escrita como
+«si el inicio queda después del fin, retrocede el año del inicio», y así aplicaba
+a cualquier rango invertido, no sólo al cruce de diciembre. El rango absurdo no se
+descartaba: se **rescataba**.
+
+**Intentos fallidos.** El primero fue exigir que el fin fuera posterior al inicio
+*después* del rescate. No sirve: el rescate ya había hecho el rango válido, así
+que la condición se cumplía siempre.
+
+**Solución.** Dos candados, no uno:
+
+1. El año del inicio retrocede **sólo si el periodo cruza diciembre de verdad**,
+   es decir si el mes del inicio es mayor que el del fin
+   (`Number(inicio.slice(5,7)) > Number(fin.slice(5,7))`). Dentro del mismo mes
+   nunca hay cruce de año que rescatar.
+2. Después de todo, un periodo de **más de 185 días** se descarta. Ningún estado
+   de cuenta mensual mide medio año; si salió eso, se leyó mal.
+
+**La lección.** Una regla de rescate y una regla de validación no pueden compartir
+la misma condición. Si el rescate corrige lo que la validación iba a rechazar, la
+validación ya no valida nada. El rescate tiene que ser **más estrecho** que el
+caso que lo motivó: no «si el rango está invertido», sino «si cruza diciembre».

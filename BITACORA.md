@@ -10594,3 +10594,50 @@ el carrito vacío —una invitación a mandar otra solicitud sin querer—. Ahor
 Las dos ramas se probaron en vivo: en una pestaña que el navegador sí dejó cerrar, se cerró; con
 `window.close` anulado a propósito, salió la despedida con su folio. Los datos de prueba se
 borraron de la base de desarrollo y el catálogo quedó apagado como estaba.
+
+---
+
+## 2026-12-07 (tesorería) — El estado de cuenta ya no se llama por su mes: manda el periodo
+
+Banamex corta el **26**. Su estado va del 27 de un mes al 26 del siguiente, y
+ningún mes calendario lo describe. Hasta hoy el sistema guardaba cada estado
+bajo una llave `(cuenta, año, mes)` única, así que dos estados consecutivos de
+Banamex **caían en el mismo renglón** y el segundo borraba al primero.
+
+La otra salida —partir el estado en dos mitades, una por mes— se descartó: para
+cerrar la primera mitad habría que **inventar un saldo** que el banco nunca
+declaró. Un estado de cuenta es un documento, no un mes.
+
+**Lo que cambió.**
+
+- `bancos_estados_cuenta` gana **`periodo_inicio` / `periodo_fin`**. La llave
+  única pasa a `(cuenta_id, periodo_inicio)`; `(cuenta, año, mes)` queda como
+  índice de búsqueda, no como candado. El año y el mes siguen ahí: son la
+  **etiqueta** con la que el usuario lo encuentra.
+- El lector aprende a **leer el periodo del propio documento** (`detectarPeriodo`):
+  la forma larga con el año al final («DEL 27 DE OCTUBRE AL 26 DE NOVIEMBRE DE
+  2026», aunque venga partida en tres renglones), el cruce de diciembre a enero,
+  y la forma corta con fechas completas. Si el documento no lo dice, el periodo
+  sale de la primera y la última fecha de los movimientos; si tampoco, del mes
+  elegido. **No se inventa**: un periodo al revés o de más de 185 días se
+  descarta.
+- El **enlace de saldos** ya no busca «el mes anterior» sino **el estado cuyo
+  periodo cierra antes que éste**, y al reclamar nombra el periodo, no el mes.
+- El **reemplazo** ya no pisa por mes: borra el estado cuyo periodo **se traslapa**
+  con el que entra. Cargar dos veces el mismo documento sigue reemplazando; cargar
+  el siguiente ya no borra al anterior.
+- La **conciliación** arma su ventana del libro con el periodo del estado, no con
+  el mes. Antes, con Banamex, cotejaba contra días que el estado no cubría.
+- En pantalla, cada estado dice **«Cubre del 27/10/2026 al 26/11/2026»**, y si el
+  corte cae en otro mes que la etiqueta elegida, avisa.
+
+La migración es cuidadosa a propósito: rellena el periodo de lo ya guardado con el
+`MIN`/`MAX` de sus movimientos (y el mes completo si no tiene), y **sólo crea la
+llave única nueva si no hay choques**. Una migración no puede tumbar el arranque.
+
+Aplicada en desarrollo; los dos `tsc` limpios; las 28 pruebas de tesorería pasan,
+9 de ellas nuevas y dedicadas al periodo.
+
+**Lo que sigue.** El layout de **Banamex con columnas OPER/LIQ** aún no se lee:
+ahí el importe viene en una sola columna y sólo los saldos dicen si fue cargo o
+abono. Eso es otra entrada.

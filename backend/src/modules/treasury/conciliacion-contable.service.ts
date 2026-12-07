@@ -836,7 +836,9 @@ async function rangoDelEstado(companyId: string, estadoId: string): Promise<{ de
  */
 export async function cotejarConLibro(companyId: string, estadoId: string) {
   const est = (await query<any>(
-    `SELECT bc.cuenta_contable_id AS banco_cuenta_id, bc.tipo, e.anio, e.mes
+    `SELECT bc.cuenta_contable_id AS banco_cuenta_id, bc.tipo, e.anio, e.mes,
+            TO_CHAR(e.periodo_inicio,'YYYY-MM-DD') AS periodo_inicio,
+            TO_CHAR(e.periodo_fin,'YYYY-MM-DD')    AS periodo_fin
        FROM bancos_estados_cuenta e JOIN bancos_cuentas bc ON bc.id = e.cuenta_id
       WHERE e.id=$1 AND e.company_id=$2`, [estadoId, companyId])).rows[0];
   if (!est) return { error: 'no se encontró el estado de cuenta' };
@@ -849,14 +851,21 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
   const rango = await rangoDelEstado(companyId, estadoId);
   if (!rango) return { conciliados: 0, enLibroSinBanco: 0 };
 
-  // Candidatos de TODO el mes del estado (no sólo ±2 días de las líneas): un pago
-  // se asienta con la fecha de la factura (p. ej. 18) y el banco lo aplica días
-  // después (p. ej. 22); si sólo miramos ±2 días nunca casan aunque sean el mismo.
+  // Candidatos de TODO el PERIODO del estado (no sólo ±2 días de las líneas): un
+  // pago se asienta con la fecha de la factura (p. ej. 18) y el banco lo aplica
+  // días después (p. ej. 22); si sólo miramos ±2 días nunca casan aunque sean el
+  // mismo movimiento.
+  //
+  // Es el periodo del documento, no el mes calendario: Banamex corta el 26, así
+  // que su estado va del 27 al 26 y «el mes» abriría la ventana sobre días que
+  // este documento no cubre —los del estado vecino— y empataría partidas que no
+  // le tocan. Para un banco que cierra a fin de mes, periodo y mes son lo mismo.
   const mm = String(est.mes).padStart(2, '0');
-  const mesIni = `${est.anio}-${mm}-01`;
-  const mesFin = new Date(Date.UTC(est.anio, est.mes, 0)).toISOString().slice(0, 10);
-  const desde = rango.desde < mesIni ? rango.desde : mesIni;
-  const hasta = rango.hasta > mesFin ? rango.hasta : mesFin;
+  const periIni = est.periodo_inicio || `${est.anio}-${mm}-01`;
+  const periFin = est.periodo_fin
+    || new Date(Date.UTC(est.anio, est.mes, 0)).toISOString().slice(0, 10);
+  const desde = rango.desde < periIni ? rango.desde : periIni;
+  const hasta = rango.hasta > periFin ? rango.hasta : periFin;
 
   const movs = (await query<any>(
     `SELECT id, fecha, retiro, deposito, poliza_id, concil_estado

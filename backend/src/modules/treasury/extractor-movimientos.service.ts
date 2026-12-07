@@ -66,6 +66,12 @@ export interface ResultadoExtraccion {
   /** Si el saldo final declarado cuadra con el arrastre. */
   cuadra: boolean;
   avisos: string[];
+  /** EL PERIODO QUE CUBRE EL DOCUMENTO, en ISO, cuando la carátula lo dice.
+   *  No todo banco cierra a fin de mes: Banamex corta el 26, así que un estado
+   *  va del 27 de un mes al 26 del siguiente. Quien guarda el estado lo usa
+   *  para encadenarlo con el anterior; si viene vacío se cae al mínimo y máximo
+   *  de los movimientos. */
+  periodo?: { inicio: string; fin: string } | null;
   /** Es un estado de TARJETA DE CRÉDITO (pasivo), no una chequera. Para una
    *  tarjeta: saldoInicial = adeudo anterior, saldoFinal = adeudo actual, y en
    *  cada movimiento deposito = CARGO (compra) y retiro = ABONO (pago). */
@@ -206,6 +212,65 @@ function fechaDeLinea(linea: string, anio?: number): string {
     }
   }
   return '';
+}
+
+/**
+ * EL PERIODO QUE DICE LA CARÁTULA — «DEL 27 DE OCTUBRE AL 26 DE NOVIEMBRE».
+ *
+ * No todo banco cierra a fin de mes. Banamex corta el día 26, así que un estado
+ * va del 27 de un mes al 26 del siguiente, y ningún mes calendario lo describe.
+ * Esto lee el periodo que el propio documento declara; si no lo dice, el que
+ * guarda el estado lo saca del primero y el último movimiento.
+ *
+ * Sólo devuelve algo cuando las DOS fechas salen y van en orden. Media fecha no
+ * sirve para encadenar nada, y un periodo al revés es un falso positivo (un
+ * «del 1 al 5» que era un texto cualquiera).
+ */
+export function detectarPeriodo(
+  texto: string, anioSugerido?: number
+): { inicio: string; fin: string } | null {
+  const t = texto.replace(/\s+/g, ' ');
+  const MES = '[A-Za-zÁÉÍÓÚÑáéíóúñ]{3,10}';
+  const patrones: RegExp[] = [
+    // DEL 27 DE OCTUBRE AL 26 DE NOVIEMBRE DE 2026   (el año va al final)
+    new RegExp(`DEL\\s*(\\d{1,2})\\s*(?:DE\\s*)?(${MES})\\s*(?:DE\\s*(\\d{4})\\s*)?AL?\\s*(\\d{1,2})\\s*(?:DE\\s*)?(${MES})\\s*(?:DE\\s*)?(\\d{4})?`, 'i'),
+    // PERIODO 27/OCT/2026 AL 26/NOV/2026  ·  27/10/2026 - 26/11/2026
+    /(\d{1,2}[-/][A-Za-z0-9]{1,10}[-/]\d{2,4})\s*(?:AL?|A|-|–|hasta)\s*(\d{1,2}[-/][A-Za-z0-9]{1,10}[-/]\d{2,4})/i,
+  ];
+
+  for (const rx of patrones) {
+    const m = rx.exec(t);
+    if (!m) continue;
+    let inicio = '', fin = '';
+    if (m.length > 3) {
+      /* La forma larga: el año del inicio puede faltar y entonces es el del fin
+       * —salvo que el periodo cruce diciembre, donde el inicio es un año antes. */
+      const anioFin = Number(m[6] || m[3] || anioSugerido || 0) || undefined;
+      fin = aFechaIso(`${m[4]}-${m[5]}-${anioFin ?? ''}`.replace(/-$/, ''), anioFin);
+      const anioIni = Number(m[3]) || anioFin;
+      inicio = aFechaIso(`${m[1]}-${m[2]}-${anioIni ?? ''}`.replace(/-$/, ''), anioIni);
+      /* El año del inicio sólo se retrocede cuando el periodo CRUZA diciembre
+       * —el mes de inicio es posterior al de cierre, como «del 27 de diciembre
+       * al 26 de enero»—. Sin esa condición, un «del 26 al 5 de noviembre»
+       * (que no es un periodo, es texto mal leído) se rescataría como once
+       * meses a caballo de dos años. */
+      if (inicio && fin && inicio > fin && !m[3] && anioFin
+          && Number(inicio.slice(5, 7)) > Number(fin.slice(5, 7))) {
+        inicio = aFechaIso(`${m[1]}-${m[2]}-${anioFin - 1}`, anioFin - 1);
+      }
+    } else {
+      inicio = aFechaIso(m[1], anioSugerido);
+      fin = aFechaIso(m[2], anioSugerido);
+    }
+    /* Un periodo de estado de cuenta es de un mes, a veces de un trimestre en
+     * una cuenta dormida. Medio año arriba no es un periodo: es un renglón mal
+     * leído, y encadenaría este estado con el documento equivocado. */
+    const DIAS = 24 * 60 * 60 * 1000;
+    const largo = inicio && fin
+      ? (Date.parse(fin + 'T00:00:00Z') - Date.parse(inicio + 'T00:00:00Z')) / DIAS : -1;
+    if (inicio && fin && inicio <= fin && largo <= 185) return { inicio, fin };
+  }
+  return null;
 }
 
 /** Los conceptos que el documento nombra, en orden de especificidad. */
@@ -1747,7 +1812,25 @@ function extraerStripe(
   };
 }
 
+/**
+ * La puerta de entrada. Reparte entre los lectores de cada banco y, al salir,
+ * le cuelga al resultado el PERIODO que declare la carátula.
+ *
+ * El periodo se lee aquí —una sola vez, sobre el texto tal como llegó— y no en
+ * cada lector: la carátula está arriba del documento y no depende de cómo se
+ * acomoden las columnas del detalle. Quien lo necesita es el que GUARDA el
+ * estado, para encadenarlo con el anterior cuando el banco no cierra a fin de
+ * mes.
+ */
 export function extraerMovimientos(
+  texto: string,
+  opciones: { anio?: number; mes?: number } = {}
+): ResultadoExtraccion {
+  const r = extraerMovimientosBase(texto, opciones);
+  return { ...r, periodo: r.periodo ?? detectarPeriodo(texto, opciones.anio) };
+}
+
+function extraerMovimientosBase(
   texto: string,
   opciones: { anio?: number; mes?: number } = {}
 ): ResultadoExtraccion {

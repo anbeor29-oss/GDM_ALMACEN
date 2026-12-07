@@ -569,30 +569,44 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
                   <Cifra r={ext.esTarjeta ? 'Adeudo anterior' : 'Saldo inicial'} v={ext.saldoInicial === null ? '—' : money(ext.saldoInicial)} />
                   <Cifra r={ext.esTarjeta ? 'Adeudo actual' : 'Saldo final'} v={ext.saldoFinal === null ? '—' : money(ext.saldoFinal)} />
                 </div>
-                {/* ── El enlace con el mes anterior ──
+                {/* ── EL PERIODO QUE CUBRE EL DOCUMENTO ──
+                    No todo banco cierra a fin de mes: Banamex corta el 26, así
+                    que un estado va del 27 de un mes al 26 del siguiente. El
+                    mes de arriba es la ETIQUETA con la que se archiva; esto es
+                    lo que el documento abarca de verdad, y es lo que se
+                    encadena con el estado anterior. */}
+                {resultado.estado?.periodo_inicio && resultado.estado?.periodo_fin && (
+                  <p className="text-xs text-gray-600 mt-2">
+                    Cubre del <b>{fechaMx(resultado.estado.periodo_inicio)}</b> al{' '}
+                    <b>{fechaMx(resultado.estado.periodo_fin)}</b>.
+                  </p>
+                )}
+
+                {/* ── El enlace con el estado anterior ──
                     Cada estado puede cuadrar CONSIGO MISMO y la serie estar
-                    rota: basta con que falte un mes para que todos los saldos
+                    rota: basta con que falte uno para que todos los saldos
                     posteriores arrastren el hueco, y cada uno por separado se
                     vea perfecto. */}
                 {resultado.enlaza === false && (
                   <p className="text-sm text-rose-900 bg-rose-100 border border-rose-300 rounded px-3 py-2 mt-2 flex items-start gap-2">
                     <AlertTriangle size={14} className="mt-0.5 shrink-0" />
                     <span>
-                      <b>No enlaza con el mes anterior.</b> El saldo con el que abre este
-                      estado no es el que cerró el mes pasado — revisa el aviso de abajo:
-                      o falta un mes de por medio, o una de las dos cargas está incompleta.
+                      <b>No enlaza con el estado anterior.</b> El saldo con el que abre
+                      éste no es el que cerró el anterior — revisa el aviso de abajo: o
+                      falta un periodo de por medio, o una de las dos cargas está
+                      incompleta.
                     </span>
                   </p>
                 )}
                 {resultado.enlaza === true && (
                   <p className="text-xs text-emerald-800 mt-2">
-                    Enlaza con el mes anterior: abre donde el pasado cerró.
+                    Enlaza con el estado anterior: abre donde el pasado cerró.
                   </p>
                 )}
                 {resultado.reemplazo && (
                   <p className="text-xs text-amber-800 mt-2">
-                    Ya había un estado de <b>{MESES[mes]} {anio}</b>: éste lo <b>reemplazó</b>.
-                    Un mes cargado dos veces daría el saldo del doble.
+                    Ya había un estado que cubría estos días: éste lo <b>reemplazó</b>.
+                    Los mismos días cargados dos veces darían el saldo del doble.
                   </p>
                 )}
               </div>
