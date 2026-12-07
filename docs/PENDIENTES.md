@@ -103,6 +103,28 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
 
+## 🔜 Abierto (2026-12-07) — Conciliación: el remanente del depósito (espejo del egreso)
+
+El **retiro** ya sabe qué hacer con la diferencia: en **Proveedor (cancelar pasivo)**, si las
+facturas no cuadran con el retiro, se teclea una cuenta y ahí cae el remanente (abono si las
+facturas suman más, cargo si salió más dinero). Hecho el 07/12.
+
+El **depósito** no. El modo **Cliente (cobrar facturas)** calcula el mismo `dif`, enseña el
+mismo «Difiere» y deja el botón apagado. Es el caso de todos los días: el cliente paga de
+menos, retiene, o manda un depósito que cubre dos facturas y una parte de la tercera.
+
+- **Dónde:** `ClientePorCobrar` en `frontend/src/pages/contabilidad/ConciliacionContable.tsx`
+  y el modo `cliente_facturas` de `backend/src/modules/treasury/conciliacion-contable.service.ts`.
+- **El lado, por el signo:** facturas **>** depósito → **cargo** al remanente (el cliente
+  quedó debiendo: sigue siendo cuenta por cobrar, descuento, o retención); depósito **>**
+  facturas → **abono** (anticipo del cliente, o un ingreso que no viene en ningún CFDI).
+- **Ojo con marcar pagadas:** en el egreso se cancela el pasivo completo y no estorba. En el
+  cobro, si el cliente pagó de menos y la factura se marca cobrada, la cuenta por cobrar
+  desaparece. **Hay que decidir** si en ese caso se marca o se deja abierta por el resto.
+  No se programó justo por eso.
+- **Pregunta abierta:** ¿la retención (1.25% ISR / IVA retenido) se trata como remanente a
+  mano, o se lee del propio CFDI? Hoy no se lee.
+
 ## 🔜 Abierto (2026-12-06) — Pruebas de inyección al SUA: altas, bajas y todos los movimientos
 
 El formato ya está probado en frío; lo que falta es **meter un lote de verdad** y ver qué

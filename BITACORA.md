@@ -10433,3 +10433,48 @@ Las pruebas del formato pasaron de 28 a **40**, y las doce nuevas no comparan co
 código: comparan contra el export del propio SUA. También salieron del archivo de pruebas
 **un registro patronal y un NSS reales** que se habían quedado como datos de ejemplo; se
 cambiaron por inventados, que es lo que el encabezado del archivo ya prometía.
+
+---
+
+## 2026-12-07 (conciliación bancaria) — El remanente del egreso: la diferencia ya tiene dónde caer
+
+Cotejar un retiro contra las facturas por pagar casi nunca cuadra al peso. En la pantalla
+real: facturas por **$3,679.98**, retiro de **$1,780.70**, «Difiere $1,899.28» — y ahí se
+acababa el camino. El botón **Contabilizar** quedaba apagado y el movimiento se quedaba sin
+póliza, porque el backend devolvía un error seco: «las facturas suman X y el retiro es Y».
+
+**Ahora la diferencia se teclea a una cuenta.** En cuanto difiere, el panel de **Proveedor
+(cancelar pasivo)** abre un bloque ámbar con un selector de cuenta —el buscable de siempre,
+así que la cuenta se escribe, no se recorre— y un concepto opcional. Con la cuenta elegida,
+el botón se enciende.
+
+**El lado lo decide el signo, no quien captura.** Es la parte que importa y no se deja a la
+interpretación:
+
+| Situación | Qué pasó | Dónde cae el remanente |
+|---|---|---|
+| Facturas **>** retiro | El banco no lo pagó todo | **Abono** — otro acreedor asumió el resto |
+| Retiro **>** facturas | Salió más dinero que lo facturado | **Cargo** — gasto no deducible, anticipo, deudor diverso |
+
+Son los dos casos del planteamiento —«otro acreedor» o «gasto no deducible»— y no hay que
+escoger el lado: con elegir la cuenta basta. El texto del bloque dice cuál va a usar antes
+de contabilizar.
+
+**Al banco se le abona el retiro REAL.** Antes el abono era la suma de las facturas, y
+cuadraba porque sólo se permitía cuando coincidían. Con remanente eso ya no vale: el estado
+de cuenta es la verdad del dinero, así que la línea del banco vale exactamente lo que salió
+y el descuadre se va a la cuenta del remanente. Cuando sí cuadra dentro de la tolerancia
+(centavos) no cambió nada: se sigue abonando la suma y los centavos se los come la línea
+del banco, como siempre.
+
+Las facturas se siguen marcando pagadas en los dos casos —el pasivo se canceló completo,
+sólo que una parte no salió del banco— y el IVA se sigue reclasificando íntegro de «por
+pagar» a «pagado», que es lo consistente con marcarlas pagadas.
+
+**Comprobado en frío:** los cinco casos cuadran cargos contra abonos, incluidos los números
+de la pantalla ($4,175.05 de cada lado) y el inverso (retiro mayor que las facturas). Falta
+correrlo contra la base real.
+
+**Lo que NO se tocó:** el modo **Cliente (cobrar facturas)** de un depósito tiene el mismo
+descuadre y el mismo renglón «Difiere», y sigue bloqueado. Es el espejo exacto, pero no se
+pidió: quedó en pendientes.

@@ -693,12 +693,41 @@ export async function contabilizarEspecial(
       facturasAMarcar.push(f.id);
     }
     const tol = Math.max(0.02, 0.01 * facts.length);
-    if (Math.abs(sumaTotal - ret) > tol) {
-      return { error: `las facturas suman ${sumaTotal.toFixed(2)} y el retiro es ${ret.toFixed(2)} (difieren por ${Math.abs(sumaTotal - ret).toFixed(2)})` };
+    const difer = round2(sumaTotal - ret);
+    const remId = String(payload?.remanenteCuentaId || '');
+    const hayRemanente = Math.abs(difer) > tol;
+    /* ── El remanente: lo que las facturas no explican del retiro ──
+     * Cotejar un egreso contra las facturas por pagar casi nunca cuadra al peso.
+     * Antes, cualquier diferencia era un error y el movimiento se quedaba sin
+     * póliza. Ahora, si se teclea una cuenta, la diferencia se asienta ahí y el
+     * banco se abona por el importe REAL del estado de cuenta, que es la verdad
+     * del dinero.
+     *
+     * El LADO lo decide el signo, no el usuario:
+     *   facturas > retiro: el banco no lo pagó todo, ABONO al remanente (otro
+     *                      acreedor asumió el resto).
+     *   retiro > facturas: salió más dinero que lo facturado, CARGO al remanente
+     *                      (gasto no deducible, anticipo, deudor diverso).
+     */
+    if (hayRemanente) {
+      if (!remId) {
+        return { error: `las facturas suman ${sumaTotal.toFixed(2)} y el retiro es ${ret.toFixed(2)} (difieren por ${Math.abs(difer).toFixed(2)}): elige la cuenta del remanente para asentar la diferencia` };
+      }
+      if (!(await cuentaValida(companyId, remId))) return { error: 'elige una cuenta válida para el remanente' };
     }
-    // Abono al banco = suma de las facturas (balance exacto); el retiro cuadra ±centavos.
-    lineas.push({ account_id: bankId, abono: sumaTotal, concepto });
+    // Al banco se le abona el importe REAL del retiro cuando hay remanente. Si las
+    // facturas cuadran dentro de la tolerancia se abona su suma, para que la póliza
+    // cierre exacta: los centavos se los come la línea del banco, como siempre.
+    lineas.push({ account_id: bankId, abono: hayRemanente ? ret : sumaTotal, concepto });
     if (sumaIva > 0) lineas.push({ account_id: ivaPpId, abono: sumaIva, concepto: 'IVA acreditable por pagar (cancelado)' });
+    if (hayRemanente) {
+      const txtRem = String(payload?.remanenteConcepto || '').trim().slice(0, 180)
+        || (difer > 0 ? 'Remanente a cargo de otro acreedor' : 'Diferencia del egreso sin comprobante');
+      const impRem = round2(Math.abs(difer));
+      lineas.push(difer > 0
+        ? { account_id: remId, abono: impRem, concepto: txtRem }
+        : { account_id: remId, cargo: impRem, concepto: txtRem });
+    }
     tipo = 'EGRESO';
   } else if (modo === 'cliente_facturas') {
     // DEPÓSITO contra FACTURAS EMITIDAS (cobro): cuadra el depósito con sus totales,

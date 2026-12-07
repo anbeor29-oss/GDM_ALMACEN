@@ -941,6 +941,11 @@ function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; mon
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [ivaPag, setIvaPag] = useState('');
   const [ivaPp, setIvaPp] = useState('');
+  /* El remanente: la cuenta donde cae lo que las facturas no explican del retiro.
+   * Se queda vacío mientras cuadre; en cuanto difiere, es lo único que falta para
+   * poder contabilizar. */
+  const [rem, setRem] = useState('');
+  const [remTxt, setRemTxt] = useState('');
 
   const proveedores = Array.from(new Map(todas.map((f) => [f.rfc_emisor, f.nombre_emisor || f.rfc_emisor])).entries());
   const lista = todas.filter((f) =>
@@ -952,7 +957,7 @@ function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; mon
   const dif = Math.round((suma - monto) * 100) / 100;
   const tol = Math.max(0.02, 0.01 * Math.max(1, elegidas.length));
   const cuadra = Math.abs(dif) <= tol && sel.size > 0;
-  const listo = cuadra && !!ivaPag && !!ivaPp;
+  const listo = sel.size > 0 && !!ivaPag && !!ivaPp && (cuadra || !!rem);
   return (
     <div className="space-y-2">
       <div className="text-xs text-gray-500">
@@ -985,11 +990,30 @@ function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; mon
         <span>Seleccionado: <b>{money(suma)}</b> (IVA {money(sumaIva)}) · Retiro: {money(monto)}</span>
         {sel.size > 0 && !cuadra && <span className="text-amber-700">Difiere {money(Math.abs(dif))}</span>}
       </div>
+      {sel.size > 0 && !cuadra && (
+        <div className="border border-amber-300 bg-amber-50 rounded p-2 space-y-1.5">
+          <div className="text-xs text-amber-900">
+            {dif > 0
+              ? <>Las facturas suman <b>{money(Math.abs(dif))}</b> más que el retiro: el banco no lo pagó todo. Ese remanente se <b>abona</b> a la cuenta que teclees (otro acreedor que asumió el resto).</>
+              : <>Del banco salieron <b>{money(Math.abs(dif))}</b> más que lo facturado. Esa diferencia se <b>carga</b> a la cuenta que teclees (gasto no deducible, anticipo, deudor diverso).</>}
+          </div>
+          <div className="text-xs text-amber-900">Cuenta del remanente</div>
+          <SelCuenta ctas={ctas} value={rem} onChange={setRem} placeholder="— cuenta del remanente —" />
+          <input value={remTxt} onChange={(e) => setRemTxt(e.target.value)} maxLength={180}
+            className="input w-full text-xs py-1"
+            placeholder={dif > 0 ? 'Remanente a cargo de otro acreedor' : 'Diferencia del egreso sin comprobante'} />
+          <div className="text-[11px] text-amber-800">
+            Al banco se le abona el retiro real ({money(monto)}) y la diferencia queda en esa cuenta. Las facturas se marcan pagadas.
+          </div>
+        </div>
+      )}
       <div className="text-xs text-gray-600">IVA acreditable (pagado)</div>
       <SelCuenta ctas={ctas} value={ivaPag} onChange={setIvaPag} placeholder="— IVA acreditable pagado —" />
       <div className="text-xs text-gray-600">IVA acreditable por pagar</div>
       <SelCuenta ctas={ctas} value={ivaPp} onChange={setIvaPp} placeholder="— IVA acreditable por pagar —" />
-      <button onClick={() => onContabilizar({ facturaIds: Array.from(sel), ivaPagadoCuentaId: ivaPag, ivaPorPagarCuentaId: ivaPp })}
+      <button onClick={() => onContabilizar({
+        facturaIds: Array.from(sel), ivaPagadoCuentaId: ivaPag, ivaPorPagarCuentaId: ivaPp,
+        remanenteCuentaId: rem || undefined, remanenteConcepto: remTxt || undefined })}
         disabled={busy || !listo}
         className="flex items-center gap-1 text-sm bg-sky-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
         <PlayCircle size={14} /> Contabilizar
