@@ -3563,6 +3563,8 @@ La salida sigue siendo la misma —escribir esos archivos con la herramienta Wri
 se usa heredoc, escribir la diagonal **una sola vez**. Para texto que HABLA de diagonales
 invertidas, armarlas con `String.fromCharCode(92)` y no escribirlas.
 
+**Commit de la precisión.** `1949317`.
+
 ---
 
 ## 89. El tipo de cambio que «no se actualiza»: un reloj que se salta solo y no vuelve a avisar
