@@ -103,6 +103,30 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
 
+## 🔜 Abierto (2026-12-07) — El APK del checador apunta al servicio de DESARROLLO
+
+Salió de revisar `E:\Banco\Checador.apk`. La app de las tabletas abre
+`https://gdm-almacen-frontend.onrender.com/checador/kiosco`, y esa dirección es el servicio de
+**desarrollo** (rama `main`). El de producción (rama `produccion`) todavía no existe —`DESPLIEGUE.md`
+dice «servicio nuevo (lo creas tú)»—, así que hoy es la única dirección viva y el APK está bien.
+
+**El día que se cree el servicio de producción, este APK queda mal apuntado** y seguirá mandando a
+los empleados al de desarrollo, sin avisar. Ese día hay que:
+
+1. Generar un APK nuevo con la dirección nueva —**con la misma llave** (`E:\Banco\CHECADOR\signing.keystore`) y
+   subiendo el `versionCode` a 2—.
+2. Publicar `assetlinks.json` en el dominio nuevo con la misma huella SHA-256 (el archivo ya vive
+   en `frontend/public/.well-known/`, viaja con el build).
+3. Reinstalar en cada tableta.
+
+Todo lo verificado del APK (paquete, huella, versiones, qué necesita la tableta) quedó en
+`docs/CHECADOR_APK.md`.
+
+**Pendiente chico del mismo tema:** comprobar UNA vez que el `signing.keystore` guardado es de
+verdad el que firmó el APK (es PKCS12: el certificado va cifrado y no se puede comparar sin la
+contraseña). `keytool -list -v -keystore ...` y cotejar la huella. Si esa llave no sirve, no hay
+manera de actualizar la app instalada en las tabletas.
+
 ## 🔜 Abierto (2026-12-07) — Conciliación: Traspasos entre bancos, a mano y sin red
 
 Salió de una pregunta: «¿qué pasa con los traspasos entre bancos?». Hoy **funciona, pero depende
