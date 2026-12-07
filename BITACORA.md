@@ -10478,3 +10478,42 @@ correrlo contra la base real.
 **Lo que NO se tocó:** el modo **Cliente (cobrar facturas)** de un depósito tiene el mismo
 descuadre y el mismo renglón «Difiere», y sigue bloqueado. Es el espejo exacto, pero no se
 pidió: quedó en pendientes.
+
+---
+
+## 2026-12-07 (documentación) — Guía de flujos para el usuario final, y dos huecos que salieron al escribirla
+
+Cuatro actividades dibujadas paso a paso, en PDF, para quien usa el sistema y no lo programó:
+**catálogo web → cotización → factura**, **cambio de producto en el Punto de Venta**, **venta
+rápida** y **niveles de precio 1 a 5**. Cada una con sus pasos numerados, la pregunta que parte
+el camino y las dos ramas lado a lado; al final, una hoja de «dónde está cada cosa» con la ruta
+del menú de cada pantalla.
+
+Lo genera `backend/scripts/guia-flujos-pdf.mjs` (pdfkit, como la guía del e-commerce) y sale en
+`E:\Banco\GDM_NEXO_Guia_de_flujos.pdf`. El texto no se inventó: salió de leer `cotizaciones`,
+`catalogo-web`, `pos-cambios`, `venta-rapida` y `precios-nivel`, y de las pantallas que los usan.
+
+**Cómo se revisó sin visor de PDF.** En esta máquina no hay nada que convierta un PDF a imagen
+(ni poppler, ni Ghostscript, ni ImageMagick), así que el acomodo se revisa con `GUIA_REVISAR=1`:
+cada bloque imprime en qué hoja cayó y qué franja vertical ocupó, y se marca el que se sale del
+área útil o el que encima al anterior. Diez hojas, ningún aviso. De paso apareció un error de
+pdfkit que vale documentar: **escribir el pie debajo del margen inferior agrega una hoja en
+blanco por cada pie** —el primer intento salió de 30 páginas— y se arregla apagando
+`page.margins.bottom` mientras se pinta esa franja.
+
+### Los dos huecos que salieron al escribir el flujo de los niveles
+
+Escribir «paso 6: cóbrale a cada cliente su nivel» obligó a buscar dónde se aplica, y no se
+aplica en ninguna parte:
+
+1. **El nivel no vive en el cliente.** Los cinco escalones son del PRODUCTO; no hay un «este
+   cliente es nivel 3» que el sistema aplique solo. Hoy el nivel se captura como descuento en
+   por ciento en el renglón de la cotización, o se escribe el precio en el renglón del ticket.
+2. **El mostrador no brinca al mayoreo por la cantidad.** El cuadro de niveles promete que «el
+   mostrador cobrará tanto a partir de 4 piezas», y `pos_mayoreo_min_qty` existe, pero sólo se
+   LEE para enseñar esa frase: `createSale` cobra el `unitPrice` que manda la pantalla y, si no
+   viene, el precio de lista. El punto de venta nunca lee `wholesale_price` para poner un precio.
+
+La guía lo dice en un «OJO» en lugar de repetir la promesa de la pantalla, y las dos cosas
+quedaron en `docs/PENDIENTES.md`. Prometer en una pantalla lo que el motor no hace es peor que
+no tener la función.

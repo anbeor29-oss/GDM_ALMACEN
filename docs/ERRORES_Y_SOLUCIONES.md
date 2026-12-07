@@ -3617,3 +3617,47 @@ diagnostica a ciegas. Y una tarea diaria se cuelga de un reloj diario que venga
 encendido, no del que esté más a mano.
 
 **Commit.** `b9b1bcb`.
+
+---
+
+## 90. El PDF de diez hojas que salió de treinta: el pie de página agrega hojas en blanco
+
+**El síntoma.** La guía de flujos se generó bien —el texto completo, los
+acentos, los colores— pero el documento traía **30 páginas** en lugar de las
+diez que ocupa el contenido. Las de sobra estaban vacías.
+
+**Lo que se pensó primero (y estaba mal).** Que el salto de página propio
+(`salto()`, el que mide el bloque antes de dibujarlo) se estaba disparando de
+más. No era: el acomodo del contenido era correcto, y se comprobó imprimiendo
+en qué hoja caía cada bloque y qué franja ocupaba.
+
+**La causa.** El pie va **debajo del margen inferior**, que es justo donde
+pdfkit decide que ya no cabe nada: cada `doc.text()` en esa franja dispara un
+`addPage()` automático. El pie se escribe en dos pedazos (la leyenda y el
+número de hoja) por cada página, así que diez hojas de contenido se volvieron
+diez hojas más veinte en blanco.
+
+**La solución.** Apagar el margen de abajo mientras se pinta esa franja, y
+devolverlo:
+
+```js
+doc.switchToPage(n);
+const abajo = doc.page.margins.bottom;
+doc.page.margins.bottom = 0;        // aqui ya no hay salto automatico
+doc.text(pie, M, HOJA - M + 6, { width: W / 2, lineBreak: false });
+doc.page.margins.bottom = abajo;
+```
+
+`margins` es **de la página**, no del documento: hay que apagarlo después del
+`switchToPage` de cada hoja, no una vez al principio.
+
+**De paso.** En esta máquina no hay nada que convierta un PDF a imagen (ni
+poppler/`pdftoppm`, ni Ghostscript, ni ImageMagick: el `convert` del PATH es el
+de Windows, que no es ése), y el panel del navegador no deja tomar captura de
+un archivo local. Revisar un PDF «a ojo» no es una opción aquí: por eso el
+generador trae `GUIA_REVISAR=1`, que imprime hoja y franja vertical de cada
+bloque y marca el que se sale o el que encima al anterior. Con eso se vio que
+el contenido estaba bien y el problema era el pie.
+
+**La lección.** Cuando un PDF trae hojas de sobra, el sospechoso no es el
+contenido: es lo que se pinta en los márgenes.

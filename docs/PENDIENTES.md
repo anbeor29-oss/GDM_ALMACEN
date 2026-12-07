@@ -103,6 +103,36 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
 
+## 🔜 Abierto (2026-12-07) — Niveles de precio: nadie los aplica solo
+
+Salió al escribir la guía de flujos: los cinco niveles se configuran bien, pero **nada los
+aplica por su cuenta**. Son dos cosas distintas y las dos están a medias.
+
+### 1. El nivel de precio del CLIENTE
+
+Los cinco escalones son del PRODUCTO (`products.precio_niveles`). No hay forma de decir «este
+cliente es nivel 3» y que la cotización o el ticket lo tomen solos: hoy se captura el por ciento
+renglón por renglón, o se escribe el precio en el ticket.
+
+- **Lo mínimo:** una columna en `customers` con su nivel (1..5, o nulo = precio de lista), que
+  al elegir el cliente proponga ese descuento en los renglones de la cotización.
+- **Decidir antes de programar:** ¿el nivel del cliente PROPONE y se puede cambiar renglón por
+  renglón, o MANDA? Lo primero es lo que la cotización ya hace con todo lo demás.
+
+### 2. El mostrador no cobra el mayoreo por la cantidad
+
+El cuadro de niveles dice «el mostrador cobrará $X a partir de 4 piezas en la misma partida», y
+`companies.pos_mayoreo_min_qty` existe. Pero ese dato **sólo se lee para enseñar la frase**:
+`precios-nivel.service.ts` lo devuelve a la pantalla y ahí acaba. En el motor, `createSale`
+(`pos.service.ts`) cobra el `unitPrice` que manda la pantalla y, si no viene, `base_price`; el
+punto de venta **nunca** lee `wholesale_price` para poner un precio.
+
+- **O se programa** (al llegar la cantidad al umbral, el renglón del POS brinca al precio de
+  mayoreo y lo dice en pantalla), **o se le quita la frase al cuadro de niveles**. Prometer en
+  una pantalla lo que el motor no hace es peor que no tener la función.
+- Ojo si se programa: el cajero puede editar el precio del renglón a mano. Hay que decidir si el
+  salto al mayoreo pisa lo que él escribió (no debería).
+
 ## 🔜 Abierto (2026-12-07) — Conciliación: el remanente del depósito (espejo del egreso)
 
 El **retiro** ya sabe qué hacer con la diferencia: en **Proveedor (cancelar pasivo)**, si las
