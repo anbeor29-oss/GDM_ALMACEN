@@ -3475,6 +3475,8 @@ escribió un tercero— el analizador tiene que ser el nuevo, no el que venía d
 regalo. Y conviene probar con archivos de verdad: con tres de cinco funcionando
 parecía que todo estaba bien.
 
+**Commit.** `9deba2b`.
+
 ## 87. La tabla que se leía por columnas: la hoja venía girada
 
 **Cuándo.** 06/12/2026, leyendo un estado de cuenta de Interactive Brokers de
@@ -3509,6 +3511,8 @@ cada uno en su lugar.
 y el renglón se reconstruye. Antes de reconstruirlo hay que preguntarle a la
 hoja **cómo está puesta**. Los estados de cuenta —de banco o de casa de bolsa—
 vienen girados con frecuencia, justo los documentos con las tablas más anchas.
+
+**Commit.** `9deba2b`.
 
 ## 88. El heredoc que se come una diagonal invertida
 
@@ -3545,3 +3549,5 @@ estándar—: el heredoc es cómodo para texto y traicionero para código. Si lo
 se escribe tiene diagonales invertidas, hay que **releer el archivo escrito**
 antes de correrlo; la mitad de las veces el error no avisa, sólo cambia lo que
 hace el programa.
+
+**Commit.** `9deba2b`.
