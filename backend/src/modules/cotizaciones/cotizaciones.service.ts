@@ -372,12 +372,28 @@ export async function cancelar(companyId: string, id: string) {
   return { ok: true };
 }
 
+/**
+ * Borrar una cotización — también si YA SE FACTURÓ.
+ *
+ * Antes la facturada se rechazaba. Se abrió a pedido, y se puede sin tocar
+ * nada fiscal por dos razones:
+ *
+ *   · El borrado es SUAVE (`deleted_at`): el renglón sigue en la base, nada
+ *     más deja de aparecer en la lista. No se destruye nada.
+ *   · La factura NO apunta a la cotización —la liga va al revés, en las
+ *     columnas `factura_*` de la cotización—, así que el comprobante queda
+ *     intacto y completo en Facturas.
+ *
+ * Lo que sí se pierde es la trazabilidad a la vista: de dónde salió esa
+ * factura. Por eso la pantalla, antes de preguntar, dice que ya está
+ * facturada y con qué folio.
+ */
 export async function eliminar(companyId: string, id: string) {
   const r = await query<any>(
     `UPDATE cotizaciones SET deleted_at=NOW()
-      WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL AND estado <> 'FACTURADA'
+      WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL
       RETURNING id`, [companyId, id]);
-  if (!r.rows[0]) throw new ConflictError('Una cotización ya facturada no se borra');
+  if (!r.rows[0]) throw new NotFoundError('No se encontró la cotización');
   return { ok: true };
 }
 

@@ -16,6 +16,11 @@
  *    leer del catálogo al crear la cotización; aquí es informativo.
  *  · TRES PASOS, no un formulario largo: catálogo → quién eres → tu folio. La
  *    ventanita del folio no se cierra sola.
+ *  · AL CERRAR EL FOLIO SE ACABA LA VISITA. No se regresa al catálogo: la
+ *    solicitud ya se mandó, y volver a la lista con el carrito vacío invita a
+ *    mandar otra sin querer. Se intenta cerrar la pestaña —sólo funciona si el
+ *    navegador la abrió por enlace de otra página— y si no se puede, queda una
+ *    despedida con el folio a la vista y la salida clara.
  */
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
@@ -61,7 +66,7 @@ export function CatalogoPublicoPage() {
 
   const [carrito, setCarrito] = useState<Renglon[]>([]);
   const [carritoAbierto, setCarritoAbierto] = useState(false);
-  const [paso, setPaso] = useState<'catalogo' | 'datos' | 'listo'>('catalogo');
+  const [paso, setPaso] = useState<'catalogo' | 'datos' | 'listo' | 'fin'>('catalogo');
   const [foto, setFoto] = useState<{ id: string; nombre: string } | null>(null);
 
   /* Datos de quien pide. El tipo de persona cambia la etiqueta del nombre, que
@@ -199,6 +204,20 @@ export function CatalogoPublicoPage() {
     }
   };
 
+  /**
+   * Se acabó la visita: cerrar el folio cierra el catálogo.
+   *
+   * `window.close()` sólo obedece cuando la pestaña la abrió un script (un
+   * enlace con `target="_blank"` desde otra página, que es como suele llegar
+   * este catálogo por WhatsApp o por correo). Si la escribieron a mano, el
+   * navegador lo ignora en silencio —y por eso NO se confía en él—: se pasa a
+   * la despedida, que es una pantalla completa con el folio y la salida.
+   */
+  const terminar = () => {
+    try { window.close(); } catch { /* el navegador no deja: queda la despedida */ }
+    setPaso('fin');
+  };
+
   /* ── Pantallas de borde ────────────────────────────────────────────────── */
   if (cargando) {
     return (
@@ -214,6 +233,36 @@ export function CatalogoPublicoPage() {
           <PackageX className="w-12 h-12 mx-auto text-slate-400" />
           <h1 className="mt-4 text-xl font-bold text-slate-800">Catálogo no disponible</h1>
           <p className="mt-2 text-slate-600">{error || 'Revisa la dirección del enlace.'}</p>
+        </div>
+      </div>
+    );
+  }
+
+  /* La despedida: se cerró el folio y el catálogo ya no está. Si el navegador
+     no dejó cerrar la pestaña, esto es lo que queda — con el folio todavía a
+     la vista, porque es lo único que el visitante se lleva. */
+  if (paso === 'fin') {
+    return (
+      <div className="min-h-screen grid place-items-center bg-slate-50 p-6">
+        <div className="max-w-sm w-full text-center bg-white rounded-2xl shadow p-8">
+          <CheckCircle className="w-12 h-12 mx-auto text-emerald-500" />
+          <h1 className="mt-4 text-xl font-bold text-slate-800">Gracias</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            {cat.empresa} ya tiene tu solicitud y te va a buscar.
+          </p>
+          {acuse && (
+            <div className="mt-4 p-3 rounded-xl bg-blue-50 border border-blue-200">
+              <div className="text-xs font-semibold text-blue-700 uppercase tracking-wide">Tu cotización</div>
+              <div className="mt-0.5 text-xl font-black text-blue-900">{acuse.serie}-{acuse.folio}</div>
+            </div>
+          )}
+          <p className="mt-5 text-xs text-slate-400">Ya puedes cerrar esta pestaña.</p>
+          <button
+            onClick={() => { setPaso('catalogo'); setAcuse(null); }}
+            className="mt-3 text-xs text-slate-500 underline hover:text-slate-700"
+          >
+            Volver al catálogo
+          </button>
         </div>
       </div>
     );
@@ -508,7 +557,7 @@ export function CatalogoPublicoPage() {
               Anótalo: con ese número te podemos atender más rápido.
             </p>
             <button
-              onClick={() => { setPaso('catalogo'); setAcuse(null); }}
+              onClick={terminar}
               className="mt-5 w-full py-2.5 rounded-xl bg-slate-800 text-white font-semibold hover:bg-slate-900"
             >
               Cerrar

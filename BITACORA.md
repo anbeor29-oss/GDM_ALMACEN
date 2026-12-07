@@ -10555,3 +10555,42 @@ armado) y sigue saliendo igual: diez hojas, sin avisos.
 
 Y la regla que vale para las dos guías: un PDF no se revisa leyendo el código que lo genera, se
 revisa extrayendo su texto. Ahí fue donde apareció la flecha rota.
+
+---
+
+## 2026-12-07 (cotizaciones) — Borrar una cotización ya facturada, y el catálogo web que sí se cierra
+
+Dos cosas pedidas sobre la misma pantalla.
+
+### 1. El bote de basura ya aparece en las facturadas
+
+Antes el botón se escondía cuando la cotización decía «Facturada F-11» y el servidor la rechazaba
+con «una cotización ya facturada no se borra». Ahora se borra, y se puede sin tocar nada fiscal:
+
+- El borrado es **suave** (`deleted_at`): el renglón sigue en la base, nada más deja de salir en la
+  lista. No se destruye nada.
+- **La factura no apunta a la cotización.** La liga va al revés —en las columnas `factura_*` de la
+  cotización—, así que el comprobante queda entero en Facturas. Se revisó el esquema: no hay
+  ninguna llave foránea de `invoices` hacia `cotizaciones`.
+
+Lo que sí se pierde es la trazabilidad a la vista: de dónde salió esa factura. Por eso la pregunta
+es distinta cuando ya está facturada —nombra la factura y dice que NO se toca—, para que nadie la
+borre creyendo que borra el comprobante.
+
+Comprobado contra la base de desarrollo: con el candado viejo la consulta alcanzaba **0** renglones
+(de ahí el error); con el nuevo, **1**. El `EXPLAIN` entra por `cotizaciones_origen_idx`.
+
+### 2. Cerrar el folio cierra el catálogo
+
+En el catálogo web público, el botón «Cerrar» de la ventanita del folio regresaba al catálogo con
+el carrito vacío —una invitación a mandar otra solicitud sin querer—. Ahora se acaba la visita:
+
+- Se intenta cerrar la pestaña. `window.close()` sólo obedece si la abrió un script (un enlace con
+  `target="_blank"`, que es como suele llegar este catálogo por WhatsApp o correo).
+- Si el navegador lo ignora —y lo ignora en silencio— queda una **despedida** a pantalla completa:
+  el folio a la vista, «ya puedes cerrar esta pestaña» y un enlace chico para volver, por si fue
+  sin querer. El catálogo ya no está detrás.
+
+Las dos ramas se probaron en vivo: en una pestaña que el navegador sí dejó cerrar, se cerró; con
+`window.close` anulado a propósito, salió la despedida con su folio. Los datos de prueba se
+borraron de la base de desarrollo y el catálogo quedó apagado como estaba.

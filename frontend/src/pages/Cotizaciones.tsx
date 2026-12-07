@@ -223,21 +223,26 @@ export function CotizacionesPage() {
                       {bajando === c.id ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />}
                     </button>
 
-                    {/* Una cotización ya facturada NO se borra: el servidor lo
-                        rechaza, y ofrecer el botón sería ofrecer un error. */}
-                    {c.estado !== 'FACTURADA' && (
-                      <button
-                        onClick={async () => {
-                          if (!await confirmar(
-                            `¿Borrar la cotización ${c.serie}-${c.folio} de ${c.cliente_nombre}? No se puede deshacer.`)) return;
-                          await api.borrarCotizacion(c.id);
-                          qc.invalidateQueries({ queryKey: ['cotizaciones'] });
-                        }}
-                        title="Borrar esta cotización"
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50">
-                        <Trash2 size={16} />
-                      </button>
-                    )}
+                    {/* La ya facturada TAMBIÉN se borra. Se pregunta distinto
+                        —nombrando la factura y diciendo que no se toca— para
+                        que nadie la borre creyendo que borra el comprobante. */}
+                    <button
+                      onClick={async () => {
+                        const facturada = c.estado === 'FACTURADA';
+                        const fac = `${c.factura_serie || ''}-${c.factura_folio}`;
+                        if (!await confirmar(facturada
+                          ? `La cotización ${c.serie}-${c.folio} de ${c.cliente_nombre} YA SE FACTURÓ (${fac}).\n\n`
+                            + 'Se borra la cotización; la FACTURA no se toca y sigue en Facturas. ¿Borrarla?'
+                          : `¿Borrar la cotización ${c.serie}-${c.folio} de ${c.cliente_nombre}? No se puede deshacer.`)) return;
+                        await api.borrarCotizacion(c.id);
+                        qc.invalidateQueries({ queryKey: ['cotizaciones'] });
+                      }}
+                      title={c.estado === 'FACTURADA'
+                        ? 'Borrar esta cotización (la factura no se toca)'
+                        : 'Borrar esta cotización'}
+                      className="p-1.5 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50">
+                      <Trash2 size={16} />
+                    </button>
                   </div>
                 </td>
               </tr>
