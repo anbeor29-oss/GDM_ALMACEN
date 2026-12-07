@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { MODULOS, FLUJOS, TABLAS, ENLACES } from './datos.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
-const SALIDA_PDF = process.env.SALIDA_PDF || 'E:/Banco/GDM_NEXO_Mapa_Facturacion_Compras_Almacen.pdf';
+const SALIDA_PDF = process.env.SALIDA_PDF || 'E:/Banco/GDM_NEXO_Mapa_del_Sistema.pdf';
 
 const esc = (s) => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -334,28 +334,24 @@ function partirTabla(tabla, porPagina) {
   return trozos;
 }
 
-function paginaPortada(indice) {
+function paginaPortada() {
   const items = MODULOS.map((m) => `<div class="pcard" style="--c:${m.color};background:${m.colorSuave};border-color:${m.borde}">
       <span class="pico">${esc(m.icono)}</span>
       <h3>${esc(m.titulo)}</h3>
-      <p>${esc(m.subtitulo)}</p>
-      <ul>${[...m.derecha, ...m.izquierda].map((r) => `<li>${esc(r.icono)} ${esc(r.titulo)}</li>`).join('')}</ul>
+      <p>${[...m.derecha, ...m.izquierda].map((r) => esc(r.titulo)).join(' · ')}</p>
     </div>`).join('');
+  const hojas = MODULOS.length;
   return `<section class="pagina portada">
     <div class="port-top">
       <div class="port-logo">🗺️</div>
       <div>
-        <h1>Mapa de módulos</h1>
-        <h2>Facturación · Compras · Almacén</h2>
-        <p class="port-sub">GDM NEXO — referencia rápida de qué hace cada función y cómo lo hace</p>
+        <h1>Mapa del sistema</h1>
+        <h2>GDM NEXO — ${hojas} módulos, función por función</h2>
+        <p class="port-sub">Qué hace cada cosa y cómo lo hace: mapa mental, diagrama de flujo y referencia</p>
       </div>
       <div class="port-fecha">${FECHA}</div>
     </div>
     <div class="pcards">${items}</div>
-    <div class="indice">
-      <h4>CONTENIDO</h4>
-      <ol>${indice.map((p) => `<li><span class="ipag">p. ${p.n}</span> <span class="iico">${esc(p.icono)}</span> ${esc(p.titulo)}<span class="idet">${esc(p.detalle)}</span></li>`).join('')}</ol>
-    </div>
     <div class="reglas3">
       <div><span>🥇</span><b>Un solo motor mueve existencias.</b> Compra, venta, traspaso, merma o ajuste:
         todos entran por la misma puerta, y por eso el kardex siempre cuadra con el stock.</div>
@@ -365,10 +361,19 @@ function paginaPortada(indice) {
         del SAT o movimiento contrario: el error queda a la vista y con rastro.</div>
     </div>
     <div class="port-nota">
-      <b>Cómo leer esto.</b> De cada módulo hay tres páginas: el <b>mapa mental</b> —todas sus
+      <b>Cómo leer esto.</b> De cada módulo hay tres hojas: el <b>mapa mental</b> —todas sus
       funciones de un vistazo—, el <b>diagrama de flujo</b> —el orden en que ocurren— y una
-      <b>tabla</b> con el detalle de cómo está hecho. La última página dice dónde se tocan los tres.
+      <b>tabla</b> con el detalle de cómo está hecho. La última hoja dice dónde se tocan entre sí.
     </div>
+  </section>`;
+}
+
+/** El contenido va en hoja aparte: con todos los módulos ya no cabe en la portada. */
+function paginaContenido(indice) {
+  const filas = indice.map((p) => `<li><span class="ipag">p. ${p.n}</span> <span class="iico">${esc(p.icono)}</span> ${esc(p.titulo)}<span class="idet">${esc(p.detalle)}</span></li>`).join('');
+  return `<section class="pagina">
+    ${encabezado(null, 'Contenido', `${indice.length} hojas · ${MODULOS.length} módulos`)}
+    <div class="indice indice-hoja"><ol>${filas}</ol></div>
   </section>`;
 }
 
@@ -488,6 +493,9 @@ const CSS = `
             background:#fcfdff; }
   .indice h4 { margin:0 0 7px; font-size:10px; letter-spacing:1.4px; color:#0f2f5c; }
   .indice ol { margin:0; padding:0; list-style:none; columns:2; column-gap:30px; }
+  .indice-hoja { margin-top:4px; border:0; background:transparent; padding:0; flex:1; }
+  .indice-hoja ol { columns:2; column-gap:34px; }
+  .indice-hoja li { font-size:11.4px; padding:4.6px 0; }
   .indice li { font-size:10.6px; color:#1f2937; padding:2.6px 0; break-inside:avoid;
                border-bottom:1px dotted #e2e8f0; }
   .ipag { display:inline-block; width:32px; font-weight:800; color:#b45309; font-size:9.4px; }
@@ -500,11 +508,12 @@ const CSS = `
   .port-top h2 { margin:2px 0 0; font-size:20px; color:#b45309; font-weight:700; }
   .port-sub { margin:5px 0 0; font-size:12px; color:#64748b; }
   .port-fecha { margin-left:auto; font-size:13px; font-weight:800; font-style:italic; color:#0f2f5c; }
-  .pcards { display:flex; gap:12px; margin-top:16px; }
-  .pcard { flex:1; border:2px solid; border-radius:14px; padding:12px 14px; }
-  .pico { font-size:30px; }
-  .pcard h3 { margin:4px 0 2px; font-size:17px; color:var(--c); letter-spacing:.3px; }
-  .pcard p { margin:0 0 8px; font-size:9.4px; color:#64748b; line-height:1.35; }
+  .pcards { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+  .pcard { flex:1 1 calc(25% - 10px); min-width:190px; border:2px solid; border-radius:12px;
+           padding:9px 12px; }
+  .pico { font-size:22px; }
+  .pcard h3 { margin:2px 0 2px; font-size:14.5px; color:var(--c); letter-spacing:.3px; }
+  .pcard p { margin:0; font-size:8.8px; color:#64748b; line-height:1.4; }
   .pcard ul { margin:0; padding-left:14px; }
   .pcard li { font-size:10.2px; color:#334155; margin-bottom:3px; }
   .reglas3 { display:flex; gap:12px; margin-top:14px; }
@@ -521,7 +530,7 @@ function html() {
   const indice = [];
   const paginas = [];
   const anota = (icono, titulo, detalle) =>
-    indice.push({ n: paginas.length + 2, icono, titulo, detalle });
+    indice.push({ n: paginas.length + 3, icono, titulo, detalle });
 
   for (const mod of MODULOS) {
     const flujo = FLUJOS.find((f) => f.clave === mod.clave);
@@ -540,7 +549,7 @@ function html() {
   anota('🔗', ENLACES.titulo, 'lo que un módulo le hace al otro');
   paginas.push(paginaEnlaces());
 
-  let cuerpo = paginaPortada(indice) + paginas.join('');
+  let cuerpo = paginaPortada() + paginaContenido(indice) + paginas.join('');
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
     <title>Mapa de módulos — GDM NEXO</title><style>${CSS}</style></head>
     <body>${cuerpo}</body></html>`;

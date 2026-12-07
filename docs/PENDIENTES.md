@@ -11,9 +11,11 @@ empujar esta vez); lo que falta es **cotejarlo con datos reales** y subir el ZIP
 **1. Empujar — HECHO el 06/12.** `gdmalmacen/main` iba en `5077cca` (ahí ya
 estaban las casillas de productos, el catálogo web, el Excel con el formato de la
 casa y los **cambios y devoluciones del punto de venta**: eso lo empujó el
-usuario). Hoy se empujó `5077cca..bfb10c4`, que trae **los niveles de precio, el
-descuento en por ciento, la venta rápida** y la documentación. Render ya está
-redesplegando. Si hiciera falta repetirlo:
+usuario). Hoy se empujó `5077cca..0c8b14e`, que trae **los niveles de precio, el
+descuento en por ciento, la venta rápida** y la documentación. **El despliegue
+no se vio aterrizar**: 800 s después, `/health` seguía contestando
+`commit: 5077cca`. Hay que mirar **Render → gdm-almacen-backend → Events** y,
+si quedó en rojo, volver a desplegar. Si hiciera falta repetir el push:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
@@ -100,6 +102,72 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 - **Cambios del POS:** ¿puede el cajero emitir la nota de crédito, o se queda en
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
+
+## 🔜 Abierto (2026-12-06) — prefactura: leer facturas extranjeras en PDF
+
+**De dónde sale.** Muchas compras se hacen en países donde no hay CFDI, así que
+no llega XML: sólo el PDF. Hoy esas compras se capturan a mano. La idea es una
+pantalla de **prefactura** que lea el PDF, saque las partidas y ofrezca, renglón
+por renglón, con qué cuenta se codifica — aunque venga en dólares o en otra
+moneda.
+
+**Lo que ya se probó (06/12/2026).** Se leyeron cinco documentos reales de dos
+clientes y salieron completos: facturas de **Anthropic**, **HeyGen** y **HOLO AI
+(Lituania)**, una confirmación de pago de un plan **401K** y un estado de cuenta
+de **Interactive Brokers** de diez hojas. De una factura sale sin ayuda el
+folio, la fecha, el vencimiento, el proveedor con domicilio, a quién se le
+factura —incluso el RFC mexicano cuando el proveedor lo capturó—, cada partida
+con cantidad, unitario e importe, el periodo del servicio, subtotal, total y
+moneda.
+
+**Dos cosas que hay que resolver antes de codificar la pantalla:**
+
+1. **`pdf-parse` no alcanza.** Es la librería que hoy usa el módulo de
+   cumplimiento (`leerPdf`) y trae adentro un pdf.js de 2018: **falló en 2 de
+   los 5** documentos («bad XRef entry» y «Illegal character: 41»), con archivos
+   que abren perfecto en cualquier lector. Con **`pdfjs-dist` 6.5** se leyeron
+   los cinco. Hay que agregar esa dependencia al backend y dejar `pdf-parse`
+   sólo para lo que ya funciona. Detalle en `docs/ERRORES_Y_SOLUCIONES.md` #86.
+2. **La hoja girada.** El estado de Interactive Brokers viene impreso de lado
+   (`rotate 90`): al agrupar el texto por Y salen las **columnas** en lugar de
+   los renglones. Hay que agrupar por X cuando la hoja está girada. #87.
+
+**Lo que el PDF nunca va a traer, y lo tiene que poner NEXO:**
+
+- **Tipo de cambio** del día del documento — ya existe el conector de Banxico.
+- **Clave del SAT** del producto o servicio y la unidad.
+- **La cuenta contable de cada partida**, que es el corazón de la pantalla. El
+  motor de codificación por RFC ya aprende del histórico; aquí la llave sería el
+  **proveedor extranjero** (nombre + país + EIN o VAT) en vez del RFC.
+- Si lleva **retención por servicio del extranjero**: lo decide el usuario en la
+  pantalla, no se adivina.
+
+**Una trampa real que ya apareció.** Dos facturas del mismo cliente vienen a
+nombres distintos —*Clarius Premium English* y *Global Fluency Network*— con el
+mismo domicilio. El lector no puede resolver eso solo: la pantalla necesita un
+paso de «esta razón social es esta empresa» que, una vez contestado, se recuerde.
+
+**Dónde va en el menú: POR DECIDIR con el usuario.** Dos lecturas, las dos
+defendibles:
+
+- **Compras**, como hermana de «Recibir XML»: reaprovecha recepción, costo y
+  póliza tal como están. Es la buena si la compra trae producto.
+- **Contabilidad → Asignación de cuentas**, que es donde ya vive todo el «qué
+  cuenta le toca a esto». Es la buena si la mayoría son gastos sin inventario.
+
+**Clasificación de documentos que salió de la prueba** (sirve para decidir qué
+parsers hacen falta):
+
+| Tipo | Ejemplo | Dificultad |
+|---|---|---|
+| Plantilla tipo Stripe | Anthropic, HeyGen, Render | Trivial: misma maqueta siempre |
+| Factura propia del proveedor | HOLO AI (PDFKit, Lituania) | Fácil: una partida, otra maqueta |
+| Aviso o constancia | Confirmación de pago 401K | No es compra: no debe entrar como tal |
+| Estado de cuenta | Interactive Brokers, 10 hojas | Duro: tabla por columnas y hoja girada |
+
+**Lo que ya está listo para reusar.** `tesseract.js` **ya está instalado** en el
+backend, así que el caso «hoja sin una sola letra» —que en la prueba lo dio la
+hoja 4 del 401K— tiene salida por OCR sin agregar nada nuevo.
 
 ## 🔜 Abierto (2026-11-30) — cédula de retenciones
 

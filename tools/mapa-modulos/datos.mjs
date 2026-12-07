@@ -5,7 +5,9 @@
  * comentarios), no supuesto: cada rama corresponde a funciones que existen.
  */
 
-export const MODULOS = [
+import { MODULOS_EXTRA, FLUJOS_EXTRA, TABLAS_EXTRA } from './modulos/indice.mjs';
+
+const MODULOS_BASE = [
   /* ═══════════════════════════ FACTURACIÓN ═══════════════════════════ */
   {
     clave: 'facturacion',
@@ -234,11 +236,13 @@ export const MODULOS = [
   },
 ];
 
+export const MODULOS = [...MODULOS_BASE, ...MODULOS_EXTRA];
+
 /* ═══════════════════════════════════════════════════════════════════════
    LOS FLUJOS — tres carriles por módulo, de izquierda a derecha
    ═══════════════════════════════════════════════════════════════════════ */
 
-export const FLUJOS = [
+const FLUJOS_BASE = [
   {
     clave: 'facturacion',
     titulo: 'Cómo lo hace — del pedido al cobro',
@@ -391,11 +395,13 @@ export const FLUJOS = [
   },
 ];
 
+export const FLUJOS = [...FLUJOS_BASE, ...FLUJOS_EXTRA];
+
 /* ═══════════════════════════════════════════════════════════════════════
    LAS TABLAS — función · qué hace · cómo lo hace
    ═══════════════════════════════════════════════════════════════════════ */
 
-export const TABLAS = [
+const TABLAS_BASE = [
   {
     clave: 'facturacion',
     titulo: 'Referencia rápida — Facturación',
@@ -485,6 +491,8 @@ export const TABLAS = [
     ],
   },
 ];
+
+export const TABLAS = [...TABLAS_BASE, ...TABLAS_EXTRA];
 
 /* ═══════════════════════════════════════════════════════════════════════
    CÓMO SE TOCAN LOS TRES

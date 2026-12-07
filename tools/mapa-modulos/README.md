@@ -9,7 +9,7 @@ cierra con la página de cómo se tocan los tres entre sí y con Contabilidad.
 node tools/mapa-modulos/generar.mjs
 ```
 
-Sale en `E:\Banco\GDM_NEXO_Mapa_Facturacion_Compras_Almacen.pdf`, once hojas
+Sale en `E:\Banco\GDM_NEXO_Mapa_del_Sistema.pdf`, once hojas
 tamaño carta horizontal. Para cambiar el destino:
 
 ```powershell

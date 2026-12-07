@@ -3434,3 +3434,114 @@ contar las hojas del PDF (`grep -ao "/Type */Page" archivo.pdf | wc -l`) no es
 lo mismo que contar las secciones del HTML.
 
 **Commit.** `ad50eca`.
+
+---
+
+## 86. La librería de PDF rebotaba facturas que abren bien
+
+**Cuándo.** 06/12/2026, leyendo cinco facturas reales de proveedores
+extranjeros para el módulo de prefactura.
+
+**El síntoma.** De cinco documentos, **dos** no se dejaron leer con la librería
+que ya trae el backend (`pdf-parse`, la misma que usa `leerPdf` del módulo de
+cumplimiento):
+
+```
+invoice-2081fd78-...pdf  →  bad XRef entry
+Invoice-7BAGRA1J-0004.pdf →  Illegal character: 41
+```
+
+**Lo que no era.** No estaban dañados: los dos abren sin una queja en cualquier
+lector, tienen `%PDF-1.4`, su `trailer`, su `startxref`, su `%%EOF` y no están
+cifrados. Tampoco era el tamaño ni el idioma.
+
+**La causa.** `pdf-parse` lleva **pdf.js empaquetado adentro**, y la versión que
+usa por omisión es de 2018. En `node_modules/pdf-parse/lib/pdf.js/` están
+`v1.9.426`, `v1.10.88`, `v1.10.100` (la de omisión) y `v2.0.550`. Pasándole
+`{ version: 'v2.0.550' }` uno de los dos empezó a leerse; el otro siguió
+atorado. Con **`pdfjs-dist` 6.5** —el pdf.js de hoy— se leyeron **los cinco**.
+
+**La solución.** Para leer PDF de terceros, `pdfjs-dist` moderno:
+
+```js
+const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+const doc = await pdfjs.getDocument({ data: bytes, useSystemFonts: true }).promise;
+const contenido = await (await doc.getPage(n)).getTextContent();
+```
+
+**La lección.** Una librería que empaqueta a otra adentro envejece con ella. Si
+el documento lo escribió un tercero —y una factura de proveedor **siempre** la
+escribió un tercero— el analizador tiene que ser el nuevo, no el que venía de
+regalo. Y conviene probar con archivos de verdad: con tres de cinco funcionando
+parecía que todo estaba bien.
+
+## 87. La tabla que se leía por columnas: la hoja venía girada
+
+**Cuándo.** 06/12/2026, leyendo un estado de cuenta de Interactive Brokers de
+diez hojas.
+
+**El síntoma.** El texto salía, pero sin sentido: un renglón con once fechas
+seguidas, otro con veintiséis cantidades, otro con todos los precios. Las
+**columnas** de la tabla, una por renglón.
+
+**Lo que no era.** No era el orden de las piezas ni la tolerancia del agrupado.
+Subir o bajar la tolerancia sólo cambiaba cuántas columnas se pegaban entre sí.
+
+**La causa.** La hoja está impresa **de lado**: `page.rotate === 90`, y las
+matrices de todas las piezas eran `0,7,-7,0`, es decir, texto girado. Al
+agrupar por la coordenada Y —que es lo correcto en una hoja derecha— se agrupa
+lo que visualmente es una **columna**.
+
+**La solución.** Mirar la rotación y cambiar de eje:
+
+```js
+const girada = rotacion === 90 || rotacion === 270;
+const eje   = (it) => (girada ? it.transform[4] : it.transform[5]);  // no cambia en un renglon
+const orden = (it) => (girada ? it.transform[5] : it.transform[4]);  // ordena de izq. a der.
+const abajo = girada ? 1 : -1;                                        // hacia donde avanza la hoja
+```
+
+Con eso, el mismo archivo pasó de sopa de números a la tabla de operaciones
+renglón por renglón, con símbolo, fecha, cantidad, precio, importe y comisión
+cada uno en su lugar.
+
+**La lección.** En un PDF no hay renglones: hay piezas de texto con coordenadas,
+y el renglón se reconstruye. Antes de reconstruirlo hay que preguntarle a la
+hoja **cómo está puesta**. Los estados de cuenta —de banco o de casa de bolsa—
+vienen girados con frecuencia, justo los documentos con las tablas más anchas.
+
+## 88. El heredoc que se come una diagonal invertida
+
+**Cuándo.** 06/12/2026, dos veces el mismo día: al parchar el generador del
+mapa de módulos y al escribir el extractor de respaldo de PDF.
+
+**El síntoma.** Un script escrito con `cat > archivo <<'EOF'` quedaba con una
+diagonal invertida de menos en las expresiones regulares:
+
+```js
+.replace(/\\([nrtbf])/g, ' ')   // lo que se escribio
+.replace(/\([nrtbf])/g, ' ')    // lo que quedo en el archivo
+```
+
+y Node lo rechazaba: `SyntaxError: Invalid regular expression: Unmatched ')'`.
+La otra vez quedó peor, porque **no** tronó: `RUTA_PW.replace(/\\/g, '/')`
+quedó como `/\/g` y el archivo corrió con un comportamiento distinto.
+
+**Lo que no era.** No era la comilla del delimitador: con `<<'EOF'` el intérprete
+no toca nada. El que se come el nivel de escape es el puente por el que viaja el
+comando hasta la consola.
+
+**La solución.** Los archivos con expresiones regulares, rutas de Windows o
+cualquier diagonal invertida se escriben con la herramienta de escritura, no por
+heredoc. Y cuando no se puede, se arma la expresión sin escribir la diagonal:
+
+```js
+const BARRA = String.fromCharCode(92);
+const reCadena = new RegExp('\\((?:' + BARRA + BARRA + '.|[^' + BARRA + BARRA + '()])*\\)', 'g');
+```
+
+**La lección.** Pariente del #78 —el parche con acentos por la entrada
+estándar—: el heredoc es cómodo para texto y traicionero para código. Si lo que
+se escribe tiene diagonales invertidas, hay que **releer el archivo escrito**
+antes de correrlo; la mitad de las veces el error no avisa, sólo cambia lo que
+hace el programa.
