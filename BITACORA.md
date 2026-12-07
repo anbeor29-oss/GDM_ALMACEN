@@ -10722,3 +10722,46 @@ lectura válida de ese tramo, y si no, se avisa.
 
 Documentado en ERRORES #94, #95 y #96. 18 pruebas nuevas; 695 en total, todas
 pasan.
+
+---
+
+## 2026-12-07 (facturación) — Los dos centavos del IVA: el redondeo va en el renglón
+
+**Contexto.** Una factura capturada no timbraba. El aviso acusaba a la propia
+factura: *«El total (1400.02) no cuadra: subtotal 1206.90 + impuestos 193.10 …
+da 1400.00»*, y sugería volver a guardarla. Al corregir la captura para que el
+total saliera redondo, el mismo error por el otro lado: 1,206.88 + 193.10 =
+1,399.98 contra un total guardado de 1,400.00.
+
+**Qué pasaba.** El IVA se calculaba de dos maneras en el mismo sistema. Lo que
+se **guarda** (`invoices.service`), lo que se **imprime** (`pdf-impuestos`) y el
+otro armador de CFDI (`autofactura.service`) suman el impuesto de cada renglón
+**ya redondeado**: cuatro renglones de 301.72 al 16% dan 4 × 48.28 = 193.12, y
+la factura cierra en 1,400.00 exactos. El armador del XML que va al PAC
+(`build-cfdi-json`) sumaba **sin redondear** y recortaba al final: 1,206.88 ×
+0.16 = 193.1008 → 193.10. Dos centavos, y la guardia de totales —que tolera
+uno— frenaba el timbrado.
+
+Debajo había un daño más callado, que el freno ocultaba: el `Importe` de cada
+concepto **sí** se escribe redondeado en el XML, así que el total de impuestos
+del comprobante no era la suma de los impuestos de sus propios conceptos. Eso es
+lo que valida el SAT. Con retenciones pasaba sin que la guardia lo viera:
+honorarios de 3 × 333.33 declaraban IVA 160.00 y retenido 206.66, cuando sus
+renglones dicen 159.99 y 206.67.
+
+**Decisión.** Se redondea **donde se declara** —en el renglón— y se acumula lo
+redondeado. Es la regla que ya seguían las otras tres piezas; la única fuera de
+paso era el armador del XML. La pantalla de captura iba igual de desacompasada
+(mostraba un total que no era el que se guardaba) y se alineó con
+`frontend/src/utils/dinero.ts`, el espejo de `backend/.../cfdi/decimales.ts`, en
+`NewInvoice.tsx` y en `Autofacturacion.tsx`.
+
+**Consecuencia.** Las facturas afectadas timbran **como están**, sin recapturar:
+el XML declara ahora los mismos 193.12 que ya decían la base, el PDF y la
+pantalla. La guardia de totales sigue en pie para su causa real —totales
+guardados que quedaron viejos—, que es la única que el consejo de «vuelve a
+abrir y guarda» arregla de verdad.
+
+Documentado en ERRORES #97. 14 pruebas nuevas en
+`backend/src/modules/cfdi/build-cfdi-redondeo.test.ts`, con los dos casos reales
+y uno con retenciones; 709 en total, todas pasan.

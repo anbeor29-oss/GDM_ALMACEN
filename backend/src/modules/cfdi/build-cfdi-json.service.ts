@@ -252,7 +252,21 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
    * cualquier arrastre del redondeo tumba el timbre. */
   const dec = decimalesDeMoneda(inv.currency);
 
-  // 4) Construir conceptos con sus impuestos
+  /* 4) Construir conceptos con sus impuestos.
+   *
+   * SE REDONDEA POR RENGLON Y DESPUES SE SUMA — nunca al reves.
+   *
+   * El impuesto de cada concepto se declara en el XML con los decimales de la
+   * moneda, o sea REDONDEADO. Si aqui acumularamos el impuesto SIN redondear y
+   * solo redondearamos la suma, el total del comprobante no seria la suma de
+   * los renglones que el propio XML declara: con cuatro conceptos de 16% el
+   * arrastre llega a dos centavos. Eso rompe DOS cosas a la vez —el XML contra
+   * si mismo, y el XML contra el total guardado en la base, que invoices.service
+   * si arma renglon por renglon—, y la guardia de totales de abajo frena el
+   * timbrado con "El total de la factura no cuadra".
+   *
+   * Regla, la misma de decimales.ts: pantalla, base de datos y XML redondean
+   * IGUAL, en el mismo lugar — en cada renglon. */
   const conceptos: Concepto[] = [];
   let totalTraslado = 0;
   let totalRetencionIva = 0;
@@ -313,53 +327,55 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
       if (it.tax_type === 'IVA' || !it.tax_type) {
         if (isExempt) {
           traslados.push({
-            Base: money(base, 2),
+            Base: money(base, dec),
             Impuesto: '002',
             TipoFactor: 'Exento',
           });
         } else {
-          const imp = base * rateIva;
+          /* El impuesto se REDONDEA AQUI, por renglon, y lo redondeado es lo
+           * que se acumula. Ver "redondear por renglon" arriba. */
+          const imp = redondea(base * rateIva, dec);
           traslados.push({
-            Base: money(base, 2),
+            Base: money(base, dec),
             Impuesto: '002',
             TipoFactor: 'Tasa',
             TasaOCuota: rateIva.toFixed(6),
-            Importe: money(imp, 2),
+            Importe: money(imp, dec),
           });
           totalTraslado += imp;
           const key = `002-Tasa-${rateIva.toFixed(6)}`;
           const cur = trasladosResumen.get(key) || { Base: 0, Impuesto: '002', TipoFactor: 'Tasa', TasaOCuota: rateIva.toFixed(6), Importe: 0 };
-          cur.Base += base; cur.Importe += imp;
+          cur.Base += redondea(base, dec); cur.Importe += imp;
           trasladosResumen.set(key, cur);
         }
       }
 
       // IEPS trasladado
       if (ieps > 0) {
-        const impIeps = base * ieps;
+        const impIeps = redondea(base * ieps, dec);
         traslados.push({
-          Base: money(base, 2),
+          Base: money(base, dec),
           Impuesto: '003',
           TipoFactor: 'Tasa',
           TasaOCuota: ieps.toFixed(6),
-          Importe: money(impIeps, 2),
+          Importe: money(impIeps, dec),
         });
         totalIeps += impIeps;
         const key = `003-Tasa-${ieps.toFixed(6)}`;
         const cur = trasladosResumen.get(key) || { Base: 0, Impuesto: '003', TipoFactor: 'Tasa', TasaOCuota: ieps.toFixed(6), Importe: 0 };
-        cur.Base += base; cur.Importe += impIeps;
+        cur.Base += redondea(base, dec); cur.Importe += impIeps;
         trasladosResumen.set(key, cur);
       }
 
       // Retención IVA
       if (retIva > 0) {
-        const impRetIva = base * retIva;
+        const impRetIva = redondea(base * retIva, dec);
         retenciones.push({
-          Base: money(base, 2),
+          Base: money(base, dec),
           Impuesto: '002',
           TipoFactor: 'Tasa',
           TasaOCuota: retIva.toFixed(6),
-          Importe: money(impRetIva, 2),
+          Importe: money(impRetIva, dec),
         });
         totalRetencionIva += impRetIva;
         const cur = retencionesResumen.get('002') || { Impuesto: '002', Importe: 0 };
@@ -368,13 +384,13 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
       }
       // Retención ISR
       if (retIsr > 0) {
-        const impRetIsr = base * retIsr;
+        const impRetIsr = redondea(base * retIsr, dec);
         retenciones.push({
-          Base: money(base, 2),
+          Base: money(base, dec),
           Impuesto: '001',
           TipoFactor: 'Tasa',
           TasaOCuota: retIsr.toFixed(6),
-          Importe: money(impRetIsr, 2),
+          Importe: money(impRetIsr, dec),
         });
         totalRetencionIsr += impRetIsr;
         const cur = retencionesResumen.get('001') || { Impuesto: '001', Importe: 0 };
@@ -391,24 +407,29 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
     conceptos.push(concepto);
   }
 
-  // 5) Impuestos globales (agregados)
+  /* 5) Impuestos globales (agregados).
+   *
+   * Son la SUMA DE LOS IMPORTES YA REDONDEADOS de cada concepto — es decir,
+   * la suma de los numeros que de verdad van escritos en el XML. El SAT revisa
+   * justo eso: el importe de cada traslado del comprobante contra la suma de
+   * los traslados de los conceptos con el mismo impuesto, factor y tasa. */
   const impuestosGlobal: CFDIJson['Impuestos'] = {};
   if (trasladosResumen.size > 0) {
     impuestosGlobal.Traslados = Array.from(trasladosResumen.values()).map((t) => ({
-      Base: money(t.Base, 2),
+      Base: money(t.Base, dec),
       Impuesto: t.Impuesto,
       TipoFactor: t.TipoFactor as any,
       TasaOCuota: t.TasaOCuota,
-      Importe: money(t.Importe, 2),
+      Importe: money(t.Importe, dec),
     }));
-    impuestosGlobal.TotalImpuestosTrasladados = money(totalTraslado + totalIeps, 2);
+    impuestosGlobal.TotalImpuestosTrasladados = money(totalTraslado + totalIeps, dec);
   }
   if (retencionesResumen.size > 0) {
     impuestosGlobal.Retenciones = Array.from(retencionesResumen.values()).map((r) => ({
       Impuesto: r.Impuesto,
-      Importe: money(r.Importe, 2),
+      Importe: money(r.Importe, dec),
     }));
-    impuestosGlobal.TotalImpuestosRetenidos = money(totalRetencionIva + totalRetencionIsr, 2);
+    impuestosGlobal.TotalImpuestosRetenidos = money(totalRetencionIva + totalRetencionIsr, dec);
   }
 
   // 6) Ensamblar el CFDI JSON

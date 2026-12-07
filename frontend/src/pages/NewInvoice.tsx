@@ -18,6 +18,7 @@ import api from '@/services/api';
 import { ComboCliente, ComboProducto, useClientes, useProductos } from '@/components/ComboCatalogo';
 import { VentaRapidaModal } from '@/components/VentaRapidaModal';
 import { aTextoMx } from '@/components/CampoFecha';
+import { r2 } from '@/utils/dinero';
 
 /* ─────────────── formatos es-MX ─────────────── */
 
@@ -373,22 +374,28 @@ export function NewInvoicePage() {
     );
   }, [customer?.id, customer?.fiscal_regime]);
 
-  // Cálculos en tiempo real
+  /* Cálculos en tiempo real.
+   *
+   * SE REDONDEA RENGLÓN POR RENGLÓN y luego se suma — igual que el backend al
+   * guardar y que el XML al timbrar. Sumar primero y redondear al final da un
+   * número distinto: con cuatro conceptos al 16% la diferencia llega a dos
+   * centavos, la pantalla diría 1,400.00 donde la factura vale 1,400.02 y el
+   * timbrado se frena. La regla vive en utils/dinero.ts. */
   const calc = useMemo(() => {
     let subtotal = 0;
     let ivaTrasladado = 0;
     let ivaRetenido = 0;
     let isrRetenido = 0;
     for (const l of lines) {
-      const linea = l.cantidad * l.precioUnit;
+      const linea = r2(l.cantidad * l.precioUnit);
       if (linea <= 0) continue;
       subtotal += linea;
       const p = TAX_PRESETS.find((x) => x.id === l.taxPresetId)!;
-      ivaTrasladado += linea * (p.rateIva || 0);
-      ivaRetenido   += linea * (p.retIva || 0);
-      isrRetenido   += linea * (p.retIsr || 0);
+      ivaTrasladado += r2(linea * (p.rateIva || 0));
+      ivaRetenido   += r2(linea * (p.retIva || 0));
+      isrRetenido   += r2(linea * (p.retIsr || 0));
     }
-    const total = subtotal + ivaTrasladado - ivaRetenido - isrRetenido;
+    const total = r2(subtotal + ivaTrasladado - ivaRetenido - isrRetenido);
     return { subtotal, ivaTrasladado, ivaRetenido, isrRetenido, total };
   }, [lines]);
 

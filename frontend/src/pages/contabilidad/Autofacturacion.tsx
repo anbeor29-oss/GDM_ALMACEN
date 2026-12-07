@@ -17,6 +17,7 @@ import { Sprout, Users, FileText, Plus, Trash2, Save, X, Eye, AlertTriangle, Inf
 import api from '@/services/api';
 import { CampoFecha, aTextoMx } from '@/components/CampoFecha';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { r2 } from '@/utils/dinero';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 
@@ -368,17 +369,19 @@ function ModalCaptura({ enajenantes, onCerrar, onGuardado }: any) {
   const agregar = () => setConceptos((cs) => [...cs, { ...CONCEPTO_VACIO }]);
   const quitar = (i: number) => setConceptos((cs) => cs.length > 1 ? cs.filter((_, k) => k !== i) : cs);
 
-  // Totales en vivo (misma lógica que el backend).
+  /* Totales en vivo (misma lógica que el backend): se redondea CADA RENGLÓN y
+   * después se suma, igual que autofactura.service.ts. Sumar primero y
+   * redondear al final da centavos de diferencia contra lo que se timbra. */
   const tot = useMemo(() => {
     let subtotal = 0, iva = 0, retIva = 0, retIsr = 0;
     for (const c of conceptos) {
-      const importe = (Number(c.cantidad) || 0) * (Number(c.valorUnitario) || 0);
+      const importe = r2((Number(c.cantidad) || 0) * (Number(c.valorUnitario) || 0));
       subtotal += importe;
-      if (c.ivaTasa > 0) iva += importe * Number(c.ivaTasa);
-      retIva += importe * (Number(c.retIvaTasa) || 0);
-      retIsr += importe * (Number(c.retIsrTasa) || 0);
+      if (c.ivaTasa > 0) iva += r2(importe * Number(c.ivaTasa));
+      retIva += r2(importe * (Number(c.retIvaTasa) || 0));
+      retIsr += r2(importe * (Number(c.retIsrTasa) || 0));
     }
-    return { subtotal, iva, retIva, retIsr, total: subtotal + iva - retIva - retIsr };
+    return { subtotal, iva, retIva, retIsr, total: r2(subtotal + iva - retIva - retIsr) };
   }, [conceptos]);
 
   const guardar = async () => {

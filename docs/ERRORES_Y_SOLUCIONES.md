@@ -3873,3 +3873,76 @@ advertencia; el resto del grupo queda resuelto con certeza.
 ambigüedad, tiene que contar en la unidad de la **respuesta**, no en la de los
 datos. Contar de más no es conservador: es renunciar a resolver lo que sí se
 podía.
+
+---
+
+## 97. Los dos centavos del IVA: redondear por renglón o redondear al final
+
+**Síntoma.** Facturas que no timbran, con un aviso que acusa a la propia factura:
+
+```
+No se pudo timbrar.
+El total de la factura (1400.02) no cuadra: subtotal 1206.90 +
+impuestos 193.10 - retenciones 0.00 da 1400.00.
+Vuelve a abrir la factura y guardala para recalcularla.
+```
+
+Y al corregir la captura para que el total saliera redondo, el mismo error por
+el otro lado: *«El total de la factura (1400.00) no cuadra: subtotal 1206.88 +
+impuestos 193.10 … da 1399.98»*.
+
+**Causa.** El IVA se calculaba de DOS maneras distintas en el mismo sistema:
+
+| Quién | Cómo | Da |
+|---|---|---|
+| `invoices.service` (lo que se guarda) | suma el IVA de cada renglón **ya redondeado** | 4 × 48.28 = **193.12** |
+| `pdf-impuestos` (lo que se imprime) | igual, por renglón | **193.12** |
+| `autofactura.service` (el otro armador de CFDI) | igual, por renglón | **193.12** |
+| `build-cfdi-json` (lo que se declara al PAC) | suma **sin redondear** y redondea al final | 1,206.88 × 0.16 = 193.1008 → **193.10** |
+
+Cuatro renglones de 301.72 al 16%: cada uno da 48.2752, que redondeado es
+48.28. Sumados, 193.12 — y la factura cierra en 1,400.00 exactos. Pero el
+armador del XML sumaba primero los 193.1008 sin redondear y recortaba al final:
+193.10, total 1,399.98. Dos centavos. La guardia de totales tolera uno.
+
+Y había un segundo daño, más callado, que no se veía porque el timbrado se
+frenaba antes: el `Importe` de cada concepto **sí** se escribía redondeado en el
+XML, así que el total de impuestos del comprobante **no era la suma de los
+impuestos de sus propios conceptos**. Eso es justo lo que valida el SAT. Con
+retenciones salía sin pasar por la guardia: honorarios de 3 × 333.33 declaraban
+IVA 160.00 y retenido 206.66, cuando sus renglones dicen 159.99 y 206.67.
+
+**Solución.** Redondear **donde se declara** —en el renglón— y acumular lo
+redondeado. Es la regla que ya seguían las otras tres piezas; la única fuera de
+paso era el armador del XML. En `build-cfdi-json.service.ts`:
+
+```ts
+const imp = redondea(base * rateIva, dec);   // antes: base * rateIva
+totalTraslado += imp;
+cur.Importe   += imp;
+```
+
+Lo mismo en IEPS, retención de IVA y retención de ISR. De paso, los importes de
+impuestos pasaron de `money(x, 2)` a `money(x, dec)`: hoy `dec` es 2 en las
+cuatro monedas del catálogo, pero la regla queda escrita una sola vez.
+
+La pantalla de captura iba igual de desacompasada —sumaba sin redondear y
+mostraba un total que no era el que se guardaba—. Se alineó con
+`frontend/src/utils/dinero.ts`, el espejo de `decimales.ts`, en `NewInvoice.tsx`
+y en `Autofacturacion.tsx`.
+
+**Lo que NO era.** El aviso decía «vuelve a abrir la factura y guárdala para
+recalcularla», y en este caso eso no servía de nada: volver a guardar recalcula
+con la misma regla y produce exactamente los mismos números. La factura nunca
+estuvo mal. El consejo sólo aplica cuando los totales guardados quedaron viejos,
+que es la otra causa que esa misma guardia atrapa.
+
+**La lección.** Un redondeo no es un detalle de presentación: es una **decisión
+de dónde**. Si el número se escribe redondeado en el renglón, el total tiene que
+ser la suma de esos redondeos, no el redondeo de la suma. Y cuando cuatro
+módulos hacen la misma cuenta, el que está solo contra los otros tres es el que
+está mal — aquí el error se veía desde la propia factura: el PDF imprimía 193.12
+y el XML declaraba 193.10.
+
+Pruebas: `backend/src/modules/cfdi/build-cfdi-redondeo.test.ts`, con los dos
+casos reales del 07/12/2026 (1,400.02 y 1,400.00) y uno con retenciones.
