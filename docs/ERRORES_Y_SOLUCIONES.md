@@ -3602,3 +3602,5 @@ mantenimiento de las 06:30:
 le tocaba correr**, no nada más al arrancar; si no, «no se actualiza» se
 diagnostica a ciegas. Y una tarea diaria se cuelga de un reloj diario que venga
 encendido, no del que esté más a mano.
+
+**Commit.** `b9b1bcb`.
