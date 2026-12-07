@@ -3776,3 +3776,100 @@ que la condición se cumplía siempre.
 la misma condición. Si el rescate corrige lo que la validación iba a rechazar, la
 validación ya no valida nada. El rescate tiene que ser **más estrecho** que el
 caso que lo motivó: no «si el rango está invertido», sino «si cruza diciembre».
+
+---
+
+## 94. El heredoc que se come la diagonal, otra vez — y por qué las regex salieron mudas
+
+**Síntoma.** Un script de parche escrito con `cat > archivo <<'EOF'` generó un
+diccionario de expresiones regulares en el que **todas las diagonales habían
+desaparecido**: `/CUENTA\s*DE\s*TERCERO/` quedó como `/CUENTAs*DEs*TERCERO/`.
+La regex sigue siendo válida —compila, no truena— pero no acierta nunca. El
+efecto fue un lector que de pronto dejó de reconocer conceptos que antes sí
+reconocía, sin un solo error en pantalla.
+
+**Causa.** La misma de ERRORES #88: el heredoc de esta herramienta se come un
+nivel de diagonales invertidas aunque el delimitador vaya entre comillas. Como
+el contenido era *código que genera código*, el daño pasó por dos capas antes de
+verse, y lo que se vio no fue un error de sintaxis sino un parser que acertaba
+menos.
+
+**Intentos fallidos.** Buscar el error en la lógica del parser —la vuelta de
+aprendizaje, el orden de las pistas, el contador de soluciones—. Ninguno tenía
+nada. Se perdieron dos iteraciones ahí.
+
+**Solución.** Para cualquier archivo que contenga regex, rutas de Windows o
+cualquier otra diagonal invertida: **escribirlo con la herramienta de escritura,
+no con un heredoc**. El argumento viaja como JSON y no lo toca ningún shell.
+
+**La lección.** Una regex mal escrita no se queja: devuelve `false`. Si un
+cambio de texto en un diccionario de patrones empeora los resultados sin lanzar
+errores, lo primero que hay que mirar no es la lógica, es **el archivo generado**.
+
+---
+
+## 95. «Devuelto» no tiene lado: voltea el de lo que devuelve
+
+**Síntoma.** Al enseñarle al lector de BBVA la palabra `DEVUELT` como abono —para
+resolver un `SPEI DEVUELTO` de 102,934.87 que traía un grupo entero en duda— se
+arreglaron 31 movimientos y **se rompieron 48**. Un estado que cuadraba al
+centavo pasó a descuadrar por 64,989.06.
+
+**Causa.** El grupo roto traía, con el mismo importe de 1,219.00:
+
+```
+DEP.CHEQUES DE OTRO BANCO   1,219.00
+CHEQUE DEVUELTO             1,219.00
+```
+
+Un cheque que se depositó y rebotó: el banco **quita** el dinero que había
+abonado. Es un CARGO. Pero la regla nueva decía «todo lo que diga DEVUELTO es
+abono», y lo metió del lado contrario.
+
+Un movimiento de reverso **no tiene lado propio**: toma el contrario de lo que
+reversa. Un SPEI devuelto reversa un envío (que era cargo), así que entra. Un
+cheque devuelto reversa un depósito (que era abono), así que sale. Y un cheque
+devuelto también puede ser uno que YO expedí y el banco no pagó —y entonces es
+lo contrario otra vez—.
+
+**Solución.** Dos cosas:
+
+1. Nombrar lo que se reversa, no el reverso: `SPEI DEVUELT…` → abono,
+   `CHEQUE DEVUELT…` → cargo. Se quitó la regla ciega de `DEVUELT`.
+2. Marcar esas reglas como **no firmes**. El diccionario distingue ahora entre
+   una pista que se da por buena (IVA es cargo, un depósito es abono) y una
+   corazonada que el saldo puede voltear **sin pagar penalización**. Los
+   reversos entran en la segunda.
+
+**La lección.** Un diccionario de conceptos no es una lista de palabras con
+signo: hay conceptos cuyo signo depende del que tienen al lado. Para ésos, la
+respuesta correcta no es elegir un lado, es **declarar que no se sabe** y dejar
+que la aritmética decida. Lo que delató el error no fue una prueba: fueron los
+totales que el propio estado de cuenta declara.
+
+---
+
+## 96. El buscador de repartos que contaba la misma respuesta dos veces
+
+**Síntoma.** Al deducir de qué lado va cada importe de un grupo, un grupo con dos
+movimientos de 900.00 se reportaba como **ambiguo** —«hay más de un reparto que
+cuadra, no se puede decidir»— cuando en realidad había uno solo.
+
+**Causa.** El buscador contaba los subconjuntos por **índice de renglón**:
+«el renglón 3» y «el renglón 7» son dos subconjuntos distintos aunque los dos
+valgan 900.00 y den exactamente el mismo reparto. Con un estado donde la mitad
+de los movimientos son pagos redondos, casi cualquier grupo salía ambiguo.
+
+**Solución.** Contar por **importe**, no por renglón: el buscador agrupa los
+valores iguales y resuelve *cuántos* de cada importe van del lado del cargo. Así
+dos renglones de 900.00 son una sola respuesta.
+
+Queda una duda legítima y se trata aparte: si de un mismo importe van **unos de
+cargo y otros de abono**, el saldo dice cuántos pero no CUÁLES, y en la
+referencia no va lo mismo. Esos renglones —y sólo ésos— se marcan con su
+advertencia; el resto del grupo queda resuelto con certeza.
+
+**La lección.** Cuando un algoritmo cuenta soluciones para decidir si hay
+ambigüedad, tiene que contar en la unidad de la **respuesta**, no en la de los
+datos. Contar de más no es conservador: es renunciar a resolver lo que sí se
+podía.

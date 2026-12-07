@@ -1144,3 +1144,31 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   fiscales se veían **un día antes** porque el servidor corre en UTC y la
   pantalla las convertía a la zona del navegador. Si mañana algo de fechas se ve
   raro, primero confirmar que el despliegue ya trae ese commit.
+
+---
+
+## Tesorería: estados de cuenta (2026-12-07)
+
+- **Poner el lado a mano cuando el saldo no decide.** El lector de BBVA OPER/LIQ
+  marca `duda: true` en los movimientos cuyo lado (cargo o abono) el PDF no
+  imprime y el saldo del grupo no alcanza a deducir. Ese `duda` **se pierde al
+  guardar**: `bancos_movimientos` no tiene la columna y no hay pantalla para
+  cambiar el lado de un movimiento. Hoy lo único que llega es la `advertencia`
+  del renglón, que sí se guarda y sí se ve.
+  *Qué falta:* columna `duda BOOLEAN` en `bancos_movimientos`, resaltarlos en la
+  lista y un botón para voltear el lado (con su aviso de que el saldo deja de
+  cuadrar si se voltea mal).
+  *Por qué no urge:* contra siete estados reales —1,663 movimientos, uno de 52
+  hojas— quedaron **cero** en duda. El caso existe pero no se ha presentado.
+
+- **Santander: un movimiento con año 2020 en un estado de julio de 2023.** El
+  archivo `Estado de cuenta julio 2023.pdf` (Santander, 255 movimientos) cuadra
+  contra el saldo final, pero el último movimiento sale fechado **31/07/2020**.
+  Es del lector genérico, no del de BBVA, y es anterior a este trabajo. Hay que
+  ver qué renglón del PDF trae ese año y si es el documento o la lectura.
+
+- **BBVA: el aviso de «importes pegados» sale siempre.** Es del despachador, no
+  del lector de BBVA, y en esta plantilla los importes vienen pegados *por
+  diseño*. Decir «revisa que los saldos cuadren» cuando el lector ya verificó el
+  saldo final Y los totales declarados es ruido. Conviene callarlo cuando el
+  lector que atendió el documento ya cuadró.

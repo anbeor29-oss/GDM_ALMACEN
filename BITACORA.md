@@ -10641,3 +10641,84 @@ Aplicada en desarrollo; los dos `tsc` limpios; las 28 pruebas de tesorería pasa
 **Lo que sigue.** El layout de **Banamex con columnas OPER/LIQ** aún no se lee:
 ahí el importe viene en una sola columna y sólo los saldos dicen si fue cargo o
 abono. Eso es otra entrada.
+
+---
+
+## 2026-12-07 (tesorería) — BBVA con columnas OPER/LIQ: el lado del importe no está en el PDF, está en el saldo
+
+La plantilla de BBVA (Maestra PYME y parientes) trae ocho columnas:
+
+```
+FECHA OPER · FECHA LIQ · [COD.] · DESCRIPCIÓN · REFERENCIA · CARGOS · ABONOS · SALDO OPERACIÓN · SALDO LIQUIDACIÓN
+```
+
+y dos problemas que el texto solo no resuelve:
+
+1. **CARGOS y ABONOS son dos columnas**, pero al extraer el texto del PDF los
+   espacios se colapsan: llega **un** importe y nada dice de qué columna salió.
+   El lado, literalmente, **no está en el documento**.
+2. Los dos saldos se imprimen **sólo en algunos renglones** —el último de cada
+   tanda—, no en todos.
+
+**El método.** Cada tanda que termina en un renglón con saldo es un GRUPO, y
+para el grupo hay una ecuación que firma el banco:
+
+```
+Σ(abonos) − Σ(cargos) = saldo declarado − saldo anterior
+```
+
+Con `S` = suma de los importes del grupo y `Δ` esa diferencia, los cargos tienen
+que sumar exactamente `C = (S − Δ) / 2`. Falta repartir, y se reparte **por
+concepto**, no por renglón: medido contra los estados reales, un mismo concepto
+cae siempre del mismo lado dentro de un estado. **El único que de veras va de los
+dos es «PAGO CUENTA DE TERCERO»** (un tercero puede pagarme o yo pagarle), y ése
+sí se resuelve renglón por renglón.
+
+Se prueba el reparto que **contradice a la menos conceptos** del diccionario, y
+primero a los que el diccionario no conoce. Si en ese mínimo hay **una sola**
+lectura que cuadra, ésa es, con la aritmética del banco como aval. Si hay dos, el
+saldo no decide: el grupo queda **EN DUDA** y se avisa. Nunca se adivina.
+
+**Lo que se aprende del propio estado.** Lo que el saldo resuelve con certeza se
+guarda («VENTAS DEBITO es abono», «COMISION VENTAS DEBITO es cargo») y se
+reintenta todo con eso. Por eso sale un estado con grupos de sesenta
+movimientos, donde buscar a ciegas sería imposible: los grupos chicos enseñan y
+los grandes ya nacen resueltos.
+
+**Dónde acaba la descripción.** `FARM GUAD 1259` + `67.00` llega pegado como
+`FARM GUAD 125967.00`, que se lee igual de bien como `FARM GUAD 125` + `967.00`.
+Las dos son importes válidos. Reglas para no inventar: el importe acaba en
+centavos y nunca lleva más de 3 dígitos enteros sin coma, y lo que sobra no puede
+traer una coma de miles huérfana. Cuando aun así quedan varias lecturas, **el que
+decide es el saldo** —en el estado de mayo de 2024, el saldo dijo que era
+`FARM GUAD 1259` + `67.00`, y de ahí salieron los 900.00 que descuadraban—.
+
+**Lo que ya sabe el diccionario y lo que deja al saldo.** Van firmados IVA,
+comisiones y cuotas (cargo); SPEI enviado, retiros, disposiciones, nómina
+(cargo); SPEI recibido, depósitos, ventas de terminal, bonificaciones (abono).
+Van **sin firmar** —corazonada que el saldo puede voltear gratis— los que
+*devuelven* algo, porque un reverso no tiene lado propio: voltea el de lo que
+reversa. **Un SPEI devuelto entra** (reversa un envío) y **un cheque devuelto
+sale** (reversa un depósito), y un cheque devuelto también puede ser uno que yo
+expedí, y entonces es lo contrario.
+
+**La fecha es la de OPERACIÓN** (así se eligió); la de liquidación va en la
+referencia cuando es distinta, junto con el COD. de operación y el banco de la
+contraparte —que viene pegado al concepto («SPEI RECIBIDOHSBC») y se separa, para
+que todos los SPEI recibidos sean UN concepto y el lado aprendido les sirva a
+todos—. El saldo que se guarda es el de **operación**, y sólo donde el banco lo
+imprime.
+
+**Probado contra siete estados reales**, de 35 a 953 movimientos (uno de 52
+hojas): **1,663 movimientos, cero en duda**, los siete cuadran contra el saldo
+final declarado, y en los siete los totales de cargos y abonos coinciden al
+centavo con el resumen del propio estado. En el de 953, los conteos que declara
+el banco (539 cargos + 414 abonos) dan exactamente los 953 leídos.
+
+Los totales del resumen, por cierto, **no se parsean**: vienen con el conteo
+pegado al importe (`112307,337.60` = 112 movimientos y 307,337.60) y el corte es
+ambiguo. Se usan al revés: se **verifica** que lo calculado coincida con alguna
+lectura válida de ese tramo, y si no, se avisa.
+
+Documentado en ERRORES #94, #95 y #96. 18 pruebas nuevas; 695 en total, todas
+pasan.

@@ -1172,6 +1172,493 @@ function extraerBanamex(
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   BBVA CON COLUMNAS OPER / LIQ  —  y el lado que el PDF no dice
+   ───────────────────────────────────────────────────────────────────────────
+   La plantilla (Maestra PYME y parientes) trae ocho columnas:
+
+     FECHA OPER · FECHA LIQ · [COD.] · DESCRIPCIÓN · REFERENCIA ·
+     CARGOS · ABONOS · SALDO OPERACIÓN · SALDO LIQUIDACIÓN
+
+   y dos problemas que el texto solo no resuelve:
+
+   1. CARGOS y ABONOS son dos columnas, pero `pdf-parse` colapsa los espacios:
+      llega UN importe y nada dice de qué columna salió. El lado NO está en el
+      texto.
+   2. Los dos saldos se imprimen SÓLO en algunos renglones (el último de cada
+      tanda), no en todos.
+
+   De ahí sale el método. Cada tanda que termina en un renglón con saldo es un
+   GRUPO, y para el grupo hay una ecuación que el banco mismo firma:
+
+       Σ(abonos) − Σ(cargos) = saldo declarado − saldo anterior
+
+   Con S = suma de los importes del grupo y Δ esa diferencia, los cargos del
+   grupo tienen que sumar exactamente C = (S − Δ) / 2. Falta repartir, y se
+   reparte POR CONCEPTO: medido contra estados reales, un mismo concepto cae
+   siempre del mismo lado dentro de un estado —el único que va de los dos es
+   «PAGO CUENTA DE TERCERO», que se resuelve renglón por renglón—.
+
+   Se prueba el reparto que CONTRADICE A LA MENOS CONCEPTOS del diccionario, y
+   primero a los que el diccionario no conoce. Si en ese mínimo hay una sola
+   lectura que cuadra, ésa es —con la aritmética del banco como aval—. Si hay
+   dos, el saldo no decide: el grupo queda EN DUDA y lo acomoda el usuario.
+   Nunca se adivina.
+
+   Lo que se resuelve con certeza se APRENDE («VENTAS DEBITO es abono») y sirve
+   para los grupos grandes, donde buscar a ciegas sería imposible.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/** Los dos renglones de fecha al inicio: "01/FEB 01/FEB" (o pegados). */
+const RX_BBVA_ANCLA = /^(\d{2}\/[A-Z]{3})\s*(\d{2}\/[A-Z]{3})\s*(.*)$/;
+
+/**
+ * ¿Es esta plantilla? Lo dice el ENCABEZADO DE COLUMNAS, que esta plantilla
+ * repite en cada hoja ("OPER LIQ [COD.] DESCRIPCIÓN REFERENCIA CARGOS ABONOS
+ * OPERACIÓN LIQUIDACIÓN"). No basta contar renglones de movimiento: un estado
+ * de un solo movimiento se caería al lector genérico, que lee esta plantilla al
+ * revés. Si el encabezado no se pudo extraer, tres renglones con las dos fechas
+ * valen como segunda señal.
+ */
+function pareceBbvaOperLiq(texto: string): boolean {
+  if (/OPER\s*LIQ/i.test(texto)) return true;
+  let n = 0;
+  for (const l of texto.split(/\r?\n/)) {
+    if (RX_BBVA_ANCLA.test(l.trim()) && ++n >= 3) return true;
+  }
+  return false;
+}
+
+/** Importe mexicano estricto: la parte entera NO pasa de 3 dígitos sin coma. */
+const RX_BBVA_IMPORTE = /\d{1,3}(?:,\d{3})*\.\d{2}/g;
+const RX_BBVA_SOLO = /^\d{1,3}(?:,\d{3})*\.\d{2}$/;
+const BBVA_TOPE_MAPA = 200000;
+const BBVA_TOPE_CONCEPTOS = 14;
+const BBVA_TOPE_VARIANTES = 6;
+
+const aCentavos = (s: string) => Math.round(aNumero(s) * 100);
+
+interface MovBbva {
+  oper: string;
+  liq: string;
+  cod: string;
+  /** Las lecturas posibles del importe (ver `variantesBbva`). */
+  variantes: { valor: number; desc: string }[];
+  v: number;
+  /** Los saldos que el renglón imprime, cuando los imprime. */
+  saldos: number[];
+  ref: string[];
+  linea: string;
+  lado: 'cargo' | 'abono';
+  duda: boolean;
+  deducido: boolean;
+}
+
+/**
+ * DÓNDE ACABA LA DESCRIPCIÓN Y EMPIEZA EL IMPORTE.
+ *
+ * Al colapsar los espacios, "FARM GUAD 1259" + "67.00" llega pegado como
+ * "FARM GUAD 125967.00", que se puede leer de tres maneras (967.00, 67.00,
+ * 7.00) y las tres son sintácticamente válidas. Las reglas para no inventar:
+ *
+ *   · El importe acaba en centavos y su parte entera lleva coma de miles si
+ *     pasa de mil: nunca son más de 3 dígitos seguidos sin coma.
+ *   · Lo que sobra (la cola de la descripción) NO puede traer coma: una coma de
+ *     miles huérfana no existe.
+ *   · Si el primer corte válido se come el tramo entero, no hay ambigüedad.
+ *
+ * Cuando quedan varias lecturas, el que decide es el SALDO, no una preferencia.
+ */
+function variantesBbva(resto: string): { variantes: { valor: number; desc: string }[]; saldos: number[] } {
+  RX_BBVA_IMPORTE.lastIndex = 0;
+  const m = RX_BBVA_IMPORTE.exec(resto);
+  if (!m) return { variantes: [], saldos: [] };
+  const saldos = (resto.match(RX_BBVA_IMPORTE) || []).slice(1).map(aCentavos);
+  let i0 = m.index;
+  while (i0 > 0 && /[\d,]/.test(resto[i0 - 1])) i0--;
+  const tramo = resto.slice(i0, m.index + m[0].length);
+  const variantes: { valor: number; desc: string }[] = [];
+  for (let s = 0; s < tramo.length; s++) {
+    const cifra = tramo.slice(s), sobra = tramo.slice(0, s);
+    if (!RX_BBVA_SOLO.test(cifra) || sobra.includes(',')) continue;
+    variantes.push({ valor: aCentavos(cifra), desc: (resto.slice(0, i0) + sobra).trim() });
+    if (s === 0) break;
+  }
+  return { variantes, saldos };
+}
+
+/**
+ * DE QUÉ LADO VA EL IMPORTE según lo que dice el concepto.
+ *
+ * La lista se recorre en orden, de lo MÁS específico a lo más general: «COMISION
+ * VENTAS CREDITO» trae la palabra "ventas" y no es una venta. Lo que no cae en
+ * ninguna regla se trata como cargo —en una chequera, un nombre de comercio
+ * pelón es una compra— pero NO cuenta como pista firme: el saldo puede voltearlo.
+ *
+ * `firme` dice si la regla se da por buena o es sólo una corazonada. Lo que
+ * DEVUELVE algo no tiene lado propio: voltea el de lo que devuelve. Un SPEI
+ * devuelto reversa un envío (era cargo), así que entra; un cheque devuelto
+ * reversa un depósito (era abono), así que sale. Y «cheque devuelto» también
+ * puede ser uno que YO expedí y no se pagó, y entonces es lo contrario. Esas
+ * reglas van sin firmar: el saldo del grupo las voltea sin pagar penalización.
+ */
+const PISTAS_BBVA: [RegExp, 'cargo' | 'abono' | '?', boolean?][] = [
+  [/CUENTA\s*DE\s*TERCERO/, '?'],
+  [/^I\.?V\.?A\.?\b/, 'cargo'],
+  [/COMISION|^COM\b|\bCUOTA\b/, 'cargo'],
+  [/CHEQUE\s*DEVUELT/, 'cargo', false],
+  [/SPEI\s*DEVUELT|REVERSO|DEVOLUCION/, 'abono', false],
+  [/SPEI\s*ENVIAD|TRASPASO\s*A\b|RETIRO|DISPOSICION|SERV\s*BANCA|PAGO\s*DE\s*N[OÓ]MINA/, 'cargo'],
+  [/SPEI\s*RECIBID|DEP[OÓ]SITO|DEPOSITO|DEP\.?\s*CHEQUE|\bVENTAS?\b|BONIFICACION|^ABONO|INTERESES\s*A\s*FAVOR|TRASPASO\s*DE/, 'abono'],
+];
+
+/**
+ * De cuántas maneras puede un subconjunto sumar `objetivo`, contadas POR
+ * IMPORTE y no por renglón: dos renglones de 900.00 no son dos respuestas
+ * distintas, son la misma. Devuelve cuántos de cada importe van del lado del
+ * cargo. Acotado: si el mapa de sumas parciales crece de más se rinde, en vez
+ * de colgar el servidor con un estado de mil movimientos.
+ */
+function repartosBbva(valores: number[], objetivo: number): {
+  n: number; distintos: number[]; toma: number[];
+} {
+  const vacio = { n: 0, distintos: [], toma: [] };
+  if (objetivo < 0) return vacio;
+  const distintos = [...new Set(valores)];
+  const cuantos = distintos.map((v) => valores.filter((x) => x === v).length);
+  let mapa = new Map<number, { n: number; w: number[] }>([[0, { n: 1, w: distintos.map(() => 0) }]]);
+  for (let i = 0; i < distintos.length; i++) {
+    const nuevo = new Map(mapa);
+    for (const [suma, o] of mapa) {
+      for (let k = 1; k <= cuantos[i]; k++) {
+        const s2 = suma + distintos[i] * k;
+        if (s2 > objetivo) break;
+        const y = nuevo.get(s2);
+        if (y) y.n = Math.min(2, y.n + o.n);
+        else { const w = o.w.slice(); w[i] = k; nuevo.set(s2, { n: Math.min(2, o.n), w }); }
+      }
+    }
+    if (nuevo.size > BBVA_TOPE_MAPA) return vacio;
+    mapa = nuevo;
+  }
+  const r = mapa.get(objetivo);
+  return r ? { n: r.n, distintos, toma: r.w } : vacio;
+}
+
+function extraerBbvaOperLiq(
+  texto: string, opciones: { anio?: number; mes?: number }, avisos: string[]
+): ResultadoExtraccion {
+  const periodo = detectarPeriodo(texto, opciones.anio);
+  const leer = (re: RegExp) => { const m = re.exec(texto); return m ? aCentavos(m[1]) : null; };
+  const saldoIniC = leer(/Saldo\s*(?:Anterior|(?:de\s*Liquidaci[óo]n\s*)?Inicial)[^\d]{0,4}(\d{1,3}(?:,\d{3})*\.\d{2})/i);
+  const saldoFinC = leer(/Saldo\s*Final\s*\(\+\)[^\d]{0,4}(\d{1,3}(?:,\d{3})*\.\d{2})/i);
+
+  /* El año de "01/FEB" lo pone el periodo del documento: el estado puede ir del
+   * 27 de diciembre al 26 de enero y entonces hay dos años en juego. */
+  const anioPara = (mes: number): number | undefined => {
+    if (!periodo) return opciones.anio;
+    const ai = Number(periodo.inicio.slice(0, 4)), af = Number(periodo.fin.slice(0, 4));
+    for (const a of ai === af ? [ai] : [ai, af]) {
+      const ym = `${a}-${String(mes).padStart(2, '0')}`;
+      if (ym >= periodo.inicio.slice(0, 7) && ym <= periodo.fin.slice(0, 7)) return a;
+    }
+    return af;
+  };
+  const aIso = (ddMes: string): string => {
+    const [dd, mmm] = ddMes.split('/');
+    const mes = MESES_ES[mmm.toUpperCase()];
+    if (!mes) return '';
+    const a = anioPara(mes);
+    return a ? `${a}-${String(mes).padStart(2, '0')}-${dd}` : '';
+  };
+
+  /* ── los renglones ── */
+  const lineas = texto.split(/\r?\n/).map((l) => l.trim());
+  const movs: MovBbva[] = [];
+  for (let i = 0; i < lineas.length; i++) {
+    const m = RX_BBVA_ANCLA.exec(lineas[i]);
+    if (!m) continue;
+    let resto = m[3], cod = '';
+    /* COD. de operación (N06, V42, T20…): tres caracteres con al menos un
+     * dígito. Sin el dígito sería "IVA COM SERV…", que no es un código. */
+    const mc = /^([A-Z0-9]{3})\s+(?=\S)/.exec(resto);
+    if (mc && /\d/.test(mc[1])) { cod = mc[1]; resto = resto.slice(mc[0].length); }
+    const { variantes, saldos } = variantesBbva(resto);
+    if (!variantes.length) continue;
+    const ref: string[] = [];
+    for (let j = i + 1; j < lineas.length && ref.length < 4; j++) {
+      const l = lineas[j];
+      if (!l || RX_BBVA_ANCLA.test(l) || RX_RUIDO.test(l)) break;
+      ref.push(l);
+    }
+    movs.push({
+      oper: m[1], liq: m[2], cod, variantes, v: 0, saldos, ref,
+      linea: lineas[i], lado: 'cargo', duda: false, deducido: false,
+    });
+  }
+
+  const imp = (m: MovBbva) => m.variantes[m.v].valor;
+  const dsc = (m: MovBbva) => m.variantes[m.v].desc;
+  /* El banco de la contraparte viene PEGADO al concepto ("SPEI RECIBIDOHSBC").
+   * Se separa: el concepto es el movimiento y la contraparte es referencia. Así
+   * todos los SPEI recibidos son UN concepto —no uno por banco—, que es lo que
+   * hace que el lado aprendido sirva para todos. */
+  const RX_SPEI = /^(SPEI\s+(?:RECIBIDO|ENVIADO|DEVUELTO))\s*(.+)$/i;
+  const concepto = (m: MovBbva) => { const x = RX_SPEI.exec(dsc(m)); return x ? x[1] : dsc(m); };
+  const contraparte = (m: MovBbva) => { const x = RX_SPEI.exec(dsc(m)); return x ? x[2] : ''; };
+  const clave = (m: MovBbva) => (m.cod ? m.cod + '|' : '') + concepto(m).toUpperCase().replace(/\d+/g, '#').slice(0, 40);
+
+  /* Lo que se aprende del PROPIO estado manda sobre el diccionario. */
+  const aprendido = new Map<string, 'cargo' | 'abono'>();
+  const pistaDe = (m: MovBbva): { lado: 'cargo' | 'abono' | '?'; firme: boolean } => {
+    const ap = aprendido.get(clave(m));
+    if (ap) return { lado: ap, firme: true };
+    const u = concepto(m).toUpperCase();
+    for (const [rx, lado, firme] of PISTAS_BBVA) {
+      if (rx.test(u)) return { lado, firme: lado !== '?' && firme !== false };
+    }
+    return { lado: 'cargo', firme: false };
+  };
+
+  interface Reparto { lados: boolean[]; empatados: number[]; via: string; volteados: number }
+
+  /** Reparte un grupo con la lectura de importes que tenga puesta. */
+  const resolver = (g: MovBbva[], declarado: number, saldoPrev: number): Reparto | null => {
+    const S = g.reduce((a, m) => a + imp(m), 0);
+    const C = (S - (declarado - saldoPrev)) / 2;
+    if (!Number.isInteger(C) || C < 0 || C > S) return null;
+
+    const pistas = g.map(pistaDe);
+    const sueltos: number[] = [];                                    // terceros: lado libre
+    const conceptos = new Map<string, { filas: number[]; lado: 'cargo' | 'abono'; firme: boolean }>();
+    g.forEach((m, i) => {
+      if (pistas[i].lado === '?') { sueltos.push(i); return; }
+      const k = clave(m);
+      if (!conceptos.has(k)) {
+        conceptos.set(k, { filas: [], lado: pistas[i].lado as 'cargo' | 'abono', firme: pistas[i].firme });
+      }
+      conceptos.get(k)!.filas.push(i);
+    });
+    const lista = [...conceptos.values()];
+    const montos = sueltos.map((i) => imp(g[i]));
+
+    const probar = (flips: Set<number>): { lados: boolean[]; empatados: number[] } | null => {
+      let cargos = 0;
+      const lados = g.map(() => false);
+      lista.forEach((c, i) => {
+        const cargo = flips.has(i) ? c.lado !== 'cargo' : c.lado === 'cargo';
+        if (cargo) for (const f of c.filas) { lados[f] = true; cargos += imp(g[f]); }
+      });
+      const r = repartosBbva(montos, C - cargos);
+      if (r.n !== 1) return null;
+      /* El reparto por importe es único, pero si de un mismo importe van unos de
+       * cargo y otros de abono, CUÁL renglón es cuál no lo dice el saldo: esos
+       * quedan marcados para que los acomode el usuario. */
+      const empatados: number[] = [];
+      r.distintos.forEach((v, i) => {
+        const filas = sueltos.filter((f) => imp(g[f]) === v);
+        for (let k = 0; k < r.toma[i]; k++) lados[filas[k]] = true;
+        if (r.toma[i] > 0 && r.toma[i] < filas.length) empatados.push(...filas);
+      });
+      return { lados, empatados };
+    };
+
+    /* Dos tandas: primero se permite voltear SÓLO los conceptos que el
+     * diccionario no conoce (son los sospechosos naturales); si así no sale, se
+     * permite contradecir una regla explícita. Dentro de cada tanda, de menos
+     * conceptos volteados a más. */
+    const noFirmes = lista.map((c, i) => i).filter((i) => !lista[i].firme);
+    const todos = lista.map((_, i) => i);
+    for (const universo of [noFirmes, todos]) {
+      const k = Math.min(universo.length, BBVA_TOPE_CONCEPTOS);
+      for (let n = 0; n <= Math.min(k, 3); n++) {
+        const sols: { r: { lados: boolean[]; empatados: number[] } }[] = [];
+        const combinar = (desde: number, flips: Set<number>) => {
+          if (sols.length > 1) return;
+          if (flips.size === n) { const r = probar(flips); if (r) sols.push({ r }); return; }
+          for (let i = desde; i < k; i++) {
+            flips.add(universo[i]); combinar(i + 1, flips); flips.delete(universo[i]);
+            if (sols.length > 1) return;
+          }
+        };
+        combinar(0, new Set());
+        if (sols.length === 1) {
+          const via = n === 0
+            ? (sueltos.length ? 'el saldo del grupo, con el concepto de cada renglón'
+                              : 'el concepto de cada renglón, cuadrado con el saldo')
+            : `el saldo del grupo (${n} concepto${n > 1 ? 's' : ''} que el concepto no delataba)`;
+          return { lados: sols[0].r.lados, empatados: sols[0].r.empatados, via, volteados: n };
+        }
+        if (sols.length > 1) break;   // el mínimo ya es ambiguo: a la siguiente tanda
+      }
+    }
+    return null;
+  };
+
+  /** Si no sale, se prueban las otras lecturas posibles de los importes. */
+  const resolverConVariantes = (g: MovBbva[], declarado: number, saldoPrev: number): Reparto | null => {
+    const base = resolver(g, declarado, saldoPrev);
+    if (base) return base;
+    const amb = g.map((m, i) => (m.variantes.length > 1 ? i : -1)).filter((i) => i >= 0);
+    if (!amb.length || amb.length > BBVA_TOPE_VARIANTES) return null;
+    const sols: { r: Reparto; fijar: [number, number][] }[] = [];
+    const rec = (k: number) => {
+      if (sols.length > 1) return;
+      if (k === amb.length) {
+        const r = resolver(g, declarado, saldoPrev);
+        if (r) sols.push({ r, fijar: amb.map((i) => [i, g[i].v] as [number, number]) });
+        return;
+      }
+      const i = amb[k];
+      for (let v = 0; v < g[i].variantes.length; v++) { g[i].v = v; rec(k + 1); if (sols.length > 1) break; }
+      g[i].v = 0;
+    };
+    rec(0);
+    if (sols.length !== 1) return null;
+    sols[0].fijar.forEach(([i, v]) => { g[i].v = v; });
+    for (const [i] of sols[0].fijar) g[i].deducido = true;
+    return { ...sols[0].r, via: sols[0].r.via + ', que además fijó dónde acaba la descripción' };
+  };
+
+  /* ── grupos: cada uno termina en el renglón que imprime saldo ── */
+  const grupos: MovBbva[][] = [];
+  let tanda: MovBbva[] = [];
+  for (const m of movs) { tanda.push(m); if (m.saldos.length) { grupos.push(tanda); tanda = []; } }
+  const colaSinSaldo = tanda.length;
+  if (colaSinSaldo) grupos.push(tanda);
+
+  const declaradoDe = (g: MovBbva[]) => {
+    const u = g[g.length - 1];
+    return u.saldos.length ? u.saldos[0] : saldoFinC;
+  };
+
+  /* Varias vueltas: la primera resuelve lo que el saldo permite y aprende de ahí
+   * el lado de cada concepto; las siguientes reintentan con lo aprendido, que es
+   * lo que hace posibles los grupos de sesenta movimientos. */
+  const resueltos = new Map<MovBbva[], Reparto>();
+  for (let vuelta = 0; vuelta < 5; vuelta++) {
+    let saldo = saldoIniC ?? 0, nuevos = 0;
+    for (const g of grupos) {
+      const declarado = declaradoDe(g);
+      let r = resueltos.get(g);
+      if (!r && declarado !== null) {
+        r = resolverConVariantes(g, declarado, saldo) ?? undefined;
+        if (r) { resueltos.set(g, r); nuevos++; }
+      }
+      if (r) {
+        g.forEach((m, i) => { m.lado = r!.lados[i] ? 'cargo' : 'abono'; });
+        for (const m of g) {
+          /* El único concepto que de veras va de los dos lados: no se aprende. */
+          if (/CUENTA\s*DE\s*TERCERO/.test(concepto(m).toUpperCase())) continue;
+          const k = clave(m);
+          if (!aprendido.has(k)) aprendido.set(k, m.lado);
+        }
+      }
+      if (declarado !== null) saldo = declarado;
+    }
+    if (!nuevos) break;
+  }
+
+  /* ── al formato común ── */
+  const movimientos: MovimientoExtraido[] = [];
+  let orden = 0, enDuda = 0;
+  for (const g of grupos) {
+    const r = resueltos.get(g);
+    const declarado = declaradoDe(g);
+    g.forEach((m, i) => {
+      const cargo = r ? r.lados[i] : pistaDe(m).lado === 'cargo';
+      const empatado = !!r && r.empatados.includes(i);
+      const duda = !r || empatado;
+      if (duda) enDuda++;
+      const liqDistinta = m.liq !== m.oper;
+      const referencia = [
+        contraparte(m),
+        m.cod ? `COD ${m.cod}` : '',
+        liqDistinta ? `liquida ${m.liq}` : '',
+        ...m.ref,
+      ].filter(Boolean).join(' · ').slice(0, 400);
+      movimientos.push({
+        fecha: aIso(m.oper),
+        concepto: concepto(m).slice(0, 140) || 'Movimiento',
+        referencia,
+        retiro: cargo ? m.variantes[m.v].valor / 100 : 0,
+        deposito: cargo ? 0 : m.variantes[m.v].valor / 100,
+        saldo: m.saldos.length ? m.saldos[0] / 100 : null,
+        saldoCalculado: 0,
+        advertencia: !r
+          ? 'El PDF no dice si este importe es cargo o abono, y el saldo del grupo no alcanza para deducirlo. Revísalo.'
+          : empatado
+            ? 'Hay otro movimiento del mismo importe en el grupo y uno es cargo y el otro abono: el saldo no dice cuál es cuál.'
+            : '',
+        inferido: m.deducido || (!!r && r.volteados > 0),
+        duda,
+        orden: orden++,
+        lineaOrigen: m.linea,
+      });
+    });
+    void declarado;
+  }
+
+  const saldoInicial = saldoIniC === null ? null : saldoIniC / 100;
+  const saldoFinal = saldoFinC === null ? null : saldoFinC / 100;
+  let corriendo = saldoInicial ?? 0;
+  for (const mv of movimientos) { corriendo = pesos(corriendo - mv.retiro + mv.deposito); mv.saldoCalculado = corriendo; }
+  const totalRetiros = pesos(movimientos.reduce((a, m) => a + m.retiro, 0));
+  const totalDepositos = pesos(movimientos.reduce((a, m) => a + m.deposito, 0));
+  const finalCalculado = pesos((saldoInicial ?? 0) - totalRetiros + totalDepositos);
+  const cuadra = saldoFinal !== null && Math.abs(saldoFinal - finalCalculado) <= 0.02;
+
+  if (saldoInicial === null) {
+    avisos.push('BBVA: no se encontró el saldo inicial del periodo. Sin él no hay contra qué cuadrar.');
+  }
+  if (!movimientos.length) {
+    avisos.push('BBVA: no se reconoció ningún movimiento en el detalle.');
+  }
+  if (colaSinSaldo && saldoFinC === null) {
+    avisos.push(
+      `Los últimos ${colaSinSaldo} movimientos no traen saldo impreso y el documento no declara saldo final: ` +
+      'de ésos no se puede deducir el lado.'
+    );
+  }
+  if (enDuda) {
+    avisos.push(
+      `${enDuda} movimiento(s) quedaron EN DUDA: el PDF no imprime de qué columna salió el importe ` +
+      '(cargo o abono) y el saldo del grupo no alcanzó para deducirlo. Cada uno trae su advertencia ' +
+      'en la lista; coteja esos contra el estado de cuenta antes de conciliar.'
+    );
+  }
+  if (saldoFinal !== null && !cuadra) {
+    avisos.push(
+      `NO CUADRA: BBVA declara saldo final ${saldoFinal.toFixed(2)} y los movimientos dan ` +
+      `${finalCalculado.toFixed(2)} (dif ${pesos(saldoFinal - finalCalculado).toFixed(2)}).`
+    );
+  }
+  /* El renglón de totales trae el CONTEO pegado al importe ("112307,337.60") y
+   * el corte es ambiguo: no se parsea, se VERIFICA contra lo calculado. */
+  const verificar = (etiqueta: RegExp, calculado: number, nombre: string) => {
+    const m = etiqueta.exec(texto);
+    if (!m) return;
+    const tramo = m[1];
+    for (let s = 0; s < tramo.length; s++) {
+      const c = tramo.slice(s);
+      if (RX_BBVA_SOLO.test(c) && Math.abs(aNumero(c) - calculado) <= 0.02) return;
+    }
+    avisos.push(
+      `Los ${nombre} suman ${calculado.toFixed(2)} y el resumen del estado declara otra cifra ` +
+      `(dice "${tramo}", con el conteo pegado). Revisa los movimientos marcados.`
+    );
+  };
+  verificar(/Retiros?\s*\/\s*Cargos\s*\(-\)\s*([\d,]+\.\d{2})/i, totalRetiros, 'cargos');
+  verificar(/Dep[oó]sitos?\s*\/\s*Abonos\s*\(\+\)\s*([\d,]+\.\d{2})/i, totalDepositos, 'abonos');
+
+  return {
+    banco: 'BBVA', saldoInicial, saldoFinal, movimientos, totalRetiros, totalDepositos,
+    conAdvertencia: movimientos.filter((m) => m.advertencia).length,
+    inferidos: movimientos.filter((m) => m.inferido).length,
+    cuadra, avisos, periodo,
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    TARJETA DE CRÉDITO  (Banorte, Plata; Stori cuando trae texto)
    ───────────────────────────────────────────────────────────────────────────
    Un estado de tarjeta NO es una chequera: es un PASIVO. Su cuadre es
@@ -1912,6 +2399,12 @@ function extraerMovimientosBase(
   /* MercadoPago: fecha, descripción e ID en renglones aparte y el VALOR (firmado)
    * + SALDO pegados al final ("$ 89.22$ 428.37"). El lado sale del signo del valor. */
   if (banco === 'MercadoPago') return extraerMercadoPago(texto, opciones, avisos);
+
+  /* BBVA con columnas OPER/LIQ: cada renglón trae las DOS fechas (operación y
+   * liquidación), el importe en UNA sola columna —el PDF no dice si salió de
+   * CARGOS o de ABONOS— y el saldo sólo en algunos renglones. El lado se deduce
+   * de la aritmética del propio banco, por grupos. Tiene su propio lector. */
+  if (banco === 'BBVA' && pareceBbvaOperLiq(texto)) return extraerBbvaOperLiq(texto, opciones, avisos);
 
   /* Consubanco (CONSUCUENTA): cada movimiento es "DD mmm YYYY <concepto><monto> <saldo>"
    * con líneas de descripción y "Referencia" debajo. El ÚLTIMO importe de la línea de

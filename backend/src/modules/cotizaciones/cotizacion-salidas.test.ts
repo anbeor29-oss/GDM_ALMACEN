@@ -172,14 +172,23 @@ describe('los botones del renglón', () => {
     expect(API).toMatch(/async bajarExcelCotizacion/);
   });
 
-  it('una cotización FACTURADA no ofrece borrar: el servidor lo rechaza', () => {
-    expect(PANTALLA).toMatch(/\{c\.estado !== 'FACTURADA' && \(/);
+  /* La ya facturada TAMBIÉN se borra: la cotización es el papel de trabajo, no
+   * el comprobante, y no hay llave de `invoices` hacia ella. Pero se pregunta
+   * distinto —nombrando la factura y diciendo que NO se toca— para que nadie la
+   * borre creyendo que borra el CFDI. */
+  it('una cotización FACTURADA también se borra, nombrando su factura', () => {
+    const src = sinComentarios(PANTALLA);
+    const i = src.indexOf('api.borrarCotizacion(c.id)');
+    const antes = src.slice(Math.max(0, i - 900), i);
+    expect(antes).toMatch(/c\.estado === 'FACTURADA'/);
+    expect(antes).toMatch(/YA SE FACTUR/);
+    expect(antes).toMatch(/la FACTURA no se toca/);
   });
 
   it('borrar pregunta antes, y dice de quién es y que no se deshace', () => {
     const src = sinComentarios(PANTALLA);
     const i = src.indexOf('api.borrarCotizacion(c.id)');
-    const antes = src.slice(Math.max(0, i - 400), i);
+    const antes = src.slice(Math.max(0, i - 900), i);
     expect(antes).toMatch(/confirmar\(/);
     expect(antes).toMatch(/No se puede deshacer/);
   });
