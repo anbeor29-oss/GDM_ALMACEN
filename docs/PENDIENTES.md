@@ -103,6 +103,35 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
 
+## 🔜 Abierto (2026-12-07) — Conciliación: Traspasos entre bancos, a mano y sin red
+
+Salió de una pregunta: «¿qué pasa con los traspasos entre bancos?». Hoy **funciona, pero depende
+por completo de que la persona sepa el truco**, y no hay nada que la detenga si lo hace mal.
+
+Lo que hay hoy:
+
+- La clasificación `traspaso` es **una etiqueta muerta**: está en el mapa de colores de la pantalla
+  (`ConciliacionContable.tsx`, `CLASIF`), pero **nada** en `conciliacion-contable.service.ts` la
+  asigna, no hay rama que la contabilice, y el usuario tampoco puede ponerla a mano (los únicos
+  botones que marcan clasificación son «Comisión» e «IVA de comisión»).
+- Un traspaso no trae CFDI, así que `sugerir` lo deja en «Otro» en las **dos** puntas.
+- Se asienta con «Cuenta directa» contra la 102 del otro banco, en **una sola** punta. La otra se
+  **cotejá**: la póliza ya dejó su partida en esa 102 y `cotejarConLibro` la encuentra.
+- **Si se contabilizan las dos puntas, se duplica.** El candado anti-duplicado del motor es por
+  `cfdi_uuid`, y aquí no hay UUID: quedan dos pólizas idénticas y los dos bancos se mueven el doble.
+  Nada avisa.
+
+**Lo que falta:** un modo «Traspaso» de verdad en el panel de la derecha. Al elegirlo, que pida la
+cuenta de banco DESTINO (de `bancos_cuentas`, no una cuenta contable suelta), cree la póliza única
+y marque **las dos** puntas de una vez: la de este estado como contabilizada y la del otro estado
+como conciliada, buscándola por importe y fecha cercana en el estado del banco destino. Y si no
+encuentra la punta espejo, que lo diga en lugar de dejarla suelta para que alguien la contabilice
+otra vez.
+
+**Decidir antes de programar:** si la punta espejo todavía no se ha subido (el otro estado de
+cuenta no existe), ¿la póliza se crea igual —y la punta espejo se cotejará sola cuando suban ese
+estado, que es lo que pasa hoy— o se detiene? Lo primero es lo que ya funciona; basta con decirlo.
+
 ## 🔜 Abierto (2026-12-07) — Niveles de precio: nadie los aplica solo
 
 Salió al escribir la guía de flujos: los cinco niveles se configuran bien, pero **nada los

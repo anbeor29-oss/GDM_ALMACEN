@@ -218,6 +218,17 @@ nota('OJO',
   + 'cuenta dejarían de cuadrar. Si marcaste movimientos de cuentas bancarias distintas, la pantalla lo dice y '
   + 'hay que contabilizarlos por separado.', 'rojo');
 
+/* El traspaso entre bancos: la pregunta que hizo falta explicar. El OJO de
+ * arriba habla del BOTON DE LOTE, no de la poliza en si. */
+nota('EL TRASPASO ENTRE DOS BANCOS, UNA SOLA VEZ',
+  'Un traspaso aparece DOS veces: como retiro en el banco de donde salió y como depósito en el que lo recibió. '
+  + 'Y no trae XML, así que en los dos lados cae en «Otro». Se asienta UNA sola vez: en cualquiera de las dos '
+  + 'puntas, modo «Cuenta directa» contra la 102 del OTRO banco. Esa póliza ya mueve los dos bancos (cargo a la '
+  + '102 que recibe, abono a la que entrega). La otra punta NO se contabiliza: se COTEJA. Cuando abras el otro '
+  + 'estado de cuenta, esa póliza ya dejó su partida en su 102 y «Cotejar» la empata sola —por eso cotejar va '
+  + 'primero en «Conciliar todo»—. Si contabilizas las dos puntas, la misma póliza queda dos veces y los dos '
+  + 'bancos se mueven el doble: el candado anti-duplicado es por XML, y aquí no hay XML que lo detenga.', 'ambar');
+
 /* ═══════════════════════════════════════════════════════════════════════════
    FLUJO 5 — EL COTEJO MANUAL, VARIOS CONTRA VARIOS
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -320,7 +331,7 @@ tabla([
   ['Pago proveedor', 'Retiro que casó con un XML recibido. Cargo al proveedor, abono al banco.'],
   ['Comisión', 'Lo que cobra el banco por su cuenta. Va a su cuenta fija, sin buscar XML.'],
   ['IVA comisión', 'El IVA de esa comisión, que el banco cobra en su propio renglón.'],
-  ['Traspaso', 'Entre dos cuentas de la casa.'],
+  ['Traspaso', 'Entre dos cuentas de la casa. La etiqueta existe, pero el sistema NO la pone solo: un traspaso no trae XML y cae en «Otro». Se asienta como dice el flujo 4.'],
   ['Compra tarjeta', 'Cargo de la tarjeta: gasto (más IVA acreditable si hay CFDI) contra el pasivo de la tarjeta.'],
   ['Interés tarjeta', 'Intereses de la tarjeta, a su cuenta fija.'],
   ['Pago a tarjeta', 'Sale del BANCO y abona la tarjeta: se contabiliza desde el estado del banco, y en el de la tarjeta sólo se concilia con «Cotejar».'],
