@@ -4367,3 +4367,87 @@ candado, el nombre de la capacidad tiene que describir lo que la accion HACE:
 si la accion es «escribir un numero de planeacion» y la llave se llama
 «autorizar movimientos de inventario», el candado esta en la puerta equivocada
 y tarde o temprano alguien lo abre de mas para poder trabajar.
+
+---
+
+## 106. La chequera que el sistema juraba que era tarjeta de credito
+
+**El sintoma.** Un cliente sube su estado de cuenta de Banorte —una Enlace
+Negocios PFAE, cuenta de cheques, 210 movimientos— y la pantalla responde:
+
+> Es un estado de TARJETA DE CREDITO pero no se pudo leer el desglose de
+> movimientos. Si el PDF esta escaneado (sin texto), este servidor no tiene
+> OCR: sube el PDF con texto o el detalle que exporte la app del banco.
+
+Cero movimientos, cero saldos, emisor «Tarjeta Banorte». El PDF traia
+**41,765 caracteres de texto perfecto** en 11 paginas.
+
+**La causa.** La pregunta «¿es una tarjeta?» se contestaba reconociendo al
+**emisor**:
+
+    const pareceTarjeta =
+      (/PAGO\s*M[IÍ]NIMO/.test(cab) && /ADEUDO.../.test(cab))
+      || !!detectarEmisorTarjeta(texto);
+
+y las marcas de Banorte en `detectarEmisorTarjeta` eran `BNO951005`,
+`MERCANTIL DEL NORTE` y `une@banorte.com`: **el RFC del banco, su razon social
+y su correo de atencion**. Eso no identifica una tarjeta, identifica el
+**membrete**, y sale en todas las hojas que el banco imprime —en este estado,
+doce veces—. El `||` remataba: aunque la primera mitad de la condicion
+—la correcta— diera falso, reconocer al banco bastaba para mandar el
+documento al parser de tarjetas.
+
+Del lado de la tarjeta de verdad, el documento no tenia **ni una** marca:
+cero «pago minimo», cero «adeudo del periodo», cero «no generar intereses»,
+cero «puntos Banorte». Y del lado de la chequera las tenia todas: SALDO
+INICIAL, SALDO FINAL, SALDO PROMEDIO, DEPOSITOS, RETIROS, CLABE y **GAT**.
+
+**Lo que lo hizo dificil de ver.** Una prueba ya existente cubria exactamente
+este texto —membrete de Banorte, saldo anterior, un SPEI, saldo final— y
+**pasaba en verde**:
+
+    expect(extraerMovimientos(bancario).banco).not.toBe('Stripe');
+
+En efecto no era Stripe: era «Tarjeta Banorte». Una asercion **negativa sola
+acepta cualquier respuesta equivocada que no sea la que se nombro**. El bug
+vivia bajo una prueba que lo tocaba todos los dias.
+
+**Lo que NO era la solucion.**
+
+* *Quitar Banorte de la lista de emisores.* Arregla la chequera y rompe las
+  tarjetas Banorte, que si existen y si hay que leer. El emisor estaba bien
+  detectado; lo que estaba mal era **para que** se usaba.
+* *Pedir que el usuario marque el tipo de cuenta al subir.* Trasladar al
+  usuario una pregunta que el documento contesta solo, cuatro veces, en su
+  propio encabezado.
+
+**La solucion.** Separar **dos preguntas distintas** que estaban en una sola
+funcion:
+
+1. `esEstadoDeTarjeta(texto)` — «¿ES una tarjeta?». Mira marcas de
+   **PRODUCTO**: pago minimo, adeudo, limite de credito, credito disponible,
+   fecha limite de pago. Solo en los **primeros 4,000 caracteres**, porque en
+   el CUERPO de una chequera esas palabras aparecen como descripcion de un
+   movimiento —este estado trae un SPEI que dice literalmente «Pago tarjeta de
+   credito plata»—.
+2. `detectarEmisorTarjeta(texto)` — «¿DE QUIEN es?». Se queda igual, y se
+   pregunta **despues**, cuando ya se sabe que es tarjeta.
+
+Y un desempate con fundamento: donde aparece **GAT** (Ganancia Anual Total) no
+hay tarjeta. No es un truco —la regulacion obliga a publicar GAT en los
+productos donde el dinero es del cliente y GANA rendimiento; una tarjeta
+publica **CAT**, que es lo contrario—.
+
+**El resultado**, sobre el mismo PDF: banco Banorte, **210 movimientos**, saldo
+inicial 1,262.58, saldo final 176,652.86, **cuadra**, cero advertencias y cero
+inferidos. Los totales tambien reconcilian con los impresos: el banco parte las
+salidas en cuatro renglones —retiros 527,833.78 + comisiones 874.89 + IVA 995.96
++ intereses 8,958.09 = 538,662.72— y el extractor las suma todas en «retiros».
+
+De paso se **apreto la prueba floja**: ahora dice que tiene que ser (`Banorte`,
+no tarjeta, un movimiento), no solo que no es Stripe.
+
+**La leccion.** Dos: una asercion negativa sola no prueba casi nada —di que
+**tiene** que salir, no solo que no—. Y cuando una funcion contesta «¿de quien
+es?», no la uses para contestar «¿que es?»: el membrete identifica al banco,
+nunca al producto, y todo banco que vende tarjetas vende tambien chequeras.

@@ -38,7 +38,17 @@ describe('Stripe · lo que hay que controlar', () => {
       SALDO ANTERIOR 1,000.00
       01-OCT-26 TRANSFERENCIA SPEI RECIBIDA STRIPE PAYMENTS MEXICO 500.00 1,500.00
       SALDO FINAL 1,500.00`;
-    expect(extraerMovimientos(bancario).banco).not.toBe('Stripe');
+    const r: any = extraerMovimientos(bancario);
+    /* Se dice QUÉ tiene que ser, no sólo qué no.
+     *
+     * Antes esto era `not.toBe('Stripe')` a secas, y por eso pasó en verde
+     * durante meses mientras el extractor devolvía «Tarjeta Banorte» para esta
+     * misma chequera: no era Stripe, en efecto, pero tampoco era lo correcto.
+     * Una aserción negativa sola acepta cualquier respuesta equivocada que no
+     * sea la que se nombró. */
+    expect(r.banco).toBe('Banorte');
+    expect(r.esTarjeta).toBeFalsy();
+    expect(r.movimientos.length).toBe(1);
   });
 
   test('saca los saldos inicial y final del resumen', () => {

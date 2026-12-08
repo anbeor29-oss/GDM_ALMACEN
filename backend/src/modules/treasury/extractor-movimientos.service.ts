@@ -1796,13 +1796,70 @@ export interface ResultadoTarjeta {
 }
 
 /** El emisor de la tarjeta, por marcas propias del estado (no por la contraparte
- *  de un renglón). `null` si no se reconoce —entonces mejor no inventar el layout—. */
+ *  de un renglón). `null` si no se reconoce —entonces mejor no inventar el layout—.
+ *
+ *  OJO: esto contesta «¿DE QUIÉN es?», NO «¿ES una tarjeta?». Las marcas de
+ *  Banorte son el membrete del banco —su razón social y su RFC— y salen igual
+ *  en una chequera. Para lo otro está `esEstadoDeTarjeta`, y se pregunta ANTES.
+ */
 export function detectarEmisorTarjeta(texto: string): 'Banorte' | 'Plata' | 'Stori' | null {
   const t = texto.toUpperCase();
   if (/BANCO\s*PLATA|BANCOPLATA\.MX|PLATA\s*CARD|PLATA\+/.test(t)) return 'Plata';
   if (/BNO951005|MERCANTIL\s*DEL\s*NORTE|UNE@BANORTE\.COM|PUNTOS\s*BANORTE/.test(t)) return 'Banorte';
   if (/\bSTORI\b|STORICARD|TARJETA\s*STORI/.test(t)) return 'Stori';
   return null;
+}
+
+/* Lo que SÓLO dice un estado de TARJETA: un crédito revolvente tiene pago
+ * mínimo, adeudo, límite y fecha límite de pago. Una chequera no tiene nada de
+ * eso, porque no se le debe nada a nadie. */
+const MARCAS_DE_TARJETA: RegExp[] = [
+  /PAGO\s*M[ÍI]NIMO/,
+  /ADEUDO\s+(ANTERIOR|DEL\s+PERIODO|ACTUAL|TOTAL)/,
+  /NO\s+GENERAR\s+INTERESES/,
+  /SALDO\s+DEUDOR/,
+  /PUNTOS\s+BANORTE/,
+  /L[ÍI]MITE\s+DE\s+CR[ÉE]DITO/,
+  /CR[ÉE]DITO\s+DISPONIBLE/,
+  /FECHA\s+L[ÍI]MITE\s+DE\s+PAGO/,
+];
+
+/* Lo que SÓLO dice una cuenta de DEPÓSITO. El **GAT** (Ganancia Anual Total) es
+ * el mejor de todos y no es casualidad: la regulación obliga a publicarlo en los
+ * productos donde el dinero es del cliente y GANA rendimiento. Una tarjeta de
+ * crédito publica **CAT** (Costo Anual Total), que es lo contrario. */
+const MARCAS_DE_DEPOSITO: RegExp[] = [
+  /\bGAT\b/,
+  /GANANCIA\s+ANUAL\s+TOTAL/,
+  /CUENTA\s+DE\s+CHEQUES/,
+];
+
+/**
+ * ¿Es un estado de TARJETA DE CRÉDITO?
+ *
+ * POR QUÉ NO BASTA RECONOCER AL BANCO
+ * Antes esto se contestaba con `detectarEmisorTarjeta`, y eso marcaba como
+ * tarjeta **cualquier** documento de Banorte: «BANCO MERCANTIL DEL NORTE» y
+ * «une@banorte.com» son el membrete, están en todas sus hojas. Una chequera
+ * Enlace Negocios entraba al parser de tarjetas, salía con cero movimientos y
+ * —lo peor— con el aviso de «¿estará escaneado?», mandando al usuario a buscar
+ * un problema de OCR en un PDF que traía su texto completo y perfecto.
+ *
+ * POR QUÉ LAS MARCAS DE TARJETA SÓLO SE BUSCAN EN EL ENCABEZADO
+ * Porque en el CUERPO de una chequera aparecen como descripción de un
+ * movimiento. Este mismo estado trae un SPEI que dice «Pago tarjeta de credito
+ * plata»: buscar en todo el documento lo volvería a clasificar mal. El recuadro
+ * de resumen de una tarjeta siempre va arriba.
+ *
+ * SI HAY SEÑALES DE LAS DOS, GANA DEPÓSITO. Leer una chequera como tarjeta deja
+ * todo con el signo invertido y sin un solo renglón; al revés, el camino normal
+ * degrada mejor. Y la chequera es, de lejos, lo que más se sube.
+ */
+export function esEstadoDeTarjeta(texto: string): boolean {
+  const T = texto.toUpperCase();
+  const cab = T.slice(0, 4000);
+  if (!MARCAS_DE_TARJETA.some((re) => re.test(cab))) return false;
+  return !MARCAS_DE_DEPOSITO.some((re) => re.test(T));
 }
 
 const importeCon = (s: string) => aNumero(s.replace(/[−–]/g, '-'));  // normaliza el signo Unicode
@@ -2432,13 +2489,13 @@ function extraerMovimientosBase(
    * desglose trae las dos fechas y el año PEGADOS ("10-JUL-202613-JUL-2026…") y
    * el separador —pensado para chequeras— partiría el año de 4 dígitos. Es un
    * PASIVO: se lee con su parser (adeudo anterior + cargos − pagos) y se marca
-   * para que la conciliación invierta el lado contable. Una chequera nunca dice
-   * "pago mínimo" junto a "adeudo del periodo / no generar intereses". */
-  const cab = texto.toUpperCase().slice(0, 4000);
-  const pareceTarjeta =
-    (/PAGO\s*M[ÍI]NIMO/.test(cab) && /ADEUDO\s+DEL\s+PERIODO|NO\s+GENERAR\s+INTERESES|SALDO\s+DEUDOR/.test(cab))
-    || !!detectarEmisorTarjeta(texto);
-  if (pareceTarjeta) {
+   * para que la conciliación invierta el lado contable.
+   *
+   * Quién decide es `esEstadoDeTarjeta`, que mira marcas de PRODUCTO (pago
+   * mínimo, adeudo, límite de crédito) y no el membrete del banco. Antes
+   * bastaba reconocer al emisor, y como «MERCANTIL DEL NORTE» sale en todas las
+   * hojas de Banorte, cualquier chequera suya caía aquí. */
+  if (esEstadoDeTarjeta(texto)) {
     const rt = parsearTarjetaCredito(texto, { anio: opciones.anio });
     if (rt && rt.movimientos.length) return tarjetaAResultado(rt, avisos);
     /* Se ve como tarjeta pero no se pudo leer el desglose (emisor no soportado o
