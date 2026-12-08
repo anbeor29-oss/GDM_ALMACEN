@@ -29,13 +29,14 @@ Dos caminos, y es decisión del usuario:
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. Empujar.** Hay commits sin subir (los del 07/12 que quedaron y los de hoy):
+**2. Empujar.** Lo del 07/12 y el precio nuevo **ya están arriba**. Falta el commit de la
+tarde (logo y salarios mínimos 2027):
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
-Entran **tres migraciones**: `2026-12-07_estado_cuenta_periodo.sql`,
-`2026-12-08_precio_usuario_1000.sql` y `2026-12-08b_salario_minimo_2027.sql`. Se aplican solas al desplegar; a mano en el Web Shell
-sólo si el deploy queda en rojo. Después, **Ctrl+F5**.
+Entra **una migración**: `2026-12-08b_salario_minimo_2027.sql`. Se aplica sola al desplegar;
+a mano en el Web Shell sólo si el deploy queda en rojo. Después, **Ctrl+F5** — el favicon es
+de los archivos que el navegador más se guarda en caché.
 
 **3. EL EJERCICIO 2027 ESTÁ A MEDIAS, A PROPÓSITO.** Ya tiene el salario mínimo nuevo
 ($348.12 general y $462.91 frontera, CONASAMI desde el 01/01/2027), pero le faltan tres
