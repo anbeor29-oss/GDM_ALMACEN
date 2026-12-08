@@ -856,6 +856,26 @@ export const ACTIVIDADES_PLATAFORMA: Array<{ clave: string; nombre: string; tasa
 ];
 const CLAVES_PLAT = ACTIVIDADES_PLATAFORMA.map((a) => a.clave);
 
+/**
+ * Los ingresos del año SEGÚN LA CONTABILIDAD, mes por mes y sin IVA.
+ *
+ * La cédula de Plataformas se captura a mano porque los CFDI de retención que
+ * emite la plataforma no entran a la bóveda como tipo I. Pero si la
+ * contabilidad del año ya está asentada, esos ingresos YA ESTÁN ahí: teclear
+ * doce cifras que el sistema puede leer es trabajo tirado, y cada captura es
+ * una oportunidad de equivocarse.
+ *
+ * Es el MISMO cálculo que usan las otras cédulas con origen «contabilidad»
+ * (cuentas de INGRESO o agrupador SAT 4, fuera las pólizas de cierre), así que
+ * las cifras de las dos coinciden por construcción. El importe es la BASE, sin
+ * IVA: la cédula le calcula encima el 16 % causado y el 8 % retenido.
+ */
+export async function ingresosContablesPorMes(companyId: string, anio: number) {
+  const meses = await porMesContabilidad(companyId, anio, 'ingresos');
+  const filas = meses.map((m, i) => ({ mes: i + 1, nombre: MESES[i], ingreso: r2(m.subtotal) }));
+  return { anio, filas, total: r2(filas.reduce((a, f) => a + f.ingreso, 0)) };
+}
+
 /** Guarda (batch) los ingresos capturados por actividad y mes. */
 export async function setPlataformas(companyId: string, anio: number, filas: Array<{ mes: number; actividad: string; ingreso: number }>) {
   let n = 0;

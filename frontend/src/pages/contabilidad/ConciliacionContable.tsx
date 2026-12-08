@@ -133,6 +133,8 @@ export function ConciliacionContablePage() {
   /* UNA póliza para varios movimientos contra varias facturas: el lado lo manda
    * la selección (retiros = pago a proveedores, depósitos = cobro de clientes). */
   const [facturasLote, setFacturasLote] = useState(false);
+  /* Reclasificar: sacar de la 102 lo que el banco no va a traer nunca. */
+  const [reclas, setReclas] = useState(false);
 
   const cuentasQ = useQuery({ queryKey: ['bancos-cuentas'], queryFn: () => api.getCuentasBancarias() });
   const cuentas: any[] = cuentasQ.data?.data?.cuentas || [];
@@ -305,6 +307,24 @@ export function ConciliacionContablePage() {
         + `${d?.movimientos ?? 0} movimiento(s) del estado de cuenta.`);
       setFacturasLote(false);
       setSeleccion(new Set());
+      qc.invalidateQueries({ queryKey: ['libro', eid] });
+    });
+  };
+
+  /* ── RECLASIFICAR líneas del auxiliar ──
+   * Lo que el estado de cuenta no va a traer nunca (se pagó de otra cuenta, o la
+   * póliza lo codificó mal) no puede quedarse en tránsito para siempre: se saca
+   * de la 102 a la cuenta que el usuario elija, SIN tocar la póliza original. */
+  const reclasificar = (cuentaDestinoId: string, opts: { concepto?: string; fecha?: string }) => {
+    const ids = lineasSel.map((l: any) => l.id);
+    if (!ids.length) return;
+    correr(async () => {
+      const r: any = await api.reclasificarLineasBanco(ids, cuentaDestinoId, opts);
+      return r?.data;
+    }, (d: any) => {
+      setMsg(`Póliza ${d?.folio ?? ''} creada: ${d?.lineas ?? 0} línea(s) por ${money(Number(d?.total) || 0)} `
+        + 'salieron de la cuenta del banco. Deshacer el grupo borra esta póliza.');
+      setReclas(false); setSelLineas(new Set());
       qc.invalidateQueries({ queryKey: ['libro', eid] });
     });
   };
@@ -689,8 +709,15 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                 )}
               </span>
               {lineasSel.length > 0 && (
-                <span className="ml-auto flex items-center gap-2">
+                <span className="ml-auto flex items-center gap-2 flex-wrap justify-end">
                   <span className="text-emerald-700 font-medium">{lineasSel.length} marcada(s) · Σ {money(sumaLineas)}</span>
+                  {/* Lo que el banco no va a traer nunca: sale de la 102 y se va a
+                      la cuenta que el usuario elija, en UNA póliza de diario. */}
+                  <button onClick={() => setReclas(true)} disabled={busy}
+                    className="flex items-center gap-1 bg-rose-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
+                    title="Saca estas líneas de la cuenta del banco y las manda a otra cuenta, en UNA póliza. Para lo que el estado de cuenta no va a traer nunca.">
+                    <Undo2 size={12} /> Reclasificar
+                  </button>
                   <button onClick={() => setSelLineas(new Set())} className="text-gray-400 hover:text-gray-600">Limpiar</button>
                 </span>
               )}
@@ -755,6 +782,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
         <PolizaRemanente
           ctas={ctas} movs={movsSelPend} sumaDep={sumaDepSel} sumaRet={sumaRetSel}
           busy={busy} onCancelar={() => setRemanente(false)} onCrear={contabilizarRemanente} />
+      )}
+
+      {reclas && lineasSel.length > 0 && (
+        <ReclasificarLineas
+          ctas={ctas} lineas={lineasSel} suma={sumaLineas} cuentaBanco={libroQ.data?.data?.cuenta}
+          busy={busy} onCancelar={() => setReclas(false)} onReclasificar={reclasificar}
+          onQuitar={(id: string) => toggleLinea(id)} />
       )}
 
       {facturasLote && movsSelPend.length > 0 && (
@@ -1314,6 +1348,106 @@ export default ConciliacionContablePage;
  * porque la base rechaza una póliza descuadrada con un error que no explica
  * nada.
  */
+/* ── Modal: reclasificar líneas del auxiliar ──
+ * Lo que el estado de cuenta no va a traer nunca. No se toca la póliza original:
+ * se hace una de diario que saca el importe de la cuenta del banco y lo manda a
+ * donde el usuario diga, por el lado contrario al que trae cada renglón. */
+function ReclasificarLineas({ ctas, lineas, suma, cuentaBanco, busy, onCancelar, onReclasificar, onQuitar }: {
+  ctas: any[]; lineas: any[]; suma: number; cuentaBanco: any; busy: boolean;
+  onCancelar: () => void; onQuitar: (id: string) => void;
+  onReclasificar: (cuentaDestinoId: string, opts: { concepto?: string; fecha?: string }) => void;
+}) {
+  const [destino, setDestino] = useState('');
+  const [concepto, setConcepto] = useState('Reclasificación de la cuenta de banco');
+  const [fecha, setFecha] = useState(
+    lineas.length ? String(lineas[lineas.length - 1].fecha || '').slice(0, 10) : '');
+  const yaConciliada = lineas.filter((l) => l.empatado_con).length;
+  const puede = !!destino && !!fecha && lineas.length > 0 && !yaConciliada && !busy;
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-3 border-b flex items-center gap-2">
+          <Undo2 size={18} className="text-rose-600" />
+          <div>
+            <h3 className="font-semibold text-gray-800">Reclasificar líneas del auxiliar</h3>
+            <p className="text-xs text-gray-500">
+              Salen de {cuentaBanco?.codigo ? <b>{cuentaBanco.codigo}</b> : 'la cuenta del banco'} y se van a la
+              cuenta que elijas, en UNA póliza de diario. La póliza original no se toca.
+            </p>
+          </div>
+          <span className="ml-auto text-right">
+            <span className="block text-[11px] text-gray-500 uppercase tracking-wide">Importe</span>
+            <span className="text-xl font-bold text-rose-700">{money(suma)}</span>
+          </span>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="border rounded-lg overflow-hidden">
+            <div className="px-3 py-1.5 bg-gray-50 text-xs text-gray-600 font-medium">
+              Líneas que salen de la cuenta del banco
+            </div>
+            <div className="max-h-48 overflow-y-auto divide-y">
+              {lineas.map((l) => (
+                <div key={l.id} className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                  <span className="text-gray-500 shrink-0 w-20">{aTextoMx(String(l.fecha || '').slice(0, 10))}</span>
+                  <span className="text-gray-400 shrink-0">#{l.folio}</span>
+                  <span className="flex-1 min-w-0 truncate">{l.concepto || l.poliza_concepto || 'Movimiento'}</span>
+                  <span className="font-mono shrink-0">
+                    {Number(l.cargo) > 0 ? `cargo ${money(Number(l.cargo))}` : `abono ${money(Number(l.abono))}`}
+                  </span>
+                  {lineas.length > 1 && (
+                    <button onClick={() => onQuitar(l.id)} title="Quitar de la selección"
+                      className="text-gray-400 hover:text-rose-600 shrink-0">×</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Cada renglón se revierte por el lado contrario: así la 102 queda limpia
+              y la contrapartida se lleva el importe. */}
+          <div className="text-xs text-gray-600 bg-slate-50 border rounded p-2">
+            Cada renglón se asienta al revés en la cuenta del banco y por su lado original en la cuenta
+            destino. El renglón viejo y el nuevo quedan conciliados entre ellos, así que ninguno de los
+            dos vuelve a salir «en tránsito».
+          </div>
+
+          {yaConciliada > 0 && (
+            <p className="text-xs text-rose-700">
+              {yaConciliada} de las líneas marcadas ya están conciliadas en otro grupo. Quítalas de la selección.
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-xs text-gray-600">
+              <span className="block mb-1">Fecha de la póliza</span>
+              <CampoFecha value={fecha} onChange={setFecha} className="w-40" />
+            </label>
+            <label className="text-xs text-gray-600 flex-1 min-w-[16rem]">
+              <span className="block mb-1">Concepto</span>
+              <input value={concepto} onChange={(e) => setConcepto(e.target.value)} maxLength={180}
+                className="border rounded px-2 py-1.5 text-sm w-full" />
+            </label>
+          </div>
+          <div>
+            <div className="text-xs text-gray-600 mb-1">Cuenta a la que se reclasifica</div>
+            <SelCuenta ctas={ctas} value={destino} onChange={setDestino} placeholder="— cuenta destino —" />
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t flex justify-end gap-2">
+          <button onClick={onCancelar} disabled={busy}
+            className="border rounded px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
+          <button onClick={() => onReclasificar(destino, { concepto, fecha })} disabled={!puede}
+            className="flex items-center gap-1 text-sm bg-rose-600 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
+            <PlayCircle size={14} /> Crear la póliza
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ── Modal: UNA póliza, VARIAS facturas, VARIOS movimientos ──
  * El panel de facturas es EL MISMO que el de un solo movimiento (no hay dos
  * versiones del mismo asiento); lo único que cambia es que el importe contra el

@@ -1133,6 +1133,104 @@ export async function cotejarManual(companyId: string, movIds: string[], lineIds
   };
 }
 
+/* ═══════════ RECLASIFICAR: sacar de la 102 lo que nunca pasó por el banco ════
+ * El caso: el auxiliar de la 102 trae un pago que el estado de cuenta no tiene y
+ * no va a tener —se pagó de otra cuenta, o la póliza lo codificó mal—. Como
+ * partida en tránsito se quedaría ahí para siempre, ensuciando la conciliación
+ * de todos los meses que vienen.
+ *
+ * NO se toca la póliza original: lo asentado, asentado queda. Se hace UNA póliza
+ * de diario que saca el importe de la 102 y lo manda a la cuenta que el usuario
+ * elija, renglón por renglón y por el lado contrario al original:
+ *
+ *   la línea ABONA la 102  →  CARGO 102 / ABONO destino
+ *   la línea CARGA la 102  →  ABONO 102 / CARGO destino
+ *
+ * ── EL DETALLE QUE NO ES OBVIO ──
+ * Esa póliza mete en la 102 un renglón NUEVO, que por sí solo también quedaría
+ * «en tránsito» (tampoco tiene movimiento del banco). Por eso el original y su
+ * compensación entran JUNTOS a un grupo de conciliación: se cancelan entre
+ * ellos, y ninguno de los dos vuelve a pedir contraparte en el banco.
+ */
+export async function reclasificarLineas(
+  companyId: string,
+  lineIds: string[],
+  opts: { cuentaDestinoId: string; concepto?: string; fecha?: string },
+  userId?: string,
+): Promise<{ ok: true; folio: number; lineas: number; total: number; grupo: string } | { error: string }> {
+  const ids = Array.from(new Set((lineIds || []).map(String).filter(Boolean)));
+  if (!ids.length) return { error: 'no hay líneas de la contabilidad seleccionadas' };
+  const destino = String(opts?.cuentaDestinoId || '');
+  if (!(await cuentaValida(companyId, destino))) return { error: 'elige la cuenta a la que se reclasifica' };
+
+  const lns = (await query<any>(
+    `SELECT l.id, l.entry_id, l.account_id, l.concepto, l.cargo::float AS cargo, l.abono::float AS abono,
+            TO_CHAR(e.fecha,'YYYY-MM-DD') AS fecha, e.folio
+       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+      WHERE l.id = ANY($1::uuid[]) AND e.company_id=$2
+      ORDER BY e.fecha, e.folio`, [ids, companyId])).rows;
+  if (!lns.length) return { error: 'no se encontraron las líneas de la contabilidad' };
+  if (lns.length !== ids.length) return { error: 'algunas líneas ya no existen; recarga la pantalla' };
+
+  /* Todas de la MISMA cuenta: si no, la póliza estaría sacando dinero de dos
+   * bancos a la vez y ninguno de los dos auxiliares quedaría explicado. */
+  const origenId = lns[0].account_id;
+  if (lns.some((l: any) => l.account_id !== origenId)) {
+    return { error: 'las líneas son de cuentas distintas; reclasifícalas por separado' };
+  }
+  if (origenId === destino) return { error: 'la cuenta destino es la misma de la que sale: no habría nada que reclasificar' };
+
+  /* Una línea ya amarrada a otro grupo no se puede reusar: sería contarla dos
+   * veces y el saldo conciliado dejaría de cuadrar. */
+  const yaUsadas = (await query<any>(
+    `SELECT line_id FROM bancos_conciliacion_lineas WHERE company_id=$1 AND line_id = ANY($2::uuid[])`,
+    [companyId, ids])).rows;
+  if (yaUsadas.length) {
+    return { error: `${yaUsadas.length} línea(s) ya están conciliadas en otro grupo` };
+  }
+
+  const grupo = (await query<{ id: string }>('SELECT gen_random_uuid() AS id')).rows[0].id;
+  const texto = String(opts?.concepto || '').trim().slice(0, 180) || 'Reclasificación de la cuenta de banco';
+  const lineas: any[] = [];
+  let total = 0;
+  for (const l of lns) {
+    const cargo = round2(Number(l.cargo) || 0);
+    const abono = round2(Number(l.abono) || 0);
+    const imp = cargo > 0 ? cargo : abono;
+    if (!(imp > 0)) return { error: `la línea de la póliza #${l.folio} va en cero` };
+    total = round2(total + imp);
+    const concepto = `${texto} (póliza #${l.folio})`.slice(0, 180);
+    if (abono > 0) {
+      lineas.push({ account_id: origenId, cargo: imp, concepto });
+      lineas.push({ account_id: destino, abono: imp, concepto });
+    } else {
+      lineas.push({ account_id: origenId, abono: imp, concepto });
+      lineas.push({ account_id: destino, cargo: imp, concepto });
+    }
+  }
+
+  const fecha = opts?.fecha || lns[lns.length - 1].fecha;
+  const pol = await crearPoliza(companyId, {
+    tipo: 'DIARIO', fecha, concepto: texto, origen: 'BANCO',
+    /* Con el grupo en el origen, deshacer el grupo sabe qué póliza borrar. */
+    origen_uuid: `BANCO:RECLAS:${grupo}`, regla: 'conciliacion_reclasificacion', lineas,
+  }, userId);
+
+  /* El original y su compensación, al mismo grupo: se cancelan entre ellos y
+   * ninguno vuelve a salir «en tránsito». */
+  const nuevas = (await query<any>(
+    `SELECT id FROM journal_lines WHERE entry_id=$1 AND account_id=$2`, [pol.id, origenId])).rows;
+  for (const l of [...lns.map((l: any) => ({ id: l.id, entry_id: l.entry_id })),
+                   ...nuevas.map((n: any) => ({ id: n.id, entry_id: pol.id }))]) {
+    await query(
+      `INSERT INTO bancos_conciliacion_lineas (company_id, grupo_id, line_id, entry_id)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (company_id, line_id) DO NOTHING`,
+      [companyId, grupo, l.id, l.entry_id]);
+  }
+
+  return { ok: true, folio: pol.folio, lineas: lns.length, total, grupo };
+}
+
 /** Suelta un grupo de cotejo completo: los movimientos del banco y sus líneas. */
 export async function deshacerGrupo(companyId: string, grupoId: string) {
   const r = await query(
@@ -1140,7 +1238,16 @@ export async function deshacerGrupo(companyId: string, grupoId: string) {
         SET poliza_id=NULL, conciliado_line_id=NULL, conciliado_grupo_id=NULL, concil_estado='confirmado'
       WHERE company_id=$1 AND conciliado_grupo_id=$2`, [companyId, grupoId]);
   await query(`DELETE FROM bancos_conciliacion_lineas WHERE company_id=$1 AND grupo_id=$2`, [companyId, grupoId]);
-  return { ok: true, movimientos: r.rowCount || 0 };
+  /* Si el grupo era una RECLASIFICACIÓN, su póliza nació aquí y se va con él.
+   * La del cotejo no se toca: esa es de la contabilidad. */
+  const rec = (await query<any>(
+    `SELECT id FROM journal_entries WHERE company_id=$1 AND origen_uuid=$2`,
+    [companyId, `BANCO:RECLAS:${grupoId}`])).rows[0];
+  if (rec) {
+    await query(`DELETE FROM journal_lines WHERE entry_id=$1`, [rec.id]);
+    await query(`DELETE FROM journal_entries WHERE id=$1 AND company_id=$2`, [rec.id, companyId]);
+  }
+  return { ok: true, movimientos: r.rowCount || 0, polizaBorrada: !!rec };
 }
 
 /**

@@ -10885,3 +10885,63 @@ renglón o al soltar un solo movimiento al deshacer, caen 5 pruebas.
 bancarios ni facturas, así que la pantalla no se pudo ejercitar de punta a punta;
 el asiento está probado con la base simulada. La prueba de verdad es contabilizar
 los once cargos de $1,748.64 en la empresa real.
+
+---
+
+## 2026-12-07 (tesorería / contabilidad) — Reclasificar lo que el banco no va a traer, y la cédula de Plataformas desde la contabilidad
+
+Dos cosas que salieron de la conciliación de DAVID ISLAS.
+
+### 1. Reclasificar líneas del auxiliar
+
+El auxiliar de la 102 se quedó con un pago (#218, 28/10, $171.07) que el estado
+de cuenta no tiene **y no va a tener**: se pagó de otra cuenta. Como partida en
+tránsito se arrastraría a todos los meses siguientes, ensuciando la conciliación
+para siempre.
+
+Con las líneas marcadas aparece **Reclasificar** en la barra del auxiliar. Se
+elige la cuenta destino y se hace **una póliza de diario** que saca el importe de
+la 102, renglón por renglón y **por el lado contrario** al original:
+
+| la línea… | la póliza asienta |
+| --- | --- |
+| **abona** la 102 | CARGO 102 / ABONO destino |
+| **carga** la 102 | ABONO 102 / CARGO destino |
+
+**La póliza original no se toca.** Lo asentado, asentado queda; esto es una
+reclasificación, no un borrado.
+
+**El detalle que no es obvio.** Esa póliza mete en la 102 un renglón NUEVO que,
+por sí solo, también quedaría «en tránsito» —tampoco tiene movimiento del banco—.
+Por eso el original y su compensación entran **juntos al mismo grupo de
+conciliación**: se cancelan entre ellos y ninguno de los dos vuelve a pedir
+contraparte. Sin eso, reclasificar habría cambiado una partida en tránsito por
+otra.
+
+El grupo va en el `origen_uuid` de la póliza (`BANCO:RECLAS:<grupo>`), así que
+**deshacer el grupo borra la póliza**, que nació ahí. La del cotejo normal sigue
+sin tocarse: esa es de la contabilidad.
+
+### 2. Cédula de Plataformas: «Traer de contabilidad»
+
+La cédula de Plataformas Digitales (625) se captura a mano porque los CFDI de
+retención que emite la plataforma no entran a la bóveda como tipo I. Pero si la
+contabilidad del año ya está asentada, esos ingresos **ya están ahí**: teclear
+doce cifras que el sistema puede leer es trabajo tirado, y cada captura es una
+oportunidad de equivocarse.
+
+Cada actividad —**Transporte de pasajeros y entrega de bienes** (2.1 %),
+Hospedaje (4 %), Enajenación (1 %)— gana un botón **Traer de contabilidad** que
+llena sus doce meses con los ingresos del año. Es el **mismo cálculo** que usan
+las otras cédulas con origen «contabilidad» (cuentas de INGRESO o agrupador SAT
+4, fuera las pólizas de cierre), así que las cifras de las dos coinciden por
+construcción. El importe es la BASE sin IVA, que es lo que la cédula necesita
+para calcularle encima el 16 % causado y el 8 % retenido.
+
+**No guarda:** deja los doce meses en edición para que el usuario revise y
+corrija antes de dar «Guardar ingresos». La vía automática desde los CFDI de
+retención sigue pendiente.
+
+14 pruebas nuevas en `backend/src/modules/treasury/conciliacion-reclasificar.test.ts`;
+756 en total, todas pasan. Las tres consultas nuevas verificadas con `EXPLAIN`
+contra `gdmnexo_dev`: las tres por índice (la de la póliza por `ux_journal_origen_uuid`).

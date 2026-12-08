@@ -1276,6 +1276,13 @@ class APIClient {
       { movIds, contrapartidas, fecha: opts?.fecha, concepto: opts?.concepto });
     return r.data;
   }
+  /** Saca de la 102 líneas que nunca pasaron por el banco y las manda a otra cuenta. */
+  async reclasificarLineasBanco(lineIds: string[], cuentaDestinoId: string, opts?: { concepto?: string; fecha?: string }) {
+    const r = await this.client.post<APIResponse<{ folio: number; lineas: number; total: number; grupo: string }>>(
+      '/treasury/bancos/reclasificar-lineas',
+      { lineIds, cuentaDestinoId, concepto: opts?.concepto, fecha: opts?.fecha });
+    return r.data;
+  }
   /** UNA póliza para VARIOS movimientos del banco contra VARIAS facturas. */
   async contabilizarFacturasLoteBanco(movIds: string[], payload: any) {
     const r = await this.client.post<APIResponse<{ folio: number; movimientos: number; facturas: number }>>(
@@ -1503,6 +1510,12 @@ class APIClient {
   }
   async getCedulaPlataformas(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/plataformas/${anio}`);
+    return r.data;
+  }
+  /** Los ingresos del año según las pólizas, mes por mes y sin IVA. */
+  async getIngresosContabilidad(anio: number) {
+    const r = await this.client.get<APIResponse<{ anio: number; total: number; filas: Array<{ mes: number; nombre: string; ingreso: number }> }>>(
+      `/accounting/cedulas/ingresos-contabilidad/${anio}`);
     return r.data;
   }
   async setCedulaPlataformas(anio: number, filas: Array<{ mes: number; actividad: string; ingreso: number }>) {

@@ -597,6 +597,27 @@ router.post(
   })
 );
 
+/** RECLASIFICA líneas del auxiliar de la 102 que nunca pasaron por el banco:
+ *  UNA póliza de diario que las saca de la 102 y las manda a otra cuenta.
+ *  body: { lineIds: string[], cuentaDestinoId, concepto?, fecha? } */
+router.post(
+  '/bancos/reclasificar-lineas',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const lineIds = Array.isArray(req.body?.lineIds) ? req.body.lineIds.map(String) : [];
+    if (!lineIds.length) {
+      res.status(400).json({ success: false, message: 'Selecciona al menos una línea del auxiliar.' });
+      return;
+    }
+    const r = await concil.reclasificarLineas(companyId(req), lineIds, {
+      cuentaDestinoId: String(req.body?.cuentaDestinoId || ''),
+      concepto: req.body?.concepto, fecha: req.body?.fecha,
+    }, req.user?.userId);
+    if ('error' in r) { res.status(400).json({ success: false, message: r.error }); return; }
+    res.json({ success: true, data: r });
+  })
+);
+
 /** UNA póliza para VARIOS movimientos del banco contra VARIAS facturas.
  *  body: { movIds: string[], modo: 'proveedor_facturas'|'cliente_facturas',
  *          facturaIds: string[], ...cuentas } */

@@ -1059,6 +1059,15 @@ router.get('/cedulas/plataformas/:anio', asyncHandler(async (req: Request, res: 
   res.json({ success: true, data: await cedulas.cedulaPlataformas(companyId(req), anio) });
 }));
 
+/** GET /accounting/cedulas/ingresos-contabilidad/:anio — los ingresos del año
+ *  según las pólizas, mes por mes y sin IVA, para llenar una cédula de captura
+ *  sin teclear doce cifras que el sistema ya tiene. */
+router.get('/cedulas/ingresos-contabilidad/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await cedulas.ingresosContablesPorMes(companyId(req), anio) });
+}));
+
 /** GET /accounting/cedulas/retenciones/:anio — lo que la empresa retiene como
  *  RETENEDOR (a RESICO, honorarios, arrendamiento, fletes y nómina) y entera. */
 router.get('/cedulas/retenciones/:anio', asyncHandler(async (req: Request, res: Response) => {

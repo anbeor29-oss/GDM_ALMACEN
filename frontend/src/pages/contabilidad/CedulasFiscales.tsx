@@ -142,6 +142,28 @@ function PanelPlataformas({ anio }: { anio: number }) {
   };
   const num = (clave: string, m: number, capt: number) => Number(valorIngreso(clave, m, capt)) || 0;
 
+  /* Traer de contabilidad: los CFDI de retención de la plataforma no entran a la
+   * bóveda como tipo I, por eso esta cédula se captura a mano. Pero si la
+   * contabilidad del año ya está asentada, los ingresos YA están ahí: teclear
+   * doce cifras que el sistema puede leer es trabajo tirado. Se dejan EN EDICIÓN,
+   * no se guardan: el usuario revisa y decide. */
+  const traerDeContabilidad = async (clave: string) => {
+    setBusy(true); setMsg('');
+    try {
+      const r: any = await api.getIngresosContabilidad(anio);
+      const filas: Array<{ mes: number; ingreso: number }> = r?.data?.filas || [];
+      if (!filas.some((f) => f.ingreso > 0)) {
+        setMsg('La contabilidad de ' + anio + ' no tiene ingresos asentados.');
+        return;
+      }
+      const cambios: Record<string, string> = { ...edit };
+      for (const f of filas) cambios[`${clave}|${f.mes}`] = f.ingreso ? String(f.ingreso) : '';
+      setEdit(cambios);
+      setMsg('Ingresos traídos de la contabilidad (' + money(Number(r?.data?.total) || 0) + '). Revísalos y guarda.');
+    } catch (e: any) { setMsg(e?.response?.data?.message || 'No se pudieron traer los ingresos.'); }
+    finally { setBusy(false); }
+  };
+
   const guardar = async () => {
     setBusy(true); setMsg('');
     try {
@@ -169,8 +191,13 @@ function PanelPlataformas({ anio }: { anio: number }) {
       </div>
       {actividades.map((act) => (
         <div key={act.clave} className="bg-white rounded-lg shadow overflow-x-auto">
-          <div className="px-3 py-2 bg-gray-50 border-b text-sm font-semibold text-gray-800">
-            {act.nombre} <span className="text-xs font-normal text-gray-500">· retención ISR {(act.tasaIsr * 100).toFixed(1)}%</span>
+          <div className="px-3 py-2 bg-gray-50 border-b text-sm font-semibold text-gray-800 flex items-center gap-2 flex-wrap">
+            <span>{act.nombre} <span className="text-xs font-normal text-gray-500">· retención ISR {(act.tasaIsr * 100).toFixed(1)}%</span></span>
+            <button onClick={() => traerDeContabilidad(act.clave)} disabled={busy}
+              className="ml-auto text-xs font-normal border rounded px-2 py-1 hover:bg-white disabled:opacity-50 text-gray-700"
+              title="Llena los doce meses de esta actividad con los ingresos asentados en la contabilidad del año (sin IVA). No guarda: puedes corregir antes.">
+              Traer de contabilidad
+            </button>
           </div>
           <table className="w-full text-xs">
             <thead className="border-b">
