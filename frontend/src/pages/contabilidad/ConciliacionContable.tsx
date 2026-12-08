@@ -130,6 +130,9 @@ export function ConciliacionContablePage() {
    * enseña lo que va a pasar antes de que pase. */
   const [previa, setPrevia] = useState(false);
   const [remanente, setRemanente] = useState(false);   // póliza única del remanente
+  /* UNA póliza para varios movimientos contra varias facturas: el lado lo manda
+   * la selección (retiros = pago a proveedores, depósitos = cobro de clientes). */
+  const [facturasLote, setFacturasLote] = useState(false);
 
   const cuentasQ = useQuery({ queryKey: ['bancos-cuentas'], queryFn: () => api.getCuentasBancarias() });
   const cuentas: any[] = cuentasQ.data?.data?.cuentas || [];
@@ -286,6 +289,26 @@ export function ConciliacionContablePage() {
     });
   };
 
+  /* ── UNA póliza para VARIOS movimientos contra VARIAS facturas ──
+   * Lo mismo que el panel de un movimiento, pero con la suma de lo seleccionado:
+   * un paquete de facturas pagado en varios cargos del banco deja UNA póliza y
+   * UN renglón por movimiento en el auxiliar —que es lo que la siguiente
+   * conciliación necesita para empatar—. */
+  const contabilizarFacturasLote = (payload: any) => {
+    const ids = idsSel();
+    if (!ids.length) return;
+    correr(async () => {
+      const r: any = await api.contabilizarFacturasLoteBanco(ids, payload);
+      return r?.data;
+    }, (d: any) => {
+      setMsg(`Póliza ${d?.folio ?? ''} creada: ${d?.facturas ?? 0} factura(s) contra `
+        + `${d?.movimientos ?? 0} movimiento(s) del estado de cuenta.`);
+      setFacturasLote(false);
+      setSeleccion(new Set());
+      qc.invalidateQueries({ queryKey: ['libro', eid] });
+    });
+  };
+
   /* ── Cotejo MANUAL: N del banco (izq.) ↔ M de la 102 (der.) ──
    * El usuario marca lo que corresponde de los dos lados —tres liberaciones de
    * 38.38 + 119.92 + 24.94 contra dos pólizas de ventas, por ejemplo— y las
@@ -303,6 +326,8 @@ export function ConciliacionContablePage() {
   // abono de los retiros, y una selección puede traer de los dos.
   const sumaDepSel = movsSelPend.reduce((a, m) => a + (Number(m.deposito) || 0), 0);
   const sumaRetSel = movsSelPend.reduce((a, m) => a + (Number(m.retiro) || 0), 0);
+  /* Un solo lado: una póliza de pago o de cobro no puede traer los dos. */
+  const unLadoSel = movsSelPend.length > 0 && (sumaDepSel === 0) !== (sumaRetSel === 0);
   const puedeCotejarManual = movsSelPend.length > 0 && lineasSel.length > 0;
   const toggleLinea = (id: string) => setSelLineas((s) => {
     const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
@@ -512,6 +537,18 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                   title="Contabiliza TODO lo seleccionado en UNA póliza: el banco sale de la suma y tú eliges la contrapartida">
                   <BookPlus size={12} /> Póliza del remanente
                 </button>
+                {/* Un solo lado: depósitos y retiros juntos no son ni un pago ni
+                    un cobro, así que el botón sólo aparece cuando la selección
+                    va toda para el mismo lado. */}
+                {!esTarjeta && unLadoSel && (
+                  <button onClick={() => setFacturasLote(true)} disabled={busy}
+                    className="flex items-center gap-1 bg-indigo-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
+                    title={sumaRetSel > 0
+                      ? 'UNA póliza: las facturas de proveedor que pagan TODOS los retiros seleccionados'
+                      : 'UNA póliza: las facturas emitidas que cobran TODOS los depósitos seleccionados'}>
+                    <FileText size={12} /> {sumaRetSel > 0 ? 'Facturas (pago)' : 'Facturas (cobro)'}
+                  </button>
+                )}
                 <button onClick={() => contabilizarSelComo('iva_comision')} disabled={busy}
                   className="flex items-center gap-1 bg-violet-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
                   title="Marca los seleccionados como IVA de comisión y crea su póliza (IVA acreditable → banco)">
@@ -711,6 +748,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           busy={busy} onCancelar={() => setRemanente(false)} onCrear={contabilizarRemanente} />
       )}
 
+      {facturasLote && movsSelPend.length > 0 && (
+        <FacturasLote
+          ctas={ctas} movs={movsSelPend} sumaDep={sumaDepSel} sumaRet={sumaRetSel}
+          busy={busy} onCancelar={() => setFacturasLote(false)}
+          onContabilizar={contabilizarFacturasLote} onQuitarMov={(id: string) => toggleSel(id)} />
+      )}
+
       {modalComis && <ModalComisiones ctas={ctas} cfg={cfg} onClose={() => setModalComis(false)}
         onSave={async (com: string | null, iva: string | null, inte: string | null) => { await correr(() => api.setCuentasComisiones(com, iva, inte), () => { qc.invalidateQueries({ queryKey: ['bancos-config'] }); }); setModalComis(false); }} />}
       {modalSubir && <ModalSubir cid={cid} onClose={() => setModalSubir(false)}
@@ -835,8 +879,8 @@ function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, onConfirmar, onO
                 </>
               )}
               {modo === 'cliente' && dep && (
-                <ClientePorCobrar monto={Number(monto)} busy={busy}
-                  onContabilizar={(ids: string[]) => onContabilizarEspecial({ modo: 'cliente_facturas', facturaIds: ids })} />
+                <ClientePorCobrar ctas={ctas} monto={Number(monto)} busy={busy}
+                  onContabilizar={(p: any) => onContabilizarEspecial({ modo: 'cliente_facturas', ...p })} />
               )}
               {modo === 'ingreso' && dep && (
                 <IngresoConIva ctas={ctas} monto={Number(monto)} busy={busy}
@@ -932,7 +976,7 @@ function IngresoConIva({ ctas, monto, busy, onContabilizar }: { ctas: any; monto
    proveedor y/o fecha). Cargo a la subcuenta del proveedor de cada factura + IVA
    acreditable (pagado) / abono Banco + IVA acreditable por pagar. Las marca pagadas
    para no dejarlas "volando" solo con el pasivo. El IVA sale del propio CFDI. */
-function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; monto: number; busy: boolean; onContabilizar: (p: any) => void }) {
+function ProveedorPasivo({ ctas, monto, busy, renglones = 1, onContabilizar }: { ctas: any; monto: number; busy: boolean; renglones?: number; onContabilizar: (p: any) => void }) {
   const q = useQuery({ queryKey: ['facturas-por-pagar'], queryFn: () => api.getFacturasRecibidasPorPagar() });
   const todas: any[] = (q.data as any)?.data || [];
   const [rfc, setRfc] = useState('');
@@ -955,7 +999,10 @@ function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; mon
   const suma = elegidas.reduce((a, f) => a + Number(f.total || 0), 0);
   const sumaIva = elegidas.reduce((a, f) => a + Number(f.iva || 0), 0);
   const dif = Math.round((suma - monto) * 100) / 100;
-  const tol = Math.max(0.02, 0.01 * Math.max(1, elegidas.length));
+  /* La MISMA tolerancia que el backend: un centavo por factura y uno por
+   * renglon del banco. Si la pantalla fuera mas estricta pediria cuenta de
+   * remanente para centavos que el backend se come en la linea del banco. */
+  const tol = Math.max(0.02, 0.01 * (elegidas.length + renglones));
   const cuadra = Math.abs(dif) <= tol && sel.size > 0;
   const listo = sel.size > 0 && !!ivaPag && !!ivaPp && (cuadra || !!rem);
   return (
@@ -1025,14 +1072,19 @@ function ProveedorPasivo({ ctas, monto, busy, onContabilizar }: { ctas: any; mon
 /* ── Sub-panel: depósito contra FACTURAS EMITIDAS (cobro) ──
    Se eligen las facturas emitidas por cobrar (filtro por cliente y/o fecha) que cuadran
    con el depósito. Cargo Banco / abono a la subcuenta del cliente de cada una; se marcan
-   cobradas. No lleva IVA (el trasladado se reconoció al emitir). */
-function ClientePorCobrar({ monto, busy, onContabilizar }: { monto: number; busy: boolean; onContabilizar: (ids: string[]) => void }) {
+   cobradas. No lleva IVA (el trasladado se reconoció al emitir).
+   El remanente es el espejo del de proveedores: si las facturas suman MÁS que el
+   depósito la diferencia se CARGA (descuento, retención, comisión del cobrador);
+   si el depósito es mayor se ABONA (anticipo del cliente, otro deudor). */
+function ClientePorCobrar({ ctas, monto, busy, renglones = 1, onContabilizar }: { ctas: any; monto: number; busy: boolean; renglones?: number; onContabilizar: (p: any) => void }) {
   const q = useQuery({ queryKey: ['facturas-por-cobrar'], queryFn: () => api.getFacturasEmitidasPorCobrar() });
   const todas: any[] = (q.data as any)?.data || [];
   const [rfc, setRfc] = useState('');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [rem, setRem] = useState('');
+  const [remTxt, setRemTxt] = useState('');
 
   const clientes = Array.from(new Map(todas.map((f) => [f.rfc_receptor, f.nombre_receptor || f.rfc_receptor])).entries());
   const lista = todas.filter((f) =>
@@ -1041,7 +1093,10 @@ function ClientePorCobrar({ monto, busy, onContabilizar }: { monto: number; busy
   const elegidas = todas.filter((f) => sel.has(f.id));
   const suma = elegidas.reduce((a, f) => a + Number(f.total || 0), 0);
   const dif = Math.round((suma - monto) * 100) / 100;
-  const tol = Math.max(0.02, 0.01 * Math.max(1, elegidas.length));
+  /* La MISMA tolerancia que el backend: un centavo por factura y uno por
+   * renglon del banco. Si la pantalla fuera mas estricta pediria cuenta de
+   * remanente para centavos que el backend se come en la linea del banco. */
+  const tol = Math.max(0.02, 0.01 * (elegidas.length + renglones));
   const cuadra = Math.abs(dif) <= tol && sel.size > 0;
   return (
     <div className="space-y-2">
@@ -1073,7 +1128,27 @@ function ClientePorCobrar({ monto, busy, onContabilizar }: { monto: number; busy
         <span>Seleccionado: <b>{money(suma)}</b> · Depósito: {money(monto)}</span>
         {sel.size > 0 && !cuadra && <span className="text-amber-700">Difiere {money(Math.abs(dif))}</span>}
       </div>
-      <button onClick={() => onContabilizar(Array.from(sel))} disabled={busy || !cuadra}
+      {sel.size > 0 && !cuadra && (
+        <div className="border border-amber-300 bg-amber-50 rounded p-2 space-y-1.5">
+          <div className="text-xs text-amber-900">
+            {dif > 0
+              ? <>Las facturas suman <b>{money(Math.abs(dif))}</b> más que el depósito: entró menos de lo facturado. Esa diferencia se <b>carga</b> a la cuenta que teclees (descuento, retención, comisión del cobrador).</>
+              : <>Al banco entraron <b>{money(Math.abs(dif))}</b> más que lo facturado. Ese sobrante se <b>abona</b> a la cuenta que teclees (anticipo del cliente, otro deudor).</>}
+          </div>
+          <div className="text-xs text-amber-900">Cuenta del remanente</div>
+          <SelCuenta ctas={ctas} value={rem} onChange={setRem} placeholder="— cuenta del remanente —" />
+          <input value={remTxt} onChange={(e) => setRemTxt(e.target.value)} maxLength={180}
+            className="input w-full text-xs py-1"
+            placeholder={dif > 0 ? 'Diferencia del cobro (descuento o retención)' : 'Depósito sin factura que lo ampare'} />
+          <div className="text-[11px] text-amber-800">
+            Al banco se le carga el depósito real ({money(monto)}) y la diferencia queda en esa cuenta. Las facturas se marcan cobradas.
+          </div>
+        </div>
+      )}
+      <button onClick={() => onContabilizar({
+        facturaIds: Array.from(sel),
+        remanenteCuentaId: rem || undefined, remanenteConcepto: remTxt || undefined })}
+        disabled={busy || !(sel.size > 0 && (cuadra || !!rem))}
         className="flex items-center gap-1 text-sm bg-sky-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
         <PlayCircle size={14} /> Contabilizar cobro
       </button>
@@ -1230,6 +1305,78 @@ export default ConciliacionContablePage;
  * porque la base rechaza una póliza descuadrada con un error que no explica
  * nada.
  */
+/* ── Modal: UNA póliza, VARIAS facturas, VARIOS movimientos ──
+ * El panel de facturas es EL MISMO que el de un solo movimiento (no hay dos
+ * versiones del mismo asiento); lo único que cambia es que el importe contra el
+ * que cuadra es la SUMA de lo seleccionado. Los movimientos se enseñan arriba
+ * para que se vea exactamente qué se va a amarrar, y se pueden ir quitando sin
+ * cerrar el modal: casi siempre sobra uno. */
+function FacturasLote({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onContabilizar, onQuitarMov }: {
+  ctas: any[]; movs: any[]; sumaDep: number; sumaRet: number; busy: boolean;
+  onCancelar: () => void; onContabilizar: (payload: any) => void; onQuitarMov: (id: string) => void;
+}) {
+  const esCobro = sumaDep > 0;
+  const monto = esCobro ? sumaDep : sumaRet;
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-3 border-b flex items-center gap-2">
+          <FileText size={18} className="text-indigo-600" />
+          <div>
+            <h3 className="font-semibold text-gray-800">
+              {esCobro ? 'Cobro de facturas' : 'Pago de facturas'} · una sola póliza
+            </h3>
+            <p className="text-xs text-gray-500">
+              {movs.length} movimiento(s) del estado de cuenta contra las facturas que elijas.
+              El auxiliar lleva un renglón por movimiento, así que sigue cuadrando con el banco.
+            </p>
+          </div>
+          <span className="ml-auto text-right">
+            <span className="block text-[11px] text-gray-500 uppercase tracking-wide">
+              {esCobro ? 'Depósitos' : 'Retiros'}
+            </span>
+            <span className="text-xl font-bold text-indigo-700">{money(monto)}</span>
+          </span>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="border rounded-lg overflow-hidden">
+            <div className="px-3 py-1.5 bg-gray-50 text-xs text-gray-600 font-medium">
+              Movimientos del banco en esta póliza
+            </div>
+            <div className="max-h-40 overflow-y-auto divide-y">
+              {movs.map((m) => (
+                <div key={m.id} className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                  <span className="text-gray-500 shrink-0 w-20">{aTextoMx(String(m.fecha || '').slice(0, 10))}</span>
+                  <span className="flex-1 min-w-0 truncate">{m.concepto || 'Movimiento'}</span>
+                  <span className="font-mono shrink-0">
+                    {money(Number(esCobro ? m.deposito : m.retiro) || 0)}
+                  </span>
+                  {movs.length > 1 && (
+                    <button onClick={() => onQuitarMov(m.id)} title="Quitar de la selección"
+                      className="text-gray-400 hover:text-rose-600 shrink-0">×</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {esCobro
+            ? <ClientePorCobrar ctas={ctas} monto={monto} busy={busy} renglones={movs.length}
+                onContabilizar={(p: any) => onContabilizar({ modo: 'cliente_facturas', ...p })} />
+            : <ProveedorPasivo ctas={ctas} monto={monto} busy={busy} renglones={movs.length}
+                onContabilizar={(p: any) => onContabilizar({ modo: 'proveedor_facturas', ...p })} />}
+        </div>
+
+        <div className="px-5 py-3 border-t flex justify-end">
+          <button onClick={onCancelar} disabled={busy}
+            className="border rounded px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PolizaRemanente({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onCrear }: {
   ctas: any[]; movs: any[]; sumaDep: number; sumaRet: number; busy: boolean;
   onCancelar: () => void;

@@ -609,6 +609,211 @@ export async function listarFacturasEmitidasPorCobrar(companyId: string) {
   }));
 }
 
+/* ═════════ UNA PÓLIZA PARA VARIOS MOVIMIENTOS Y VARIAS FACTURAS ═════════════
+ * El caso real: un paquete de facturas se paga con VARIOS cargos del banco (o
+ * el cliente deposita en varias partidas). Contabilizar uno por uno obliga a
+ * partir las facturas a mano y deja la conciliación llena de renglones; aquí se
+ * hace UNA póliza para todo el grupo.
+ *
+ * El asiento es EL MISMO que el de un solo movimiento —por eso el modo de un
+ * movimiento se delega aquí, para que no se separen con el tiempo—:
+ *
+ *   proveedor_facturas (RETIROS)        cliente_facturas (DEPÓSITOS)
+ *   CARGO  proveedor, por factura       CARGO  banco, por movimiento
+ *   CARGO  IVA acreditable (pagado)     ABONO  cliente, por factura
+ *   ABONO  banco, por movimiento        [remanente]
+ *   ABONO  IVA acreditable por pagar
+ *   [remanente]
+ *
+ * ── LO QUE SE CUIDA ──
+ * · UNA LÍNEA DE BANCO POR MOVIMIENTO. Podría abonarse la suma en un solo
+ *   renglón, pero entonces el auxiliar de la 102 dejaría de leerse como el
+ *   estado de cuenta y la siguiente conciliación no tendría contra qué empatar
+ *   renglón por renglón.
+ * · NO SE IGNORA LO YA CONTABILIZADO. El remanente sí descarta en silencio los
+ *   movimientos que ya tienen póliza; aquí no se puede: la suma de las facturas
+ *   se compara contra la suma de los movimientos, y descartar uno dejaría la
+ *   póliza cuadrada contra un importe que no es el que el usuario vio.
+ * · UN SOLO BANCO Y UN SOLO LADO. Dos bancos en una póliza descuadran los dos
+ *   estados de cuenta; depósitos y retiros juntos no son ni un pago ni un cobro.
+ * · EL LADO DEL REMANENTE LO DECIDE EL SIGNO, no el usuario.
+ */
+export async function contabilizarFacturasLote(
+  companyId: string, movIds: string[], payload: any, userId?: string,
+): Promise<{ ok: true; folio: number; movimientos: number; facturas: number } | { error: string }> {
+  const modo = String(payload?.modo || '');
+  if (modo !== 'proveedor_facturas' && modo !== 'cliente_facturas') return { error: 'modo no reconocido' };
+  const esCobro = modo === 'cliente_facturas';
+
+  const ids = Array.from(new Set((movIds || []).map(String).filter(Boolean)));
+  if (!ids.length) return { error: 'no hay movimientos seleccionados' };
+
+  const movs = (await query<any>(
+    `SELECT bm.id, TO_CHAR(bm.fecha,'YYYY-MM-DD') AS fecha, bm.concepto,
+            bm.deposito::float AS deposito, bm.retiro::float AS retiro, bm.poliza_id,
+            bc.cuenta_contable_id AS banco_cuenta_id, bc.tipo AS cuenta_tipo
+       FROM bancos_movimientos bm JOIN bancos_cuentas bc ON bc.id = bm.cuenta_id
+      WHERE bm.id = ANY($1::uuid[]) AND bm.company_id=$2
+      ORDER BY bm.fecha, bm.orden NULLS LAST, bm.id`, [ids, companyId])).rows;
+  if (!movs.length) return { error: 'no se encontraron los movimientos' };
+  if (movs.length !== ids.length) return { error: 'algunos movimientos ya no existen; recarga la pantalla' };
+
+  const yaCont = movs.filter((m: any) => m.poliza_id).length;
+  if (yaCont) {
+    return { error: yaCont === movs.length
+      ? 'los movimientos seleccionados ya están contabilizados'
+      : `${yaCont} de los ${movs.length} movimientos seleccionados ya están contabilizados; quítalos de la selección` };
+  }
+  if (movs.some((m: any) => m.cuenta_tipo === 'TARJETA_CREDITO')) {
+    return { error: 'esta opción es para cuentas de banco, no de tarjeta' };
+  }
+  const bankId = movs[0].banco_cuenta_id;
+  if (!bankId) return { error: 'define la cuenta contable (102-xx) de esta cuenta bancaria antes de contabilizar' };
+  if (movs.some((m: any) => m.banco_cuenta_id !== bankId)) {
+    return { error: 'los movimientos son de cuentas bancarias distintas; contabilízalos por separado' };
+  }
+
+  const sumaDep = round2(movs.reduce((a: number, m: any) => a + Number(m.deposito || 0), 0));
+  const sumaRet = round2(movs.reduce((a: number, m: any) => a + Number(m.retiro || 0), 0));
+  if (sumaDep > 0 && sumaRet > 0) {
+    return { error: 'la selección mezcla depósitos y retiros; una póliza de pago o de cobro va de un solo lado' };
+  }
+  const banco = esCobro ? sumaDep : sumaRet;
+  if (!(banco > 0)) return { error: esCobro ? 'este modo es para un depósito' : 'este modo es para un retiro' };
+
+  const facturaIds = Array.isArray(payload?.facturaIds) ? payload.facturaIds.map(String) : [];
+  if (facturaIds.length === 0) return { error: 'selecciona al menos una factura' };
+
+  const lineas: any[] = [];
+  const facturasAMarcar: string[] = [];
+  let sumaTotal = 0, sumaIva = 0;
+
+  if (esCobro) {
+    const facts = (await query<any>(
+      `SELECT id, uuid, rfc_receptor, nombre_receptor, total FROM cfdi_recibidos
+        WHERE company_id=$1 AND id = ANY($2::uuid[]) AND pagado_mov_id IS NULL AND direccion='emitidos'`,
+      [companyId, facturaIds])).rows;
+    if (facts.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se cobraron?)' };
+    if (facts.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
+    for (const f of facts) {
+      const total = round2(Number(f.total) || 0);
+      sumaTotal = round2(sumaTotal + total);
+      const cli = await resolverOCrearSubcuentaTercero(companyId, 'cliente', f.rfc_receptor, f.nombre_receptor);
+      if ('error' in cli) return { error: `cliente ${f.rfc_receptor}: ${cli.error}` };
+      lineas.push({ account_id: cli.id, abono: total, concepto: `Cobro ${f.nombre_receptor || f.rfc_receptor}`.slice(0, 180), uuid_cfdi: f.uuid, party_rfc: f.rfc_receptor });
+      facturasAMarcar.push(f.id);
+    }
+  } else {
+    const ivaPagId = String(payload?.ivaPagadoCuentaId || '');
+    const ivaPpId = String(payload?.ivaPorPagarCuentaId || '');
+    if (!(await cuentaValida(companyId, ivaPagId))) return { error: 'elige la cuenta de IVA acreditable (pagado)' };
+    if (!(await cuentaValida(companyId, ivaPpId))) return { error: 'elige la cuenta de IVA acreditable por pagar' };
+    const facts = (await query<any>(
+      `SELECT id, uuid, rfc_emisor, nombre_emisor, total, xml FROM cfdi_recibidos
+        WHERE company_id=$1 AND id = ANY($2::uuid[]) AND pagado_mov_id IS NULL AND direccion='recibidos'`,
+      [companyId, facturaIds])).rows;
+    if (facts.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se pagaron?)' };
+    if (facts.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
+    for (const f of facts) {
+      const total = round2(Number(f.total) || 0);
+      const iva = ivaTrasladadoDeXml(String(f.xml || ''));
+      sumaTotal = round2(sumaTotal + total);
+      sumaIva = round2(sumaIva + iva);
+      const prov = await resolverOCrearSubcuentaTercero(companyId, 'proveedor', f.rfc_emisor, f.nombre_emisor);
+      if ('error' in prov) return { error: `proveedor ${f.rfc_emisor}: ${prov.error}` };
+      lineas.push({ account_id: prov.id, cargo: total, concepto: `Pago/pasivo ${f.nombre_emisor || f.rfc_emisor}`.slice(0, 180), uuid_cfdi: f.uuid, party_rfc: f.rfc_emisor });
+      if (iva > 0) lineas.push({ account_id: ivaPagId, cargo: iva, concepto: 'IVA acreditable (pagado)', uuid_cfdi: f.uuid });
+      facturasAMarcar.push(f.id);
+    }
+    if (sumaIva > 0) lineas.push({ account_id: ivaPpId, abono: sumaIva, concepto: 'IVA acreditable por pagar (cancelado)' });
+  }
+
+  /* ── El remanente: lo que las facturas no explican del dinero ──
+   * Cotejar contra las facturas casi nunca cuadra al peso. Si se teclea una
+   * cuenta, la diferencia se asienta ahí y el banco va por el importe REAL del
+   * estado de cuenta, que es la verdad del dinero.
+   *
+   * El LADO lo decide el signo:
+   *   PAGO  facturas > retiro:  ABONO  (otro acreedor asumió el resto)
+   *         retiro > facturas:  CARGO  (salió más dinero que lo facturado)
+   *   COBRO facturas > depósito: CARGO (descuento, retención, comisión)
+   *         depósito > facturas: ABONO (anticipo del cliente, otro deudor)
+   * La tolerancia crece con el número de renglones: cada factura y cada
+   * movimiento puede traer su propio centavo de redondeo.
+   */
+  const tol = Math.max(0.02, 0.01 * (facturasAMarcar.length + movs.length));
+  const difer = round2(sumaTotal - banco);
+  const hayRemanente = Math.abs(difer) > tol;
+  const remId = String(payload?.remanenteCuentaId || '');
+  if (hayRemanente) {
+    if (!remId) {
+      return { error: `las facturas suman ${sumaTotal.toFixed(2)} y ${esCobro ? 'el depósito es' : 'el retiro es'} ${banco.toFixed(2)} (difieren por ${Math.abs(difer).toFixed(2)}): elige la cuenta del remanente para asentar la diferencia` };
+    }
+    if (!(await cuentaValida(companyId, remId))) return { error: 'elige una cuenta válida para el remanente' };
+  }
+
+  /* ── El banco: un renglón por movimiento ──
+   * Cuando hay remanente cada renglón lleva su importe REAL. Cuando las
+   * facturas cuadran dentro de la tolerancia, los centavos se los come el
+   * ÚLTIMO renglón del banco —como siempre— para que la póliza cierre exacta. */
+  const lado = esCobro ? 'cargo' : 'abono';
+  const campo = esCobro ? 'deposito' : 'retiro';
+  const ajuste = hayRemanente ? 0 : difer;
+  movs.forEach((m: any, i: number) => {
+    const propio = round2(Number(m[campo] || 0));
+    const imp = round2(i === movs.length - 1 ? propio + ajuste : propio);
+    lineas.push({
+      account_id: bankId, [lado]: imp,
+      concepto: String(m.concepto || 'Movimiento bancario').slice(0, 180),
+    });
+  });
+  if (hayRemanente) {
+    const txtRem = String(payload?.remanenteConcepto || '').trim().slice(0, 180)
+      || (esCobro
+        ? (difer > 0 ? 'Diferencia del cobro (descuento o retención)' : 'Depósito sin factura que lo ampare')
+        : (difer > 0 ? 'Remanente a cargo de otro acreedor' : 'Diferencia del egreso sin comprobante'));
+    const impRem = round2(Math.abs(difer));
+    const abonaRem = esCobro ? difer < 0 : difer > 0;
+    lineas.push(abonaRem
+      ? { account_id: remId, abono: impRem, concepto: txtRem }
+      : { account_id: remId, cargo: impRem, concepto: txtRem });
+  }
+
+  /* La base rechaza una póliza descuadrada con un error de Postgres que no le
+   * dice nada a nadie: más vale devolver la diferencia con su cifra. */
+  const sumaCargo = round2(lineas.reduce((a, l) => a + Number(l.cargo || 0), 0));
+  const sumaAbono = round2(lineas.reduce((a, l) => a + Number(l.abono || 0), 0));
+  if (Math.abs(sumaCargo - sumaAbono) > EXACTO) {
+    return { error: `la póliza no cuadra: cargos ${sumaCargo.toFixed(2)} contra abonos ${sumaAbono.toFixed(2)} (diferencia ${(sumaCargo - sumaAbono).toFixed(2)})` };
+  }
+
+  /* La fecha, la del ÚLTIMO movimiento del grupo: la póliza no puede quedar
+   * antes del dinero que ampara. */
+  const fecha = movs[movs.length - 1].fecha;
+  const concepto = movs.length === 1
+    ? String(movs[0].concepto || 'Movimiento bancario').slice(0, 180)
+    : (String(payload?.concepto || '').trim().slice(0, 180)
+      || `${esCobro ? 'Cobro' : 'Pago'} de ${facturasAMarcar.length} facturas con ${movs.length} movimientos del banco`);
+
+  const pol = await crearPoliza(companyId, {
+    tipo: esCobro ? 'INGRESO' : 'EGRESO', fecha, concepto, origen: 'BANCO',
+    /* Un solo movimiento conserva su origen de siempre: así una póliza vieja y
+     * una nueva del mismo movimiento son la MISMA para la base. */
+    origen_uuid: movs.length === 1 ? `BANCO:${movs[0].id}` : `BANCO:LOTE:${movs[0].id}`,
+    regla: `conciliacion_${modo}`, lineas,
+  }, userId);
+
+  /* Las facturas se marcan contra el PRIMER movimiento del grupo; deshacer
+   * cualquiera de ellos las libera todas (ver descontabilizar). */
+  await query(`UPDATE cfdi_recibidos SET pagado_mov_id=$2, pagado_at=NOW() WHERE id = ANY($1::uuid[])`, [facturasAMarcar, movs[0].id]);
+  await query(
+    `UPDATE bancos_movimientos SET poliza_id=$2, concil_estado='contabilizado'
+      WHERE id = ANY($1::uuid[]) AND company_id=$3`,
+    [movs.map((m: any) => m.id), pol.id, companyId]);
+
+  return { ok: true, folio: pol.folio, movimientos: movs.length, facturas: facturasAMarcar.length };
+}
+
 export async function contabilizarEspecial(
   companyId: string, movId: string, payload: any, userId?: string,
 ): Promise<{ ok: true; folio: number } | { error: string }> {
@@ -663,100 +868,12 @@ export async function contabilizarEspecial(
     lineas.push({ account_id: bankId, abono: ret, concepto });
     lineas.push({ account_id: ivaPpId, abono: iva, concepto: 'IVA acreditable por pagar (cancelado)' });
     tipo = 'EGRESO';
-  } else if (modo === 'proveedor_facturas') {
-    // Igual que proveedor_pasivo, pero contra FACTURAS reales: cuadra el egreso con
-    // sus totales e IVA, cargo a la subcuenta del proveedor de cada una, y las marca
-    // pagadas para no dejarlas "volando" con el pasivo abierto.
-    if (!(ret > 0)) return { error: 'este modo es para un retiro' };
-    const facturaIds = Array.isArray(payload?.facturaIds) ? payload.facturaIds.map(String) : [];
-    if (facturaIds.length === 0) return { error: 'selecciona al menos una factura' };
-    const ivaPagId = String(payload?.ivaPagadoCuentaId || '');
-    const ivaPpId = String(payload?.ivaPorPagarCuentaId || '');
-    if (!(await cuentaValida(companyId, ivaPagId))) return { error: 'elige la cuenta de IVA acreditable (pagado)' };
-    if (!(await cuentaValida(companyId, ivaPpId))) return { error: 'elige la cuenta de IVA acreditable por pagar' };
-    const facts = (await query<any>(
-      `SELECT id, uuid, rfc_emisor, nombre_emisor, total, xml FROM cfdi_recibidos
-        WHERE company_id=$1 AND id = ANY($2::uuid[]) AND pagado_mov_id IS NULL AND direccion='recibidos'`,
-      [companyId, facturaIds])).rows;
-    if (facts.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se pagaron?)' };
-    if (facts.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
-    let sumaTotal = 0, sumaIva = 0;
-    for (const f of facts) {
-      const total = round2(Number(f.total) || 0);
-      const iva = ivaTrasladadoDeXml(String(f.xml || ''));
-      sumaTotal = round2(sumaTotal + total);
-      sumaIva = round2(sumaIva + iva);
-      const prov = await resolverOCrearSubcuentaTercero(companyId, 'proveedor', f.rfc_emisor, f.nombre_emisor);
-      if ('error' in prov) return { error: `proveedor ${f.rfc_emisor}: ${prov.error}` };
-      lineas.push({ account_id: prov.id, cargo: total, concepto: `Pago/pasivo ${f.nombre_emisor || f.rfc_emisor}`.slice(0, 180), uuid_cfdi: f.uuid, party_rfc: f.rfc_emisor });
-      if (iva > 0) lineas.push({ account_id: ivaPagId, cargo: iva, concepto: 'IVA acreditable (pagado)', uuid_cfdi: f.uuid });
-      facturasAMarcar.push(f.id);
-    }
-    const tol = Math.max(0.02, 0.01 * facts.length);
-    const difer = round2(sumaTotal - ret);
-    const remId = String(payload?.remanenteCuentaId || '');
-    const hayRemanente = Math.abs(difer) > tol;
-    /* ── El remanente: lo que las facturas no explican del retiro ──
-     * Cotejar un egreso contra las facturas por pagar casi nunca cuadra al peso.
-     * Antes, cualquier diferencia era un error y el movimiento se quedaba sin
-     * póliza. Ahora, si se teclea una cuenta, la diferencia se asienta ahí y el
-     * banco se abona por el importe REAL del estado de cuenta, que es la verdad
-     * del dinero.
-     *
-     * El LADO lo decide el signo, no el usuario:
-     *   facturas > retiro: el banco no lo pagó todo, ABONO al remanente (otro
-     *                      acreedor asumió el resto).
-     *   retiro > facturas: salió más dinero que lo facturado, CARGO al remanente
-     *                      (gasto no deducible, anticipo, deudor diverso).
-     */
-    if (hayRemanente) {
-      if (!remId) {
-        return { error: `las facturas suman ${sumaTotal.toFixed(2)} y el retiro es ${ret.toFixed(2)} (difieren por ${Math.abs(difer).toFixed(2)}): elige la cuenta del remanente para asentar la diferencia` };
-      }
-      if (!(await cuentaValida(companyId, remId))) return { error: 'elige una cuenta válida para el remanente' };
-    }
-    // Al banco se le abona el importe REAL del retiro cuando hay remanente. Si las
-    // facturas cuadran dentro de la tolerancia se abona su suma, para que la póliza
-    // cierre exacta: los centavos se los come la línea del banco, como siempre.
-    lineas.push({ account_id: bankId, abono: hayRemanente ? ret : sumaTotal, concepto });
-    if (sumaIva > 0) lineas.push({ account_id: ivaPpId, abono: sumaIva, concepto: 'IVA acreditable por pagar (cancelado)' });
-    if (hayRemanente) {
-      const txtRem = String(payload?.remanenteConcepto || '').trim().slice(0, 180)
-        || (difer > 0 ? 'Remanente a cargo de otro acreedor' : 'Diferencia del egreso sin comprobante');
-      const impRem = round2(Math.abs(difer));
-      lineas.push(difer > 0
-        ? { account_id: remId, abono: impRem, concepto: txtRem }
-        : { account_id: remId, cargo: impRem, concepto: txtRem });
-    }
-    tipo = 'EGRESO';
-  } else if (modo === 'cliente_facturas') {
-    // DEPÓSITO contra FACTURAS EMITIDAS (cobro): cuadra el depósito con sus totales,
-    // abono a la subcuenta del CLIENTE de cada una, cargo total a Bancos, y las marca
-    // cobradas para no dejarlas "volando" como cuenta por cobrar.
-    if (!(dep > 0)) return { error: 'este modo es para un depósito' };
-    const facturaIds = Array.isArray(payload?.facturaIds) ? payload.facturaIds.map(String) : [];
-    if (facturaIds.length === 0) return { error: 'selecciona al menos una factura' };
-    const facts = (await query<any>(
-      `SELECT id, uuid, rfc_receptor, nombre_receptor, total FROM cfdi_recibidos
-        WHERE company_id=$1 AND id = ANY($2::uuid[]) AND pagado_mov_id IS NULL AND direccion='emitidos'`,
-      [companyId, facturaIds])).rows;
-    if (facts.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se cobraron?)' };
-    if (facts.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
-    let sumaTotal = 0;
-    for (const f of facts) {
-      const total = round2(Number(f.total) || 0);
-      sumaTotal = round2(sumaTotal + total);
-      const cli = await resolverOCrearSubcuentaTercero(companyId, 'cliente', f.rfc_receptor, f.nombre_receptor);
-      if ('error' in cli) return { error: `cliente ${f.rfc_receptor}: ${cli.error}` };
-      lineas.push({ account_id: cli.id, abono: total, concepto: `Cobro ${f.nombre_receptor || f.rfc_receptor}`.slice(0, 180), uuid_cfdi: f.uuid, party_rfc: f.rfc_receptor });
-      facturasAMarcar.push(f.id);
-    }
-    const tol = Math.max(0.02, 0.01 * facts.length);
-    if (Math.abs(sumaTotal - dep) > tol) {
-      return { error: `las facturas suman ${sumaTotal.toFixed(2)} y el depósito es ${dep.toFixed(2)} (difieren por ${Math.abs(sumaTotal - dep).toFixed(2)})` };
-    }
-    lineas.push({ account_id: bankId, cargo: sumaTotal, concepto });
-    tipo = 'INGRESO';
+  } else if (modo === 'proveedor_facturas' || modo === 'cliente_facturas') {
+    /* Contra FACTURAS reales: cuadra el movimiento con sus totales e IVA, carga
+     * (o abona) la subcuenta del tercero de cada una y las marca pagadas para no
+     * dejarlas "volando" con el pasivo abierto. Un movimiento es el caso de UNO
+     * del lote, así que se delega: el asiento vive en un solo lugar. */
+    return contabilizarFacturasLote(companyId, [movId], payload, userId);
   } else {
     return { error: 'modo no reconocido' };
   }
@@ -770,6 +887,7 @@ export async function contabilizarEspecial(
   await query(`UPDATE bancos_movimientos SET poliza_id=$2, concil_estado='contabilizado' WHERE id=$1`, [movId, pol.id]);
   return { ok: true, folio: pol.folio };
 }
+
 
 /* ── Contabilizar de golpe lo confirmado del estado ────────────────────────── */
 export async function contabilizarLote(companyId: string, estadoId: string, userId?: string) {
@@ -805,15 +923,28 @@ export async function descontabilizar(companyId: string, movId: string) {
     await query(`UPDATE bancos_movimientos SET poliza_id=NULL, conciliado_line_id=NULL, concil_estado='confirmado' WHERE id=$1`, [movId]);
     return { ok: true };
   }
+  /* ── EL GRUPO: todos los movimientos que comparten la póliza ──
+   * Una póliza puede amparar VARIOS movimientos (lote de facturas, remanente).
+   * Si se borra y sólo se suelta este, a los demás el FK les pone la póliza en
+   * NULL pero se quedan en 'contabilizado': quedan con cara de asentados sin
+   * asiento, y no vuelven a aparecer como pendientes NUNCA. Hay que leer los
+   * hermanos ANTES de borrar la póliza, que es lo que los une. */
+  let grupo = [movId];
   if (m.poliza_id) {
+    const hermanos = (await query<any>(
+      `SELECT id FROM bancos_movimientos WHERE company_id=$1 AND poliza_id=$2`,
+      [companyId, m.poliza_id])).rows.map((r: any) => String(r.id));
+    if (hermanos.length) grupo = hermanos;
     await query(`DELETE FROM journal_lines WHERE entry_id=$1`, [m.poliza_id]);
     await query(`DELETE FROM journal_entries WHERE id=$1 AND company_id=$2`, [m.poliza_id, companyId]);
   }
-  // Si era un pago de nómina o de facturas, vuelven a quedar por pagar.
-  await query(`UPDATE nomina_recibos SET pagado_mov_id=NULL, pagado_at=NULL WHERE pagado_mov_id=$1 AND company_id=$2`, [movId, companyId]);
-  await query(`UPDATE cfdi_recibidos SET pagado_mov_id=NULL, pagado_at=NULL WHERE pagado_mov_id=$1 AND company_id=$2`, [movId, companyId]);
-  await query(`UPDATE bancos_movimientos SET poliza_id=NULL, conciliado_line_id=NULL, concil_estado='confirmado' WHERE id=$1`, [movId]);
-  return { ok: true };
+  /* Si era un pago de nómina o de facturas, vuelven a quedar por pagar. Las
+   * facturas del lote se marcaron contra el PRIMER movimiento del grupo, así
+   * que se liberan por el grupo entero, no por el movimiento que se tocó. */
+  await query(`UPDATE nomina_recibos SET pagado_mov_id=NULL, pagado_at=NULL WHERE pagado_mov_id = ANY($1::uuid[]) AND company_id=$2`, [grupo, companyId]);
+  await query(`UPDATE cfdi_recibidos SET pagado_mov_id=NULL, pagado_at=NULL WHERE pagado_mov_id = ANY($1::uuid[]) AND company_id=$2`, [grupo, companyId]);
+  await query(`UPDATE bancos_movimientos SET poliza_id=NULL, conciliado_line_id=NULL, concil_estado='confirmado' WHERE id = ANY($1::uuid[]) AND company_id=$2`, [grupo, companyId]);
+  return { ok: true, movimientos: grupo.length };
 }
 
 /* ── Rango de fechas del estado (min/max de sus movimientos, ±2 días) ──────── */

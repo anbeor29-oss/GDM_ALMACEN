@@ -186,27 +186,30 @@ punto de venta **nunca** lee `wholesale_price` para poner un precio.
 - Ojo si se programa: el cajero puede editar el precio del renglón a mano. Hay que decidir si el
   salto al mayoreo pisa lo que él escribió (no debería).
 
-## 🔜 Abierto (2026-12-07) — Conciliación: el remanente del depósito (espejo del egreso)
+## ✅ HECHO (2026-12-07) — Conciliación: el remanente del depósito (espejo del egreso)
 
-El **retiro** ya sabe qué hacer con la diferencia: en **Proveedor (cancelar pasivo)**, si las
-facturas no cuadran con el retiro, se teclea una cuenta y ahí cae el remanente (abono si las
-facturas suman más, cargo si salió más dinero). Hecho el 07/12.
+Programado junto con la póliza de varias facturas y varios movimientos. El modo
+**Cliente (cobrar facturas)** ya acepta diferencia: se teclea una cuenta y el lado lo decide
+el signo —facturas **>** depósito → **cargo** (descuento, retención, comisión del cobrador);
+depósito **>** facturas → **abono** (anticipo del cliente)—. Ver BITACORA 07/12.
 
-El **depósito** no. El modo **Cliente (cobrar facturas)** calcula el mismo `dif`, enseña el
-mismo «Difiere» y deja el botón apagado. Es el caso de todos los días: el cliente paga de
-menos, retiene, o manda un depósito que cubre dos facturas y una parte de la tercera.
+### ⚠️ Falta la palabra del usuario: ¿se marca cobrada una factura pagada de menos?
 
-- **Dónde:** `ClientePorCobrar` en `frontend/src/pages/contabilidad/ConciliacionContable.tsx`
-  y el modo `cliente_facturas` de `backend/src/modules/treasury/conciliacion-contable.service.ts`.
-- **El lado, por el signo:** facturas **>** depósito → **cargo** al remanente (el cliente
-  quedó debiendo: sigue siendo cuenta por cobrar, descuento, o retención); depósito **>**
-  facturas → **abono** (anticipo del cliente, o un ingreso que no viene en ningún CFDI).
-- **Ojo con marcar pagadas:** en el egreso se cancela el pasivo completo y no estorba. En el
-  cobro, si el cliente pagó de menos y la factura se marca cobrada, la cuenta por cobrar
-  desaparece. **Hay que decidir** si en ese caso se marca o se deja abierta por el resto.
-  No se programó justo por eso.
-- **Pregunta abierta:** ¿la retención (1.25% ISR / IVA retenido) se trata como remanente a
-  mano, o se lee del propio CFDI? Hoy no se lee.
+Para que el panel funcionara hubo que resolverlo de una manera, y quedó así:
+**la factura se marca cobrada completa** y la diferencia vive en la cuenta del remanente.
+Es correcto si la diferencia es un **descuento o una retención**. Es **incorrecto** si el
+cliente simplemente pagó de menos y sigue debiendo: la factura desaparece de «por cobrar».
+
+Hay una salida que no necesita código: si en «cuenta del remanente» se teclea **la subcuenta
+del propio cliente**, el abono neto queda por lo que sí entró y la cuenta por cobrar sigue
+abierta por el resto. Lo que NO arregla eso es la lista: la factura ya no vuelve a aparecer
+en «facturas por cobrar».
+
+- **La alternativa, si el usuario la prefiere:** no marcar `pagado_mov_id` cuando hay
+  remanente de menos (`difer > 0`), para que la factura siga en la lista. Son dos líneas en
+  `contabilizarFacturasLote` (`backend/src/modules/treasury/conciliacion-contable.service.ts`).
+- **Pregunta abierta, sigue abierta:** ¿la retención (1.25% ISR / IVA retenido) se trata como
+  remanente a mano, o se lee del propio CFDI? Hoy no se lee.
 
 ## 🔜 Abierto (2026-12-06) — Pruebas de inyección al SUA: altas, bajas y todos los movimientos
 

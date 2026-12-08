@@ -10808,3 +10808,80 @@ por su cuenta.
 Documentado en ERRORES #98. 11 pruebas nuevas en
 `backend/src/modules/treasury/extractor-bbva-vertical.test.ts`; 720 en total,
 todas pasan.
+
+---
+
+## 2026-12-07 (tesorería) — Una póliza con varias facturas y varios retiros
+
+El caso que lo pidió: once cargos del estado de cuenta que suman $1,748.64 y que
+entre todos pagan un paquete de facturas. Hasta hoy había que contabilizar
+movimiento por movimiento, partiendo las facturas a mano para que cada una
+cuadrara con su cargo —y la conciliación se llenaba de renglones—.
+
+**Lo que ya se podía y lo que no.** «Proveedor (cancelar pasivo)» ya cuadraba UN
+retiro contra VARIAS facturas, con su IVA y su remanente. Y la «Póliza del
+remanente» ya hacía UNA póliza para VARIOS movimientos, pero contra una
+contrapartida teclada a mano, sin facturas. Faltaba el cruce de los dos: **N
+movimientos contra M facturas en una sola póliza**.
+
+**Lo que se hizo.** `contabilizarFacturasLote` en el servicio de conciliación.
+El asiento es exactamente el que ya existía —por eso el modo de un solo
+movimiento **delega aquí**: ya no hay dos copias del mismo asiento que puedan
+separarse con el tiempo—:
+
+| Pago (retiros) | Cobro (depósitos) |
+| --- | --- |
+| CARGO proveedor, por factura | CARGO banco, por movimiento |
+| CARGO IVA acreditable (pagado), por factura | ABONO cliente, por factura |
+| ABONO banco, **por movimiento** | *(remanente)* |
+| ABONO IVA acreditable por pagar, la suma | |
+| *(remanente)* | |
+
+**La decisión que importa: un renglón de banco por movimiento.** Se podía abonar
+la suma en un solo renglón y la póliza cuadraba igual. No se hizo: entonces el
+auxiliar de la 102 dejaría de leerse como el estado de cuenta, y la **siguiente**
+conciliación no tendría contra qué empatar renglón por renglón. La póliza se
+reduce a una; el auxiliar conserva el detalle del banco.
+
+**Lo que no se deja pasar.** Un movimiento ya contabilizado **no** se descarta en
+silencio (el remanente sí lo hace, y ahí está bien): aquí la suma de las facturas
+se compara contra la suma de los movimientos, y descartar uno dejaría la póliza
+cuadrada contra un importe que no es el que el usuario vio en la pantalla. Dos
+bancos en una póliza descuadran los dos estados de cuenta. Depósitos y retiros
+juntos no son ni un pago ni un cobro.
+
+**Los centavos.** La tolerancia crece con los renglones: un centavo por factura y
+uno por movimiento. Dentro de ella, la diferencia se la come el **último** renglón
+del banco y la póliza cierra exacta —la misma doctrina de siempre—. Fuera de ella
+hace falta cuenta de remanente, y el **lado lo decide el signo**, no el usuario:
+en un pago, facturas > retiros se **abona** (otro acreedor pagó el resto) y
+retiros > facturas se **carga**; en un cobro es el espejo, facturas > depósito se
+**carga** (descuento, retención, comisión del cobrador) y el sobrante se **abona**
+(anticipo del cliente). El panel de cobro ganó ese remanente, que antes no tenía:
+hasta hoy una diferencia de un peso dejaba el depósito sin poder asentarse.
+
+**La pantalla.** En la barra de selección de la conciliación, junto a «Póliza del
+remanente», aparece **Facturas (pago)** o **Facturas (cobro)** según el lado de
+lo seleccionado —y no aparece si la selección mezcla los dos—. Abre el MISMO
+panel de facturas de un movimiento, con la suma de lo seleccionado como importe
+a cuadrar, y arriba la lista de los movimientos que van en la póliza, de la que
+se puede ir quitando sin cerrar el modal. La tolerancia de la pantalla es ahora
+la misma que la del backend: si fuera más estricta pediría cuenta de remanente
+para centavos que el backend absorbe solo.
+
+**De paso, un error latente (ERRORES #99).** Deshacer una póliza de grupo soltaba
+sólo el movimiento que se tocó; a los demás la llave foránea les ponía
+`poliza_id` en NULL pero `concil_estado` se quedaba en `'contabilizado'`, así que
+quedaban con cara de asentados sin asiento y no volvían a aparecer como
+pendientes nunca. Ya afectaba a la «Póliza del remanente». Ahora `descontabilizar`
+lee los hermanos **antes** de borrar la póliza y libera al grupo entero, con sus
+facturas y sus recibos de nómina.
+
+22 pruebas nuevas en `backend/src/modules/treasury/conciliacion-facturas-lote.test.ts`;
+742 en total, todas pasan. Probado con falsación: al agregar el banco en un solo
+renglón o al soltar un solo movimiento al deshacer, caen 5 pruebas.
+
+**Sin probar contra base real.** La base local `gdmnexo_dev` no tiene movimientos
+bancarios ni facturas, así que la pantalla no se pudo ejercitar de punta a punta;
+el asiento está probado con la base simulada. La prueba de verdad es contabilizar
+los once cargos de $1,748.64 en la empresa real.

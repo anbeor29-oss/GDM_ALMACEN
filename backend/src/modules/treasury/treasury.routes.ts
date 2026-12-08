@@ -597,6 +597,24 @@ router.post(
   })
 );
 
+/** UNA póliza para VARIOS movimientos del banco contra VARIAS facturas.
+ *  body: { movIds: string[], modo: 'proveedor_facturas'|'cliente_facturas',
+ *          facturaIds: string[], ...cuentas } */
+router.post(
+  '/bancos/contabilizar-facturas-lote',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const movIds = Array.isArray(req.body?.movIds) ? req.body.movIds.map(String) : [];
+    if (!movIds.length) {
+      res.status(400).json({ success: false, message: 'Selecciona al menos un movimiento del estado de cuenta.' });
+      return;
+    }
+    const r = await concil.contabilizarFacturasLote(companyId(req), movIds, req.body || {}, req.user?.userId);
+    if ('error' in r) { res.status(400).json({ success: false, message: r.error }); return; }
+    res.json({ success: true, data: r });
+  })
+);
+
 /** Deshace la póliza de un movimiento (para rehacerlo). */
 router.post(
   '/bancos/movimientos/:id/descontabilizar',

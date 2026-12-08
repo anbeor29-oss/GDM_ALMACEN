@@ -1276,6 +1276,12 @@ class APIClient {
       { movIds, contrapartidas, fecha: opts?.fecha, concepto: opts?.concepto });
     return r.data;
   }
+  /** UNA póliza para VARIOS movimientos del banco contra VARIAS facturas. */
+  async contabilizarFacturasLoteBanco(movIds: string[], payload: any) {
+    const r = await this.client.post<APIResponse<{ folio: number; movimientos: number; facturas: number }>>(
+      '/treasury/bancos/contabilizar-facturas-lote', { movIds, ...payload });
+    return r.data;
+  }
   /** BORRA la conciliación completa de un estado de cuenta (lo deja como recién subido). */
   async eliminarConciliacionBancaria(estadoId: string) {
     const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/estados/${estadoId}/conciliacion/eliminar`, {});

@@ -4015,3 +4015,56 @@ columna se interpretó mal: a veces es **dónde empieza y dónde acaba una fila*
 Si el renglón está bien armado, el resto del motor ya sabía qué hacer.
 
 Pruebas: `backend/src/modules/treasury/extractor-bbva-vertical.test.ts`.
+
+---
+
+## 99. Deshacer una poliza de grupo dejaba huerfanos a los demas movimientos
+
+**Sintoma (latente, nadie lo habia reportado).** Una poliza de la conciliacion
+puede amparar VARIOS movimientos del estado de cuenta: ya lo hacia la «Poliza del
+remanente», y ahora tambien «Facturas (pago)». Al deshacerla desde cualquiera de
+ellos, el movimiento que se toco quedaba libre y los demas se quedaban **con cara
+de contabilizados y sin asiento**: no volvian a aparecer como pendientes nunca
+mas, y su dinero desaparecia de la conciliacion sin estar en ninguna poliza.
+
+**Por que.** `descontabilizar` borraba la poliza y despues soltaba **un solo**
+movimiento:
+
+```sql
+UPDATE bancos_movimientos SET poliza_id=NULL, concil_estado='confirmado' WHERE id=$1
+```
+
+A los hermanos el `ON DELETE SET NULL` de la llave foranea les ponia
+`poliza_id` en NULL —eso si funcionaba— pero `concil_estado` se quedaba en
+`'contabilizado'`. Para la pantalla eso significa «ya esta hecho», asi que los
+filtraba de los pendientes. El movimiento quedaba invisible por los dos lados.
+
+Lo mismo pasaba con las facturas: el lote las marca pagadas contra el PRIMER
+movimiento del grupo, y deshacer desde un hermano no las liberaba.
+
+**La solucion.** El grupo son todos los movimientos que comparten la poliza, y
+hay que leerlos **antes** de borrarla, que es justo lo que los une:
+
+```ts
+let grupo = [movId];
+if (m.poliza_id) {
+  const hermanos = (await query<any>(
+    `SELECT id FROM bancos_movimientos WHERE company_id=$1 AND poliza_id=$2`,
+    [companyId, m.poliza_id])).rows.map((r: any) => String(r.id));
+  if (hermanos.length) grupo = hermanos;
+  await query(`DELETE FROM journal_lines WHERE entry_id=$1`, [m.poliza_id]);
+  await query(`DELETE FROM journal_entries WHERE id=$1 AND company_id=$2`, [m.poliza_id, companyId]);
+}
+```
+
+Y los tres UPDATE que siguen (nomina, CFDI y movimientos) van por `ANY($1::uuid[])`
+sobre el grupo, no por un id. El cotejo con el libro no se toco: ahi la poliza es
+de la contabilidad y solo se desliga.
+
+**La leccion.** Un `ON DELETE SET NULL` limpia la columna que apunta, no el
+estado que alguien derivo de ella. Si dos columnas cuentan la misma historia
+—`poliza_id` y `concil_estado`—, la cascada arregla una y deja la otra mintiendo.
+
+Pruebas: `backend/src/modules/treasury/conciliacion-facturas-lote.test.ts`
+(«deshacer una poliza de grupo»), incluida la que exige leer los hermanos antes
+del DELETE.
