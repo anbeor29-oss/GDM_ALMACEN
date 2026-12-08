@@ -11298,3 +11298,42 @@ existe (`/sat-descarga/respaldo.zip`) pero su único botón está en el módulo 
 Anotado en `docs/PENDIENTES.md`.
 
 820 pruebas en 51 suites, todas pasan. `tsc` limpio en los dos lados y el frontend compila.
+
+---
+
+## 2026-12-08 · noche (contabilidad) — El ZIP del periodo, y el respaldo deja de leer todo el histórico
+
+Cierre de lo anterior: bajar los XML de un mes eran tantos clics como comprobantes.
+
+**El botón.** «ZIP del mes» (o «del año», según el combo) junto a «Verificar cancelados»,
+colgado del **mismo interruptor** que la columna por renglón (`conDescargaXml`), así que
+aparece exactamente en la misma pantalla y en ninguna otra. Llama al motor que ya existía,
+`GET /sat-descarga/respaldo.zip`, que arma el .zip en streaming con su `MANIFIESTO.json`.
+
+**Lo que el botón NO promete, y por qué está escrito.** El respaldo va por **periodo y
+dirección**: se lleva todo lo que tenga XML, sin mirar la pestaña de tipo, los chips de
+fuente ni el buscador, e **incluye los complementos de pago**, que esa tabla ni lista. Por
+eso dice «del mes» y no «de lo que veo»: prometer los 4 de la pantalla y entregar 7 archivos
+es peor que no tener botón. Queda dicho en el título del botón y en la nota al pie.
+
+**Y de paso, el motor dejó de recorrer el histórico.** El periodo se filtraba con
+`EXTRACT(YEAR FROM fecha_emision) = $n`, que **no es aprovechable por el índice**: el
+`EXPLAIN` mostraba la empresa como `Index Cond` y el año y el mes como `Filter`, o sea que
+bajar un mes recorría todos los CFDI de la empresa desde que existe. Eso se aguantaba
+cuando el ZIP vivía sólo en la pantalla de respaldos; con botón en la de consulta, se paga
+en cada clic. Ahora el recorte es un **rango** (`fecha_emision >= X AND < Y`) y el `EXPLAIN`
+mete las dos columnas en el `Index Cond`.
+
+Dos cuidados en ese cambio: `fecha_emision` es **timestamp SIN zona** —fecha fiscal, hora de
+pared—, así que los límites se arman como texto `'AAAA-MM-DD'` y **no** con `toISOString()`,
+que los pasaría a UTC y correría el corte del mes. Y un **mes suelto sin año** —«todos los
+diciembres», que el endpoint viejo aceptaba— no es un rango: ese caso se queda con
+`EXTRACT`, para no cambiarle el significado a un llamado que ya existía.
+
+**Probado por HTTP**, con el Express real: que no quede `EXTRACT(YEAR`, que **diciembre
+cierre en enero del año siguiente** (el borde donde todo rango escrito de prisa produce un
+`2026-13-01`), que enero lleve el cero adelante, que sin mes el rango sea el año, que el mes
+suelto siga por `EXTRACT` y que el ZIP no se lleve lo que sólo tiene metadatos. Falsificado
+quitando el salto de año: cayó la prueba de diciembre con `2026-13-01` a la vista.
+
+828 pruebas en 51 suites, todas pasan. `tsc` limpio en los dos lados y el frontend compila.

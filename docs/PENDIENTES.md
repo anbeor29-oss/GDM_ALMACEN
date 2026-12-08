@@ -109,22 +109,17 @@ predeterminado. Hay que ver primero qué efecto tiene eso en la valuación y en 
 
 ---
 
-## 🔜 Abierto (2026-12-08) — Bajar el mes completo de recibidos desde Contabilidad
+## ✅ HECHO (2026-12-08) — Bajar el XML: por renglón y el periodo completo en ZIP
 
-En **Contabilidad → CFDI (XML del SAT) → Recibidos** ya hay un botón por renglón para bajar
-el XML. Lo que **no** hay ahí es «bájame los del mes en un ZIP»: para los 40 comprobantes de
-un mes son 40 clics.
+En **Contabilidad → CFDI (XML del SAT) → Recibidos** hay botón por renglón (última columna)
+y **ZIP del mes** arriba, junto a «Verificar cancelados». Las dos cosas cuelgan del mismo
+interruptor (`conDescargaXml`), que sólo enciende esa pantalla.
 
-El motor ya existe y funciona: `GET /sat-descarga/respaldo.zip?anio&mes&direccion`, que
-arma el .zip en streaming con un `MANIFIESTO.json`. Botón tiene **uno solo**, en el módulo
-*XML del SAT* (`XmlDelSat.tsx`), que es donde se piden las descargas al SAT. Falta el mismo
-botón en la pantalla de Contabilidad, que es donde la gente consulta.
-
-Es chico —un botón que llame a `api.descargarRespaldoXml(anio, mes, 'recibidos')`— pero hay
-que decidir **de qué periodo**: el combo de mes/año vive dentro de `TablaComprobantesSat` y
-el botón tendría que ir arriba, fuera de la tabla. O se sube el periodo al padre (ya existe
-el modo controlado, `anio`/`mes`/`onPeriodo`), o el botón se mete dentro de la tabla junto a
-«Verificar cancelados».
+**Lo que conviene recordar del ZIP:** va por **periodo y dirección**, no por lo que está en
+pantalla. No respeta la pestaña de tipo, ni los chips de fuente, ni el buscador, y **sí
+incluye los complementos de pago**, que esa tabla ni lista. Está dicho en el título del
+botón y en la nota al pie; si algún día alguien pide «que baje exactamente lo que veo», es
+otro endpoint, no un parámetro más.
 
 ---
 

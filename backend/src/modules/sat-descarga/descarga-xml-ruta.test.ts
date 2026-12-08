@@ -116,3 +116,81 @@ describe('GET /sat-descarga/comprobantes/:id/xml', () => {
     expect((cd.match(/"/g) || []).length).toBe(2);
   });
 });
+
+/* ── El ZIP del periodo ───────────────────────────────────────────────────────
+ * El motor ya existía (lo usaba la pantalla de respaldos). Ahora tiene botón en
+ * la pantalla de CONSULTA, que es donde se entra a diario, así que importa que
+ * el periodo se recorte en el ÍNDICE y no leyendo todo el histórico. */
+describe('GET /sat-descarga/respaldo.zip — el periodo entra por rango', () => {
+  /** Los parámetros con los que se consultó, tras pedir el ZIP. */
+  const pedir = async (qs: string) => {
+    devuelve({ uuid: UUID, serie: 'F', folio: '151', direccion: 'recibidos', xml: XML });
+    await fetch(`${base}/sat-descarga/respaldo.zip?${qs}`);
+    const [sql, params] = consulta.mock.calls[0];
+    return { sql: String(sql), params: params as any[] };
+  };
+
+  it('no usa EXTRACT para el año: con EXTRACT el índice no sirve para la fecha', async () => {
+    const { sql } = await pedir('anio=2026&mes=12&direccion=recibidos');
+    expect(sql).not.toMatch(/EXTRACT\(YEAR/);
+    expect(sql).toMatch(/fecha_emision >= \$/);
+    expect(sql).toMatch(/fecha_emision < \$/);
+  });
+
+  it('diciembre cierra en enero del AÑO SIGUIENTE', async () => {
+    /* El borde donde se rompen todos los rangos de mes escritos de prisa:
+     * `${anio}-${mes + 1}-01` daría "2026-13-01", que no existe. */
+    const { params } = await pedir('anio=2026&mes=12&direccion=recibidos');
+    expect(params).toContain('2026-12-01');
+    expect(params).toContain('2027-01-01');
+  });
+
+  it('enero empieza en enero y cierra en febrero, con el cero adelante', async () => {
+    const { params } = await pedir('anio=2026&mes=1&direccion=recibidos');
+    expect(params).toContain('2026-01-01');
+    expect(params).toContain('2026-02-01');
+  });
+
+  it('sin mes, el rango es el año completo', async () => {
+    const { params } = await pedir('anio=2026&direccion=recibidos');
+    expect(params).toContain('2026-01-01');
+    expect(params).toContain('2027-01-01');
+  });
+
+  it('un mes SIN año sigue siendo EXTRACT: «todos los diciembres» no es un rango', async () => {
+    /* Caso raro pero válido del endpoint viejo; no se le cambia el significado
+     * por hacerlo rápido. */
+    const { sql, params } = await pedir('mes=3');
+    expect(sql).toMatch(/EXTRACT\(MONTH/);
+    expect(params).toContain(3);
+  });
+
+  it('el ZIP no se lleva lo que sólo tiene metadatos', async () => {
+    /* No hay archivo que meter; un .zip con entradas vacías es peor que uno
+     * más chico. */
+    const { sql } = await pedir('anio=2026&mes=12&direccion=recibidos');
+    expect(sql).toMatch(/xml IS NOT NULL/);
+  });
+});
+
+describe('el ZIP y el XML por renglón se encienden juntos', () => {
+  const fs = require('fs') as typeof import('fs');
+  const path = require('path') as typeof import('path');
+  const TABLA = fs.readFileSync(
+    path.join(__dirname, '..', '..', '..', '..', 'frontend', 'src', 'components',
+      'TablaComprobantesSat.tsx'), 'utf8').replace(/\r\n/g, '\n');
+
+  it('el botón de ZIP cuelga del mismo interruptor que la columna', () => {
+    expect(TABLA).toContain('{conDescargaXml && (');
+    expect(TABLA).toContain('const bajarZip = async () =>');
+  });
+
+  it('el botón dice «del periodo», no «de lo que veo»', () => {
+    /* El respaldo va por periodo y dirección: NO respeta la pestaña de tipo,
+     * ni los chips de fuente, ni el buscador, e incluye los complementos de
+     * pago, que esta tabla ni lista. Prometer los 4 de la pantalla y entregar
+     * 7 archivos es peor que no tener botón. */
+    expect(TABLA).toMatch(/no respeta la pestaña, los filtros ni el buscador/);
+  });
+});
+

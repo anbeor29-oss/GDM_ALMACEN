@@ -13,17 +13,18 @@
  *
  * Iconos estándar (lucide): Wallet verde = pagado; Ban rojo = cancelado.
  *
- * LA COLUMNA DE DESCARGA (XML) ES OPCIONAL — `conDescargaXml`
- * Va apagada por omisión. Esta tabla se reusa como LISTA DE TRABAJO en Pólizas
- * (ahí se escoge qué contabilizar) y como CONSULTA en «CFDI (XML del SAT)» de
- * Contabilidad. Bajar el archivo es cosa de la consulta; en la lista de trabajo
- * sería un botón de más en cada renglón, estorbando lo que sí se va a hacer.
+ * LA DESCARGA DE XML ES OPCIONAL — `conDescargaXml`
+ * Va apagada por omisión, y enciende DOS cosas: la última columna (un XML por
+ * renglón) y el botón de ZIP del periodo. Esta tabla se reusa como LISTA DE
+ * TRABAJO en Pólizas (ahí se escoge qué contabilizar) y como CONSULTA en «CFDI
+ * (XML del SAT)» de Contabilidad. Bajar archivos es cosa de la consulta; en la
+ * lista de trabajo sería un botón de más estorbando lo que sí se va a hacer.
  */
 import { useState, type ReactNode } from 'react';
 import { avisar, confirmar } from '@/utils/avisos';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Wallet, Ban, FileText, X, RefreshCw, Search, Circle, Check, Pencil, Download,
+  Wallet, Ban, FileText, X, RefreshCw, Search, Circle, Check, Pencil, Download, Archive,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { useEjercicios } from '@/components/SelectorPeriodo';
@@ -98,6 +99,23 @@ export function TablaComprobantesSat({
     catch (e: any) { setVerifMsg(e?.response?.data?.message || 'No se pudo verificar.'); }
     finally { setVerifBusy(false); }
   };
+  /* ZIP del periodo. OJO con lo que SÍ y lo que NO lleva, porque no es lo que
+   * se está viendo: el respaldo va por periodo y dirección, y se lleva TODO lo
+   * que tenga XML. No respeta la pestaña de tipo, ni los chips de fuente, ni el
+   * buscador, e incluye los complementos de pago, que esta tabla ni siquiera
+   * lista. Por eso el botón dice «del periodo» y no «de lo que veo»: prometer
+   * los 4 de la pantalla y entregar 7 archivos es peor que no tener botón. */
+  const [zipBusy, setZipBusy] = useState(false);
+  const [zipMsg, setZipMsg] = useState('');
+  const bajarZip = async () => {
+    setZipBusy(true); setZipMsg('');
+    try {
+      await api.descargarRespaldoXml(anio, mes, direccion);
+      setZipMsg('');
+    } catch (e: any) {
+      setZipMsg(e?.response?.data?.message || e?.message || 'No se pudo armar el ZIP.');
+    } finally { setZipBusy(false); }
+  };
 
   const q = useQuery({
     queryKey: ['sat-vista', direccion, anio, mes],
@@ -169,8 +187,20 @@ export function TablaComprobantesSat({
             className="inline-flex items-center gap-1 text-xs border rounded-lg px-2.5 py-1.5 hover:bg-gray-50 disabled:opacity-50">
             <Ban size={14} className="text-rose-500" /> {verifBusy ? 'Verificando…' : 'Verificar cancelados'}
           </button>
+          {conDescargaXml && (
+            <button onClick={bajarZip} disabled={zipBusy}
+              title={`Baja en un ZIP TODOS los XML de ${emitidos ? 'emitidos' : 'recibidos'} `
+                + `de ${mes ? MESES[mes] + ' ' : ''}${anio}, con su manifiesto. Va por periodo, no por `
+                + 'lo que estás viendo: no respeta la pestaña, los filtros ni el buscador, e incluye '
+                + 'los complementos de pago. Los que sólo tienen metadatos no entran, porque no hay archivo.'}
+              className="inline-flex items-center gap-1 text-xs border rounded-lg px-2.5 py-1.5 hover:bg-gray-50 disabled:opacity-50">
+              <Archive size={14} className="text-emerald-600" />
+              {zipBusy ? 'Armando…' : `ZIP ${mes ? 'del mes' : 'del año'}`}
+            </button>
+          )}
         </div>
         {verifMsg && <p className="text-xs text-gray-600 mt-1">{verifMsg}</p>}
+        {zipMsg && <p className="text-xs text-rose-600 mt-1">{zipMsg}</p>}
 
         {/* Filtro por FUENTE: el metadato es la guía/índice (cubre cancelados y lo que
             aún no tiene su XML); el XML es el documento. */}
@@ -282,7 +312,11 @@ export function TablaComprobantesSat({
       <p className="text-[11px] text-gray-400 px-1">
         El folio abre la representación del comprobante; <b>doble clic</b> en el renglón muestra su
         <b> asiento contable</b> (la póliza).
-        {conDescargaXml && <> La flecha de la derecha baja el <b>XML</b> tal como lo entregó el SAT.</>}
+        {conDescargaXml && (
+          <> La flecha de la derecha baja el <b>XML</b> tal como lo entregó el SAT; arriba,
+            <b> ZIP {mes ? 'del mes' : 'del año'}</b> se los lleva todos de un jalón —el periodo
+            completo, no sólo lo que esté filtrado en pantalla—.</>
+        )}
       </p>
 
       {detalle && (

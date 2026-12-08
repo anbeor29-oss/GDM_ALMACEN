@@ -605,8 +605,30 @@ router.get(
 
     const filtros = ['company_id = $1', 'xml IS NOT NULL'];
     const params: any[] = [cid];
-    if (anio) { params.push(anio); filtros.push(`EXTRACT(YEAR FROM fecha_emision) = $${params.length}`); }
-    if (mes) { params.push(mes); filtros.push(`EXTRACT(MONTH FROM fecha_emision) = $${params.length}`); }
+    if (anio) {
+      /* RANGO, no EXTRACT(). Con `EXTRACT(YEAR FROM fecha_emision) = $n` el
+       * índice (company_id, fecha_emision) no puede usarse para la fecha: la
+       * empresa entra por índice y el año se aplica como filtro, así que bajar
+       * UN mes recorre todo el histórico de la empresa. Ahora que este ZIP
+       * tiene botón en la pantalla de consulta —y no sólo en la de respaldos—
+       * eso se paga en cada clic. Con el rango, el índice sirve para las dos
+       * columnas.
+       *
+       * `fecha_emision` es `timestamp SIN zona` (fecha fiscal = hora de pared).
+       * Por eso el límite se arma como texto 'AAAA-MM-DD' y NO con
+       * `toISOString()`, que lo pasaría a UTC y correría el corte del mes. */
+      const dosDigitos = (n: number) => String(n).padStart(2, '0');
+      const desde = mes ? `${anio}-${dosDigitos(mes)}-01` : `${anio}-01-01`;
+      const hasta = mes
+        ? (mes === 12 ? `${anio + 1}-01-01` : `${anio}-${dosDigitos(mes + 1)}-01`)
+        : `${anio + 1}-01-01`;
+      params.push(desde); filtros.push(`fecha_emision >= $${params.length}`);
+      params.push(hasta); filtros.push(`fecha_emision < $${params.length}`);
+    } else if (mes) {
+      /* Un mes suelto SIN año —"todos los diciembres"— no es un rango. Se queda
+       * con EXTRACT, que para ese caso es lo correcto aunque recorra. */
+      params.push(mes); filtros.push(`EXTRACT(MONTH FROM fecha_emision) = $${params.length}`);
+    }
     if (dir) { params.push(dir); filtros.push(`direccion = $${params.length}`); }
 
     const r = await query<any>(
