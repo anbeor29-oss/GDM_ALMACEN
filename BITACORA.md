@@ -11337,3 +11337,110 @@ suelto siga por `EXTRACT` y que el ZIP no se lleve lo que sólo tiene metadatos.
 quitando el salto de año: cayó la prueba de diciembre con `2026-13-01` a la vista.
 
 828 pruebas en 51 suites, todas pasan. `tsc` limpio en los dos lados y el frontend compila.
+
+---
+
+## 2026-12-08 · noche (tesorería) — Una chequera de Banorte se leía como tarjeta de crédito, por culpa del membrete
+
+El usuario subió el estado de cuenta de un cliente y el sistema contestó «Tarjeta Banorte»,
+**0 movimientos**, «NO cuadra». Es una **cuenta de cheques**, y el PDF tenía dentro 210
+movimientos perfectamente legibles.
+
+**La causa.** La pregunta «¿esto es una tarjeta?» la estaba contestando
+`detectarEmisorTarjeta()`, que **no sirve para eso**: lo que esa función busca son marcas de
+**identidad del banco** —el RFC `BNO951005`, la razón social `MERCANTIL DEL NORTE`, el correo
+`une@banorte.com`—, y eso es el **membrete**, que viene impreso en todas las páginas de
+**cualquier** documento de Banorte: tarjeta, chequera o carta. Pedírselo era preguntar
+«¿este papel es de Banorte?» y entender «sí, es una tarjeta». Verificado contra el PDF real:
+**12** aciertos de membrete, **cero** marcas de tarjeta.
+
+**El arreglo.** Una función aparte, `esEstadoDeTarjeta()`, que decide por el **producto** y no
+por el banco, con dos reglas:
+
+1. Marcas que **sólo** salen en una tarjeta —pago mínimo, adeudo del periodo, límite de
+   crédito, fecha límite de pago, «para no generar intereses»— y sólo en la **cabecera**
+   (4,000 caracteres): el **cuerpo** de una chequera trae «pago tarjeta de crédito» como
+   descripción de movimiento, que es exactamente la trampa.
+2. Marcas que **nunca** salen en una tarjeta y mandan sobre lo anterior: **GAT** (Ganancia
+   Anual Total) se publica sólo en productos de **depósito** —una tarjeta publica CAT—,
+   además de «ganancia anual total» y «cuenta de cheques». En este PDF: **4 veces GAT**.
+
+**Probado en el archivo del cliente**: 210 movimientos, `cuadra: true`, del saldo inicial
+impreso \$1,262.58 al final \$176,652.86. La diferencia aparente con el «Total de retiros
+\$527,833.78» de la carátula no es un error: Banorte parte las salidas en cuatro renglones
+que suman exactamente lo que el extractor lee.
+
+**Y una prueba que llevaba meses en verde tapando esto.** `extractor-stripe.test.ts` cubría
+este mismo texto, pero afirmaba en **negativo** (`expect(banco).not.toBe('Stripe')`): pasaba
+igual aunque el extractor devolviera «Tarjeta Banorte» y cero movimientos. Quedó en
+afirmaciones positivas. Lección registrada como **ERRORES #106**.
+
+Fixtures **inventados** (nombres y números que no existen) que reproducen la **forma** del
+documento, no su contenido: el estado de cuenta de un cliente no entra al repositorio.
+
+10 pruebas nuevas. Falsificado devolviendo la decisión al emisor: cayeron 7.
+
+---
+
+## 2026-12-08 · noche (tipos de cambio) — El token de Banxico se captura en la pantalla; se acabó entrar a Render
+
+**El problema, en una frase:** el interruptor del tipo de cambio vivía en un panel de
+infraestructura, y la persona que descubre que está apagado no tiene la llave de ese panel.
+
+`BANXICO_TOKEN` era variable de entorno de Render. Sin ella **no hay actualización
+automática** —Banxico es la única fuente configurada— y el reloj de las 05:30 se salta solo.
+Para encenderlo hacía falta: entrar a Render → Environment → escribir la variable → esperar
+el reinicio del servicio. El token del SIE, en cambio, es **gratuito** y lo saca cualquiera
+del portal de Banxico en dos minutos. Lo que faltaba no era la credencial: era **un lugar
+donde pegarla**.
+
+**Ahora se captura donde se descubre que falta.** En **Facturas → Tipos de cambio** —la misma
+pantalla cuya Bitácora delata el problema— hay un aviso ámbar con un campo. Se pega el token,
+se **prueba contra Banxico de verdad** (una consulta a la serie del FIX) y, sólo si Banxico lo
+acepta, se guarda **cifrado** en la base. Entra en la corrida siguiente, **sin reiniciar
+nada**. Cuando ya hay token, el aviso se encoge a un renglón que dice de dónde sale y sus
+últimos 4, con un «Cambiar».
+
+**Decisiones que vale la pena dejar escritas:**
+
+- **La bóveda que ya existía** (`cifrar`/`descifrar` con `SAT_VAULT_KEY`, la misma que
+  protege la e.firma y la llave de SatGo). No se inventó un segundo esquema de cifrado para
+  una tercera credencial. Si esa variable faltara, la pantalla lo dice **en rojo y no deja
+  guardar**: guardar un token en claro sería peor que no guardarlo.
+- **No hay puerta de salida.** Ninguna ruta devuelve el token, ni cifrado. Se puede saber si
+  hay, de dónde sale y sus últimos 4 —para reconocer cuál se guardó— y nada más.
+- **Se prueba ANTES de escribir.** Un token malo que pise al que ya servía rompería el tipo
+  de cambio de mañana, y nadie se enteraría hasta las 05:30. Si Banxico lo rechaza: 400 y la
+  base intacta. Comprobado contra el servicio real: con un token inventado, Banxico contesta
+  **400** (no 401), así que ese código también se traduce a «lo rechazó» en vez de dejar un
+  «HTTP 400» que manda a buscar un problema de red que no existe.
+- **La variable de entorno sigue sirviendo.** El orden es **base primero, entorno después**:
+  un despliegue que ya la tenía puesta no se entera del cambio, y quien capture el token
+  desde la pantalla puede además **corregir uno viejo** sin tocar Render.
+- **El reloj ahora se registra SIEMPRE.** Antes, si al arrancar faltaba el token, el cron se
+  salía sin programar nada —y con eso, capturarlo más tarde no habría servido de nada: no
+  quedaba nada corriendo que fuera a usarlo—. Esto era el verdadero candado.
+- **Y tres lugares más que seguían leyendo la variable a secas**, encontrados al revisar: el
+  **repaso de las 06:30**, el **tablero de conectores** del super admin y el **mensaje de
+  error del INPC**. Cualquiera de los tres habría dicho «falta el token» con el token ya
+  puesto. Hay una prueba que **recorre el código** y falla si alguien vuelve a escribir
+  `process.env.BANXICO_TOKEN` fuera del resolvedor: es la regresión que desharía todo esto
+  sin que nadie lo note.
+
+El mensaje de la Bitácora también cambió: ya no dice «BANXICO_TOKEN no configurado» —el
+nombre de una variable de servidor no le dice nada a quien lo lee— sino «falta el token de
+Banxico (se captura en Facturas → Tipos de cambio)».
+
+Migración `2026-12-08c_banxico_token_en_base.sql`: `banxico_config`, una sola fila
+(`CHECK (id = 1)`), token cifrado, cola en claro. `EXPLAIN` sobre la base local: `Index Cond`
+por llave primaria; el upsert actualiza la fila 1 y la guarda rechaza una segunda.
+
+38 pruebas nuevas. Falsificaciones: invertir el orden base/entorno (cayó 1), devolver el
+token en el estado (cayó 1), guardarlo en claro sin bóveda (cayó 1), no limpiar el cache al
+guardar (cayó 1), quitar el permiso de administrador (cayeron 3), guardar antes de probar
+(cayó 1) y volver a leer la variable de entorno fuera del resolvedor (cayó 1).
+
+878 pruebas en 54 suites, todas pasan. `tsc` limpio en los dos lados. Verificado en la
+pantalla: aviso ámbar sin token, renglón discreto con token, y el arranque del backend
+escribiendo «el reloj queda programado pero cada corrida saldrá OMITIDA» en vez de no
+programar nada.

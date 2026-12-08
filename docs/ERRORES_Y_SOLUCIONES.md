@@ -4451,3 +4451,57 @@ no tarjeta, un movimiento), no solo que no es Stripe.
 **tiene** que salir, no solo que no—. Y cuando una funcion contesta «¿de quien
 es?», no la uses para contestar «¿que es?»: el membrete identifica al banco,
 nunca al producto, y todo banco que vende tarjetas vende tambien chequeras.
+
+## 107. El interruptor que solo podia tocar quien no estaba mirando
+
+**Sintoma.** En Facturas -> Tipos de cambio, la Bitacora llenaba un renglon
+diario que decia «OMITIDO: BANXICO_TOKEN no configurado». El tipo de cambio
+nunca se actualizaba solo y habia que capturarlo a mano todos los dias.
+
+**Por que no se arreglaba.** No era un error de codigo: faltaba poner una
+variable de entorno en Render. Pero ponerla exigia entrar al panel de
+infraestructura, escribirla y esperar el reinicio del servicio. La persona que
+VE el problema —el que trabaja en esa pantalla— no es la que tiene esa llave.
+El token del SIE de Banxico, ademas, es gratuito: lo saca cualquiera del portal
+en dos minutos. Lo que faltaba no era la credencial, era un lugar donde pegarla.
+
+**Lo que se hizo.** El token se guarda cifrado en la base (`banxico_config`,
+una sola fila) y se captura en la misma pantalla donde se descubre que falta.
+Se prueba contra Banxico antes de escribirlo; si lo rechaza, no se guarda nada.
+La variable de entorno sigue funcionando como respaldo (base primero, entorno
+despues), asi que un despliegue que ya la tenia no se entera del cambio.
+
+**Lo que casi lo deja inservible (y es lo que vale la pena recordar).**
+
+1. **El cron se salia si no habia token.** `registerExchangeRateCron()` hacia
+   `if (!process.env.BANXICO_TOKEN) return;`. Con eso, capturar el token en la
+   pantalla no habria servido de NADA: no quedaba ningun reloj programado que
+   fuera a usarlo, y la unica manera de encenderlo seguia siendo reiniciar el
+   servicio —que es justo lo que se queria quitar—. Un cron cuya credencial
+   puede llegar en caliente tiene que registrarse SIEMPRE.
+
+2. **Tres lugares mas seguian leyendo la variable a secas**, y se encontraron
+   grepeando, no probando: el repaso de las 06:30 (`asegurarTiposDeCambioDelDia`),
+   el tablero de conectores del super admin y el mensaje de error del INPC. Los
+   tres habrian dicho «falta el token» con el token ya capturado. Hay ahora una
+   prueba que recorre los `.ts` de produccion y falla si alguien vuelve a
+   escribir `process.env.BANXICO_TOKEN` fuera del unico archivo que debe leerla.
+
+3. **Banxico contesta 400, no 401, a un token inventado.** Comprobado contra el
+   servicio real. El mensaje decia «Banxico respondio HTTP 400», que manda al
+   usuario a buscar un problema de red inexistente. Como la URL y la serie van
+   fijas en el codigo, lo unico que puede estar mal es el token: 400 se traduce
+   igual que 401 y 403.
+
+**Intentos descartados.** (a) Pedir acceso a Render: resuelve una vez, no el
+problema. (b) Una fuente sin token: el DOF no publica una API estable y el valor
+que pide el SAT es el FIX de Banxico. (c) Un endpoint de «solo probar» separado
+del de guardar: no sirve de nada —el token guardado no se devuelve, asi que lo
+unico que se puede probar es uno recien pegado, y ese se quiere guardar—.
+
+**La leccion.** Un interruptor hay que ponerlo donde se ve que esta apagado. Si
+el aviso del problema y el remedio viven en pantallas distintas —peor aun, en
+sistemas distintos y con permisos distintos—, el remedio no existe. Y al mover
+una credencial de lugar, lo primero que hay que buscar no es donde se USA, sino
+donde se PREGUNTA SI EXISTE: esas son las que se quedan atras y mienten.
+

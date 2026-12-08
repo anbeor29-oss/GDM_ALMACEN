@@ -20,6 +20,7 @@
 
 import { query } from '../../config/database';
 import { ExcelJS } from '../nomina/estilo-excel';
+import { tokenBanxico } from '../exchange-rates/banxico-token.service';
 
 /* ── INPC almacenado ──────────────────────────────────────────────────────── */
 
@@ -63,7 +64,9 @@ export async function resumen() {
     fuentes: FUENTES_INDICADORES,
     // Hay conexión para actualizar el INPC si está el INEGI (token/URL) O Banxico (su
     // token, el mismo del tipo de cambio) — Banxico es el respaldo oficial del INEGI.
-    tieneToken: !!(process.env.INEGI_TOKEN || process.env.INEGI_INPC_URL || process.env.BANXICO_TOKEN),
+    // El de Banxico puede estar en la BASE, capturado desde Tipos de cambio, así que
+    // se pregunta al resolvedor y no a `process.env` (que ya no es el único lugar).
+    tieneToken: !!(process.env.INEGI_TOKEN || process.env.INEGI_INPC_URL || await tokenBanxico()),
   };
 }
 
@@ -278,13 +281,16 @@ async function descargarInpcInegi(): Promise<FilasInpc | { error: string } | nul
 
 /**
  * Lee el INPC desde el SIE de Banxico (RESPALDO del INEGI). Reusa el MISMO token del
- * tipo de cambio (`BANXICO_TOKEN`), así que no hace falta otra credencial. Banxico
+ * tipo de cambio —el guardado en la base o, de respaldo, `BANXICO_TOKEN`—, así que
+ * no hace falta otra credencial. Banxico
  * republica el INPC que produce el INEGI con la misma base (2ª quincena jul-2018), por
  * lo que los valores coinciden con lo que NEXO guarda. Serie SP1 (configurable con
  * INPC_SERIE_BANXICO). Devuelve null si no hay token de Banxico (esta fuente no aplica).
  */
 async function descargarInpcBanxico(): Promise<FilasInpc | { error: string } | null> {
-  const token = process.env.BANXICO_TOKEN;
+  /* El MISMO token del tipo de cambio: base primero, variable de entorno de
+   * respaldo. Ver `exchange-rates/banxico-token.service`. */
+  const token = await tokenBanxico();
   if (!token) return null;
   const serie = process.env.INPC_SERIE_BANXICO || 'SP1';
   const hoy = new Date();
@@ -324,7 +330,7 @@ async function descargarInpcBanxico(): Promise<FilasInpc | { error: string } | n
 
 /**
  * Baja la serie del INPC y la guarda en `fiscal_inpc`. Fuentes oficiales, en orden:
- * INEGI y, de respaldo, **Banxico** (SIE, reusa `BANXICO_TOKEN`). Con `INPC_VIA=banxico`
+ * INEGI y, de respaldo, **Banxico** (SIE, reusa el token del tipo de cambio). Con `INPC_VIA=banxico`
  * se prueba Banxico primero. Si una fuente no está configurada se salta a la siguiente.
  *
  * `fuenteForzada` limita a UNA sola fuente (el botón «Desde Banxico» pasa 'banxico'
@@ -357,14 +363,20 @@ export async function actualizarInpc(
   }
 
   if (!filas || !filas.length) {
-    // Mensaje a la medida de lo que se pidió: si se forzó Banxico y no hay token,
-    // apunta a BANXICO_TOKEN (no al INEGI), que es lo que el usuario puede arreglar.
+    /* Mensaje a la medida de lo que se pidió: cada token se arregla en un lugar
+     * distinto, y decir el equivocado manda al usuario a donde no puede hacer
+     * nada. El de Banxico se captura en la PANTALLA (Facturas → Tipos de
+     * cambio); el del INEGI sigue siendo variable de entorno. */
     const quien = fuenteForzada === 'banxico' ? 'Banxico' : fuenteForzada === 'inegi' ? 'el INEGI' : 'ninguna fuente (INEGI/Banxico)';
-    const envVar = fuenteForzada === 'banxico' ? 'BANXICO_TOKEN' : fuenteForzada === 'inegi' ? 'INEGI_TOKEN' : 'INEGI_TOKEN o BANXICO_TOKEN';
+    const donde = fuenteForzada === 'banxico'
+      ? 'el token de Banxico (se captura en Facturas → Tipos de cambio)'
+      : fuenteForzada === 'inegi'
+        ? 'INEGI_TOKEN en el servidor'
+        : 'INEGI_TOKEN en el servidor o el token de Banxico (Facturas → Tipos de cambio)';
     throw new Error(
       `No se pudo obtener el INPC de ${quien}. ` +
       (fallos.length ? `Detalle: ${fallos.join(' · ')}. `
-        : noConfig ? `Falta ${envVar} en Render. ` : `Revisa ${envVar} en Render. `) +
+        : noConfig ? `Falta ${donde}. ` : `Revisa ${donde}. `) +
       'Como respaldo manual, sube el «Índice general» del INPC (CSV/XLSX) con el botón de importar.');
   }
 

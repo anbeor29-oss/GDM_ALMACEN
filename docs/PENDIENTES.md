@@ -843,10 +843,10 @@ Prueba en vivo del módulo; el usuario pidió seguir con las pantallas. Lo que f
 - **Lector del PDF 32-D del IMSS.** El usuario pasó una muestra; formato conocido (RFC/Folio/sentido/vigencia/
   trabajadores). Falta escribir el `leerPdf` del IMSS (regex, como CSF/CIF) para autollenar `opinion_cumplimiento`.
   Ver [[imss-32d-opinion-pendiente]].
-- **Autofacturación — salir en vivo (decisión del usuario).** Ya se captura el rol de adquirente + timbrado conectado
-  con salvaguarda (commit `b9b8c23`). Para emitir real: empresa en PRODUCCIÓN + PAC con servicio de adquirentes. Umbral
-  de ingresos (~40 UMA Art.74) por validar. Ver [[autofacturacion-anexo20-pendiente]].
-- **Factura global — probar timbrado** en PRUEBAS (nodo InformacionGlobal). Ver [[factura-global-publico-general]].
+- **(RETIRADOS 2026-12-08, decisión del usuario)** ~~Autofacturación en vivo~~ — el usuario **no tiene**
+  autofacturación, así que no es un pendiente; el código queda donde está (`b9b8c23`) para cuando haga falta.
+  ~~Factura global — probar timbrado~~ — **ya funciona bien** en operación real.
+  Ver [[autofacturacion-anexo20-pendiente]], [[factura-global-publico-general]].
 - **Alerta de IVA — que la app de IVA llame al puente.** La alerta de registro NEXO ya funciona; la de IVA dispara si
   la app de IVA llama `POST /integracion/iva/cliente` en cada autoregistro (si no, agregarlo en IVA — app aparte).
 - **Costo vs gasto en Compras (a conversar).** Usuario aceptó ClaveProdServ→115/601; si se afina, tabla por empresa
@@ -888,9 +888,9 @@ Prueba en vivo del módulo; el usuario pidió seguir con las pantallas. Lo que f
 - **(HECHO 2026-11-04)** ~~Plan de SatGo con descarga masiva (`wssolicita`)~~ → **ya contratado**.
 - **(DECISIÓN DEL USUARIO, no listar como pendiente)** PAC producción = marcar empresa PRODUCCIÓN +
   `SW_SAPIEN_TOKEN_PROD` + CSD en SW. Es CFDI real; lo activa el usuario cuando quiera salir en vivo.
-- **IVA.HTML → desplegar.** El código **ya está listo** (motor SatGo, lee `SATGO_API_KEY`; ver `CAMBIO_SATGO.md`).
-  Acción del usuario: **poner `SATGO_API_KEY`** en el `.env`/variables del hosting de IVA y **reiniciar** el server
-  (Claude no tiene acceso a ese hosting). Mismo plan con descarga masiva aplica.
+- **(HECHO 2026-12-08)** ~~IVA.HTML → desplegar / poner `SATGO_API_KEY`~~ — el usuario lo **configuró en las
+  variables del hosting de IVA** y confirma que **el IVA está funcionando adecuadamente**. Se deja abajo de dónde
+  sale la llave, porque hace falta el día que haya que rotarla.
   **OJO — de dónde sale la llave (2026-10-06):** la API Key **NO está en las variables de entorno de NEXO**
   (`gdm-almacen-backend`); NEXO la guarda **cifrada en su base de datos** (bóveda con `SAT_VAULT_KEY`). En el env de NEXO
   sólo están `SATGO_BASE_URL` (la URL, no la llave) y `SAT_VAULT_KEY` (cifra la llave, no es la llave). Para IVA,
@@ -907,14 +907,14 @@ Prueba en vivo del módulo; el usuario pidió seguir con las pantallas. Lo que f
 - **(2026-10-29) Aguinaldo 2026:** recalcular el especial #2 si sigue abierto; si ya se cerró con el cálculo viejo
   (sueldo × días), reabrir/rehacer antes de timbrar.
 
-- **(2026-12-06) `BANXICO_TOKEN` en Render** — es el interruptor del tipo de cambio: sin esa variable **no hay
-  actualización automática posible** (Banxico es la única fuente configurada) y el reloj de las 05:30 se salta solo.
-  Ponerla en `gdm-almacen-backend` → **Environment** (el token del SIE de Banxico se obtiene gratis en su portal);
-  al guardarla Render reinicia y el cron se registra solo.
-  **Cómo saber si falta, sin entrar a Render:** **Facturas → Tipos de cambio**, panel **Bitácora**. Si aparece un
-  renglón diario `OMITIDO` que dice «BANXICO_TOKEN no configurado», falta. Si en su lugar hay renglones `OK` con la
-  fecha de hoy, está puesta y funcionando. Mientras no esté, el tipo de cambio se captura **a mano** en esa misma
-  pantalla y la facturación no se detiene (eso ya estaba previsto).
+- **(RESUELTO EN CÓDIGO 2026-12-08)** ~~`BANXICO_TOKEN` en Render~~ — **ya no hace falta entrar a Render.**
+  El token del SIE se captura en **Facturas → Tipos de cambio**, en el aviso ámbar de arriba: se pega, se **prueba
+  contra Banxico** y se guarda **cifrado en la base**. Entra en la siguiente corrida **sin reiniciar el servicio**.
+  La variable de entorno **sigue funcionando** como respaldo, así que un despliegue que ya la tenía no se entera.
+  **Lo único que debe existir en el servidor es `SAT_VAULT_KEY`** (es la que cifra; ya la usa la descarga del SAT y
+  la llave de SatGo). Si faltara, la pantalla lo dice en rojo y no deja guardar.
+  **Cómo saber si falta el token:** misma pantalla, panel **Bitácora**: renglón `OMITIDO` «falta el token de
+  Banxico». Mientras no esté, el tipo de cambio se captura **a mano** ahí mismo y la facturación no se detiene.
 
 
 ## 🟡 Por construir

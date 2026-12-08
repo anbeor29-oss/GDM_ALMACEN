@@ -16,6 +16,7 @@
 import cron from 'node-cron';
 import logger from '../middleware/logger';
 import { updateExchangeRates } from '../modules/exchange-rates/exchange-rate.service';
+import { tokenBanxico } from '../modules/exchange-rates/banxico-token.service';
 
 const ZONA = 'America/Mexico_City';
 
@@ -59,13 +60,26 @@ async function actualizar(intento: 1 | 2): Promise<void> {
 }
 
 export function registerExchangeRateCron(): void {
-  if (!process.env.BANXICO_TOKEN) {
-    logger.warn(
-      '[tc-cron] Sin BANXICO_TOKEN: no hay actualización automática. ' +
-      'Los tipos de cambio se capturan a mano desde Datos de la empresa → Tipos de cambio.',
-    );
-    return;
-  }
+  /* EL RELOJ SE REGISTRA SIEMPRE, HAYA TOKEN O NO.
+   *
+   * Antes, si al arrancar faltaba el token, esta función se salía sin programar
+   * nada. Con eso, capturar el token más tarde no servía: no quedaba nada
+   * corriendo que fuera a usarlo, y la única manera de encenderlo era reiniciar
+   * el servicio —que es justo lo que se quiso quitar—. Ahora el token vive en la
+   * base, se captura en pantalla y se consulta EN CADA CORRIDA, así que el reloj
+   * tiene que estar ahí esperando.
+   *
+   * Sin token no pasa nada malo: cada corrida deja su renglón «OMITIDO» en la
+   * bitácora de Tipos de cambio, que es donde el usuario lo descubre y donde
+   * ahora mismo puede resolverlo. */
+  tokenBanxico().then((t) => {
+    if (!t) {
+      logger.warn(
+        '[tc-cron] Todavía no hay token de Banxico: el reloj queda programado pero cada ' +
+        'corrida saldrá OMITIDA. Captúralo en Facturas → Tipos de cambio; entra sin reiniciar.',
+      );
+    }
+  }).catch(() => { /* el aviso es informativo; no debe tumbar el registro */ });
 
   // 5:30 hora de México, TODOS los días: el tipo de cambio queda disponible a
   // primera hora. En fin de semana Banxico no determina nada nuevo, así que la

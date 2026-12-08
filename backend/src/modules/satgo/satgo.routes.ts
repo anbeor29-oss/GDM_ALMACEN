@@ -11,6 +11,7 @@ import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { requireSuperAdmin, audit } from '../admin/admin.middleware';
 import * as satgo from './satgo.service';
 import * as fx from '../exchange-rates/exchange-rate.service';
+import { tokenBanxico } from '../exchange-rates/banxico-token.service';
 import * as indicadores from '../accounting/indicadores.service';
 
 const router = Router();
@@ -27,22 +28,25 @@ router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
  * responder (es lo que pidió "coloca todos los conectores, para que se tenga en
  * cuenta cualquier cambio"):
  *   · SAT        — vía SatGo (CIF/CSF, 32-D, IMSS…).
- *   · Banco de México — tipo de cambio FIX/DOF (Art. 20 CFF). Token BANXICO_TOKEN.
+ *   · Banco de México — tipo de cambio FIX/DOF (Art. 20 CFF). Token del SIE.
  *   · INEGI      — INPC (actualización, recargos, pérdidas). Token INEGI_TOKEN.
  * Nunca rompe: cada bloque cae a "sin dato" si su servicio falla.
  */
 router.get('/conectores', asyncHandler(async (_req: Request, res: Response) => {
   const satgoCfg = await satgo.getConfig().catch(() => null as any);
 
-  // Banco de México — tipo de cambio.
-  let banxico: any = { token: !!process.env.BANXICO_TOKEN };
+  /* Banco de México — tipo de cambio. El token se pregunta al resolvedor, no a
+   * `process.env`: también puede estar guardado en la base, capturado desde
+   * Facturas → Tipos de cambio. Si aquí se mirara sólo la variable de entorno,
+   * este tablero marcaría «sin token» con el token ya puesto. */
+  let banxico: any = { token: !!(await tokenBanxico().catch(() => null)) };
   try {
     const log = await fx.getLog(30);
     const ok = log.find((l: any) => l.resultado === 'OK');
     const err = log.find((l: any) => l.resultado === 'ERROR');
     const usd = (await fx.getResumen()).find((r: any) => r.moneda === 'USD');
     banxico = {
-      token: !!process.env.BANXICO_TOKEN,
+      token: !!(await tokenBanxico()),
       ultimaOk: ok?.ejecutadoEn ?? null,
       ultimoError: err ? { cuando: err.ejecutadoEn, detalle: err.detalle } : null,
       usd: usd ? { valor: (usd as any).valor, fecha: (usd as any).fecha, vigente: (usd as any).vigente } : null,

@@ -7,6 +7,8 @@
  *   GET  /exchange-rates/:moneda/history → histórico
  *   POST /exchange-rates/update          → forzar consulta a Banxico
  *   POST /exchange-rates/manual          → captura manual
+ *   GET  /exchange-rates/banxico/estado  → ¿hay token? (nunca el token)
+ *   PUT  /exchange-rates/banxico/token   → capturar/borrar el token
  *
  * Consultar es de cualquier usuario autenticado (la pantalla de factura lo
  * necesita). Escribir es de ADMIN: un tipo de cambio equivocado altera la
@@ -21,6 +23,9 @@ import {
   setManualRate, updateExchangeRate, updateExchangeRates,
   MONEDAS, type Moneda,
 } from './exchange-rate.service';
+import {
+  estadoTokenBanxico, guardarTokenBanxico, probarTokenBanxico,
+} from './banxico-token.service';
 
 const router = Router();
 router.use(authenticateToken);
@@ -46,6 +51,39 @@ router.get('/', asyncHandler(async (req: Request, res: Response) => {
 
 router.get('/log', asyncHandler(async (req: Request, res: Response) => {
   res.json({ items: await getLog(Number(req.query.limit) || 50) });
+}));
+
+/* ── El token de Banxico, capturable desde la pantalla ───────────────────────
+ * Sin token no hay actualización automática. Antes sólo se podía poner como
+ * variable de entorno en Render —panel de infraestructura y reinicio del
+ * servicio—, y quien descubre el problema aquí, en la bitácora, no suele tener
+ * ese acceso. El token del SIE es gratuito y se saca del portal de Banxico.
+ *
+ * NUNCA se devuelve el token. Sólo si hay, de dónde sale y sus últimos 4. */
+
+router.get('/banxico/estado', asyncHandler(async (req: Request, res: Response) => {
+  soloAdmin(req);
+  res.json(await estadoTokenBanxico());
+}));
+
+/** Guarda (o borra, mandando vacío) el token. Se PRUEBA antes de guardar: si
+ *  Banxico lo rechaza no se escribe nada, para no dejar un token malo pisando
+ *  al que ya estaba sirviendo. Por eso no hay un endpoint de «sólo probar»:
+ *  probar sin guardar no serviría de nada —el token guardado no se devuelve,
+ *  así que lo único que se puede probar es uno que se acaba de pegar, y ése se
+ *  quiere guardar—. Una sola llamada, un solo botón. */
+router.put('/banxico/token', asyncHandler(async (req: Request, res: Response) => {
+  soloAdmin(req);
+  const token = String(req.body?.token ?? '').trim();
+  if (!token) {
+    await guardarTokenBanxico(null, req.user?.userId);
+    res.json({ ok: true, mensaje: 'Token borrado. Se usará la variable de entorno, si existe.' });
+    return;
+  }
+  const prueba = await probarTokenBanxico(token);
+  if (!prueba.ok) { res.status(400).json({ ok: false, mensaje: prueba.mensaje }); return; }
+  await guardarTokenBanxico(token, req.user?.userId);
+  res.json({ ok: true, mensaje: `${prueba.mensaje} Guardado; el reloj de las 5:30 ya lo usará.` });
 }));
 
 router.post('/update', asyncHandler(async (req: Request, res: Response) => {

@@ -52,7 +52,8 @@ async function bootstrap() {
       logger.warn(`No se pudo registrar billing-cron: ${e.message}`);
     }
 
-    // Tipos de cambio: se salta solo si no hay BANXICO_TOKEN.
+    // Tipos de cambio: se registra SIEMPRE. El token de Banxico vive en la base
+    // y se captura en pantalla, así que puede llegar con el servicio ya corriendo.
     try {
       const { registerExchangeRateCron } = await import('./jobs/exchange-rate-cron');
       registerExchangeRateCron();

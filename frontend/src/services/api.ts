@@ -4432,6 +4432,22 @@ class APIClient {
     const r = await this.client.post('/exchange-rates/manual', { moneda, fecha, valor });
     return r.data;
   }
+  /* ─── Token de Banxico (el interruptor de la actualización automática) ───
+   * El token NUNCA se devuelve: sólo si hay, de dónde sale y sus últimos 4. */
+  async getBanxicoTokenEstado() {
+    const r = await this.client.get<{
+      hay: boolean; origen: 'base' | 'entorno' | null; cola: string | null;
+      actualizado: string | null; bovedaLista: boolean;
+    }>('/exchange-rates/banxico/estado');
+    return r.data;
+  }
+  /** Lo guarda (vacío lo borra). El servidor lo PRUEBA contra Banxico antes de
+   *  escribirlo: si lo rechaza responde 400 y no pisa el que ya estaba. */
+  async guardarBanxicoToken(token: string) {
+    const r = await this.client.put<{ ok: boolean; mensaje: string }>(
+      '/exchange-rates/banxico/token', { token });
+    return r.data;
+  }
 
   /* ─── Diferencia cambiaria ─── */
   async getFxDifference(params: { desde?: string; hasta?: string; moneda?: string } = {}) {

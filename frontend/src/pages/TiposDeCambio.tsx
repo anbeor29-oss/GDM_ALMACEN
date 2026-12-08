@@ -13,16 +13,22 @@ import { RefreshCw, Save, Coins, AlertTriangle, CheckCircle2 } from 'lucide-reac
 import { aTextoMx } from '@/components/CampoFecha';
 import api from '@/services/api';
 import { CampoFecha } from '@/components/CampoFecha';
+import { useAuthStore } from '@/store/auth';
 
 const EXTRANJERAS = ['USD', 'EUR', 'GBP'] as const;
 const NOMBRE: Record<string, string> = {
   MXN: 'Peso mexicano', USD: 'Dólar americano', EUR: 'Euro', GBP: 'Libra esterlina',
 };
 
-function hoyMexico(): string {
+/** El día de calendario en México de un instante dado, como AAAA-MM-DD. */
+function diaMexico(d: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date());
+  }).format(d);
+}
+
+function hoyMexico(): string {
+  return diaMexico(new Date());
 }
 
 export function TiposDeCambioPage() {
@@ -104,6 +110,8 @@ export function TiposDeCambioPage() {
           <span>{aviso.texto}</span>
         </div>
       )}
+
+      <PanelTokenBanxico onCambio={refrescar} />
 
       {/* Cuadro de las cuatro monedas */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-6">
@@ -211,6 +219,142 @@ export function TiposDeCambioPage() {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * El token de Banxico, capturable aquí mismo.
+ *
+ * POR QUÉ VIVE EN ESTA PANTALLA Y NO EN UNA DE CONFIGURACIÓN
+ * Porque es aquí donde el problema se ve. Sin token, la bitácora de abajo llena
+ * un renglón diario que dice «OMITIDO: falta el token de Banxico», y hasta
+ * hoy la única salida era que alguien con acceso al panel de Render escribiera
+ * una variable de entorno y reiniciara el servicio. Quien lee ese renglón casi
+ * nunca es esa persona. El token del SIE es gratuito y se saca del portal de
+ * Banxico en un par de minutos; lo que faltaba era un lugar donde pegarlo.
+ *
+ * Cuando ya hay token esto es una línea discreta: lo que importa entonces son
+ * los tipos de cambio, no la credencial.
+ */
+function PanelTokenBanxico({ onCambio }: { onCambio: () => void }) {
+  const { user } = useAuthStore();
+  const esAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  const [abierto, setAbierto] = useState(false);
+  const [token, setToken] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const qc = useQueryClient();
+
+  const estado = useQuery({
+    queryKey: ['banxico-token'],
+    queryFn: () => api.getBanxicoTokenEstado(),
+    enabled: esAdmin,
+  });
+
+  const guardar = useMutation({
+    mutationFn: () => api.guardarBanxicoToken(token.trim()),
+    onSuccess: (r: any) => {
+      setMsg({ ok: true, texto: r.mensaje });
+      setToken(''); setAbierto(false);
+      qc.invalidateQueries({ queryKey: ['banxico-token'] });
+      onCambio();
+    },
+    onError: (e: any) => setMsg({
+      ok: false,
+      texto: e?.response?.data?.mensaje || e?.message || 'No se pudo guardar el token.',
+    }),
+  });
+
+  /* A quien no puede cambiarlo no se le enseña la credencial ni el hueco. */
+  if (!esAdmin || estado.isLoading) return null;
+  const d = estado.data;
+
+  const campo = (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <input
+        type="password" value={token} onChange={(e) => setToken(e.target.value)}
+        placeholder="Pega aquí el token del SIE"
+        className="input text-sm font-mono flex-1 min-w-[260px]"
+        autoComplete="off" spellCheck={false}
+      />
+      <button
+        onClick={() => guardar.mutate()}
+        disabled={!token.trim() || guardar.isPending || !d?.bovedaLista}
+        className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white rounded-lg text-sm font-medium"
+      >
+        <Save size={15} />
+        {guardar.isPending ? 'Probando con Banxico…' : 'Probar y guardar'}
+      </button>
+      {/* La bóveda es la que cifra. Sin ella no se puede guardar nada, y hay que
+          decirlo ANTES de que teclee el token, no después de que falle. */}
+      {!d?.bovedaLista && (
+        <p className="w-full text-[11px] text-red-700">
+          Falta la variable <span className="font-mono">SAT_VAULT_KEY</span> en el servidor: sin
+          ella el token no se puede guardar cifrado. Mientras no exista, el token sólo puede
+          ponerse como variable de entorno.
+        </p>
+      )}
+      {d?.hay && (
+        <button onClick={() => { setAbierto(false); setToken(''); setMsg(null); }}
+          className="text-xs text-slate-500 hover:text-slate-700 underline">
+          Cancelar
+        </button>
+      )}
+      <p className="w-full text-[11px] text-slate-500">
+        Se prueba contra Banxico <b>antes</b> de guardarlo: si lo rechaza no se escribe nada, para
+        no pisar uno que ya servía. Se guarda cifrado y no vuelve a salir de aquí.{' '}
+        <a href="https://www.banxico.org.mx/SieAPIRest/service/v1/token"
+          target="_blank" rel="noreferrer" className="text-emerald-700 underline">
+          Sacar un token gratis en Banxico
+        </a>
+      </p>
+    </div>
+  );
+
+  if (!d?.hay) {
+    return (
+      <div className="mb-4 p-4 rounded-lg border border-amber-300 bg-amber-50">
+        <div className="flex items-start gap-2">
+          <AlertTriangle size={18} className="text-amber-600 mt-0.5 shrink-0" />
+          <div className="flex-1">
+            <h2 className="text-sm font-semibold text-amber-900">
+              Falta el token de Banxico: no hay actualización automática
+            </h2>
+            <p className="text-xs text-amber-800 mt-0.5">
+              El reloj de las 5:30 corre todos los días, pero sin token cada corrida sale
+              «OMITIDA» y el tipo de cambio hay que capturarlo a mano. Es gratuito y se saca del
+              portal de Banxico. Al pegarlo aquí entra de inmediato, sin reiniciar nada.
+            </p>
+            {campo}
+            {msg && (
+              <p className={`mt-2 text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.texto}</p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-4 px-3 py-2 rounded-lg border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <CheckCircle2 size={14} className="text-emerald-600" />
+        <span>
+          Token de Banxico configurado
+          {d.cola && <> (termina en <span className="font-mono">{d.cola}</span>)</>}
+          {d.origen === 'entorno' && ' · puesto como variable de entorno en el servidor'}
+          {/* `actualizado` viene en UTC; el día que se enseña es el de México,
+              o una captura de la noche aparecería como del día siguiente. */}
+          {d.origen === 'base' && d.actualizado
+            && ` · capturado el ${aTextoMx(diaMexico(new Date(d.actualizado)))}`}
+        </span>
+        <button onClick={() => { setAbierto(!abierto); setMsg(null); }}
+          className="ml-auto text-emerald-700 hover:text-emerald-800 underline">
+          {abierto ? 'Cerrar' : 'Cambiar'}
+        </button>
+      </div>
+      {abierto && campo}
+      {msg && <p className={`mt-2 text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.texto}</p>}
     </div>
   );
 }

@@ -25,6 +25,7 @@
  */
 
 import { pool } from '../../config/database';
+import { tokenBanxico } from './banxico-token.service';
 
 export type Moneda = 'MXN' | 'USD' | 'EUR' | 'GBP';
 export const MONEDAS: Moneda[] = ['MXN', 'USD', 'EUR', 'GBP'];
@@ -103,8 +104,14 @@ interface SerieDato { fecha: string; dato: string }
  * día fue inhábil no hay dato y necesitamos el anterior.
  */
 async function consultarBanxico(serie: string, desde: string, hasta: string): Promise<SerieDato[]> {
-  const token = process.env.BANXICO_TOKEN;
-  if (!token) throw new Error('BANXICO_TOKEN no configurado');
+  /* El token sale de la BASE (capturado en pantalla) y, de respaldo, de la
+   * variable de entorno. Ver `banxico-token.service`. */
+  const token = await tokenBanxico();
+  /* El mensaje se guarda en la bitácora, que es donde el usuario lo lee:
+   * tiene que decir qué hacer, no nombrar una variable de servidor. */
+  if (!token) {
+    throw new Error('Falta el token de Banxico (se captura en Facturas → Tipos de cambio)');
+  }
 
   const url = `${BANXICO_BASE}/${encodeURIComponent(serie)}/datos/${desde}/${hasta}`;
   const ctrl = new AbortController();
@@ -320,9 +327,13 @@ export interface ResultadoAlDia {
 export async function asegurarTiposDeCambioDelDia(
   origen: 'CRON' | 'MANUAL' | 'API' = 'CRON',
 ): Promise<ResultadoAlDia> {
-  if (!process.env.BANXICO_TOKEN) {
-    const detalle = 'BANXICO_TOKEN no configurado: el tipo de cambio sólo se puede '
-      + 'capturar a mano (Facturas → Tipos de cambio)';
+  /* El token se pide al resolvedor, NO a `process.env`: desde el 08/12/2026
+   * también puede estar guardado en la base, capturado desde la pantalla. Si
+   * aquí se leyera la variable de entorno a secas, el repaso de las 06:30
+   * seguiría escribiendo «no configurado» con el token ya puesto. */
+  if (!(await tokenBanxico())) {
+    const detalle = 'Falta el token de Banxico: el tipo de cambio sólo se puede '
+      + 'capturar a mano. Se captura en Facturas → Tipos de cambio (es gratuito).';
     await log(null, 'OMITIDO', detalle, undefined, origen);
     return { alDia: [], actualizadas: [], fallidas: [], omitido: detalle };
   }
