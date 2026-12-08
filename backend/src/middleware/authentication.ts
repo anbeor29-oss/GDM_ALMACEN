@@ -351,6 +351,46 @@ export const requireCapability = (capability: string) => {
   };
 };
 
+/**
+ * requireAnyCapability — pasa con CUALQUIERA de las capacidades de la lista.
+ *
+ * POR QUE HACE FALTA
+ * Hay acciones que caen en el terreno de dos oficios a la vez. Fijar el minimo
+ * y el maximo de un producto es el caso: el encargado de almacen lo hace
+ * porque conoce el consumo, y quien mantiene el catalogo lo hace porque es
+ * parte de la ficha del producto. Con `requireCapability` habia que elegir uno
+ * y dejar al otro afuera, o darle de paso una capacidad mas ancha de la que
+ * necesita -que es como alguien acaba pudiendo mover existencias porque lo
+ * unico que queria era escribir un numero-.
+ *
+ * Resuelve con UNA sola consulta: pide el conjunto efectivo y lo cruza, en vez
+ * de preguntar capacidad por capacidad.
+ */
+export const requireAnyCapability = (capabilities: string[]) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
+    try {
+      const { getEffectiveCapabilities } = await import('../modules/auth/capabilities');
+      const suyas = await getEffectiveCapabilities(req.user.userId, req.user.role);
+      if (!capabilities.some((c) => suyas.includes(c))) {
+        logger.warn(`Capability denied: ${req.user.email} carece de todas (${capabilities.join(', ')})`);
+        return res.status(403).json({
+          success: false,
+          message:
+            'No tienes ninguna de las capacidades requeridas (' + capabilities.join(' o ') + '). ' +
+            'Pide a tu administrador que te otorgue una.',
+        });
+      }
+      return next();
+    } catch (e) {
+      logger.error('requireAnyCapability error', { error: e instanceof Error ? e.message : 'unknown' });
+      return res.status(500).json({ success: false, message: 'Error verificando permisos' });
+    }
+  };
+};
+
 export default {
   verifyToken,
   generateToken,
@@ -361,4 +401,5 @@ export default {
   optionalAuthentication,
   authorize,
   requireCapability,
+  requireAnyCapability,
 };

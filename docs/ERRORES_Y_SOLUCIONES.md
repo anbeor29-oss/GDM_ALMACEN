@@ -4304,3 +4304,66 @@ plan, tarifa, `price`, `MXN`, `Offer`- y revisar tambien lo que no se ve:
 metadatos, datos estructurados, PDF generados y plantillas de correo. Un precio
 equivocado en el JSON-LD es peor que en la pantalla: en la pantalla lo ve quien
 ya entro; en el JSON-LD lo ve quien todavia esta decidiendo si entra.
+
+---
+
+## 105. «No me aparece el dato»: el minimo existia, el boton estaba escondido
+
+**El sintoma.** El usuario entra a Almacen -> Existencias, ve la columna
+**Min / Max** diciendo `0 / 0`, abre la ficha del producto y tampoco encuentra
+donde capturarlos. Conclusion razonable desde su silla: *el campo no existe*.
+
+**Por que.** El campo existia y el boton tambien. Lo que pasaba es que la
+columna **Acciones** le salia **vacia**: su usuario es rol USER, y un USER trae
+de base solo `inventory:view`, `reports:view` y `pos:sell`. El boton de limites
+pedia `inventory:adjust`, y toda la celda estaba envuelta en
+`{(puedeAjustar || puedeTraspasar) && ...}`: sin ninguna de las dos, no se
+dibuja nada. Ni boton, ni guion, ni explicacion.
+
+Es el fallo que el propio `capacidades.ts` ya tenia descrito —*«esconder de
+mas... no parece un problema de permisos, parece que el sistema no sirve, y por
+eso nadie lo reporta como lo que es»*— repetido en otra pantalla. Describir un
+error no lo previene.
+
+**Y debajo habia un error de diseno.** `inventory:adjust` se llama «Autorizar
+ajustes de inventario»: es la llave de **mover existencias**. Fijar un minimo
+**no mueve una sola pieza**: dice cuanto conviene tener. Atarlos obligaba a
+elegir entre dejar al usuario sin capturar un numero, o darle de paso el poder
+de hacer entradas y salidas de almacen. Las dos salidas son malas.
+
+**Lo que no funciono.**
+
+* *Otorgarle `inventory:adjust` al usuario y seguir.* Resuelve el sintoma de
+  hoy y deja el problema: cada persona que solo deba planear compras acaba
+  pudiendo ajustar inventario. Un permiso que se otorga «para que funcione» es
+  como se construye un sistema donde todos son administradores.
+* *Dejarlo colgado de `warehouse:transfer`.* Era lo que estaba —la celda se
+  dibujaba con ajustes **o** traspasos—, y ademas estaba **mal de los dos
+  lados**: quien solo tenia traspasos VEIA el boton, lo oprimia y el servidor
+  lo rechazaba con 403, porque el endpoint pedia `inventory:adjust`. Ofrecer lo
+  que va a ser negado es el otro error de la pareja.
+
+**La solucion.** Tres piezas:
+
+1. **`requireAnyCapability([...])`** en el middleware: pasa con CUALQUIERA de
+   las capacidades de la lista, resolviendo con **una sola consulta** (pide el
+   conjunto efectivo y lo cruza, no una consulta por llave).
+2. El endpoint `PUT /inventory/stock-limits` acepta **`inventory:adjust` o
+   `producto:manage`**. El encargado de almacen, porque conoce el consumo;
+   quien mantiene el catalogo, porque el minimo es parte de la ficha del
+   producto. Lo que **no** cambio: `POST /inventory/adjust` —mover existencias—
+   sigue pidiendo solo `inventory:adjust`.
+3. La pantalla pregunta **lo mismo** que el servidor, y **cuando no hay ningun
+   boton dibuja un guion** con el motivo en el titulo, en vez de dejar la celda
+   muda.
+
+Se probo de las dos formas: estructural —donde esta puesta la puerta— y de
+comportamiento —que ABRA con una sola llave y CIERRE con ninguna, con 403 y no
+500—. Falsificada cambiando `.some()` por `.every()`: cayeron dos aserciones.
+
+**La leccion.** Cuando alguien dice «no me aparece el dato», la pregunta no es
+«donde esta el campo» sino **«que ve el usuario con SU rol»**. Y al poner un
+candado, el nombre de la capacidad tiene que describir lo que la accion HACE:
+si la accion es «escribir un numero de planeacion» y la llave se llama
+«autorizar movimientos de inventario», el candado esta en la puerta equivocada
+y tarde o temprano alguien lo abre de mas para poder trabajar.

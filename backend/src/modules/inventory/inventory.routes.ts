@@ -7,7 +7,7 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { authenticateToken, requireCapability } from '../../middleware/authentication';
+import { authenticateToken, requireCapability, requireAnyCapability } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { query } from '../../config/database';
 import { applyMovement, transferStock, MovementType } from './inventory.service';
@@ -229,10 +229,23 @@ router.post(
 /**
  * PUT /inventory/stock-limits — mín/máx por producto y almacén (§2).
  * body: { productId, warehouseId, stockMinimum, stockMaximum }
+ *
+ * QUIÉN PUEDE, Y POR QUÉ NO ES SÓLO QUIEN AJUSTA
+ * Pedía `inventory:adjust`, la misma llave que autoriza MOVER existencias. No
+ * es lo mismo: escribir un mínimo no mueve una sola pieza, es decir cuánto
+ * conviene tener. Amarrarlos obligaba a darle a quien sólo quería capturar un
+ * número el poder de hacer entradas y salidas — y a un USER, que es como nace
+ * casi todo mundo, lo dejaba sin el botón y sin saber por qué: la columna de
+ * acciones le salía vacía. Ahora basta con cualquiera de las dos:
+ *
+ *   · `inventory:adjust`  — el encargado de almacén, que conoce el consumo.
+ *   · `producto:manage`   — quien mantiene el catálogo, porque el mínimo es
+ *                           parte de la ficha del producto. Lo traen los
+ *                           grupos VENTAS, ALMACEN y COMPRAS.
  */
 router.put(
   '/stock-limits',
-  requireCapability('inventory:adjust'),
+  requireAnyCapability(['inventory:adjust', 'producto:manage']),
   asyncHandler(async (req: Request, res: Response) => {
     const { productId, warehouseId } = req.body || {};
     const stockMinimum = Number(req.body?.stockMinimum ?? 0);

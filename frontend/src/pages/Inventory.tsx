@@ -137,6 +137,14 @@ function StockTab() {
    * vacía. */
   const puedeAjustar = puede(CAP.inventarioAjustar);
   const puedeTraspasar = puede(CAP.traspasos);
+  /* Fijar el mínimo y el máximo NO mueve existencias: dice cuánto conviene
+   * tener. Colgaba de `inventory:adjust` —la llave de autorizar movimientos—,
+   * así que a un USER corriente le salía la columna de acciones vacía, sin un
+   * botón ni una explicación. Ahora basta con mantener el catálogo: el mínimo
+   * es parte de la ficha del producto. El servidor pide lo mismo
+   * (`requireAnyCapability`), no sólo la pantalla. */
+  const puedeLimites = puedeAjustar || puede(CAP.producto);
+  const hayAcciones = puedeAjustar || puedeTraspasar || puedeLimites;
 
   const [warehouseId, setWarehouseId] = useState('');
   const [search, setSearch] = useState('');
@@ -239,7 +247,15 @@ function StockTab() {
                   </span>
                 </td>
                 <td className="px-4 py-2">
-                  {(puedeAjustar || puedeTraspasar) && (
+                  {!hayAcciones && (
+                    /* Una columna vacía se lee como "el sistema no sirve", no
+                     * como "te falta un permiso". Lo dice. */
+                    <span className="block text-center text-gray-300 select-none"
+                      title="Tu usuario sólo puede consultar. Para ajustar existencias o fijar mínimos, pide a tu administrador la capacidad correspondiente en Usuarios → Permisos.">
+                      —
+                    </span>
+                  )}
+                  {hayAcciones && (
                     <div className="flex items-center justify-center gap-1">
                       {puedeAjustar && (
                         <button title="Ajuste manual" onClick={() => setAdjusting(r)}
@@ -257,11 +273,13 @@ function StockTab() {
                           este botón existía desde el principio y nadie lo
                           encontraba. Con la etiqueta de texto y el icono de
                           medidor, se ve lo que hace. También se llega desde
-                          Ajuste manual → Mínimo y máximo. */}
-                      <button title="Definir mínimo y máximo" onClick={() => setLimits(r)}
-                        className="inline-flex items-center gap-1 px-1.5 py-1 text-amber-700 hover:bg-amber-50 rounded text-xs font-medium">
-                        <Gauge size={16} /> Mín/Máx
-                      </button>
+                          Ajuste manual → Mínimo y máximo, para quien ajusta. */}
+                      {puedeLimites && (
+                        <button title="Definir mínimo y máximo" onClick={() => setLimits(r)}
+                          className="inline-flex items-center gap-1 px-1.5 py-1 text-amber-700 hover:bg-amber-50 rounded text-xs font-medium">
+                          <Gauge size={16} /> Mín/Máx
+                        </button>
+                      )}
                     </div>
                   )}
                 </td>

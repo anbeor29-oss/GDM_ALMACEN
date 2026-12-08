@@ -29,14 +29,17 @@ Dos caminos, y es decisión del usuario:
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. Empujar.** Lo del 07/12 y el precio nuevo **ya están arriba**. Falta el commit de la
-tarde (logo y salarios mínimos 2027):
+**2. Empujar lo que quede.** Primero mira qué falta, que esto cambia cada rato:
+
+    git -C E:\Obsidian\GDM_NEXO log --oneline gdmalmacen/main..erp-unificado
+
+y si hay algo:
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
-Entra **una migración**: `2026-12-08b_salario_minimo_2027.sql`. Se aplica sola al desplegar;
-a mano en el Web Shell sólo si el deploy queda en rojo. Después, **Ctrl+F5** — el favicon es
-de los archivos que el navegador más se guarda en caché.
+Las migraciones que entren **se aplican solas** al desplegar; a mano en el Web Shell sólo si
+el deploy queda en rojo. Después, **Ctrl+F5** — el favicon es de los archivos que el
+navegador más se guarda en caché.
 
 **3. EL EJERCICIO 2027 ESTÁ A MEDIAS, A PROPÓSITO.** Ya tiene el salario mínimo nuevo
 ($348.12 general y $462.91 frontera, CONASAMI desde el 01/01/2027), pero le faltan tres
@@ -76,6 +79,33 @@ no se actualiza con el push:
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
 
 y subir el ZIP a `public_html/erp`, recargando con **Ctrl+F5**.
+
+---
+
+## 🔜 Abierto (2026-12-08) — Mínimos y máximos: dos huecos que quedaron a la vista
+
+Ya se puede **fijar** el mínimo y el máximo desde Almacén → Existencias con sólo tener
+«editar productos». Al arreglarlo salieron dos cosas que **no** se tocaron:
+
+**1. No hay carga masiva de los mínimos que de verdad operan.** Hoy se capturan **uno por
+uno**, producto por producto y almacén por almacén. El Excel de Productos → *Exportar
+plantilla* trae columnas «Mínimo» y «Máximo», pero escriben `products.stock_minimum`, que es
+**otro campo**: sólo pinta de ámbar la columna Existencia en la lista de Productos. No mueve
+el semáforo, ni Faltantes, ni la sugerencia de compra — ésos salen de `warehouse_stock`.
+
+Con un catálogo de cien productos eso es inviable. Dos salidas posibles, a elegir:
+- Que las dos columnas del Excel escriban **al almacén que elijas** al cargar la plantilla.
+- Captura rápida en la misma lista de Existencias (escribir el número en la celda y listo).
+
+**2. Un producto sin movimiento no aparece en Existencias, así que no se le puede poner
+mínimo.** El renglón de `warehouse_stock` **no nace con el alta del producto**: nace con el
+primer movimiento (recibir XML, orden de compra, ajuste o traspaso). Con existencia en 0 sí
+aparece — lo que hace falta es que haya habido movimiento alguna vez. Un producto recién
+dado de alta es invisible en esa pantalla, y por lo tanto también para Faltantes.
+
+Lo más limpio sería crear el renglón en 0 al dar de alta el producto, para el almacén
+predeterminado. Hay que ver primero qué efecto tiene eso en la valuación y en los reportes
+(aparecerían renglones en 0 que hoy no existen).
 
 ---
 

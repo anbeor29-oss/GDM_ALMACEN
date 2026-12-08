@@ -11200,3 +11200,49 @@ que el bloque sigue siendo JSON válido. Documentado en `ERRORES_Y_SOLUCIONES.md
 775 pruebas, 47 suites, todas pasan. `tsc` limpio en los dos lados. Verificado en el
 navegador: la marca en la barra de la landing, en registro y en login, y el favicon vectorial
 servido con HTTP 200.
+
+---
+
+## 2026-12-08 · noche (almacén) — Fijar el mínimo y el máximo deja de pedir permiso de mover inventario
+
+El usuario reportó que no encontraba dónde capturar el mínimo y el máximo de un producto:
+ni en Existencias ni en la ficha del producto. **El campo sí existía.** Lo que pasaba es que
+su usuario es rol **USER** y la columna **Acciones** de Existencias le salía **vacía** — ni
+botón, ni guion, ni explicación. Un USER trae de base `inventory:view`, `reports:view` y
+`pos:sell`; el botón de límites pedía `inventory:adjust`, y toda la celda estaba envuelta en
+`{(puedeAjustar || puedeTraspasar) && …}`.
+
+**Y debajo había un error de diseño.** `inventory:adjust` se llama «Autorizar ajustes de
+inventario»: es la llave de **mover existencias**. Fijar un mínimo no mueve una sola pieza —
+dice cuánto conviene tener. Atarlos obligaba a elegir entre dejar al usuario sin capturar un
+número, o darle de paso el poder de hacer entradas y salidas. Preguntado qué prefería, el
+usuario eligió que **lo traiga quien puede editar productos**: el mínimo es parte de la ficha.
+
+Tres piezas:
+
+1. **`requireAnyCapability([...])`**, middleware nuevo: pasa con CUALQUIERA de las
+   capacidades de la lista, resolviendo con **una sola consulta** (pide el conjunto efectivo
+   y lo cruza, en vez de preguntar llave por llave en cada petición protegida).
+2. `PUT /inventory/stock-limits` acepta **`inventory:adjust` o `producto:manage`**. Lo traen
+   los grupos VENTAS, ALMACEN y COMPRAS. **No cambió** `POST /inventory/adjust`: mover
+   existencias sigue pidiendo sólo `inventory:adjust`.
+3. La pantalla pregunta **lo mismo** que el servidor —antes el botón se dibujaba con el
+   permiso de *traspasos*, que no tiene nada que ver, y al guardar salía 403— y, cuando no
+   hay ningún botón, **dibuja un guion** con el motivo en el título en lugar de dejar la
+   celda muda.
+
+Probado de las dos formas: estructural (dónde está puesta la puerta) y de comportamiento
+(que ABRA con una sola llave y CIERRE con ninguna, con 403 y no 500, y 401 sin sesión).
+Falsificado dos veces — `.some()` por `.every()` en el guardia, y el endpoint volviendo a
+pedir sólo ajustes —: cayeron las aserciones que debían caer. Documentado en
+`ERRORES_Y_SOLUCIONES.md` #105.
+
+**Lo que NO se tocó, y conviene saber:** el mínimo y el máximo siguen siendo **por almacén**
+(`warehouse_stock`), no del producto. El «Mínimo» del Excel de la plantilla de productos
+escribe otro campo —`products.stock_minimum`— que sólo pinta de ámbar la columna Existencia
+en la lista de Productos: no mueve el semáforo, ni Faltantes, ni la sugerencia de compra.
+Y un producto que nunca ha tenido movimiento en un almacén no tiene renglón ahí, así que no
+aparece en Existencias y no hay dónde ponerle el límite. Las dos cosas quedaron anotadas en
+`docs/PENDIENTES.md`.
+
+793 pruebas en 49 suites, todas pasan. `tsc` limpio en los dos lados.
