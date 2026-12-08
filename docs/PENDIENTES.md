@@ -4,28 +4,25 @@
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
-**1. AVISAR DEL PRECIO ANTES DE COBRARLO — esto no es código y bloquea el alza.**
-La lista subió a **$1,000 por usuario** y en el motor aplica a **todos** desde el siguiente
-corte (día 30). Pero la **cláusula 2.8** del contrato que los clientes firmaron dice:
+**1. (DECIDIDO 08/12/2026) El precio se queda en $1,000 desde ya.**
+La lista subió a **$1,000 por usuario** y en producción **ya está así** (migración
+`2026-12-08_precio_usuario_1000.sql`, desplegada en `6bbb9c0`). Aplica a todos desde el
+siguiente corte (día 30), así que **enero sale a $1,000**.
+
+**Qué se consideró y se descartó.** La **cláusula 2.8** del contrato firmado dice:
 
 > «HCGM podrá modificar precios notificando a EL CLIENTE por correo electrónico con
 > **treinta (30) días naturales** de anticipación. Los cambios **no aplican a periodos ya
 > pagados por adelantado**.»
 
-Y el cobro es **prepago**. Con eso, las fechas son:
+Como el cobro es **prepago**, avisando el 08/12/2026 los 30 días se cumplían el
+**07/01/2027**: enero (que se factura el 30/12) habría tenido que ir todavía a **$750** y
+febrero habría sido el primero a $1,000. **El usuario decidió cobrar $1,000 desde ya** y
+asumir el riesgo de que algún cliente invoque la cláusula sobre el periodo de enero. El
+aviso a los clientes, si lo manda, lo redacta él.
 
-- Aviso hoy, **08/12/2026** → los 30 días se cumplen el **07/01/2027**.
-- **Diciembre** ya está pagado por adelantado: no se toca.
-- **Enero** se factura el 30/12, *antes* de que se cumplan los 30 días → debería ir todavía
-  a **$750**.
-- **Febrero** (periodo 01/02, lista del 30/01) es el primero que puede ir a **$1,000**.
-
-Dos caminos, y es decisión del usuario:
-- **Cumplir el contrato:** mandar hoy el aviso por correo y, en Super admin → Facturación →
-  Precios, **regresar el precio a 750** hasta el 30/01/2027. El valor es editable en
-  pantalla; la migración ya lo dejó en 1000, así que hay que bajarlo a mano.
-- **Cobrar $1,000 desde ya:** no hacer nada. El sistema ya está así. Queda el riesgo de que
-  un cliente reclame la cláusula.
+**No hay nada que hacer en el sistema**: el precio ya es 1000 y es editable en Super admin
+→ Facturación → Precios si alguna vez hay que moverlo.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
