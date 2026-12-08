@@ -11444,3 +11444,48 @@ guardar (cayó 1), quitar el permiso de administrador (cayeron 3), guardar antes
 pantalla: aviso ámbar sin token, renglón discreto con token, y el arranque del backend
 escribiendo «el reloj queda programado pero cada corrida saldrá OMITIDA» en vez de no
 programar nada.
+
+---
+
+## 2026-12-08 · noche (conciliación) — Lo que se hace con VARIOS movimientos sube al renglón de la cuenta contable
+
+**El síntoma, dicho por el usuario:** «al hacer una multi selección de la parte izquierda, sólo
+puedo cancelar un movimiento aunque estén todos seleccionados».
+
+**Y tenía razón a medias, que es lo peor.** El panel derecho contabiliza UN movimiento —es su
+trabajo: enseñar el match del XML de ese renglón—, y ahí están «Cuenta directa» y «Proveedor
+(cancelar pasivo)». Lo de varios **ya existía** («Facturas (pago)», que abre el mismo panel de
+facturas con la suma de lo seleccionado, IVA acreditable incluido), pero vivía **dentro de la
+cabecera del panel izquierdo** y **sólo aparecía después de marcar casillas**. Quien no sabía que
+podía marcar varias no se enteraba nunca: se iba al panel derecho y cancelaba de una en una.
+
+**Los botones suben al renglón de la cuenta contable**, arriba de los dos paneles y con espacio
+de sobra. Se ven **antes** de marcar nada, apagados y con el texto «Marca movimientos a la
+izquierda y contabilízalos en bloque:», que es como se descubre que la pantalla sabe hacerlo.
+En la cabecera izquierda queda sólo el contador y un «— las acciones están arriba ↑».
+
+**Y se llaman como el usuario los llama.** «Facturas (pago)» → **«Cancelar proveedores»**;
+«Facturas (cobro)» → **«Cobrar a clientes»**. El botón no servía de nada si nadie lo reconocía.
+
+**Lo único de verdad nuevo: «Cuenta directa» en bloque.** Nueve comisiones de $3.00 y sus nueve
+IVA de $0.48 eran dieciocho veces el mismo gesto. Ahora se eligen, se elige la cuenta una vez y
+quedan **una póliza por movimiento** —no una sola; para eso está «Póliza del remanente»— porque
+el auxiliar de la 102 necesita un renglón por movimiento para que la conciliación del mes que
+viene empate. Es el mismo asiento del panel derecho, repetido: no hay una segunda manera de
+armar ese cargo/abono, y el backend no se tocó.
+
+**La trampa que sí se cuidó.** «Seleccionar todos» arrastra también los movimientos que el
+sugeridor ya casó con un CFDI, y mandarlos a una cuenta genérica tira el enlace con el XML y la
+subcuenta del tercero, sin avisar. Salen **apartados** —en ámbar, con su etiqueta «XML casado»—,
+fuera de la cuenta por omisión, y con una casilla para incluirlos a propósito. El título y el
+botón dicen cuántos van de verdad.
+
+**Probado en el navegador contra la base local**, con una cuenta de prueba desechable (seis
+movimientos como los del estado real del usuario: tres transferencias de $3.00 y tres IVA de
+$0.48). Los seis quedaron contabilizados contra 602.74 en **seis pólizas cuadradas**
+—cargo 602.74 / abono 102.01—, el auxiliar mostró 6 de 6 empatados, y «Borrar conciliación» las
+liberó todas. También se comprobó el apartado de los casados: con dos marcados con UUID, el
+modal dijo «4 movimiento(s)» y $4.44, y al palomear la casilla volvió a 6 y $10.44. Los datos de
+prueba se borraron de la base al terminar.
+
+103 pruebas de tesorería, todas pasan. `tsc` limpio en los dos lados.

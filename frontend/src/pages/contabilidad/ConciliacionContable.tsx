@@ -133,6 +133,8 @@ export function ConciliacionContablePage() {
   /* UNA póliza para varios movimientos contra varias facturas: el lado lo manda
    * la selección (retiros = pago a proveedores, depósitos = cobro de clientes). */
   const [facturasLote, setFacturasLote] = useState(false);
+  /* Los seleccionados contra UNA cuenta contable: una póliza por movimiento. */
+  const [cuentaLote, setCuentaLote] = useState(false);
   /* Reclasificar: sacar de la 102 lo que el banco no va a traer nunca. */
   const [reclas, setReclas] = useState(false);
 
@@ -259,6 +261,41 @@ export function ConciliacionContablePage() {
       qc.invalidateQueries({ queryKey: ['libro', eid] });
     });
   };
+  /* ── LOS SELECCIONADOS CONTRA UNA SOLA CUENTA ──
+   *
+   * Es el mismo asiento que hace el panel derecho con «Cuenta directa», repetido:
+   * una póliza por movimiento, banco ↔ cuenta elegida. No se juntan en una sola
+   * —para eso está «Póliza del remanente»— porque cada movimiento del banco
+   * quiere su renglón en el auxiliar, que es lo que la conciliación del mes que
+   * viene necesita para empatar.
+   *
+   * Se marca `clasificacion: 'otro'` además de la cuenta: sin eso, un movimiento
+   * que el sugeridor dejó como «comisión» se iría por la regla de comisiones y
+   * NO a la cuenta que el usuario acaba de elegir —la pantalla diría una cosa y
+   * la póliza haría otra—. Los que ya traen un XML casado se saltan por omisión
+   * (ver el modal): mandarlos a una cuenta genérica tira el enlace con el CFDI y
+   * la subcuenta del tercero. */
+  const contabilizarCuentaLote = (cuentaId: string, ids: string[]) => {
+    if (!cuentaId || !ids.length) return;
+    correr(async () => {
+      let ok = 0; const errs: string[] = [];
+      for (const id of ids) {
+        await api.marcarMovimiento(id, { clasificacion: 'otro', contraCuentaId: cuentaId, concilEstado: 'confirmado' });
+        const r: any = await api.contabilizarMovimiento(id, cuentaId);
+        if (r?.data?.error) errs.push(r.data.error); else ok++;
+      }
+      return { ok, errs };
+    }, (r) => {
+      const cta = ctas.find((c: any) => c.id === cuentaId);
+      setMsg(`${r.ok} movimiento(s) contabilizado(s) contra ${cta ? formatCuenta(cta.codigo, mascara) : 'la cuenta elegida'}`
+        + `${cta?.nombre ? ` ${cta.nombre}` : ''}, una póliza cada uno.`
+        + (r.errs.length ? ` ${r.errs.length} con detalle: ${r.errs[0]}` : ''));
+      setCuentaLote(false);
+      setSeleccion(new Set());
+      qc.invalidateQueries({ queryKey: ['libro', eid] });
+    });
+  };
+
   const omitirSel = () => {
     const ids = idsSel();
     if (!ids.length) return;
@@ -352,6 +389,10 @@ export function ConciliacionContablePage() {
   const selConDep = movsSelPend.filter((m) => Number(m.deposito) > 0).length;
   const selConRet = movsSelPend.filter((m) => Number(m.retiro) > 0).length;
   const unLadoSel = movsSelPend.length > 0 && (selConDep === 0) !== (selConRet === 0);
+  /* Se cuenta sobre `movsSelPend`, no sobre `seleccion`: lo ya contabilizado se
+   * cae de la lista pendiente y dejaría los botones encendidos sin nada que
+   * hacer —y el usuario viendo un «1 seleccionado» que no existe—. */
+  const haySel = movsSelPend.length > 0;
   const puedeCotejarManual = movsSelPend.length > 0 && lineasSel.length > 0;
   const toggleLinea = (id: string) => setSelLineas((s) => {
     const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
@@ -513,13 +554,79 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
         </p>
       )}
 
-      {/* Cuenta contable del banco (102-xx) */}
+      {/* Cuenta contable del banco (102-xx) + LO QUE SE HACE CON LA SELECCIÓN.
+       *
+       * Las dos cosas comparten renglón a propósito. El panel derecho contabiliza
+       * UN movimiento —es su trabajo: enseñar el match del XML de ese renglón—, y
+       * quien quería cancelar diez facturas de proveedor de un jalón terminaba
+       * cancelando una, porque los botones de lote vivían escondidos dentro de la
+       * cabecera del panel izquierdo y sólo salían después de marcar casillas.
+       * Aquí se ven ANTES de marcar nada, apagados y diciendo qué falta, que es
+       * como se descubre que la pantalla sabe hacerlo. */}
       <div className="bg-white rounded-lg border shadow-sm p-3 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-gray-600">Cuenta contable del banco (102-xx):</span>
         {cuenta?.cuenta_contable_codigo
           ? <span className="font-mono font-semibold text-gray-800">{formatCuenta(cuenta.cuenta_contable_codigo, mascara)}</span>
           : <span className="text-rose-600">sin asignar — elígela para poder contabilizar</span>}
         <div className="w-72"><SelCuenta ctas={ctas} value={cuenta?.cuenta_contable_id || ''} onChange={setBancoCuenta} placeholder="— elegir cuenta de banco —" /></div>
+
+        {eid && (
+          <div className="ml-auto flex flex-wrap items-center gap-2 justify-end">
+            <span className={`text-xs ${haySel ? 'text-emerald-700 font-medium' : 'text-gray-400'}`}>
+              {haySel
+                ? `${movsSelPend.length} seleccionado(s) · Σ ${money(sumaSel)}`
+                : 'Marca movimientos a la izquierda y contabilízalos en bloque:'}
+            </span>
+
+            {/* Cuenta directa: los N seleccionados contra UNA cuenta, una póliza
+                cada uno. Es el mismo asiento del panel derecho, repetido. */}
+            <button onClick={() => setCuentaLote(true)} disabled={busy || !haySel}
+              className="flex items-center gap-1 text-xs bg-slate-700 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-40"
+              title={haySel
+                ? 'Manda TODOS los seleccionados contra una sola cuenta contable (una póliza por movimiento)'
+                : 'Marca movimientos a la izquierda para mandarlos todos contra una misma cuenta'}>
+              <BookOpen size={12} /> Cuenta directa
+            </button>
+
+            {/* Depósitos y retiros juntos no son ni un pago ni un cobro, pero el
+                botón NO se esconde por eso: un botón que desaparece no se puede
+                buscar. Sale apagado y el título dice qué falta. */}
+            {!esTarjeta && (
+              <button onClick={() => setFacturasLote(true)} disabled={busy || !unLadoSel}
+                className="flex items-center gap-1 text-xs bg-indigo-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-40"
+                title={!haySel
+                  ? 'Marca los retiros a la izquierda y elige aquí las facturas del proveedor que cancelan'
+                  : !unLadoSel
+                    ? 'La selección mezcla depósitos y retiros: una póliza de pago o de cobro va de un solo lado'
+                    : selConRet > 0
+                      ? 'UNA póliza: las facturas de proveedor que cancelan TODOS los retiros seleccionados, con su IVA acreditable'
+                      : 'UNA póliza: las facturas emitidas que cobran TODOS los depósitos seleccionados'}>
+                <FileText size={12} /> {selConDep > 0 ? 'Cobrar a clientes' : 'Cancelar proveedores'}
+              </button>
+            )}
+
+            <button onClick={() => contabilizarSelComo('comision')} disabled={busy || !haySel}
+              className="flex items-center gap-1 text-xs bg-amber-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-40"
+              title="Marca los seleccionados como comisión y crea su póliza (comisión → banco)">
+              <Coins size={12} /> Comisión
+            </button>
+            <button onClick={() => contabilizarSelComo('iva_comision')} disabled={busy || !haySel}
+              className="flex items-center gap-1 text-xs bg-violet-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-40"
+              title="Marca los seleccionados como IVA de comisión y crea su póliza (IVA acreditable → banco)">
+              <Coins size={12} /> IVA de comisión
+            </button>
+            <button onClick={() => setRemanente(true)} disabled={busy || !haySel}
+              className="flex items-center gap-1 text-xs bg-sky-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-40"
+              title="Contabiliza TODO lo seleccionado en UNA póliza: el banco sale de la suma y tú eliges la contrapartida">
+              <BookPlus size={12} /> Póliza del remanente
+            </button>
+            <button onClick={omitirSel} disabled={busy || !haySel}
+              className="text-xs border rounded px-2 py-1 hover:bg-gray-50 text-gray-600 disabled:opacity-40"
+              title="Descartar los seleccionados">
+              Omitir
+            </button>
+          </div>
+        )}
       </div>
 
       {msg && <p className="text-sm bg-sky-50 border border-sky-200 text-sky-900 rounded px-3 py-2">{msg}</p>}
@@ -544,49 +651,19 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                   className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">×</button>
               )}
             </span>
+            {/* Los BOTONES de la selección ya no viven aquí: subieron al renglón
+                de la cuenta contable, arriba de los dos paneles. Aquí sólo cabían
+                apretados y partidos en dos líneas, y sobre todo sólo APARECÍAN
+                después de marcar algo —quien no sabía que podía marcar varios no
+                se enteraba nunca, y acababa cancelando de uno en uno desde el
+                panel derecho, que es de UN movimiento—. Queda el contador, que es
+                lo que se pregunta mirando la lista. */}
             {seleccion.size > 0 && (
-              /* flex-wrap: con un boton mas el renglon se sale del panel, y la
-                 tarjeta lleva overflow-hidden, asi que lo de mas a la izquierda
-                 se recortaba sin dejar rastro. Que baje de linea. */
-              <span className="ml-auto flex items-center gap-2 flex-wrap justify-end">
-                {/* Cuántos van y cuánto suman: es lo que se pregunta al apartar
-                    los movimientos que sobran cuando el auxiliar se acabó. */}
+              <span className="ml-auto flex items-center gap-2">
                 <span className="text-emerald-700 font-medium">
                   {seleccion.size} seleccionado(s) · Σ {money(sumaSel)}
                 </span>
-                <button onClick={() => contabilizarSelComo('comision')} disabled={busy}
-                  className="flex items-center gap-1 bg-amber-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
-                  title="Marca los seleccionados como comisión y crea su póliza (comisión → banco)">
-                  <Coins size={12} /> Comisión
-                </button>
-                <button onClick={() => setRemanente(true)} disabled={busy}
-                  className="flex items-center gap-1 bg-sky-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
-                  title="Contabiliza TODO lo seleccionado en UNA póliza: el banco sale de la suma y tú eliges la contrapartida">
-                  <BookPlus size={12} /> Póliza del remanente
-                </button>
-                {/* Depósitos y retiros juntos no son ni un pago ni un cobro, pero
-                    el botón NO se esconde por eso: un botón que desaparece no se
-                    puede buscar. Sale apagado y el título dice qué falta. */}
-                {!esTarjeta && (
-                  <button onClick={() => setFacturasLote(true)} disabled={busy || !unLadoSel}
-                    className="flex items-center gap-1 bg-indigo-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
-                    title={!unLadoSel
-                      ? 'La selección mezcla depósitos y retiros: una póliza de pago o de cobro va de un solo lado'
-                      : selConRet > 0
-                        ? 'UNA póliza: las facturas de proveedor que pagan TODOS los retiros seleccionados'
-                        : 'UNA póliza: las facturas emitidas que cobran TODOS los depósitos seleccionados'}>
-                    <FileText size={12} /> {selConDep > 0 ? 'Facturas (cobro)' : 'Facturas (pago)'}
-                  </button>
-                )}
-                <button onClick={() => contabilizarSelComo('iva_comision')} disabled={busy}
-                  className="flex items-center gap-1 bg-violet-500 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
-                  title="Marca los seleccionados como IVA de comisión y crea su póliza (IVA acreditable → banco)">
-                  <Coins size={12} /> IVA de comisión
-                </button>
-                <button onClick={omitirSel} disabled={busy}
-                  className="border rounded px-2 py-1 hover:bg-gray-50 text-gray-600" title="Descartar los seleccionados">
-                  Omitir
-                </button>
+                <span className="text-gray-400">— las acciones están arriba ↑</span>
                 <button onClick={() => setSeleccion(new Set())} className="text-gray-400 hover:text-gray-600">Limpiar</button>
               </span>
             )}
@@ -789,6 +866,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           ctas={ctas} lineas={lineasSel} suma={sumaLineas} cuentaBanco={libroQ.data?.data?.cuenta}
           busy={busy} onCancelar={() => setReclas(false)} onReclasificar={reclasificar}
           onQuitar={(id: string) => toggleLinea(id)} />
+      )}
+
+      {cuentaLote && movsSelPend.length > 0 && (
+        <CuentaDirectaLote
+          ctas={ctas} movs={movsSelPend} mascara={mascara} busy={busy}
+          onCancelar={() => setCuentaLote(false)} onContabilizar={contabilizarCuentaLote}
+          onQuitarMov={(id: string) => toggleSel(id)} />
       )}
 
       {facturasLote && movsSelPend.length > 0 && (
@@ -1448,6 +1532,131 @@ function ReclasificarLineas({ ctas, lineas, suma, cuentaBanco, busy, onCancelar,
   );
 }
 
+/* ── Modal: VARIOS movimientos contra UNA cuenta contable ────────────────────
+ *
+ * ── QUÉ RESUELVE ──
+ * Nueve comisiones de transferencia de $3.00 y sus nueve IVA de $0.48 son
+ * dieciocho veces el mismo gesto: elegir la cuenta y darle contabilizar. El
+ * panel derecho sólo sabe hacerlo de uno en uno porque su trabajo es enseñar el
+ * match del XML de ESE renglón. Aquí se elige la cuenta una vez.
+ *
+ * ── UNA PÓLIZA POR MOVIMIENTO, NO UNA SOLA ──
+ * Lo que junta todo en una póliza ya existe («Póliza del remanente»). Éste deja
+ * una por movimiento a propósito: el auxiliar de la 102 necesita un renglón por
+ * movimiento del banco para que la conciliación del mes siguiente empate.
+ *
+ * ── LOS QUE YA TIENEN XML SE SALTAN ──
+ * Un movimiento casado con un CFDI tiene que ir a la subcuenta de su proveedor
+ * o cliente, con el UUID en la póliza. Mandarlo a una cuenta genérica tira ese
+ * enlace sin avisar, y «Seleccionar todos» los arrastra sin que nadie los mire.
+ * Salen apartados y con su casilla: visibles, pero fuera por omisión. */
+function CuentaDirectaLote({ ctas, movs, mascara, busy, onCancelar, onContabilizar, onQuitarMov }: {
+  ctas: any[]; movs: any[]; mascara: any; busy: boolean;
+  onCancelar: () => void; onContabilizar: (cuentaId: string, ids: string[]) => void; onQuitarMov: (id: string) => void;
+}) {
+  const [cuenta, setCuenta] = useState('');
+  const [incluirXml, setIncluirXml] = useState(false);
+
+  const conXml = movs.filter((m) => !!m.cfdi_uuid);
+  const aplicar = incluirXml ? movs : movs.filter((m) => !m.cfdi_uuid);
+  const sumaDep = aplicar.reduce((a, m) => a + (Number(m.deposito) || 0), 0);
+  const sumaRet = aplicar.reduce((a, m) => a + (Number(m.retiro) || 0), 0);
+  const cta = ctas.find((c) => c.id === cuenta);
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
+        <div className="px-5 py-3 border-b flex items-center gap-2">
+          <BookOpen size={18} className="text-slate-700" />
+          <div>
+            <h3 className="font-semibold text-gray-800">Cuenta directa · {aplicar.length} movimiento(s)</h3>
+            <p className="text-xs text-gray-500">
+              Todos contra la misma cuenta contable. Queda <b>una póliza por movimiento</b>, para que el
+              auxiliar de la 102 siga llevando un renglón por cada uno.
+            </p>
+          </div>
+          <span className="ml-auto text-right">
+            <span className="block text-[11px] text-gray-500 uppercase tracking-wide">Suma</span>
+            <span className="text-xl font-bold text-slate-700">{money(sumaDep + sumaRet)}</span>
+          </span>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="border rounded-lg overflow-hidden">
+            <div className="px-3 py-1.5 bg-gray-50 text-xs text-gray-600 font-medium">
+              Movimientos del banco que se van a contabilizar
+            </div>
+            <div className="max-h-56 overflow-y-auto divide-y">
+              {movs.map((m) => {
+                const fuera = !!m.cfdi_uuid && !incluirXml;
+                return (
+                  <div key={m.id} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${fuera ? 'bg-amber-50/60 text-gray-400' : ''}`}>
+                    <span className="text-gray-500 shrink-0 w-20">{aTextoMx(String(m.fecha || '').slice(0, 10))}</span>
+                    <span className="flex-1 min-w-0 truncate">{m.concepto || 'Movimiento'}</span>
+                    {m.cfdi_uuid && (
+                      <span className="shrink-0 text-[10px] rounded px-1.5 py-0.5 bg-amber-100 text-amber-800"
+                        title="Este movimiento ya está casado con un CFDI">
+                        XML casado
+                      </span>
+                    )}
+                    <span className="font-mono shrink-0">
+                      {Number(m.deposito) > 0
+                        ? <span className="text-emerald-700">+{money(Number(m.deposito))}</span>
+                        : <span className="text-rose-700">−{money(Number(m.retiro))}</span>}
+                    </span>
+                    {movs.length > 1 && (
+                      <button onClick={() => onQuitarMov(m.id)} title="Quitar de la selección"
+                        className="text-gray-400 hover:text-rose-600 shrink-0">×</button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {conXml.length > 0 && (
+            <label className="flex items-start gap-2 text-xs bg-amber-50 border border-amber-200 rounded p-2 cursor-pointer">
+              <input type="checkbox" className="mt-0.5" checked={incluirXml} onChange={(e) => setIncluirXml(e.target.checked)} />
+              <span className="text-amber-900">
+                <b>{conXml.length}</b> de los seleccionados ya están casados con un CFDI y quedan <b>fuera</b>.
+                Ésos deben ir a la subcuenta de su proveedor o cliente, con el UUID en la póliza; mandarlos a
+                una cuenta genérica borra ese enlace. Marca aquí para incluirlos de todas formas.
+              </span>
+            </label>
+          )}
+
+          <div className="space-y-1">
+            <div className="text-xs text-gray-600">Cuenta contra la que van</div>
+            <SelCuenta ctas={ctas} value={cuenta} onChange={setCuenta} placeholder="— elegir la cuenta —" />
+          </div>
+
+          {/* Qué va a pasar, con las dos sumas por separado: un depósito y un
+              retiro NO van del mismo lado, y aquí pueden venir mezclados. */}
+          {cuenta && aplicar.length > 0 && (
+            <div className="text-xs bg-slate-50 border rounded px-3 py-2 space-y-0.5 text-gray-700">
+              <div className="font-medium text-gray-800">
+                Contra {formatCuenta(cta?.codigo || '', mascara)} {cta?.nombre}
+              </div>
+              {sumaDep > 0 && <div>Depósitos: <b>{money(sumaDep)}</b> — cargo al banco / abono a esa cuenta.</div>}
+              {sumaRet > 0 && <div>Retiros: <b>{money(sumaRet)}</b> — cargo a esa cuenta / abono al banco.</div>}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t flex justify-end gap-2">
+          <button onClick={onCancelar} disabled={busy}
+            className="border rounded px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
+          <button onClick={() => onContabilizar(cuenta, aplicar.map((m) => m.id))}
+            disabled={busy || !cuenta || aplicar.length === 0}
+            className="flex items-center gap-1 text-sm bg-slate-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
+            <PlayCircle size={14} /> Contabilizar {aplicar.length} movimiento(s)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ── Modal: UNA póliza, VARIAS facturas, VARIOS movimientos ──
  * El panel de facturas es EL MISMO que el de un solo movimiento (no hay dos
  * versiones del mismo asiento); lo único que cambia es que el importe contra el
@@ -1467,11 +1676,12 @@ function FacturasLote({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onContab
           <FileText size={18} className="text-indigo-600" />
           <div>
             <h3 className="font-semibold text-gray-800">
-              {esCobro ? 'Cobro de facturas' : 'Pago de facturas'} · una sola póliza
+              {esCobro ? 'Cobrar a clientes' : 'Cancelar proveedores'} · una sola póliza
             </h3>
             <p className="text-xs text-gray-500">
-              {movs.length} movimiento(s) del estado de cuenta contra las facturas que elijas.
-              El auxiliar lleva un renglón por movimiento, así que sigue cuadrando con el banco.
+              {movs.length} movimiento(s) del estado de cuenta contra <b>todas</b> las facturas que elijas
+              {esCobro ? '' : ', con su IVA acreditable'}. El auxiliar lleva un renglón por movimiento, así
+              que sigue cuadrando con el banco.
             </p>
           </div>
           <span className="ml-auto text-right">

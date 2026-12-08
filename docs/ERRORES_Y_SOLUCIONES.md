@@ -4505,3 +4505,83 @@ sistemas distintos y con permisos distintos—, el remedio no existe. Y al mover
 una credencial de lugar, lo primero que hay que buscar no es donde se USA, sino
 donde se PREGUNTA SI EXISTE: esas son las que se quedan atras y mienten.
 
+
+---
+
+## 108. «Solo puedo cancelar un movimiento aunque esten todos seleccionados»
+
+**El sintoma, dicho por el usuario.** En Conciliacion bancaria marca con los
+checkboxes nueve comisiones del estado de cuenta, se va al panel derecho, y ahi
+solo puede contabilizar **una**. Su conclusion desde su silla: la pantalla no
+sabe hacerlo en bloque.
+
+**Por que tenia razon a medias, que es lo peor.** El panel derecho contabiliza
+UN movimiento a proposito: su trabajo es ensenar el match del XML de ESE
+renglon. Y lo de varios **ya existia** —«Facturas (pago)», que abre el mismo
+panel de facturas con la suma de lo marcado, con su IVA acreditable— pero vivia
+**dentro de la cabecera del panel izquierdo** y **solo se dibujaba despues de
+marcar casillas**.
+
+Ahi esta el circulo cerrado: *el boton que ensena que puedes marcar varias solo
+aparece cuando ya marcaste varias*. Quien no sabia que la seleccion multiple
+servia para algo no tenia como enterarse; se iba al panel derecho, que si esta
+siempre a la vista, y cancelaba de una en una.
+
+Es pariente del **#105** —el usuario reporta «no existe» cuando lo que pasa es
+«no se ve»— pero por otra puerta: ahi lo escondia un permiso, aqui lo esconde
+el propio estado de la pantalla.
+
+**Y habia un segundo escondite: el nombre.** El boton se llamaba «Facturas
+(pago)». El usuario a eso le dice **cancelar proveedores**. Un boton que hace
+exactamente lo que necesitas y se llama de otra manera es, para efectos
+practicos, un boton que no esta.
+
+**Lo que no funciono.**
+
+* *Repetir los botones en el panel derecho, como pedia la peticion al pie de la
+  letra.* El panel derecho es «asi se contabiliza EL movimiento que estas
+  viendo»; meterle ahi acciones que operan sobre la seleccion de la izquierda
+  pone dos sujetos distintos en la misma caja. Al segundo uso nadie sabe si el
+  boton actua sobre el renglon abierto o sobre lo marcado.
+* *Dejar los botones donde estaban y solo renombrarlos.* Resuelve el escondite
+  del vocabulario y no el de la aparicion condicionada: siguen sin existir
+  hasta que marcas algo.
+* *Hacer una sola poliza con todos los movimientos.* Es lo que parece mas
+  limpio y es justo lo que rompe el mes siguiente: el auxiliar de la 102
+  necesita **un renglon por movimiento** para empatar contra el banco. (La
+  unica excepcion deliberada es «Poliza del remanente», que para eso se llama
+  asi.)
+
+**La solucion.** Tres piezas, todas en `ConciliacionContable.tsx`; **el backend
+no se toco**:
+
+1. **La barra de bloque sube al renglon de «Cuenta contable del banco
+   (102-xx)»**, arriba de los dos paneles —el lugar que el usuario senalo— y
+   con ancho de sobra para los seis botones.
+2. **Se ve siempre**, apagada, con el texto «Marca movimientos a la izquierda y
+   contabilizalos en bloque:». Un boton apagado con su explicacion ensena que
+   la funcion existe; un boton ausente no ensena nada.
+3. **Se llaman como el usuario los llama**: «Cancelar proveedores» y «Cobrar a
+   clientes». Y lo unico de verdad nuevo, **«Cuenta directa» en bloque**: N
+   movimientos, UNA cuenta, **N polizas** —una por movimiento—, forzando
+   `clasificacion:'otro'` al marcar, porque si no, el que el sugeridor etiqueto
+   «comision» se iria por la regla de comisiones en vez de a la cuenta elegida.
+
+**La trampa que si se cuido.** «Seleccionar todos» arrastra tambien los
+movimientos que el sugeridor ya caso con un CFDI. Mandarlos a una cuenta
+generica tira el enlace del UUID y la subcuenta del tercero, callando. Salen
+**apartados** —en ambar, con etiqueta «XML casado»—, fuera de la cuenta por
+omision, con una casilla para incluirlos a proposito; el titulo y el boton
+dicen cuantos van de verdad.
+
+Probado en el navegador contra la base local con datos desechables: seis
+movimientos quedaron en **seis polizas cuadradas** (cargo 602.74 / abono
+102.01), el auxiliar mostro 6 de 6 empatados, y con dos marcados con UUID el
+modal dijo «4 movimiento(s)» y $4.44, que al palomear la casilla volvio a 6 y
+$10.44.
+
+**La leccion.** Cuando alguien reporta que una funcion «no existe», hay que
+preguntar **que ve antes de hacer nada**: una accion que solo aparece despues
+del gesto que nadie sabe que puede hacer es inalcanzable por definicion. Y el
+nombre es parte de la funcion: un boton rotulado con el vocabulario del
+programador y no con el del contador esta escondido aunque este a la vista.
