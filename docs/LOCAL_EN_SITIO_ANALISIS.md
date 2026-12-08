@@ -244,13 +244,14 @@ catálogos del SAT. Del orden de **250–400 MB**. Es trabajo de empaquetado, no
 ## 4.4 Lo que SIGUE en contra (ya con las condiciones nuevas)
 
 1. **CANIBALIZACIÓN — hoy es el riesgo más grande de todo el proyecto.** Con el precio
-   vigente ($750 por usuario, 500 timbres por usuario), un cliente de nube con 3 usuarios
-   paga **$27,000 al año** y trae 1,500 timbres mensuales. Si la licencia en sitio de 1 a 3
-   usuarios cuesta, digamos, $10,000 anuales, **todo cliente chico tiene un motivo para
-   bajarse** — y los clientes chicos son justamente los más baratos de atender en la nube y
-   los más caros de atender en sitio. No es un problema técnico y no lo puedo resolver yo:
-   **el precio anual tiene que salir de comparar contra los $27,000, no de lo que parezca
-   razonable en abstracto.**
+   vigente (08/12/2026: **$1,000 por usuario**, 250 timbres por usuario adicional), un
+   cliente de nube con 3 usuarios paga **$36,000 al año** y trae 1,500 timbres mensuales. Si
+   la licencia en sitio de 1 a 3 usuarios cuesta, digamos, $10,000 anuales, **todo cliente
+   chico tiene un motivo para bajarse** — y los clientes chicos son justamente los más
+   baratos de atender en la nube y los más caros de atender en sitio. El alza de diciembre
+   agranda la brecha: entre más cara la nube, más atractiva la licencia. No es un problema
+   técnico y no lo puedo resolver yo: **el precio anual tiene que salir de comparar contra
+   los $36,000, no de lo que parezca razonable en abstracto.**
 2. **NEXO se vuelve dependencia dura de la operación del cliente.** Antes la nube caída
    afectaba a quien estuviera trabajando; ahora, si la pasarela no responde, **ninguna
    instalación del parque puede timbrar**. Se cambió «no sirve sin internet» por «no sirve

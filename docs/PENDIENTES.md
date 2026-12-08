@@ -1,8 +1,60 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-07. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-08. Lo hecho se documenta en `BITACORA.md`.
 
-## ⭐ SIGUIENTE PASO (al 07/12/2026) — empezar por aquí
+## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
+
+**1. AVISAR DEL PRECIO ANTES DE COBRARLO — esto no es código y bloquea el alza.**
+La lista subió a **$1,000 por usuario** y en el motor aplica a **todos** desde el siguiente
+corte (día 30). Pero la **cláusula 2.8** del contrato que los clientes firmaron dice:
+
+> «HCGM podrá modificar precios notificando a EL CLIENTE por correo electrónico con
+> **treinta (30) días naturales** de anticipación. Los cambios **no aplican a periodos ya
+> pagados por adelantado**.»
+
+Y el cobro es **prepago**. Con eso, las fechas son:
+
+- Aviso hoy, **08/12/2026** → los 30 días se cumplen el **07/01/2027**.
+- **Diciembre** ya está pagado por adelantado: no se toca.
+- **Enero** se factura el 30/12, *antes* de que se cumplan los 30 días → debería ir todavía
+  a **$750**.
+- **Febrero** (periodo 01/02, lista del 30/01) es el primero que puede ir a **$1,000**.
+
+Dos caminos, y es decisión del usuario:
+- **Cumplir el contrato:** mandar hoy el aviso por correo y, en Super admin → Facturación →
+  Precios, **regresar el precio a 750** hasta el 30/01/2027. El valor es editable en
+  pantalla; la migración ya lo dejó en 1000, así que hay que bajarlo a mano.
+- **Cobrar $1,000 desde ya:** no hacer nada. El sistema ya está así. Queda el riesgo de que
+  un cliente reclame la cláusula.
+
+A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
+
+**2. Empujar.** Hay commits sin subir (los del 07/12 que quedaron y los de hoy):
+
+    git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
+
+Entran **dos migraciones**: `2026-12-07_estado_cuenta_periodo.sql` y
+`2026-12-08_precio_usuario_1000.sql`. Se aplican solas al desplegar; a mano en el Web Shell
+sólo si el deploy queda en rojo. Después, **Ctrl+F5**.
+
+**3. Decidir el logo.** Está dibujado y sin aplicar, esperando tu palabra: con **medallón
+azul** (como hoy) o la **marca sola** sobre el fondo. Aplicarlo son diez minutos: cambia
+`GdmLogo.tsx` y el favicon, y de ahí lo heredan landing, registro, login y menú.
+
+**4. Cotejar en vivo.** Sigue pendiente todo lo del 07/12 (ver el bloque de abajo) y, de hoy:
+la tabla de tarifa de `/registro`, la página de módulos desplegada, y que la lista de cobro
+del día 30 salga con $1,000 × usuarios y los incluidos en 1,000 + 250 × (usuarios − 1).
+
+**5. El ZIP del hosting.** Lo de hoy es casi todo pantalla y la copia de `hcgm.com.mx/erp`
+no se actualiza con el push:
+
+    cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
+
+y subir el ZIP a `public_html/erp`, recargando con **Ctrl+F5**.
+
+---
+
+## 📋 Pendiente de cotejar del 07/12/2026 (sigue válido)
 
 Todo lo del 07/12 está **codificado, probado y COMMITEADO**. Lo que falta es
 **empujar el último commit** y **cotejarlo con datos reales**: la base local

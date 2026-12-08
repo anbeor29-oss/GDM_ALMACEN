@@ -3,7 +3,7 @@
  *
  * Contiene:
  *   · Hero con nombre del sistema y CTA "Iniciar sesión"
- *   · Acordeón informativo de módulos ("Todo lo que hace NEXO")
+ *   · Módulos de NEXO, cada uno con su detalle A LA VISTA ("Todo lo que hace NEXO")
  *   · Cómo funciona (4 pasos) y datos de contacto
  *   · CTA final para entrar al sistema
  *
@@ -25,16 +25,20 @@ import {
 import { useState } from 'react';
 import { GdmLogo } from '@/components/GdmLogo';
 
-/* Los módulos de NEXO, uno por acordeón.
+/* Los módulos de NEXO, uno por tarjeta.
  *
  * El `tint` NO es decorativo al azar: reproduce el color con el que ese módulo
  * aparece dentro del sistema (acento del menú lateral o color del icono en el
  * panel), para que quien entra reconozca lo que vio aquí. Las clases van
  * completas porque Tailwind no compila strings armados en tiempo de ejecución.
  *
- * Cada módulo trae un `resumen` (visible siempre) y su detalle (`items`) que se
- * despliega al abrir el acordeón: se ve todo lo que hace el ERP sin llenar la
- * pantalla, y quien evalúa abre solo lo que le interesa.
+ * Cada módulo trae un `resumen` de una línea y su detalle (`items`), y los dos
+ * se ven SIEMPRE. Esto era un acordeón cerrado y el visitante no lo abría: se
+ * iba creyendo que el ERP hace diez cosas, una por título.
+ *
+ * REGLA DE LO QUE SE ESCRIBE AQUÍ: sólo va lo que está terminado y funcionando.
+ * Esta página la lee quien está decidiendo si contrata; prometer aquí algo que
+ * todavía se está construyendo se cobra caro después.
  */
 const MODULOS = [
   {
@@ -45,9 +49,22 @@ const MODULOS = [
       'Emisión con retenciones RESICO, honorarios y arrendamiento; timbrado real con PAC autorizado (SW Sapien)',
       'Notas de crédito tipo E con prorrateo automático de IVA, ligadas a su factura origen',
       'Complemento de pago tipo P para PPD, descontando pagos previos y NC del saldo insoluto',
+      'El complemento de pago también en dólares, euros y libras, con su equivalencia al tipo de cambio de cada uno',
+      'Factura global del público en general, con la Información Global del periodo que el SAT exige',
       'Cancelación en cascada: primero pagos y NC, después la factura padre',
-      'QR de verificación SAT en el PDF y envío de PDF + XML por correo con dominio propio',
-      'Autofacturación (Anexo 20) para enajenantes registrados',
+      'Cuatro formatos de PDF a elegir, con QR de verificación del SAT, y envío de PDF + XML por correo con dominio propio',
+      'Aviso del vencimiento del CSD y de la e.firma 30 y 15 días antes, y bloqueo a 5 días',
+    ],
+  },
+  {
+    icon: <ClipboardCheck size={20}/>, tint: 'bg-fuchsia-50 text-fuchsia-600',
+    title: 'Cotizaciones y catálogo web',
+    resumen: 'De la cotización a la factura, y una tienda pública que las recibe.',
+    items: [
+      'Cotización de hasta 50 renglones con descuento por línea, en Excel con fórmulas de verdad y en PDF con el formato de la casa',
+      '«Convertir en factura»: lo cotizado pasa a la factura sin recapturar nada',
+      'Catálogo web público con tu propia dirección: el visitante arma su carrito y lo que te llega es una COTIZACIÓN, no un cobro',
+      'El precio lo pone siempre el servidor, y el catálogo nace apagado hasta que tú lo prendas',
     ],
   },
   {
@@ -58,6 +75,7 @@ const MODULOS = [
       'Kardex por producto con costeo promedio, último o por capas',
       'Timbrar descuenta existencias; cancelar o hacer nota de crédito las devuelve',
       'Inventario físico con conciliación de diferencias y reportes de rotación',
+      'Varios almacenes, y cada partida de una compra entra al que de verdad la recibió',
     ],
   },
   {
@@ -73,11 +91,14 @@ const MODULOS = [
   {
     icon: <Banknote size={20}/>, tint: 'bg-emerald-50 text-emerald-600',
     title: 'Tesorería y cobranza',
-    resumen: 'Cuentas por pagar y por cobrar, con conciliación bancaria.',
+    resumen: 'Cuentas por pagar y por cobrar, con conciliación bancaria de verdad.',
     items: [
       'La factura de compra genera su cuenta por pagar con los días de crédito del proveedor',
-      'Programación de pagos y control de línea de crédito',
-      'Cobranza por cliente, ventas por período y conciliación bancaria contra el estado de cuenta',
+      'Programación de pagos, remesas y control de línea de crédito',
+      'Cobranza por cliente y ventas por periodo (lo PUE no es cuenta por cobrar: sólo lo PPD)',
+      'El estado de cuenta del banco entra desde su PDF, sin capturar renglón por renglón',
+      'Conciliación contra el auxiliar contable, con «Conciliar todo» y PDF de saldos ajustados',
+      'Una sola póliza para varios movimientos del banco y varias facturas, con el remanente a la cuenta que elijas',
     ],
   },
   {
@@ -86,9 +107,12 @@ const MODULOS = [
     resumen: 'Pólizas automáticas desde el CFDI y todos los reportes del SAT.',
     items: [
       'Pólizas de ingreso, egreso y diario generadas desde los CFDI, cuadradas por diseño',
-      'Catálogo con agrupador SAT, balanza, y estados financieros (Balance y Resultados)',
-      'DIOT, contabilidad electrónica (Anexo 24), cédulas fiscales y cédula de IVA',
-      'Activo fijo con depreciación, conciliación bancaria, cierre y traspaso de ejercicio',
+      'Catálogo con agrupador SAT, balanza, y estados financieros en sus dos versiones: la contable y la de NIF',
+      'DIOT y contabilidad electrónica (Anexo 24), listas para el portal del SAT',
+      'Cédulas fiscales mensuales de ISR —612, RESICO, PM con coeficiente, plataformas 625— y de IVA, con sus retenciones',
+      'Activo fijo con depreciación en línea recta desde el XML de la compra, y su póliza mensual',
+      'Cierre y traspaso de ejercicio, mensual y anual, con aviso cuando la póliza y el CFDI caen en meses distintos',
+      'Importadores de CONTPAQi y de Contalink: catálogo y pólizas, sin duplicar lo que ya se importó',
     ],
   },
   {
@@ -96,9 +120,10 @@ const MODULOS = [
     title: 'Nómina CFDI 4.0',
     resumen: 'Recibos timbrados, cálculo de ISR y control de asistencia.',
     items: [
-      'Cálculo de ISR con tarifa y subsidio del año, cuotas IMSS y recibos timbrados',
-      'Prenómina desde incidencias y checador biométrico facial (kiosco PWA)',
-      'Finiquitos y documentos legales de baja fundados en la LFT',
+      'Cálculo de ISR con la tarifa y el subsidio del año, cuotas IMSS y recibos timbrados',
+      'Aguinaldo, PTU y finiquito, con el documento legal de baja fundado en la LFT',
+      'Prenómina desde incidencias y checador biométrico facial (kiosco instalable en tableta o celular)',
+      'Revisión anual por trabajador: lo timbrado contra el recálculo del Art. 96',
     ],
   },
   {
@@ -114,12 +139,12 @@ const MODULOS = [
   {
     icon: <FileCheck2 size={20}/>, tint: 'bg-slate-100 text-slate-600',
     title: 'Catálogos y cumplimiento',
-    resumen: 'Lector CIF, claves SAT, CSD cifrado y opinión 32-D.',
+    resumen: 'Lector CIF, claves SAT, CSD cifrado y panel fiscal.',
     items: [
       'Lector de la Constancia de Situación Fiscal: autollena RFC, razón social, régimen y CP',
       'Clientes, proveedores y productos con preset fiscal y 52 mil claves SAT indexadas',
       'CSD cifrado, bitácora de 5 años, y un correo puede administrar varias empresas',
-      'Opinión de cumplimiento 32-D (SAT, IMSS, INFONAVIT) y descarga masiva de XML del SAT',
+      'Panel fiscal: lista 69-B, vigencias del CSD y la e.firma, y opinión de cumplimiento 32-D',
     ],
   },
   {
@@ -127,7 +152,9 @@ const MODULOS = [
     title: 'Punto de venta (POS)',
     resumen: 'Venta de mostrador con ticket, corte de caja y factura global.',
     items: [
-      'Cobro rápido con búsqueda de productos, descuentos y varias formas de pago',
+      'Cobro rápido con lector de código de barras, descuentos y varias formas de pago',
+      'Cinco niveles de precio por producto, y venta rápida para lo que no está en el catálogo',
+      'Cambios y devoluciones: el mismo día directo, y si ya se facturó, con su nota de crédito ligada al ticket',
       'Corte de caja por turno y arqueo, con la venta ligada al almacén',
       'Factura global del periodo timbrada ante el SAT, o factura al cliente que la pida',
     ],
@@ -137,7 +164,7 @@ const MODULOS = [
     title: 'XML del SAT · Bóveda',
     resumen: 'Descarga masiva de tus CFDI directo del SAT, con bóveda de 5 años.',
     items: [
-      'Descarga de emitidos y recibidos con tu e.firma, y calendario de cobertura',
+      'Descarga de emitidos y recibidos con tu e.firma, y calendario de lo que ya está cubierto',
       'Bóveda de todos los XML como fuente de verdad, con respaldo en ZIP',
       'Base para las pólizas, la DIOT y la contabilidad electrónica (Anexo 24)',
     ],
@@ -171,22 +198,18 @@ const HOW_STEPS = [
   },
 ];
 
-/* Acordeón de un módulo: icono + título + resumen siempre visibles; el detalle
- * (lista de features) se despliega al pulsar el encabezado. */
-function ModuloItem({
-  icon, tint, title, resumen, items, defaultOpen,
-}: {
-  icon: JSX.Element; tint: string; title: string; resumen: string; items: string[]; defaultOpen?: boolean;
+/* Tarjeta de un módulo: icono, título, resumen y TODO su detalle a la vista.
+ *
+ * Era un acordeón y arrancaba cerrado. Quien llega por primera vez no sabe qué
+ * hay detrás de cada título, así que no lo abre: se va con la idea de que el ERP
+ * hace diez cosas, una por renglón. El detalle completo ocupa más pantalla y
+ * explica mejor, que para eso está la página. */
+function ModuloItem({ icon, tint, title, resumen, items }: {
+  icon: JSX.Element; tint: string; title: string; resumen: string; items: string[];
 }) {
-  const [open, setOpen] = useState(defaultOpen ?? false);
   return (
     <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="w-full flex items-center gap-3 text-left px-4 py-3.5 hover:bg-slate-50 transition-colors"
-      >
+      <div className="flex items-center gap-3 px-4 py-3.5 bg-slate-50/60 border-b border-slate-100">
         <div className={`w-10 h-10 ${tint} rounded-lg flex items-center justify-center shrink-0`}>
           {icon}
         </div>
@@ -194,21 +217,15 @@ function ModuloItem({
           <h3 className="font-bold text-slate-900 leading-tight">{title}</h3>
           <p className="text-xs text-slate-500 mt-0.5">{resumen}</p>
         </div>
-        <ChevronDown
-          size={18}
-          className={`text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-        />
-      </button>
-      {open && (
-        <ul className="px-4 pb-4 pt-1 space-y-2 border-t border-slate-100">
-          {items.map((t) => (
-            <li key={t} className="flex gap-2.5 text-sm text-slate-600 leading-relaxed">
-              <Check size={15} className="text-emerald-500 shrink-0 mt-0.5" />
-              <span>{t}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      </div>
+      <ul className="px-4 py-3.5 space-y-2">
+        {items.map((t) => (
+          <li key={t} className="flex gap-2.5 text-sm text-slate-600 leading-relaxed">
+            <Check size={15} className="text-emerald-500 shrink-0 mt-0.5" />
+            <span>{t}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -296,10 +313,10 @@ export function PublicHomePage() {
       {/* Módulos — un acordeón desplegable por módulo */}
       <section id="modulos" className="max-w-5xl mx-auto px-6 py-12">
         <h2 className="text-3xl font-bold text-slate-900 text-center mb-2">Todo lo que hace NEXO</h2>
-        <p className="text-slate-600 text-center mb-10">Un ERP completo — abre cada módulo para ver el detalle</p>
+        <p className="text-slate-600 text-center mb-10">Un ERP completo — esto es lo que hace cada módulo, sin letra chica</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
-          {MODULOS.map((m, i) => (
-            <ModuloItem key={m.title} {...m} defaultOpen={i === 0} />
+          {MODULOS.map((m) => (
+            <ModuloItem key={m.title} {...m} />
           ))}
         </div>
       </section>

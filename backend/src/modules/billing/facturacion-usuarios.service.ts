@@ -43,40 +43,31 @@ const iso = (d: Date) => { const p = (n: number) => String(n).padStart(2, '0'); 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const primerDia = (input?: string) => { const b = input ? new Date(input + 'T00:00:00') : new Date(); return { anio: b.getFullYear(), mes: b.getMonth() }; };
 
-/* ── Calendario de precio por usuario (decidido 2026-10-13) ──────────────────
- *  · Contrataciones de oct–dic 2026 (y previas): PRECIO DE INTRODUCCIÓN = el
- *    precio de lista editable del super admin (hoy $750).
- *  · Contrataciones desde el 01/01/2027: PRECIO PLENO ($1,000).
- *  · El 01/04/2027 TODAS las empresas saltan al PRECIO PLENO (y así queda en 2027).
- * La config (precio_usuario_mxn) sigue siendo el precio de introducción editable;
- * el salto a $1,000 es por calendario. */
-const PRECIO_USUARIO_PLENO = 1000;
-const FECHA_PRECIO_NUEVO   = new Date(2027, 0, 1);   // 01/01/2027 — nuevas contrataciones a pleno
-const FECHA_BRINCO_GLOBAL  = new Date(2027, 3, 1);   // 01/04/2027 — todas a pleno
-
-/** Precio por usuario que aplica a una empresa en un periodo, según el calendario. */
-export function precioUsuarioVigente(contratadaEl: Date | null, periodoDate: Date, cfgPrecioIntro: number): number {
-  if (periodoDate >= FECHA_BRINCO_GLOBAL) return PRECIO_USUARIO_PLENO;                       // 01/04/2027+: todas
-  if (contratadaEl && contratadaEl >= FECHA_PRECIO_NUEVO) return PRECIO_USUARIO_PLENO;        // contrató en 2027
-  return cfgPrecioIntro;                                                                      // cohorte de introducción
-}
+/* ── PRECIO POR USUARIO: uno solo, el de la config ───────────────────────────
+ * Hubo un calendario de precio de introducción (decidido el 13/10/2026): $750
+ * para quien contrató en 2026, $1,000 para los de 2027 y brinco de todos el
+ * 01/04/2027. Se QUITÓ el 08/12/2026: la lista subió a **$1,000** y aplica a
+ * todas las empresas desde el siguiente corte, nuevas y actuales.
+ * Lo ya facturado no se mueve: cada renglón de `facturacion_mensual` guarda el
+ * precio con el que se cobró. Un despacho con precio propio negociado sigue
+ * mandando sobre el global. */
 
 /* ── Config ── */
 export async function getConfig(): Promise<FacturacionConfig> {
   const r = await query<any>(`SELECT precio_usuario_mxn, timbres_incluidos, timbre_extra_mxn, timbres_por_usuario, timbre_extra_por_usuario FROM facturacion_config WHERE id = 1`);
   const row = r.rows[0] || {};
   return {
-    precioUsuario: Number(row.precio_usuario_mxn ?? 750),
+    precioUsuario: Number(row.precio_usuario_mxn ?? 1000),
     timbresIncluidos: Number(row.timbres_incluidos ?? 1000),
     timbreExtra: Number(row.timbre_extra_mxn ?? 1.30),
-    timbresPorUsuario: Number(row.timbres_por_usuario ?? 500),
+    timbresPorUsuario: Number(row.timbres_por_usuario ?? 250),
     timbreExtraPorUsuario: Number(row.timbre_extra_por_usuario ?? 0.20),
   };
 }
 
-/** Config con la marca de si el precio por usuario lo FIJA el despacho (precio propio
- *  negociado) o lo hereda del global. Si lo fija, no se le aplica el brinco por calendario. */
-interface ConfigDespacho extends FacturacionConfig { precioFijo: boolean; }
+/** Los precios que le tocan a una empresa: los de su despacho, o los globales.
+ *  Cada campo NULL en el despacho hereda el valor global. */
+type ConfigDespacho = FacturacionConfig;
 
 /**
  * Mapa despacho_id → precios efectivos (overrides del despacho sobre el global).
@@ -95,14 +86,13 @@ async function mapaPreciosDespacho(base: FacturacionConfig): Promise<Map<string,
       timbreExtra:           d.timbre_extra_mxn         != null ? Number(d.timbre_extra_mxn)         : base.timbreExtra,
       timbresPorUsuario:     d.timbres_por_usuario      != null ? Number(d.timbres_por_usuario)      : base.timbresPorUsuario,
       timbreExtraPorUsuario: d.timbre_extra_por_usuario != null ? Number(d.timbre_extra_por_usuario) : base.timbreExtraPorUsuario,
-      precioFijo:            d.precio_usuario_mxn != null,
     });
   }
   return m;
 }
 /** Precios de una empresa según su despacho (o el global si no tiene). */
 function configDeEmpresa(mapa: Map<string, ConfigDespacho>, despachoId: string | null, base: FacturacionConfig): ConfigDespacho {
-  return (despachoId && mapa.get(despachoId)) || { ...base, precioFijo: false };
+  return (despachoId && mapa.get(despachoId)) || { ...base };
 }
 
 export async function setConfig(d: Partial<FacturacionConfig>): Promise<FacturacionConfig> {
@@ -173,10 +163,9 @@ export async function generarLista(periodoInput?: string, userId?: string) {
       diasCobrados = diasMes - inicioCobro.getDate() + 1;   // el día que se vuelve facturable se cobra
       prorrateado = true;
     }
-    // Precios del despacho de la empresa (o el global). Si el despacho fija un precio
-    // propio (negociado) ése manda; si lo hereda, aplica el brinco por calendario.
+    // Precios del despacho de la empresa (o el global si no tiene despacho).
     const cfgE = configDeEmpresa(mapaDesp, e.despacho_id, cfg);
-    const precioU = cfgE.precioFijo ? cfgE.precioUsuario : precioUsuarioVigente(inicioCobro, new Date(anio, mes, 1), cfgE.precioUsuario);
+    const precioU = cfgE.precioUsuario;
     const renta = r2(precioU * usuarios * (diasCobrados / diasMes));
 
     // Timbres del periodo (los de SW: stamp_usage tiene billing_period = 1.º de mes).
@@ -413,9 +402,8 @@ export async function resumenConsolidado(periodoInput?: string) {
     else if (RFCS_SIN_COBRO.includes(rfc)) { exenta = true; motivo = 'Sin cobro'; }
     else if (e.billing_exempt === true) { exenta = true; motivo = 'Exenta'; }
 
-    // Precio por usuario: el del despacho si lo fija, si no el del calendario.
-    const inicioCobro = (e.prueba_inicio && e.signed_at) ? new Date(e.signed_at) : new Date(e.created_at);
-    const precioU = cfgE.precioFijo ? cfgE.precioUsuario : precioUsuarioVigente(inicioCobro, new Date(anio, mes, 1), cfgE.precioUsuario);
+    // Precio por usuario: el del despacho si tiene el suyo, si no el global.
+    const precioU = cfgE.precioUsuario;
     const sinCobro = esPrueba || exenta;
     const renta = sinCobro ? 0 : r2(precioU * usuarios);
     const extra = sinCobro ? 0 : r2(timbresExtra * precioExtra);

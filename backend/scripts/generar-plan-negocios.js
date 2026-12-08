@@ -151,9 +151,10 @@ nueva();
 seccion('Resumen ejecutivo');
 parrafo('GDM NEXO es una plataforma en la nube que reúne en un solo sistema lo que hoy una empresa mexicana resuelve con tres o cuatro programas distintos: contabilidad, nómina timbrada, facturación CFDI 4.0, tesorería, inventarios (almacén) y —el diferenciador— la automatización del cumplimiento fiscal: opinión 32-D, CIF/CSF, opiniones IMSS e INFONAVIT, cédulas de ISR/IVA, DIOT, contabilidad electrónica, conciliación bancaria y prevención de lavado de dinero (PLD).');
 parrafo('El cobro es por usuario, con timbres incluidos y checador biométrico sin costo. Este documento fija, con base en los precios reales de la competencia, la banda de cobro por usuario recomendada y la justifica con la economía unitaria del servicio y una proyección de ingresos.');
-callout('Recomendación de precio por usuario',
-  'Piso: ' + money(500) + '/usuario/mes (migración, volumen o promoción de arranque).   ·   Ancla recomendada: ' + money(750) + '/usuario/mes (precio actual).   ·   Techo de mercado: ' + money(1200) + '/usuario/mes (edición Despacho / multi-RFC).  A $750 incluye timbres escalonados (1,000 base + 500 por cada usuario adicional) y checador biométrico sin costo.', ROJO);
-parrafo('A $750 por usuario, GDM NEXO se ubica por encima de los ERP de nube más económicos (Bind, Alegra, ClickBalance: $225–$490 por usuario) pero muy por debajo del costo real de armar el mismo alcance con el esquema tradicional CONTPAQi/Aspel + PAC + herramientas de cumplimiento, que para una sola empresa supera con facilidad los $1,200–$1,600 al mes. El precio no compite por asiento: compite por costo total de propiedad.');
+callout('Precio por usuario — lista vigente',
+  'Piso: ' + money(500) + '/usuario/mes (migración, volumen o promoción de arranque).   ·   LISTA VIGENTE desde el 08/12/2026: ' + money(1000) + '/usuario/mes.   ·   Techo de mercado: ' + money(1200) + '/usuario/mes (edición Despacho / multi-RFC).  Incluye timbres escalonados (1,000 base + 250 por cada usuario adicional) y checador biométrico sin costo.', ROJO);
+parrafo('La banda de abajo se fijó en octubre de 2026 con la investigación de mercado de este documento, que recomendaba $750 como ancla. El 08/12/2026 la dirección movió la lista a $1,000, la parte alta de la banda. Lo que sigue conserva la investigación tal como se hizo y recalcula la economía al precio nuevo.');
+parrafo('A $1,000 por usuario, GDM NEXO se ubica muy por encima de los ERP de nube más económicos (Bind, Alegra, ClickBalance: $225–$490 por usuario) y todavía por debajo del costo real de armar el mismo alcance con el esquema tradicional CONTPAQi/Aspel + PAC + herramientas de cumplimiento, que para una sola empresa supera con facilidad los $1,200–$1,600 al mes. El margen contra esa referencia se estrechó: el precio no compite por asiento, compite por costo total de propiedad, y a este nivel esa explicación hay que darla siempre.');
 
 /* ───────────────────────── 2. EL PRODUCTO ───────────────────────── */
 seccion('El producto: un solo sistema en lugar de un stack');
@@ -179,7 +180,7 @@ tabla(
   [ { t: 'Solución', w: 150 }, { t: 'Precio (MXN/mes)', w: 118 }, { t: 'Usuarios', w: 58, align: 'center' },
     { t: 'Aprox. por usuario', w: 80, align: 'right' }, { t: 'Nómina timbrada', w: 70, align: 'center' }, { t: 'Cumplimiento SAT/IMSS/PLD', w: 95, align: 'center' } ],
   [
-    ['GDM NEXO', '$750 por usuario', '—', '$750', 'Sí', 'Sí (automático)'],
+    ['GDM NEXO', '$1,000 por usuario', '—', '$1,000', 'Sí', 'Sí (automático)'],
     ['Bind ERP (nube)', '$890 – $1,890', '3 – 6', '$232 – $297', 'No', 'No'],
     ['Alegra ERP (nube)', '$1,299 – $2,999', '3 – 10', '$225 – $433', 'No', 'No'],
     ['ClickBalance One', '$490 por usuario', '—', '$490', 'Add-on', 'Parcial'],
@@ -203,54 +204,54 @@ tabla(
   [ { t: 'Nivel', w: 70 }, { t: 'Precio/usuario/mes', w: 90, align: 'right' }, { t: 'Cuándo aplicarlo', w: 220 }, { t: 'Referencia de mercado', w: 140 } ],
   [
     ['Piso', '$500', 'Migración desde CONTPAQi/Aspel, ventas por volumen (varios usuarios) o promoción de arranque. No bajar de aquí salvo caso de negocio.', 'ClickBalance $490/usr'],
-    ['Recomendado', '$750', 'Precio de lista actual. Incluye timbres escalonados (1,000 + 500/usuario) y checador. Es el ancla de toda la oferta.', 'Entre nube económica y suite'],
-    ['Techo', '$1,000 – $1,200', 'Edición Despacho / multi-RFC: PLD, cédulas, más timbres y soporte prioritario. Sigue por debajo del stack CONTPAQi+Aspel+PAC.', 'Alegra Firma $1,990 (10 usr)'],
+    ['Lista vigente', '$1,000', 'Precio de lista desde el 08/12/2026, para todas las empresas. Incluye timbres escalonados (1,000 + 250/usuario) y checador. Es el ancla de toda la oferta.', 'Arriba de la nube económica'],
+    ['Techo', '$1,200', 'Edición Despacho / multi-RFC: PLD, cédulas, más timbres y soporte prioritario. Sigue por debajo del stack CONTPAQi+Aspel+PAC.', 'Alegra Firma $1,990 (10 usr)'],
   ],
   { destacar: 1 }
 );
-callout('Por qué $750 y no menos',
-  'El precio no se compara contra el asiento más barato de Alegra o Bind, sino contra lo que el cliente dejaría de pagar: dos o tres licencias CONTPAQi/Aspel por RFC, un PAC para timbrar, un checador y las horas de su contador resolviendo 32-D, IMSS y DIOT a mano. Frente a eso, $750 por usuario al mes es claramente favorable y deja margen sano.', ROJO);
+callout('Por qué $1,000 y no menos',
+  'El precio no se compara contra el asiento más barato de Alegra o Bind, sino contra lo que el cliente dejaría de pagar: dos o tres licencias CONTPAQi/Aspel por RFC, un PAC para timbrar, un checador y las horas de su contador resolviendo 32-D, IMSS y DIOT a mano. Frente a ese stack de $1,200–$1,600, $1,000 por usuario al mes sigue siendo favorable, pero por un margen más chico que a $750: la venta ya no se gana sola con el número, se gana con la cuenta completa.', ROJO);
 subt('Planes sugeridos (empaquetado de la banda)');
 tabla(
   [ { t: 'Plan', w: 90 }, { t: 'Precio/usuario', w: 80, align: 'right' }, { t: 'Incluye', w: 310 } ],
   [
     ['NEXO Esencial', '$500', 'Contabilidad + Facturación CFDI 4.0 + Tesorería. 1 RFC. Timbres incluidos (escalonados). Checador incluido.'],
-    ['NEXO Negocio', '$750', 'Todo Esencial + Nómina timbrada + Inventarios/Almacén + Cumplimiento fiscal (32-D / CIF / IMSS / INFONAVIT) + Conciliación bancaria.'],
-    ['NEXO Despacho', '$1,000 – $1,200', 'Todo Negocio + multi-RFC + PLD + Cédulas/DIOT/Contabilidad electrónica avanzada + más timbres + soporte prioritario.'],
+    ['NEXO Negocio', '$1,000', 'Todo Esencial + Nómina timbrada + Inventarios/Almacén + Cumplimiento fiscal (32-D / CIF / IMSS / INFONAVIT) + Conciliación bancaria. Es la LISTA vigente.'],
+    ['NEXO Despacho', '$1,200', 'Todo Negocio + multi-RFC + PLD + Cédulas/DIOT/Contabilidad electrónica avanzada + más timbres + soporte prioritario.'],
   ],
   { destacar: 1 }
 );
-parrafo('Timbres (modelo escalonado): incluidos = 1,000 base + 500 por cada usuario adicional (1 usuario = 1,000; 3 usuarios = 2,000); se reinician el día 30 y no se acumulan. El timbre excedente cuesta $1.30 más $0.20 por cada usuario adicional (+IVA), por debajo del mercado de paquetes ($2.40–$3.00 por timbre en PAC como EdiFact).', { size: 9, color: GRIS });
+parrafo('Timbres (modelo escalonado): incluidos = 1,000 base + 250 por cada usuario adicional (1 usuario = 1,000; 3 usuarios = 1,500); se reinician el día 30 y no se acumulan. El timbre excedente cuesta $1.30 más $0.20 por cada usuario adicional (+IVA), por debajo del mercado de paquetes ($2.40–$3.00 por timbre en PAC como EdiFact).', { size: 9, color: GRIS });
 
 /* ───────────────────────── 5. ECONOMÍA UNITARIA ───────────────────────── */
 seccion('Economía unitaria (por usuario, estimada)');
-parrafo('La siguiente estimación muestra la estructura de costo marginal por usuario al mes y el margen bruto resultante a $750. Las cifras son un marco de trabajo y deben validarse con los costos reales de infraestructura (Render), del PAC (SW Sapien) y del proveedor fiscal (SatGo).');
+parrafo('La siguiente estimación muestra la estructura de costo marginal por usuario al mes y el margen bruto resultante a $1,000. Las cifras son un marco de trabajo y deben validarse con los costos reales de infraestructura (Render), del PAC (SW Sapien) y del proveedor fiscal (SatGo).');
 tabla(
   [ { t: 'Concepto', w: 240 }, { t: 'Estimado/usuario/mes', w: 120, align: 'right' }, { t: 'Nota', w: 150 } ],
   [
-    ['Precio de venta', '$750', 'Plan Negocio'],
+    ['Precio de venta', '$1,000', 'Plan Negocio (lista vigente)'],
     ['Infraestructura (Render + Postgres, prorrateada)', '$30 – $60', 'Costo compartido'],
     ['Timbres PAC (uso típico 100–400/mes)', '$30 – $120', 'Sólo lo timbrado'],
     ['Proveedor fiscal / conectores (SatGo, prorrateado)', '$20 – $40', 'Compartido'],
     ['Soporte y operación', '$80 – $150', 'Escala con clientes'],
     ['Costo marginal total (estimado)', '$160 – $370', '—'],
-    ['Margen bruto por usuario', '$380 – $590', '≈ 50% – 78%'],
+    ['Margen bruto por usuario', '$630 – $840', '≈ 63% – 84%'],
   ],
   { destacar: 6 }
 );
-parrafo('Aun en el escenario pesimista (costo marginal de $370), el margen bruto ronda el 50%, saludable para SaaS. El costo dominante es el soporte humano, que mejora con onboarding estandarizado (ya existe la prueba de 72 h) y documentación.', { gap: 4 });
+parrafo('Aun en el escenario pesimista (costo marginal de $370), el margen bruto ronda el 63%, holgado para SaaS. El costo dominante es el soporte humano, que mejora con onboarding estandarizado (ya existe la prueba de 72 h) y documentación.', { gap: 4 });
 
 /* ───────────────────────── 6. PROYECCIÓN DE INGRESOS ───────────────────────── */
 seccion('Proyección de ingresos');
-parrafo('Ingreso recurrente a $750 por usuario al mes, sin contar timbres excedentes ni ediciones Despacho (que elevan el ticket promedio). La suspensión por falta de pago ya bloquea el acceso, lo que protege la cobranza.');
+parrafo('Ingreso recurrente a $1,000 por usuario al mes, sin contar timbres excedentes ni ediciones Despacho (que elevan el ticket promedio). La suspensión por falta de pago ya bloquea el acceso, lo que protege la cobranza.');
 tabla(
   [ { t: 'Usuarios activos', w: 110, align: 'center' }, { t: 'Ingreso mensual', w: 130, align: 'right' }, { t: 'Ingreso anual', w: 130, align: 'right' }, { t: 'Margen bruto anual (≈60%)', w: 130, align: 'right' } ],
   [
-    ['10', money(7500), money(90000), money(54000)],
-    ['25', money(18750), money(225000), money(135000)],
-    ['50', money(37500), money(450000), money(270000)],
-    ['100', money(75000), money(900000), money(540000)],
-    ['150', money(112500), money(1350000), money(810000)],
+    ['10', money(10000), money(120000), money(72000)],
+    ['25', money(25000), money(300000), money(180000)],
+    ['50', money(50000), money(600000), money(360000)],
+    ['100', money(100000), money(1200000), money(720000)],
+    ['150', money(150000), money(1800000), money(1080000)],
   ],
   { destacar: 2 }
 );
@@ -281,15 +282,16 @@ tabla(
 
 /* ───────────────────────── 9. CONCLUSIÓN ───────────────────────── */
 seccion('Conclusión y recomendación');
-parrafo('El precio actual de $750 por usuario al mes está bien ubicado: suficientemente por encima de la nube económica para sostener el margen y el soporte, y muy por debajo del costo real de replicar el alcance con el esquema tradicional. Se recomienda:');
+parrafo('La lista quedó en $1,000 por usuario al mes (decisión del 08/12/2026): arriba de la nube económica y todavía por debajo del costo real de replicar el alcance con el esquema tradicional, aunque con menos aire que a $750. Con ese precio, se recomienda:');
 vineta([
-  { t: 'Mantener $750 como precio ancla del plan Negocio.', b: true },
-  { t: 'Conservar $500 como piso explícito, reservado a migración, volumen o promociones; no como lista general.', b: true },
-  { t: 'Formalizar la edición Despacho a $1,000–$1,200 por usuario (multi-RFC), que hoy es dinero sobre la mesa.', b: true },
-  { t: 'Comunicar siempre el valor como ahorro frente al stack, no como precio por asiento.', b: true },
+  { t: 'Sostener $1,000 como lista única: una sola tarifa es más fácil de defender que una escalera de descuentos.', b: true },
+  { t: 'Conservar $500 como piso explícito, reservado a migración, volumen o promociones; nunca como lista general.', b: true },
+  { t: 'Formalizar la edición Despacho a $1,200 por usuario (multi-RFC), que hoy es dinero sobre la mesa.', b: true },
+  { t: 'Comunicar siempre el valor como ahorro frente al stack, no como precio por asiento: a este nivel el número solo ya no vende.', b: true },
+  { t: 'Vigilar la tasa de cancelación los dos meses siguientes al alza: es la señal de si el mercado aguantó el precio.', b: true },
 ]);
 callout('En una frase',
-  'GDM NEXO no vende asientos de software: vende dejar de pagar —y de operar— tres o cuatro programas distintos para cumplir con el SAT. A $750 por usuario, con techo de $1,200 para despachos y piso de $500 para migraciones, el precio está donde debe estar.', VERDE);
+  'GDM NEXO no vende asientos de software: vende dejar de pagar —y de operar— tres o cuatro programas distintos para cumplir con el SAT. A $1,000 por usuario, con techo de $1,200 para despachos y piso de $500 para migraciones, el precio está en la parte alta de su banda y hay que sostenerlo con la cuenta completa, no con el número.', VERDE);
 
 /* ───────────────────────── 10. FUENTES ───────────────────────── */
 seccion('Fuentes consultadas');

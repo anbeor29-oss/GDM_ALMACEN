@@ -33,9 +33,9 @@ const REGIMENES: Array<[string, string]> = [
 ];
 
 const PRECIOS: Array<[string, string]> = [
-  ['Usuario facturable (cualquier rol)', '$750 / mes'],
+  ['Usuario facturable (cualquier rol)', '$1,000 / mes'],
   ['Checador (kioscos + celulares)', '$0 — gratis, ilimitados'],
-  ['Timbres incluidos', '1,000 / mes base · +500 por cada usuario adicional'],
+  ['Timbres incluidos', '1,000 / mes base · +250 por cada usuario adicional'],
   ['Timbre extra (excedente, +IVA)', 'desde $1.30 (1 usuario) · +$0.20 por usuario'],
   ['Contrato', 'MENSUAL · sin plazo forzoso (cancela cuando quieras)'],
 ];

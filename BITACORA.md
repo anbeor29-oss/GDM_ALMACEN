@@ -11024,3 +11024,91 @@ método en `api.ts`: la propia cédula ya trae el ingreso, así que sobraba.
 11 pruebas nuevas en `backend/src/modules/accounting/cedula-plataformas-origen.test.ts`;
 **767 en total, todas pasan**. No hay SQL nuevo que verificar con `EXPLAIN`: la
 cédula reusa las consultas que las otras cédulas ya hacían.
+
+---
+
+## 2026-12-08 (comercial / plataforma) — La lista sube a $1,000 por usuario, y la página deja de esconder lo que hace
+
+### 1. Precio: $1,000 por usuario, 1,000 timbres + 250 por usuario adicional
+
+El usuario fijó la tarifa nueva: **$1,000 por usuario facturable** (venía de $750) y los
+timbres incluidos pasan a **1,000 base + 250 por cada usuario adicional** (venían de +500).
+El checador sigue gratis, el timbre extra sigue en $1.30 + $0.20 por usuario, y el contrato
+sigue mensual sin plazo forzoso.
+
+**Se acabó el precio de introducción.** Había un calendario decidido el 13/10: $750 para
+quien contrató en 2026, $1,000 para los de 2027, y brinco de todos el 01/04/2027. Se le
+preguntó al usuario qué hacer con los clientes que ya están y respondió **«$1,000 para
+todos, ya»**. Así que `precioUsuarioVigente` y sus tres fechas **se fueron del motor**: el
+cobro usa el precio de la config, sin calendario. Con el calendario también salió
+`precioFijo`, la marca que eximía del brinco a un despacho con precio propio: sin brinco del
+que eximirse, era código muerto. Un despacho con precio negociado sigue mandando sobre el
+global, como siempre.
+
+Lo ya facturado **no se mueve**: cada renglón de `facturacion_mensual` guarda el precio con
+el que se cobró. La migración `2026-12-08_precio_usuario_1000.sql` cambia el renglón de
+config y el DEFAULT de la tabla, para que una instalación nueva nazca con el precio de hoy.
+
+**⚠ Lo que hay que hacer fuera del código.** La cláusula 2.8 del contrato que los clientes
+firmaron dice que HCGM puede cambiar precios **avisando por correo con 30 días naturales de
+anticipación**, y que el cambio **no aplica a periodos ya pagados por adelantado**. El cobro
+es prepago. Está anotado en `docs/PENDIENTES.md` con las fechas que salen de ahí.
+
+**El barrido completo**, porque el precio estaba en más lugares de los que parecía:
+
+| Dónde | Qué decía | Qué dice |
+| --- | --- | --- |
+| `facturacion_config` (migración) | $750 · +500 timbres | **$1,000 · +250** |
+| `facturacion-usuarios.service` | valores por omisión 750/500 + calendario | **1000/250**, sin calendario |
+| Página de registro (la tabla de tarifa) | $750 · +500 | **$1,000 · +250** |
+| `PLAN_COMERCIAL_NEXO.pdf` | tarifa, fórmula, tablas por nivel, proyección INPC | regenerado, 4 pp |
+| `PLAN_NEGOCIOS_NEXO.pdf` | banda $500/$750/$1,200, economía unitaria, proyección | regenerado, 7 pp |
+| `docs/LOCAL_EN_SITIO_ANALISIS.md` | la canibalización contra $27,000/año | **$36,000/año** |
+| `docs/PLAN_TRABAJO_2026-10-13.md` | el calendario F1 | marcado **derogado** |
+
+Las pantallas del super admin (Facturación, Despachos, Empresas) ya leían los valores de la
+config, así que no tocaron una línea: enseñan el precio nuevo solas.
+
+**El PLAN DE NEGOCIOS no se reescribió para que pareciera que siempre dijo $1,000.** Ese
+documento es la investigación de mercado de octubre y *recomendaba* $750 como ancla. Se
+dejó la investigación como está, se recalculó la economía al precio nuevo (margen bruto
+63–84 %, ingreso de 150 usuarios $1.8 M al año) y se anotó que la dirección movió la lista a
+la parte alta de la banda el 08/12. Un documento estratégico que cambia de opinión en
+silencio no sirve para decidir después.
+
+### 2. La landing: los módulos ya no se esconden
+
+«Todo lo que hace NEXO» era un acordeón, y arrancaba cerrado salvo el primero. Quien llega a
+la página por primera vez no sabe qué hay detrás de cada título, así que **no lo abre**: se
+va con la idea de que el ERP hace diez cosas, una por renglón. Ahora cada módulo enseña su
+detalle completo, siempre. Ocupa más pantalla y explica mejor, que para eso está la página.
+
+**La lista también se puso al día.** Entra un módulo nuevo —**Cotizaciones y catálogo web**—
+y los demás ganan lo que se construyó desde que se escribió la lista: complemento de pago
+multimoneda, factura global, los cuatro formatos de PDF, el aviso de vencimiento del CSD, el
+estado de cuenta que entra desde el PDF del banco, la conciliación contra el auxiliar con
+«Conciliar todo», una póliza para varios movimientos y varias facturas, las cédulas fiscales
+de ISR e IVA, el activo fijo, el cierre mensual y anual, los importadores de CONTPAQi y
+Contalink, la PTU y el finiquito, la revisión anual de nómina, los cinco niveles de precio
+del POS y sus cambios y devoluciones.
+
+Y una regla que quedó escrita en el archivo: **aquí sólo va lo terminado**. Por eso NO se
+anunciaron la autofacturación (el timbrado está cerrado), la prefactura de PDF extranjeros
+(a medias), la inyección al SUA (falta) ni la recuperación de XML desde ZIP (sin calibrar).
+Esta página la lee quien está decidiendo si contrata.
+
+### 3. Logo plano: propuesta, todavía sin aplicar
+
+El logo de hoy es un PNG de 256×256 —emblema plateado sobre azul, con cromado y bisel—
+recortado en círculo, y lo leen landing, registro, login, menú y favicon. Se dibujó el mismo
+trazo **en vectorial y plano**: arco apuntado hueco con su muesca interior, más el galón
+macizo debajo, en un solo color que se hereda de quien lo usa, así que **el mismo archivo
+sirve en azul sobre blanco y en blanco sobre azul**. Azul `#002152`, tomado del PNG. Pesa
+unos 400 bytes contra los 20 KB de hoy y se ve nítido a cualquier tamaño.
+
+**No se aplicó**: el usuario pidió verlo antes. La hoja de propuesta enseña la marca a 128,
+72, 40 y 24 px, sobre blanco y sobre oscuro, y en la barra de la página a tamaño real, con
+las dos variantes a decidir: con medallón azul (como hoy) o la marca sola.
+
+767 pruebas, todas pasan. Verificado en el navegador: la página de módulos desplegada en dos
+columnas y la tabla de tarifa diciendo $1,000 y +250.

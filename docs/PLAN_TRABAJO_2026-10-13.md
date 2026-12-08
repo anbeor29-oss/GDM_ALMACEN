@@ -73,7 +73,12 @@
 **Dónde:** `frontend/src/pages/AdminFacturacion.tsx` · `facturacion-usuarios.service` · `facturacion_config`
 (ver [[cobro-por-usuario-algoritmo]])
 
-- [x] **F1 · Calendario del precio por usuario.** HECHO (2026-10-13, commit `f5905e1`). Regla decidida por el usuario:
+> ⚠️ **SIN EFECTO desde el 08/12/2026.** El usuario movió la lista a **$1,000 para TODOS**
+> (nuevos y actuales) y el calendario de abajo se quitó del código: `precioUsuarioVigente`
+> ya no existe y el motor usa el precio de la config, sin fechas. Lo de abajo queda como
+> registro de lo que se decidió el 13/10.
+
+- [x] **F1 · Calendario del precio por usuario.** HECHO (2026-10-13, commit `f5905e1`), **derogado el 08/12/2026**. Regla decidida entonces:
   - **Oct–dic 2026 (y previas):** **$750** = precio de **introducción** (el editable del super admin).
   - **Desde 01/01/2027:** **$1,000** para **nuevas** contrataciones.
   - **01/04/2027:** **todas** las empresas saltan a **$1,000** (y así queda en 2027+).
