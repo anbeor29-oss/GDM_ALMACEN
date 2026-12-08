@@ -455,19 +455,32 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
   const [archivo, setArchivo] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* El PDF venía escaneado: hay que ofrecer el OCR AQUÍ, que es donde está la
+   * persona. Mandarla a encender una variable en el panel del servidor es el
+   * error de ERRORES #107 —el interruptor que sólo alcanza quien no está
+   * mirando—. `ocrIntentado` evita ofrecer el mismo botón dos veces cuando ya
+   * se intentó y aun así no salió texto. */
+  const [escaneado, setEscaneado] = useState(false);
+  const [ocrIntentado, setOcrIntentado] = useState(false);
   const [resultado, setResultado] = useState<any>(null);
 
-  const procesar = async () => {
+  const procesar = async (conOcr = false) => {
     setBusy(true); setError(''); setResultado(null);
+    if (!conOcr) { setEscaneado(false); setOcrIntentado(false); }
     try {
       const r = await api.cargarEstadoDeCuenta({
         cuentaId: cuenta.id, anio, mes,
         texto: archivo ? undefined : texto,
         archivo: archivo || undefined,
+        ocr: conOcr,
       });
       setResultado(r.data);
+      setEscaneado(false);
     } catch (e: any) {
-      setError(e?.response?.data?.message || 'No se pudo procesar');
+      const d = e?.response?.data;
+      setError(d?.message || 'No se pudo procesar');
+      setEscaneado(d?.escaneado === true);
+      if (d?.ocrIntentado) setOcrIntentado(true);
     } finally { setBusy(false); }
   };
 
@@ -486,6 +499,27 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
 
         <div className="p-5 space-y-4">
           {error && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2">{error}</p>}
+
+          {/* ── El PDF está escaneado: el OCR se ofrece aquí mismo ──
+              Es caro (segundos por página), así que no corre solo: corre cuando
+              alguien lo pide, que es justo cuando vale la pena pagarlo. */}
+          {escaneado && !ocrIntentado && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
+              <p className="text-sm text-amber-900">
+                <b>Este PDF es una foto del estado de cuenta</b>, no trae texto que se pueda
+                leer. Puedo reconocerlo con <b>OCR</b> aquí mismo.
+              </p>
+              <p className="text-[11px] text-amber-800">
+                Tarda unos segundos por página y <b>no es exacto</b>: al terminar hay que
+                cotejar los importes contra el papel. El cuadre de saldos avisa si una cifra
+                salió mal. Si tienes el PDF del portal o el CSV, ésos son mejores.
+              </p>
+              <button type="button" onClick={() => procesar(true)} disabled={busy}
+                className="px-3 py-1.5 text-sm bg-amber-600 text-white rounded-lg hover:bg-amber-700 disabled:opacity-50">
+                {busy ? 'Reconociendo… (no cierres esta ventana)' : 'Leerlo con OCR'}
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3 max-w-sm">
             <label className="block">
@@ -521,7 +555,8 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
               Si tu banco da <b>CSV</b>, úsalo: es más confiable que el PDF porque no hay
               que adivinar dónde termina una columna y empieza otra. Si sólo tienes un
               <b> resumen</b>, baja la <b>plantilla de Excel</b>, captúralo y súbelo. Un PDF
-              {' '}<b>escaneado</b> no se puede leer aquí — este servidor no tiene OCR.
+              {' '}<b>escaneado</b> (una foto) sí se puede: al subirlo te ofrezco leerlo con
+              {' '}<b>OCR</b>, que tarda y hay que cotejar las cifras.
             </p>
           </div>
 
@@ -537,7 +572,11 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
 
           {!resultado && (
             <div className="flex justify-end">
-              <button onClick={procesar} disabled={busy || (!archivo && !texto.trim())}
+              {/* `() => procesar()` y no `procesar`: pasado directo, React le
+                  entrega el evento del clic como primer argumento y `conOcr`
+                  llegaría como un objeto —siempre verdadero—, o sea OCR en cada
+                  carga sin que nadie lo pidiera. */}
+              <button onClick={() => procesar()} disabled={busy || (!archivo && !texto.trim())}
                 className="px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50">
                 {busy ? 'Procesando…' : 'Procesar y guardar'}
               </button>
@@ -550,6 +589,14 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
               inventado. */}
           {ext && (
             <div className="space-y-3">
+              {/* Si el texto salió del OCR hay que decirlo JUNTO a las cifras,
+                  no en un log: son cifras reconocidas por una máquina y alguien
+                  tiene que cotejarlas contra el papel. */}
+              {resultado?.avisoLectura && (
+                <p className="text-sm text-amber-900 bg-amber-50 border border-amber-300 rounded px-3 py-2">
+                  {resultado.avisoLectura}
+                </p>
+              )}
               <div className={`rounded-lg border p-3 ${
                 ext.cuadra ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'
               }`}>

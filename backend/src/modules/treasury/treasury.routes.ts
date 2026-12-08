@@ -270,8 +270,12 @@ router.delete(
  *
  * Acepta el texto pegado o un archivo. Con un PDF se intenta leer su texto y
  * **se rechaza si los importes llegan pegados**: entregar cifras que se
- * partieron mal es peor que no entregar nada. Los escaneados no se pueden: este
- * servidor no tiene OCR.
+ * partieron mal es peor que no entregar nada.
+ *
+ * Un PDF **escaneado** (sin capa de texto) se rechaza con `escaneado: true` en
+ * el cuerpo, para que la pantalla pueda ofrecer el botón de OCR en vez de dejar
+ * al usuario buscando una variable de entorno. Si vuelve con `ocr=true`, se
+ * reconoce el texto aquí mismo (tarda segundos por página).
  */
 router.post(
   '/bancos/estados',
@@ -282,6 +286,10 @@ router.post(
     let origen: 'PDF' | 'TEXTO' | 'CSV' | 'EXCEL' = 'TEXTO';
     let archivoNombre: string | undefined;
     let extraccionPre;
+    /* Lo que hubo que hacer para LEER el archivo (hoy: el aviso del OCR). Viaja
+     * con el resultado porque «se reconoció por OCR, revisa las cifras» es algo
+     * que el usuario tiene que ver junto a los movimientos, no en un log. */
+    let avisoLectura: string | undefined;
     const anio = Number(req.body?.anio);
     const mes = Number(req.body?.mes);
 
@@ -294,10 +302,25 @@ router.post(
         extraccionPre = await movimientosDeExcel(req.file.buffer, { anio, mes });
         origen = 'EXCEL';
       } else if (esPdf) {
-        const r = await textoDePdf(req.file.buffer);
-        if (!r.utilizable) throw new ValidationError(r.motivo || 'No se pudo leer el PDF');
+        /* El OCR es caro: sólo corre si lo pidieron en esta subida (o si el
+         * servidor lo trae siempre encendido con ENABLE_OCR). */
+        const permitirOcr = /^(true|1|si|sí)$/i.test(String(req.body?.ocr || '').trim());
+        const r = await textoDePdf(req.file.buffer, { permitirOcr });
+        if (!r.utilizable) {
+          /* `escaneado` viaja aparte del mensaje para que la pantalla no tenga
+           * que adivinar leyendo el texto del error: con esa bandera dibuja el
+           * botón «Leerlo con OCR» y reintenta la misma subida. */
+          res.status(400).json({
+            success: false, statusCode: 400,
+            message: r.motivo || 'No se pudo leer el PDF',
+            escaneado: r.escaneado === true,
+            ocrIntentado: permitirOcr,
+          });
+          return;
+        }
         texto = r.texto;
         origen = 'PDF';
+        if (r.motivo) avisoLectura = r.motivo;
       } else {
         /* CSV o texto plano: es la fuente más confiable que hay, porque no hay
          * nada que adivinar sobre la disposición de las columnas. */
@@ -311,7 +334,7 @@ router.post(
       { cuentaId: req.body?.cuentaId, anio, mes, texto, origen, archivoNombre, extraccionPre },
       req.user?.userId
     );
-    res.status(201).json({ success: true, data: r });
+    res.status(201).json({ success: true, data: { ...r, avisoLectura } });
   })
 );
 

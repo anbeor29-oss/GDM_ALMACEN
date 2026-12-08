@@ -1152,6 +1152,8 @@ class APIClient {
    */
   async cargarEstadoDeCuenta(d: {
     cuentaId: string; anio: number; mes: number; texto?: string; archivo?: File;
+    /** Reconocer con OCR un PDF escaneado. Tarda segundos por página. */
+    ocr?: boolean;
   }) {
     const fd = new FormData();
     fd.append('cuentaId', d.cuentaId);
@@ -1159,8 +1161,13 @@ class APIClient {
     fd.append('mes', String(d.mes));
     if (d.texto) fd.append('texto', d.texto);
     if (d.archivo) fd.append('archivo', d.archivo);
+    if (d.ocr) fd.append('ocr', 'true');
     const r = await this.client.post<APIResponse<any>>('/treasury/bancos/estados', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      /* El OCR puede tardar minutos en un estado de varias hojas; con el timeout
+       * normal el navegador corta la petición mientras el servidor sigue
+       * trabajando, y el usuario ve un error en una carga que sí funcionó. */
+      timeout: d.ocr ? 600000 : undefined,
     });
     return r.data;
   }

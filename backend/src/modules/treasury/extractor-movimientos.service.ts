@@ -2906,7 +2906,10 @@ function extraerMovimientosBase(
  * importe equivocado. Por eso se revisa el texto ANTES de devolverlo, y si
  * viene pegado se dice, en vez de entregar cifras inventadas.
  */
-export async function textoDePdf(buffer: Buffer): Promise<{ texto: string; utilizable: boolean; motivo?: string }> {
+export async function textoDePdf(
+  buffer: Buffer,
+  opts?: { permitirOcr?: boolean },
+): Promise<{ texto: string; utilizable: boolean; motivo?: string; escaneado?: boolean }> {
   let texto = '';
   try {
     const pdfParse = (await import('pdf-parse')).default;
@@ -2915,37 +2918,62 @@ export async function textoDePdf(buffer: Buffer): Promise<{ texto: string; utili
   } catch (e: any) {
     return {
       texto: '', utilizable: false,
-      motivo: `No se pudo leer el PDF (${e.message}). Si está escaneado, este ` +
-              'servidor no tiene OCR: pega el texto o sube el CSV del banco.',
+      motivo: `No se pudo leer el PDF (${e.message}). Si está escaneado, pega el ` +
+              'texto o sube el CSV del banco.',
     };
   }
 
   if (!texto.trim()) {
-    // PDF escaneado (imagen, sin capa de texto). Si el OCR está encendido (ENABLE_OCR),
-    // se intenta reconocer el texto con el motor WASM (documento §4.4); si no, o si falla,
-    // se rechaza como antes. El texto OCR es REAL (no mojibake) → pasa por el extractor
-    // normal, marcado para REVISIÓN porque el OCR puede equivocarse.
+    /* PDF escaneado (imagen, sin capa de texto). El OCR corre si quien subió el
+     * archivo lo PIDIÓ (`permitirOcr`, el botón de la pantalla) o si el servidor
+     * lo trae siempre encendido (`ENABLE_OCR`). Se eligió el permiso por subida
+     * en vez de dejarlo sólo en la variable de entorno por lo de ERRORES #107: un
+     * interruptor que únicamente se alcanza desde el panel de Render es un
+     * interruptor que la persona frente al problema no puede tocar. Y es caro
+     * —segundos por página—, así que pagarlo cuando alguien lo pide a propósito
+     * es mejor que pagarlo en cada carga.
+     *
+     * El texto del OCR es REAL (no el mojibake de HSBC) → pasa por el extractor
+     * normal, con aviso de REVISIÓN porque el OCR puede equivocarse. */
+    const pedido = opts?.permitirOcr === true;
     let ocrOn = false;
+    let fallo = '';
     try {
       const ocr = await import('./ocr-estado.service');
-      ocrOn = ocr.ocrHabilitado();
+      ocrOn = pedido || ocr.ocrHabilitado();
       if (ocrOn) {
         const r = await ocr.ocrPdf(buffer);
         if (r.texto.trim()) {
+          /* Si el PDF traía más hojas que el tope, el texto está INCOMPLETO y
+           * hay que decirlo: callarlo entrega un estado al que le faltan
+           * movimientos y sólo lo delata el cuadre de saldos, tarde. */
+          const faltan = Math.max(0, (r.totalPaginas || r.paginas) - r.paginas);
           return {
             texto: r.texto, utilizable: true,
             motivo: `OCR: se reconocieron ${r.paginas} página(s) de un PDF escaneado. ` +
+                    (faltan
+                      ? `FALTAN ${faltan} página(s): el tope del servidor es ${r.paginas}. ` +
+                        'Lo cargado está INCOMPLETO; sube el resto aparte o usa el CSV. '
+                      : '') +
                     'REVISA los importes contra el estado: el OCR puede equivocarse.',
           };
         }
       }
-    } catch { /* OCR no disponible o falló: se cae al rechazo de abajo */ }
+    } catch (e: any) {
+      /* El motivo real del fallo IMPORTA: si se traga la excepción, un OCR que
+       * se quedó sin memoria se ve igual que un OCR apagado, y se manda a la
+       * persona a buscar un interruptor que ya estaba encendido. */
+      fallo = String(e?.message || e).slice(0, 200);
+    }
     return {
-      texto: '', utilizable: false,
+      texto: '', utilizable: false, escaneado: true,
       motivo: 'El PDF no trae texto: está escaneado. ' +
-        (ocrOn
-          ? 'El OCR no reconoció texto — sube el PDF digital del portal o el CSV.'
-          : 'Activa el OCR en el servidor (ENABLE_OCR) o sube el PDF digital del portal / CSV.'),
+        (fallo
+          ? `El OCR falló: ${fallo}`
+          : ocrOn
+            ? 'El OCR no reconoció texto — sube el PDF digital del portal o el CSV.'
+            : 'Puedes intentar leerlo con OCR aquí mismo (tarda un rato y hay que ' +
+              'revisar las cifras), o subir el PDF digital del portal / CSV.'),
     };
   }
 

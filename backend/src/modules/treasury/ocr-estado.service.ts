@@ -14,6 +14,7 @@
  * extractor normal; como el OCR puede equivocarse, el resultado se marca para REVISIÓN
  * y el cuadre de saldos es la red que delata una cifra mal leída.
  */
+import os from 'os';
 import logger from '../../middleware/logger';
 import { banderaEncendida } from '../../utils/env-flag';
 
@@ -22,6 +23,16 @@ import { banderaEncendida } from '../../utils/env-flag';
 const MAX_PAGINAS = Math.min(30, Math.max(1, Number(process.env.OCR_MAX_PAGINAS) || 12));
 const ESCALA = Math.min(4, Math.max(1, Number(process.env.OCR_ESCALA) || 2));
 const IDIOMAS = process.env.OCR_IDIOMAS || 'spa+eng';
+
+/* DÓNDE guarda tesseract los diccionarios que se baja (≈8 MB entre spa y eng).
+ *
+ * Por omisión los escribe en el DIRECTORIO DE TRABAJO, y eso se vio en la
+ * primera prueba: aparecieron `eng.traineddata` y `spa.traineddata` sueltos
+ * dentro de `backend/`, a un `git add .` de entrar al repositorio. En Render es
+ * peor: el disco es efímero, así que cada arranque frío volvería a bajarlos,
+ * y si la carpeta no fuera escribible el OCR tronaría por una razón que no
+ * tiene nada que ver con el OCR. Van al temporal del sistema. */
+const CACHE_DIR = process.env.OCR_CACHE_DIR || os.tmpdir();
 
 /** ¿Está encendido el OCR? (ENABLE_OCR=true). Apagado, los escaneados se rechazan igual. */
 export function ocrHabilitado(): boolean {
@@ -34,7 +45,9 @@ export function ocrHabilitado(): boolean {
  * worker de tesseract entre llamadas a propósito: una carga de estado de cuenta es
  * esporádica y mantener el worker vivo gastaría memoria en Render.
  */
-export async function ocrPdf(buffer: Buffer): Promise<{ texto: string; paginas: number }> {
+export async function ocrPdf(
+  buffer: Buffer,
+): Promise<{ texto: string; paginas: number; totalPaginas: number }> {
   const t0 = Date.now();
   const { PDFiumLibrary } = await import('@hyzyla/pdfium');
   const { PNG } = (await import('pngjs')) as any;   // pngjs no trae tipos; se usa como any
@@ -44,12 +57,16 @@ export async function ocrPdf(buffer: Buffer): Promise<{ texto: string; paginas: 
   let worker: any = null;
   let texto = '';
   let paginas = 0;
+  /* Las que TRAE el PDF, no las que alcanzamos a leer. El llamador necesita las
+   * dos para poder avisar que el texto quedó incompleto por el tope. */
+  let totalPaginas = 0;
   try {
     const doc = await lib.loadDocument(new Uint8Array(buffer));
-    const total = Math.min(doc.getPageCount(), MAX_PAGINAS);
-    if (total === 0) return { texto: '', paginas: 0 };
+    totalPaginas = doc.getPageCount();
+    const total = Math.min(totalPaginas, MAX_PAGINAS);
+    if (total === 0) return { texto: '', paginas: 0, totalPaginas };
 
-    worker = await createWorker(IDIOMAS);
+    worker = await createWorker(IDIOMAS, undefined, { cachePath: CACHE_DIR });
     for (let i = 0; i < total; i++) {
       const page = doc.getPage(i);
       const render = await page.render({ scale: ESCALA, colorSpace: 'RGBA' });
@@ -65,6 +82,10 @@ export async function ocrPdf(buffer: Buffer): Promise<{ texto: string; paginas: 
     try { await worker?.terminate(); } catch { /* ya terminado */ }
     try { (lib as any).destroy?.(); } catch { /* opcional */ }
   }
-  logger.info(`[ocr] ${paginas} página(s) reconocidas en ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { texto, paginas };
+  logger.info(
+    `[ocr] ${paginas} de ${totalPaginas} página(s) reconocidas en ` +
+    `${((Date.now() - t0) / 1000).toFixed(1)}s` +
+    (totalPaginas > paginas ? ` — TOPE ${MAX_PAGINAS}, el texto queda incompleto` : ''),
+  );
+  return { texto, paginas, totalPaginas };
 }

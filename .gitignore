@@ -142,3 +142,8 @@ dist-uploads/
 # Lote de prueba del SUA: lo genera npm run sua:lote y trae el registro patronal real
 sua-lote-prueba/
 backend/sua-lote-prueba/
+
+# Diccionarios de tesseract (OCR de estados de cuenta): los baja solo, pesan
+# ~8 MB y NO van al repositorio. El servicio ya los manda al temporal del
+# sistema (OCR_CACHE_DIR); esto es la red por si alguien corre con otra config.
+*.traineddata
