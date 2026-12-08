@@ -1305,6 +1305,55 @@ export async function detalleComprobante(companyId: string, id: string): Promise
   return { comprobante: c, pagos: pagos.rows };
 }
 
+/**
+ * Nombre de archivo a prueba de todo.
+ *
+ * Serie y folio los escribe el EMISOR, no nosotros. Una diagonal, un salto de
+ * línea o unas comillas ahí se van derechito al header `Content-Disposition`
+ * —donde las comillas cierran el nombre y el salto de línea parte el header en
+ * dos— y al nombre dentro del .zip, donde un `../` escribe fuera de la carpeta
+ * al descomprimir. Se deja sólo lo que un nombre de archivo admite en cualquier
+ * sistema operativo, y se corta: hay rutas con tope de longitud.
+ */
+export const nombreSeguroDeArchivo = (s: any) =>
+  String(s || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+
+/**
+ * El XML de un comprobante, listo para bajarlo.
+ *
+ * DEVUELVE EL MOTIVO, NO SÓLO `null`. Que no haya archivo tiene dos causas muy
+ * distintas y la pantalla las dice distinto: o el comprobante no es de esta
+ * empresa (o no existe), o sí existe pero de él el SAT entregó nada más la
+ * ficha de metadatos y el XML nunca llegó a la bóveda. Armar un XML con los
+ * metadatos sería entregar un documento que no existe, y quien lo recibiera no
+ * tendría cómo saberlo.
+ */
+export async function xmlParaDescarga(companyId: string, id: string): Promise<
+  { estado: 'ok'; xml: string; nombre: string } | { estado: 'falta'; motivo: string }
+> {
+  const r = await query<any>(
+    `SELECT uuid, serie, folio, xml
+       FROM cfdi_recibidos WHERE id = $1 AND company_id = $2`,
+    [id, companyId]);
+  const c = r.rows[0];
+  if (!c) return { estado: 'falta', motivo: 'No se encontró el comprobante.' };
+  if (!c.xml) {
+    return {
+      estado: 'falta',
+      motivo: 'De este comprobante sólo hay metadatos del SAT: su XML no está en la bóveda.',
+    };
+  }
+  /* El nombre lleva folio Y UUID: el folio es el que la gente reconoce, el UUID
+   * es el que no se repite. Dos proveedores distintos mandan su "F-151" el mismo
+   * mes, y en la carpeta de descargas uno pisaría al otro sin avisar. */
+  const base = nombreSeguroDeArchivo([c.serie, c.folio].filter(Boolean).join('-') || c.uuid);
+  return {
+    estado: 'ok',
+    xml: c.xml,
+    nombre: `${base}_${nombreSeguroDeArchivo(c.uuid)}.xml`,
+  };
+}
+
 /** Asigna (o limpia) la cuenta contable —la columna CC— de un comprobante. */
 export async function asignarCuentaContable(
   companyId: string, id: string, cuenta: string | null, cuenta2?: string | null

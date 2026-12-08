@@ -3668,6 +3668,13 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>('/sat-descarga/comprobantes/vista', { params });
     return r.data;
   }
+  /** El XML de un comprobante de la bóveda, tal como lo entregó el SAT.
+   *  El nombre del archivo lo pone el servidor (folio + UUID, que no se repite);
+   *  el alterno sólo entra si el header no viniera. */
+  async descargarXmlComprobanteSat(id: string, nombreAlterno = 'comprobante.xml') {
+    const r = await this.client.get(`/sat-descarga/comprobantes/${id}/xml`, { responseType: 'blob' });
+    return this.downloadFile(r.data as Blob, this.nombreDeHeader(r, nombreAlterno));
+  }
   /* Detalle de un comprobante: XML+pagos (emitidos) o ficha de metadatos (recibidos). */
   async getSatComprobante(id: string) {
     const r = await this.client.get<APIResponse<any>>(`/sat-descarga/comprobantes/${id}`);

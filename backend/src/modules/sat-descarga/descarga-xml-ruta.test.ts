@@ -1,0 +1,118 @@
+/**
+ * La RUTA de descarga, montada de verdad y pedida por HTTP.
+ *
+ * POR QUÉ ADEMÁS DE `descarga-xml.test.ts`
+ * Aquélla prueba la lógica (qué XML, con qué nombre). Ésta prueba lo que la
+ * lógica no puede ver y es justo donde se rompen las descargas:
+ *
+ *   · que la ruta esté REGISTRADA en esa dirección —un `/comprobantes/:id` que
+ *     se coma `/comprobantes/:id/xml` devuelve 200 con un JSON, y el navegador
+ *     baja un archivo .xml que por dentro es basura;
+ *   · que el `Content-Disposition` salga con `attachment` y el nombre —sin él
+ *     el XML se abre EN la pestaña y la gente pierde la pantalla donde estaba;
+ *   · que el cuerpo lleguen los bytes del XML, no un objeto serializado.
+ *
+ * Se levanta un Express real en un puerto libre y se pide con fetch. Sin
+ * dependencias nuevas: express ya está, y fetch es de Node.
+ */
+jest.mock('../../config/database', () => ({
+  query: jest.fn(),
+  transaction: jest.fn(),
+  transactionQuery: jest.fn(),
+}));
+
+/* La sesión no es lo que se prueba aquí: el guardia se sustituye por uno que
+ * pone un usuario fijo. `authorize` se deja pasar por lo mismo. */
+jest.mock('../../middleware/authentication', () => ({
+  authenticateToken: (req: any, _res: any, next: any) => {
+    req.user = { userId: 'u-1', role: 'ADMIN', email: 'quien@sea.local', companyId: EMPRESA };
+    next();
+  },
+  authorize: () => (_req: any, _res: any, next: any) => next(),
+}));
+
+const EMPRESA = 'c0000000-0000-0000-0000-000000000001';
+
+import express from 'express';
+import type { Server } from 'http';
+import { query } from '../../config/database';
+import rutas from './descarga.routes';
+
+const consulta = query as unknown as jest.Mock;
+
+const UUID = 'A1B2C3D4-0000-4000-8000-0123456789AB';
+const XML = `<?xml version="1.0" encoding="UTF-8"?>\n<cfdi:Comprobante Total="13000.00">\n  <cfdi:Emisor Rfc="BEOA730829LJ0"/>\n</cfdi:Comprobante>`;
+
+let servidor: Server;
+let base = '';
+
+beforeAll(async () => {
+  const app = express();
+  app.use('/sat-descarga', rutas);
+  await new Promise<void>((listo) => {
+    servidor = app.listen(0, '127.0.0.1', () => listo());
+  });
+  const dir = servidor.address() as any;
+  base = `http://127.0.0.1:${dir.port}`;
+});
+
+afterAll(() => new Promise<void>((listo) => servidor.close(() => listo())));
+
+const devuelve = (fila: any | null) => {
+  consulta.mockReset();
+  consulta.mockResolvedValue({ rows: fila ? [fila] : [] });
+};
+
+describe('GET /sat-descarga/comprobantes/:id/xml', () => {
+  it('entrega el XML con los bytes intactos', async () => {
+    devuelve({ uuid: UUID, serie: 'F', folio: '151', xml: XML });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/xml`);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe(XML);
+  });
+
+  it('lo manda como ARCHIVO, no para abrirlo en la pestaña', async () => {
+    /* Sin `attachment` el navegador pinta el XML encima de la pantalla donde
+     * estaba el usuario, y lo saca de la tabla que venía revisando. */
+    devuelve({ uuid: UUID, serie: 'F', folio: '151', xml: XML });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/xml`);
+    const cd = r.headers.get('content-disposition') || '';
+    expect(cd).toContain('attachment');
+    expect(cd).toContain(`filename="F-151_${UUID}.xml"`);
+    expect(r.headers.get('content-type')).toMatch(/application\/xml/);
+  });
+
+  it('la ruta existe: NO se la come /comprobantes/:id', async () => {
+    /* Si Express resolviera con la ruta de detalle, esto vendría 200 con un
+     * JSON y el archivo bajado sería ilegible. Se distingue por el tipo. */
+    devuelve({ uuid: UUID, serie: 'F', folio: '151', xml: XML });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/xml`);
+    expect(r.headers.get('content-type')).not.toMatch(/application\/json/);
+  });
+
+  it('sólo metadatos → 404 con el motivo en JSON', async () => {
+    devuelve({ uuid: UUID, serie: 'F', folio: '590', xml: null });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/xml`);
+    expect(r.status).toBe(404);
+    const cuerpo: any = await r.json();
+    expect(cuerpo.success).toBe(false);
+    expect(cuerpo.message).toMatch(/metadatos/i);
+  });
+
+  it('comprobante ajeno o inexistente → 404', async () => {
+    devuelve(null);
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/xml`);
+    expect(r.status).toBe(404);
+  });
+
+  it('un folio con comillas no rompe el header', async () => {
+    /* El folio lo escribe el proveedor. Si se colara tal cual, la comilla
+     * cerraría el `filename=` y el resto se leería como otro parámetro. */
+    devuelve({ uuid: UUID, serie: 'F', folio: '1"; attachment; filename="x', xml: XML });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/xml`);
+    expect(r.status).toBe(200);
+    const cd = r.headers.get('content-disposition') || '';
+    /* Una sola pareja de comillas: la de nuestro propio filename. */
+    expect((cd.match(/"/g) || []).length).toBe(2);
+  });
+});

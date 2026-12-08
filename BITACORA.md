@@ -11246,3 +11246,55 @@ aparece en Existencias y no hay dónde ponerle el límite. Las dos cosas quedaro
 `docs/PENDIENTES.md`.
 
 793 pruebas en 49 suites, todas pasan. `tsc` limpio en los dos lados.
+
+---
+
+## 2026-12-08 · noche (contabilidad) — El XML del proveedor se baja de un clic
+
+**Contexto.** En **Contabilidad → CFDI (XML del SAT) → Recibidos** se veía el comprobante
+en pantalla (el folio abre su representación) y se veía su póliza (doble clic), pero el
+**archivo** no salía de ahí. Para mandarle el XML de un proveedor al contador, cargarlo en
+otro sistema o guardarlo en un expediente, no había por dónde: sólo existía el ZIP del mes
+completo, y vive en otro módulo. El usuario señaló dos lugares posibles en la tabla; se
+eligió **el extremo derecho**, que es donde la columna de acciones se busca por costumbre y
+donde no parte la lectura Total → Estatus → CC.
+
+**Lo que se hizo.**
+
+1. **Ruta nueva**, `GET /sat-descarga/comprobantes/:id/xml`. Entrega el XML **byte por
+   byte** como llegó: el sello del SAT cubre esos bytes, y cualquier reacomodo —reindentar,
+   reordenar, un `trim()` de más— deja un archivo que se ve igual pero ya no comprueba
+   nada. La lógica vive en el servicio (`xmlParaDescarga`), la ruta es delgada.
+
+2. **Cuando no hay XML, se dice CUÁL de las dos cosas pasa.** De muchos recibidos el SAT
+   entrega nada más la ficha de metadatos y el archivo nunca llegó a la bóveda. Eso devuelve
+   404 explicándolo, y en la tabla sale un **guión con el motivo**, no una celda muda. Armar
+   un XML con los metadatos sería entregar un documento que no existe.
+
+3. **El nombre del archivo lleva folio Y UUID** (`F-151_<uuid>.xml`). Dos proveedores mandan
+   su «F-151» el mismo mes; con el folio solo, uno pisaría al otro en la carpeta de descargas
+   sin avisar. Serie y folio los escribe el emisor, así que pasan por un saneador —ahora
+   compartido con el ZIP del respaldo, `nombreSeguroDeArchivo`— que deja sólo lo que un
+   nombre de archivo admite: unas comillas ahí cierran el `filename=` del header y un salto
+   de línea lo parte en dos.
+
+4. **La columna es opcional y nace apagada** (`conDescargaXml`). `TablaComprobantesSat` se
+   reusa como **lista de trabajo** en Pólizas —ahí se escoge qué contabilizar— y como
+   **consulta** en esta pantalla. Bajar el archivo es cosa de la consulta; en la lista de
+   trabajo sería un botón de más en cada renglón. Hoy la enciende una sola pantalla, y sólo
+   en recibidos: del emitido el XML ya sale de la factura, con su PDF.
+
+**Cómo se probó.** 21 pruebas de lógica y cableado + 6 que **levantan un Express de verdad
+en un puerto libre y piden la ruta con `fetch`**: que el cuerpo sean los bytes del XML, que
+el `Content-Disposition` diga `attachment` (sin eso el XML se abre EN la pestaña y saca al
+usuario de donde estaba), que `/comprobantes/:id` no se coma `/comprobantes/:id/xml`, y que
+un folio con comillas no rompa el header. Falsificado cuatro veces —quitando el filtro de
+`company_id`, debilitando el saneador, encendiendo la columna en Pólizas y cambiando
+`attachment` por `inline`—: en las cuatro cayeron exactamente las aserciones que debían caer.
+El `SELECT` se verificó con `EXPLAIN` contra `gdmnexo_dev`.
+
+**Lo que NO se hizo.** No hay botón de «bájame el mes completo» en esta pantalla; el motor
+existe (`/sat-descarga/respaldo.zip`) pero su único botón está en el módulo *XML del SAT*.
+Anotado en `docs/PENDIENTES.md`.
+
+820 pruebas en 51 suites, todas pasan. `tsc` limpio en los dos lados y el frontend compila.

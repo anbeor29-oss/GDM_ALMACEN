@@ -109,6 +109,25 @@ predeterminado. Hay que ver primero qué efecto tiene eso en la valuación y en 
 
 ---
 
+## 🔜 Abierto (2026-12-08) — Bajar el mes completo de recibidos desde Contabilidad
+
+En **Contabilidad → CFDI (XML del SAT) → Recibidos** ya hay un botón por renglón para bajar
+el XML. Lo que **no** hay ahí es «bájame los del mes en un ZIP»: para los 40 comprobantes de
+un mes son 40 clics.
+
+El motor ya existe y funciona: `GET /sat-descarga/respaldo.zip?anio&mes&direccion`, que
+arma el .zip en streaming con un `MANIFIESTO.json`. Botón tiene **uno solo**, en el módulo
+*XML del SAT* (`XmlDelSat.tsx`), que es donde se piden las descargas al SAT. Falta el mismo
+botón en la pantalla de Contabilidad, que es donde la gente consulta.
+
+Es chico —un botón que llame a `api.descargarRespaldoXml(anio, mes, 'recibidos')`— pero hay
+que decidir **de qué periodo**: el combo de mes/año vive dentro de `TablaComprobantesSat` y
+el botón tendría que ir arriba, fuera de la tabla. O se sube el periodo al padre (ya existe
+el modo controlado, `anio`/`mes`/`onPeriodo`), o el botón se mete dentro de la tabla junto a
+«Verificar cancelados».
+
+---
+
 ## 📋 Pendiente de cotejar del 07/12/2026 (sigue válido)
 
 Todo lo del 07/12 está **codificado, probado y COMMITEADO**. Lo que falta es

@@ -617,7 +617,7 @@ router.get(
     const nombre = `Respaldo_XML_${dir || 'todos'}_${anio || 'todo'}${mes ? '-' + String(mes).padStart(2, '0') : ''}.zip`;
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
-    const safe = (s: any) => String(s || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+    const safe = service.nombreSeguroDeArchivo;
     const zip = archiver('zip', { zlib: { level: 6 } });
     zip.on('error', () => res.end());
     zip.pipe(res);
@@ -655,6 +655,29 @@ router.get(
     const data = await service.detalleComprobante(companyId(req), req.params.id);
     if (!data) { res.status(404).json({ success: false, message: 'No se encontró el comprobante' }); return; }
     res.json({ success: true, data });
+  })
+);
+
+/**
+ * GET /sat-descarga/comprobantes/:id/xml — el XML, tal como llegó.
+ *
+ * Sale byte por byte como se recibió: cualquier retoque —reindentar, reordenar,
+ * quitar un atributo— rompe el sello del SAT y el archivo deja de servir para lo
+ * único que importa, que es poder comprobarlo.
+ *
+ * Lo baja quien ya ve la lista: es el mismo dato de la pantalla, en archivo.
+ */
+router.get(
+  '/comprobantes/:id/xml',
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await service.xmlParaDescarga(companyId(req), req.params.id);
+    if (r.estado !== 'ok') {
+      res.status(404).json({ success: false, message: r.motivo });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
+    res.send(r.xml);
   })
 );
 

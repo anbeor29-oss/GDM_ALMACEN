@@ -12,11 +12,19 @@
  * lleva un punto rojo y abre la ficha.
  *
  * Iconos estándar (lucide): Wallet verde = pagado; Ban rojo = cancelado.
+ *
+ * LA COLUMNA DE DESCARGA (XML) ES OPCIONAL — `conDescargaXml`
+ * Va apagada por omisión. Esta tabla se reusa como LISTA DE TRABAJO en Pólizas
+ * (ahí se escoge qué contabilizar) y como CONSULTA en «CFDI (XML del SAT)» de
+ * Contabilidad. Bajar el archivo es cosa de la consulta; en la lista de trabajo
+ * sería un botón de más en cada renglón, estorbando lo que sí se va a hacer.
  */
 import { useState, type ReactNode } from 'react';
-import { confirmar } from '@/utils/avisos';
+import { avisar, confirmar } from '@/utils/avisos';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Wallet, Ban, FileText, X, RefreshCw, Search, Circle, Check, Pencil } from 'lucide-react';
+import {
+  Wallet, Ban, FileText, X, RefreshCw, Search, Circle, Check, Pencil, Download,
+} from 'lucide-react';
 import { api } from '@/services/api';
 import { useEjercicios } from '@/components/SelectorPeriodo';
 import { aniosContables } from '@/utils/anios';
@@ -52,7 +60,9 @@ const folioDe = (c: any) => [c.serie, c.folio].filter(Boolean).join('-');
 const MESES = ['Todo el año', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, onPeriodo }: {
+export function TablaComprobantesSat({
+  direccion, anio: anioProp, mes: mesProp, onPeriodo, conDescargaXml = false,
+}: {
   direccion: Direccion;
   // Periodo opcional CONTROLADO por el padre (p. ej. «Pago de compras», para que el
   // panel de pago PUE use el MISMO mes que la lista). Si no se pasan, el componente lo
@@ -60,6 +70,10 @@ export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, 
   anio?: number;
   mes?: number;
   onPeriodo?: (p: { anio: number; mes: number | undefined }) => void;
+  /** Agrega la última columna, con el botón para bajar el XML del renglón.
+   *  Hoy sólo la enciende «CFDI (XML del SAT)» de Contabilidad, que es la
+   *  pantalla de consulta. Ver el encabezado del archivo. */
+  conDescargaXml?: boolean;
 }) {
   const hoy = new Date();
   const controlado = onPeriodo !== undefined && anioProp !== undefined;
@@ -111,6 +125,10 @@ export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, 
   const nCancel = porTab.filter(esCancelado).length;
 
   const emitidos = direccion === 'emitidos';
+  /* Para los renglones de «Cargando…» y «Sin comprobantes»: si se vuelve a
+   * escribir a mano cada vez que la tabla gana una columna, tarde o temprano
+   * uno se queda corto y el mensaje deja de salir centrado. */
+  const columnas = conDescargaXml ? 8 : 7;
   // Rango CONTINUO 2018→año actual (aniosContables), UNIDO a los ejercicios
   // contables y al año elegido. Antes salía sólo de los ejercicios contables, y un
   // año con XML pedido pero SIN periodos contables —típico 2025— desaparecía del
@@ -198,14 +216,17 @@ export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, 
               <th className="px-4 py-2 text-right text-xs font-semibold text-gray-600">Total</th>
               <th className="px-4 py-2 text-center text-xs font-semibold text-gray-600 w-40">Estatus</th>
               <th className="px-4 py-2 text-left text-xs font-semibold text-gray-600">CC</th>
+              {conDescargaXml && (
+                <th className="px-4 py-2 text-center text-xs font-semibold text-gray-600 w-20">XML</th>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y">
             {q.isLoading && (
-              <tr><td colSpan={7} className="px-4 py-6 text-center text-gray-500">Cargando…</td></tr>
+              <tr><td colSpan={columnas} className="px-4 py-6 text-center text-gray-500">Cargando…</td></tr>
             )}
             {!q.isLoading && visibles.length === 0 && (
-              <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500 italic">
+              <tr><td colSpan={columnas} className="px-4 py-8 text-center text-gray-500 italic">
                 Sin comprobantes en {mes ? MESES[mes] : ''} {anio}. Pídelos desde «XML del SAT».
               </td></tr>
             )}
@@ -246,6 +267,11 @@ export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, 
                   <td className="px-4 py-2">
                     <CeldaCuenta id={c.id} valor={c.cuenta_contable} claveVista={['sat-vista', direccion, anio, mes]} />
                   </td>
+                  {conDescargaXml && (
+                    <td className="px-4 py-2">
+                      <BotonXml id={c.id} tieneXml={!!c.tiene_xml} folio={folio} />
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -256,6 +282,7 @@ export function TablaComprobantesSat({ direccion, anio: anioProp, mes: mesProp, 
       <p className="text-[11px] text-gray-400 px-1">
         El folio abre la representación del comprobante; <b>doble clic</b> en el renglón muestra su
         <b> asiento contable</b> (la póliza).
+        {conDescargaXml && <> La flecha de la derecha baja el <b>XML</b> tal como lo entregó el SAT.</>}
       </p>
 
       {detalle && (
@@ -477,6 +504,48 @@ function EstatusIconos({ cancelado, pagado, emitido, onCancelacion, onPago }: {
     <span title={emitido ? 'Vigente · por cobrar' : 'Vigente · por pagar'} className="text-gray-300">
       <Circle size={18} />
     </span>
+  );
+}
+
+/**
+ * Baja el XML del renglón, tal como llegó del SAT.
+ *
+ * CUANDO NO HAY XML NO SE DEJA LA CELDA VACÍA. De muchos recibidos el SAT sólo
+ * entrega la ficha de metadatos y el archivo nunca llegó a la bóveda; ahí va un
+ * guión que lo explica. Una celda muda se lee como «el sistema está fallando»,
+ * no como «de éste no hay archivo», y manda a la gente a reportar un error que
+ * no existe.
+ */
+function BotonXml({ id, tieneXml, folio }: { id: string; tieneXml: boolean; folio: string }) {
+  const [bajando, setBajando] = useState(false);
+  if (!tieneXml) {
+    return (
+      <span className="block text-center text-gray-300 select-none"
+        title="De este comprobante el SAT sólo entregó los metadatos: su XML no está en la bóveda, así que no hay archivo que bajar.">
+        —
+      </span>
+    );
+  }
+  const bajar = async () => {
+    setBajando(true);
+    try {
+      const r = await api.descargarXmlComprobanteSat(id, `${folio || 'comprobante'}.xml`);
+      if (r?.enCarpeta) avisar(`El XML se guardó en tu carpeta de reportes: ${r.enCarpeta}`);
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || e?.message || 'No se pudo bajar el XML.');
+    } finally {
+      setBajando(false);
+    }
+  };
+  return (
+    <div className="flex justify-center">
+      <button onClick={bajar} disabled={bajando}
+        title={`Descargar el XML${folio ? ' de ' + folio : ''}`}
+        aria-label={`Descargar el XML${folio ? ' de ' + folio : ''}`}
+        className="p-1 rounded text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-wait">
+        {bajando ? <RefreshCw size={16} className="animate-spin" /> : <Download size={16} />}
+      </button>
+    </div>
   );
 }
 

@@ -29,8 +29,11 @@ export function CfdiContabilidadPage() {
           <button key={k} onClick={() => setTab(k)} className={claseOpcion(i, tab === k)}>{l}</button>
         ))}
       </div>
+      {/* `conDescargaXml` va SÓLO en recibidos: del emitido el archivo ya sale
+          de la factura, con su PDF. Del recibido, esta pantalla es el único
+          lugar donde se tiene el XML del proveedor y hace falta bajarlo. */}
       {tab === 'recibidos'
-        ? <TablaComprobantesSat direccion="recibidos" />
+        ? <TablaComprobantesSat direccion="recibidos" conDescargaXml />
         : <TablaComprobantesSat direccion="emitidos" />}
     </div>
   );
