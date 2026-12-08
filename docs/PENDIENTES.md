@@ -26,7 +26,12 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. Empujar lo que quede.** Primero mira qué falta, que esto cambia cada rato:
+**2. Empujar lo que quede.** Al cierre del **08/12/2026 por la noche**, `gdmalmacen/main`
+quedó en `1126a40` (acciones en bloque de la conciliación) —o sea, **dev tiene todo**—.
+La rama **`produccion` sigue 298 commits atrás**: promoverla es decisión tuya
+(`git push gdmalmacen erp-unificado:produccion`), no se hace sola.
+
+Para la siguiente vez, primero mira qué falta, que esto cambia cada rato:
 
     git -C E:\Obsidian\GDM_NEXO log --oneline gdmalmacen/main..erp-unificado
 
@@ -70,12 +75,33 @@ del día 30 salga con $1,000 × usuarios y los incluidos en 1,000 + 250 × (usua
 que el logo se vea bien **en tu pantalla** —en el menú lateral a 40 px y en la pestaña del
 navegador—, que es donde más se usa.
 
-**5. El ZIP del hosting.** Lo de hoy es casi todo pantalla y la copia de `hcgm.com.mx/erp`
-no se actualiza con el push:
+**5. El ZIP del hosting YA ESTÁ GENERADO — sólo falta subirlo.**
+`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, regenerado el
+**08/12/2026 a las 15:07** (8 183 KB). Trae **todo** lo de hoy: se comprobó que el paquete
+contiene las cadenas nuevas («Marca movimientos a la izquierda…», «Cancelar proveedores»,
+«XML casado», «Token de Banxico»). Sube la carpeta `erp/` de adentro a `public_html/erp`
+y recarga con **Ctrl+F5**. Si vuelves a tocar pantalla, se regenera con:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
 
-y subir el ZIP a `public_html/erp`, recargando con **Ctrl+F5**.
+---
+
+## ✅ HECHO (2026-12-08 noche) — Conciliación: las acciones en bloque suben al renglón de la 102
+
+El usuario reportó que «solo puedo cancelar un movimiento aunque estén todos seleccionados».
+Lo de varios **ya existía** pero vivía en la cabecera del panel izquierdo y sólo se dibujaba
+**después** de marcar casillas. Ahora la barra está en el renglón de **«Cuenta contable del
+banco (102-xx)»**, se ve **siempre** (apagada, con su explicación), y los botones se llaman
+**«Cancelar proveedores»** y **«Cobrar a clientes»**. Nuevo: **«Cuenta directa» en bloque**
+—N movimientos, una cuenta, **N pólizas**, una por movimiento—. Los que ya traen XML casado
+salen apartados con casilla para incluirlos a propósito. Sin cambio de backend.
+Commit `1126a40`; detalle en BITACORA y ERRORES #108. **Front tocado ⇒ regenerar ZIP
+`build:hosting`.**
+
+**Lo que falta cotejar de esto, en tu pantalla:** correrlo contra un estado de cuenta REAL
+con facturas de proveedor por pagar —aquí se probó con datos sembrados y la base local no
+tenía facturas por pagar, así que el panel de **«Cancelar proveedores»** se vio vacío y
+**los dos selectores de IVA no se ejercitaron de punta a punta**.
 
 ---
 
@@ -165,10 +191,10 @@ deploy queda en rojo.
 - **El IVA por renglón:** timbrar una factura con los importes que daban los dos
   centavos de diferencia.
 
-**4. El ZIP del hosting está VIEJO.** `frontend/dist-hosting/nexo-erp-hosting.zip`
-es de las 10:04 del 07/12: **no trae nada de lo de hoy después de esa hora**, que
-es casi todo. Hay que regenerarlo y subirlo, porque la copia de `hcgm.com.mx/erp`
-no se actualiza con el push:
+**4. El ZIP del hosting** — **(RESUELTO el 08/12 a las 15:07: regenerado; ver el punto 5
+del bloque de arriba. Falta subirlo a `public_html/erp`.)** El aviso original decía que el
+de las 10:04 del 07/12 no traía nada posterior a esa hora. Lo que no cambia: la copia de
+`hcgm.com.mx/erp` **nunca** se actualiza con el push, hay que regenerar y subir:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
 
@@ -217,7 +243,9 @@ hace falta si el deploy quedó en rojo.
 
 **3. Subir el ZIP del frontend al hosting.** Todo lo de hoy que se VE es
 pantalla, y la copia de `hcgm.com.mx/erp` **no se actualiza con el push**: hay que
-subir `frontend/dist-hosting/nexo-erp-hosting.zip` (regenerado el 06/12, 8 254 KB) a `public_html/erp` y recargar
+subir `frontend/dist-hosting/nexo-erp-hosting.zip` **(el vigente es el del 08/12 15:07,
+8 183 KB, que ya acumula esto y todo lo posterior — es UN solo ZIP, no tres)** a
+`public_html/erp` y recargar
 con **Ctrl+F5**. Apunta al backend `gdm-almacen-backend.onrender.com` (rama
 `main`), que es el que se usa como producción. En
 `gdm-almacen-frontend.onrender.com` no hace falta: ése lo redesplegó el push.
