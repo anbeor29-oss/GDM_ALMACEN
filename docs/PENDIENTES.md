@@ -2,11 +2,81 @@
 
 > Lista viva de lo que falta. Actualizada 2026-12-07. Lo hecho se documenta en `BITACORA.md`.
 
-## ⭐ SIGUIENTE PASO (al 06/12/2026) — empezar por aquí
+## ⭐ SIGUIENTE PASO (al 07/12/2026) — empezar por aquí
 
-Lo de abajo está vivo pero es largo. Este bloque es el orden en que conviene
-retomar. Todo lo de hoy está **codificado, probado y EMPUJADO** (el usuario pidió
-empujar esta vez); lo que falta es **cotejarlo con datos reales** y subir el ZIP.
+Todo lo del 07/12 está **codificado, probado y COMMITEADO**. Lo que falta es
+**empujar el último commit** y **cotejarlo con datos reales**: la base local
+está vacía (2 empresas, ninguna de régimen 625, cero renglones de pólizas, cero
+movimientos de banco), así que **nada de lo de hoy se pudo ver funcionando
+contra datos de verdad**. Eso es lo que hay que hacer mañana, en este orden.
+
+**1. Empujar — falta UN commit.** `gdmalmacen/main` quedó en `5c3877c` (eso lo
+empujó el usuario). Falta subir **`06f74a8`**, la cédula de Plataformas que se
+llena del origen elegido:
+
+    git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
+
+Después, **Ctrl+F5** en la pantalla: un `index.html` en caché puede seguir
+apuntando al bundle viejo, y ya pasó hoy.
+
+**2. Una migración entra con este deploy.** `2026-12-07_estado_cuenta_periodo.sql`
+(el estado de cuenta se guarda por periodo, no por mes). Se aplica **sola**:
+Render arranca con `npm run start:prod` → `scripts/arranque-produccion.js`, que
+corre `migrate-up.js` antes que nada; si una migración falla, el servicio **no
+levanta**, a propósito. Correrla a mano en el Web Shell sólo hace falta si el
+deploy queda en rojo.
+
+**3. Cotejar en vivo lo de HOY.** Nada de esto se vio contra datos reales:
+
+- **Conciliación de DAVID ISLAS:** los 11 cargos de NATGAS ($1,748.64) en UNA
+  póliza contra varias facturas del proveedor, con el remanente a la cuenta que
+  se teclee. Que el auxiliar siga teniendo **un renglón de la 102 por cada
+  movimiento del estado de cuenta** (si no, la conciliación del mes siguiente se
+  queda sin con qué empatar).
+- **La línea #218 del auxiliar** ($171.07, 28/10): reclasificarla y confirmar que
+  el auxiliar queda empatado **y que NO nace una partida en tránsito nueva** —el
+  renglón viejo y su compensación tienen que entrar al mismo grupo—.
+- **Deshacer ese grupo:** la póliza de la reclasificación se borra (nació ahí) y
+  la del cotejo normal **no** se toca.
+- **Cédula de Plataformas (625) de DAVID ISLAS:** con Origen = **CFDI** deben
+  salir los doce meses en ámbar desde sus 246 comprobantes; con Origen =
+  **Contabilidad**, desde las pólizas. Revisar las cifras y dar «Guardar
+  ingresos» —en ámbar NO están guardadas—.
+- **Extractor de BBVA:** el de persona física (la fila que venía partida en tres)
+  y el de columnas OPER/LIQ, con PDF reales de los que fallaban.
+- **El IVA por renglón:** timbrar una factura con los importes que daban los dos
+  centavos de diferencia.
+
+**4. El ZIP del hosting está VIEJO.** `frontend/dist-hosting/nexo-erp-hosting.zip`
+es de las 10:04 del 07/12: **no trae nada de lo de hoy después de esa hora**, que
+es casi todo. Hay que regenerarlo y subirlo, porque la copia de `hcgm.com.mx/erp`
+no se actualiza con el push:
+
+    cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
+
+y subir el ZIP a `public_html/erp`, recargando con **Ctrl+F5**. En
+`gdm-almacen-frontend.onrender.com` no hace falta: ése lo redesplegó el push.
+
+### Decisiones que esperan la palabra del usuario (al 07/12)
+
+- **¿Se marca cobrada una factura pagada de menos?** Hoy sí: se marca cobrada y
+  la diferencia se va a la cuenta de remanente. La alternativa son dos líneas.
+  Detalle en la sección «Conciliación: el remanente del depósito», más abajo.
+- **¿La cédula de Retenciones desde la contabilidad?** Es la única cédula de ISR
+  que no obedece el selector **Origen**, y es a propósito: es un papel de trabajo
+  **por RFC y por concepto**, y la contabilidad guarda el total de la cuenta de
+  retenciones, no a quién se le retuvo. Si se quiere igual, hay que decidir con
+  qué detalle se arma.
+- **Plataformas (625):** el ISR retenido que muestra es el **calculado** a la tasa
+  del Art. 113-A, no el que la plataforma retuvo. Ver la sección propia, abajo.
+
+---
+
+## 📋 Pendiente de cotejar del 06/12/2026 (sigue válido)
+
+Esto se escribió el **06/12** y sigue sin cotejarse. Lo de aquel día quedó
+**codificado, probado y EMPUJADO**; lo que falta es **verlo con datos reales** y
+subir el ZIP. Donde abajo dice «hoy», léase **06/12/2026**.
 
 **1. Empujar — HECHO el 06/12.** `gdmalmacen/main` iba en `5077cca` (ahí ya
 estaban las casillas de productos, el catálogo web, el Excel con el formato de la

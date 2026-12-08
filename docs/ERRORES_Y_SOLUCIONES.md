@@ -4124,3 +4124,91 @@ Un boton de mas es una decision de mas, y encima hay que encontrarlo.
 Pruebas: `backend/src/modules/accounting/cedula-plataformas-origen.test.ts`
 («lo capturado en otra actividad se respeta y solo se propone el resto» y «si lo
 capturado ya se paso del ingreso del mes, lo disponible no se va a negativo»).
+
+---
+
+## 101. El boton que si estaba en el codigo y no estaba en la pantalla
+
+**El sintoma.** «Revisa el commit, ya esta arriba, ya esta actualizado el
+frontend web, pero no lo hace. Me dices que ya lo hace; no es que dude, pero
+cuando selecciono todo en el check box y trato de que aparezca la suma en el
+auxiliar, no aparece.»
+
+El boton **Facturas (pago)** —el que arma UNA poliza con varios retiros y varias
+facturas— no salia en la barra de seleccion de la conciliacion.
+
+**Los dos intentos fallidos, que fueron mios.** Las dos primeras veces conteste
+que ya funcionaba **sin comprobarlo**: lei mi propio codigo, vi la condicion
+correcta y la di por buena. Eso no es verificar, es acordarse. Lo que si sirvio
+fue dejar de afirmar y mirar:
+
+1. `git fetch` + `git show gdmalmacen/main:<archivo>` → el codigo SI estaba en el
+   remoto;
+2. `curl` al bundle vivo de Render → la guarda compilada
+   `!z && Ce && e.jsxs("button", …, "Facturas (pago)")` aparecia exactamente
+   entre «Poliza del remanente» y «IVA de comision».
+
+O sea: desplegado y correcto. El error estaba en otra parte, y eran **dos**.
+
+**Causa 1 — cabia en el codigo pero no en la caja.** La barra de seleccion era
+`className="ml-auto flex items-center gap-2"`, **sin `flex-wrap`**, dentro de una
+tarjeta con `overflow-hidden`. La fila ya llenaba el panel al centimetro: un
+boton mas no bajaba de renglon, se **recortaba**.
+
+**Causa 2 — la guarda fallaba en silencio.** `unLadoSel` decidia si la seleccion
+era toda de depositos o toda de retiros **comparando sumas contra cero**. Con un
+importe negativo —o con uno que llega como cadena— la suma no cae del lado que
+uno espera y la condicion sale falsa sin avisar. Se cambio a **contar renglones**:
+
+```tsx
+const selConDep = movsSelPend.filter((m) => Number(m.deposito) > 0).length;
+const selConRet = movsSelPend.filter((m) => Number(m.retiro) > 0).length;
+const unLadoSel = movsSelPend.length > 0 && (selConDep === 0) !== (selConRet === 0);
+```
+
+**La solucion.** `flex-wrap justify-end` en las dos barras de seleccion, la
+guarda por conteo, y —lo que mas importa— el boton **ya no se esconde**: cuando
+la seleccion mezcla depositos y retiros sale **deshabilitado**, con el `title`
+diciendo por que.
+
+**La leccion, dos.** Un boton que desaparece no se puede buscar; deshabilitado y
+con su motivo, el usuario sabe que existe y que le falta. Y cuando alguien dice
+«no lo hace», la respuesta no es repetir que si lo hace: es ir a ver el bundle
+que su navegador esta corriendo.
+
+---
+
+## 102. EXPLAIN contra la base local: psql no esta en el PATH y la URL trae un retorno de carro
+
+**El sintoma.** Verificar una consulta con `EXPLAIN` contra `gdmnexo_dev` —que es
+la regla antes de entregar SQL— fallo dos veces seguidas y por motivos distintos:
+
+1. `psql: command not found`;
+2. ya con la ruta buena, el servidor contestaba que el host o la base no existen,
+   con el nombre aparentemente bien escrito.
+
+**Por que.** Dos cosas que parecen la misma:
+
+* **psql no esta en el PATH** de este equipo. Vive en
+  `/c/Program Files/PostgreSQL/16/bin/psql.exe`, con espacios en la ruta: hay que
+  entrecomillarla.
+* **El `.env` esta en CRLF.** Al sacar la linea con `grep | cut`, el valor se
+  lleva pegado el **`\r`** final, justo detras del nombre de la base. Se manda
+  tal cual y el servidor rechaza una cadena que en pantalla se ve impecable: el
+  caracter no se imprime.
+
+**La solucion.** Leer la URL del `.env`, quitarle el retorno de carro y pasarla
+como **un solo argumento** a `-d`:
+
+```bash
+PGURL=$(grep -m1 '^DATABASE_URL=' .env | cut -d= -f2- | tr -d '\r')
+"/c/Program Files/PostgreSQL/16/bin/psql.exe" -d "$PGURL" -At -c "EXPLAIN ..."
+```
+
+`-At` deja la salida sin adornos, lista para leer de un vistazo. La contrasena
+**nunca** se teclea ni se imprime: viaja dentro de `$PGURL` y ahi se queda.
+
+**La leccion.** En Windows, un valor sacado de un archivo de texto trae `\r`
+hasta que se demuestre lo contrario, y el sintoma no dice «sobra un retorno de
+carro»: dice que el host o la base no existen. Es el mismo mordisco del error
+ #94, por el otro lado: alla el backslash se perdia, aqui aparece uno de mas.

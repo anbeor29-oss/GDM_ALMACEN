@@ -10888,6 +10888,28 @@ los once cargos de $1,748.64 en la empresa real.
 
 ---
 
+## 2026-12-07 (conciliación bancaria) — El botón de Facturas no se esconde ni se recorta
+
+El botón **Facturas (pago)** de la entrega anterior no aparecía en pantalla
+aunque el commit ya estaba desplegado —se comprobó bajando el bundle vivo de
+Render, no suponiéndolo—. Eran dos defectos:
+
+- la barra de selección no tenía `flex-wrap` y la tarjeta sí `overflow-hidden`:
+  la fila ya llenaba el panel al centímetro, así que el botón nuevo se
+  **recortaba** en vez de bajar de renglón;
+- `unLadoSel` —la guarda que exige que la selección sea toda de depósitos o toda
+  de retiros— **comparaba sumas contra cero**, y eso falla en silencio con un
+  importe negativo o que llega como cadena.
+
+Ahora las dos barras llevan `flex-wrap justify-end`, la guarda **cuenta
+renglones** en vez de sumar importes, y el botón **se deshabilita en vez de
+desaparecer**, con el `title` explicando por qué. Un botón que desaparece no se
+puede buscar.
+
+Detalle y los intentos fallidos en `docs/ERRORES_Y_SOLUCIONES.md` #101.
+
+---
+
 ## 2026-12-07 (tesorería / contabilidad) — Reclasificar lo que el banco no va a traer, y la cédula de Plataformas desde la contabilidad
 
 Dos cosas que salieron de la conciliación de DAVID ISLAS.
