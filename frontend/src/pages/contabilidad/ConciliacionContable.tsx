@@ -326,8 +326,12 @@ export function ConciliacionContablePage() {
   // abono de los retiros, y una selección puede traer de los dos.
   const sumaDepSel = movsSelPend.reduce((a, m) => a + (Number(m.deposito) || 0), 0);
   const sumaRetSel = movsSelPend.reduce((a, m) => a + (Number(m.retiro) || 0), 0);
-  /* Un solo lado: una póliza de pago o de cobro no puede traer los dos. */
-  const unLadoSel = movsSelPend.length > 0 && (sumaDepSel === 0) !== (sumaRetSel === 0);
+  /* El lado de la selección, CONTANDO movimientos: comparar las sumas contra
+   * cero fallaba en silencio si un importe venía negativo o en texto, y el botón
+   * desaparecía sin decir por qué. Un movimiento cuenta del lado que trae. */
+  const selConDep = movsSelPend.filter((m) => Number(m.deposito) > 0).length;
+  const selConRet = movsSelPend.filter((m) => Number(m.retiro) > 0).length;
+  const unLadoSel = movsSelPend.length > 0 && (selConDep === 0) !== (selConRet === 0);
   const puedeCotejarManual = movsSelPend.length > 0 && lineasSel.length > 0;
   const toggleLinea = (id: string) => setSelLineas((s) => {
     const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
@@ -521,7 +525,10 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
               )}
             </span>
             {seleccion.size > 0 && (
-              <span className="ml-auto flex items-center gap-2">
+              /* flex-wrap: con un boton mas el renglon se sale del panel, y la
+                 tarjeta lleva overflow-hidden, asi que lo de mas a la izquierda
+                 se recortaba sin dejar rastro. Que baje de linea. */
+              <span className="ml-auto flex items-center gap-2 flex-wrap justify-end">
                 {/* Cuántos van y cuánto suman: es lo que se pregunta al apartar
                     los movimientos que sobran cuando el auxiliar se acabó. */}
                 <span className="text-emerald-700 font-medium">
@@ -537,16 +544,18 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                   title="Contabiliza TODO lo seleccionado en UNA póliza: el banco sale de la suma y tú eliges la contrapartida">
                   <BookPlus size={12} /> Póliza del remanente
                 </button>
-                {/* Un solo lado: depósitos y retiros juntos no son ni un pago ni
-                    un cobro, así que el botón sólo aparece cuando la selección
-                    va toda para el mismo lado. */}
-                {!esTarjeta && unLadoSel && (
-                  <button onClick={() => setFacturasLote(true)} disabled={busy}
+                {/* Depósitos y retiros juntos no son ni un pago ni un cobro, pero
+                    el botón NO se esconde por eso: un botón que desaparece no se
+                    puede buscar. Sale apagado y el título dice qué falta. */}
+                {!esTarjeta && (
+                  <button onClick={() => setFacturasLote(true)} disabled={busy || !unLadoSel}
                     className="flex items-center gap-1 bg-indigo-600 text-white rounded px-2 py-1 hover:opacity-90 disabled:opacity-50"
-                    title={sumaRetSel > 0
-                      ? 'UNA póliza: las facturas de proveedor que pagan TODOS los retiros seleccionados'
-                      : 'UNA póliza: las facturas emitidas que cobran TODOS los depósitos seleccionados'}>
-                    <FileText size={12} /> {sumaRetSel > 0 ? 'Facturas (pago)' : 'Facturas (cobro)'}
+                    title={!unLadoSel
+                      ? 'La selección mezcla depósitos y retiros: una póliza de pago o de cobro va de un solo lado'
+                      : selConRet > 0
+                        ? 'UNA póliza: las facturas de proveedor que pagan TODOS los retiros seleccionados'
+                        : 'UNA póliza: las facturas emitidas que cobran TODOS los depósitos seleccionados'}>
+                    <FileText size={12} /> {selConDep > 0 ? 'Facturas (cobro)' : 'Facturas (pago)'}
                   </button>
                 )}
                 <button onClick={() => contabilizarSelComo('iva_comision')} disabled={busy}
