@@ -4212,3 +4212,95 @@ PGURL=$(grep -m1 '^DATABASE_URL=' .env | cut -d= -f2- | tr -d '\r')
 hasta que se demuestre lo contrario, y el sintoma no dice «sobra un retorno de
 carro»: dice que el host o la base no existen. Es el mismo mordisco del error
  #94, por el otro lado: alla el backslash se perdia, aqui aparece uno de mas.
+
+---
+
+## 103. El logo fiel que se volvia una mancha a 24 px
+
+**El sintoma.** Se redibujo el logo en vectorial midiendo el arte original pixel
+por pixel: el encimado del trazo nuevo sobre el PNG coincide casi al milimetro.
+A 128 px se ve identico. A 24 px no se ve nada: una mancha azul con forma de
+casa.
+
+**Por que.** La marca es mas alta que ancha (1000 x 1384), asi que a 24 px de
+**alto** mide 17 px de **ancho**. Los huecos blancos que separan las piernas del
+arco de los tableros interiores miden 65 milesimas del ancho -6.5 %-, o sea
+**1.1 px** a ese tamano. Un hueco de poco mas de un pixel no sobrevive al
+antialias: se rellena de gris y las tres piezas se funden en una sola. El trazo
+no estaba mal; estaba **dibujado para verse grande**.
+
+**Lo que no funciono.**
+
+* *Confiar en que el navegador lo resolveria.* En una pantalla a 150 % o 200 %
+  se ve mejor, si -24 px logicos son 36 o 48 fisicos-, pero a 100 % sigue siendo
+  una mancha, y a 100 % trabaja mucha gente.
+* *Quitarle los tableros interiores a tamano chico.* Limpio, legible... y deja
+  de ser el logo: queda un arco con un galon, que es la mitad de la marca.
+* *Abrir los huecos "a ojo", en un solo paso.* El primer intento abrio los tres
+  huecos de arriba y, sin querer, **cerro** el de abajo -entre la pierna del arco
+  y el galon- de 81 a 57 milesimas. El dibujo quedo mas legible arriba y peor
+  abajo. Los huecos hay que calcularlos todos contra la misma referencia, no
+  mover vertices de uno en uno.
+
+**La solucion.** Dos dibujos de la **misma silueta** en el mismo componente:
+
+* el **fiel**, de 32 px para arriba, que es el que se midio del original;
+* el **compacto**, por debajo de 32 px, con los cinco huecos abiertos a ~110
+  milesimas y la banda del arco mas gruesa para compensar el espacio que se le
+  quito a los tableros.
+
+El corte esta en 32 px porque ahi se probo que el fiel deja de leerse. El
+favicon -`frontend/public/gdm-logo.svg`- lleva el compacto, porque un favicon
+nunca se ve grande.
+
+Se comprobo rasterizando los dos a 40, 32, 28, 24 y 16 px y mirandolos
+ampliados sin suavizado, no deduciendolo.
+
+**La leccion.** Un logo vectorial no es "un archivo para todos los tamanos": es
+un dibujo que hay que **probar al tamano al que se va a ver**. Fidelidad al arte
+original y legibilidad a 24 px son dos objetivos distintos, y cuando chocan gana
+la legibilidad, porque el logo esta ahi para que lo reconozcan.
+
+---
+
+## 104. El barrido de precios que se salto el JSON-LD
+
+**El sintoma.** El 08/12 por la manana se hizo un barrido completo del precio
+nuevo -$1,000 por usuario- "en todo el sistema": base de datos, motor de cobro,
+pantalla de registro, los dos PDF comerciales y dos documentos de `docs/`. Por
+la tarde, abriendo `frontend/index.html` por otra razon, aparecio esto:
+
+```json
+"offers": [
+  { "name": "Esencial",    "price": "399"  },
+  { "name": "Pyme",        "price": "699"  },
+  { "name": "Empresarial", "price": "1399" },
+  { "name": "Uso libre",   "price": "4.99", "description": "Pay-per-stamp" }
+]
+```
+
+Cuatro planes que **ya no existen**, con precios de un modelo de cobro
+abandonado hace meses.
+
+**Por que.** El barrido se hizo buscando las cifras viejas -`750`, `500`- y los
+nombres de las columnas. Ninguna de las dos cosas aparece en ese bloque: los
+numeros son otros -399, 699, 1399, 4.99- y viven dentro de un `<script
+type="application/ld+json">`, que no es ni codigo de la aplicacion ni texto
+visible. No sale en una busqueda de "lo que cambio" porque **no cambio nunca**:
+quedo congelado cuando se abandono el modelo de planes.
+
+Y no es decoracion. Ese bloque es datos estructurados de Schema.org: es
+**literalmente lo que Google lee** para mostrar el precio en el resultado de
+busqueda.
+
+**La solucion.** Un solo `Offer` con la tarifa real -$1,000 MXN por usuario al
+mes, con los timbres incluidos en la descripcion-, y una comprobacion de que el
+bloque sigue siendo JSON valido despues de tocarlo: si se rompe, Google descarta
+el documento **entero**, no solo el renglon malo.
+
+**La leccion.** Buscar el precio VIEJO encuentra lo que se actualizo alguna vez.
+Para encontrar lo que nadie ha tocado hay que buscar por **concepto** -precio,
+plan, tarifa, `price`, `MXN`, `Offer`- y revisar tambien lo que no se ve:
+metadatos, datos estructurados, PDF generados y plantillas de correo. Un precio
+equivocado en el JSON-LD es peor que en la pantalla: en la pantalla lo ve quien
+ya entro; en el JSON-LD lo ve quien todavia esta decidiendo si entra.

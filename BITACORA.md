@@ -11112,3 +11112,91 @@ las dos variantes a decidir: con medallón azul (como hoy) o la marca sola.
 
 767 pruebas, todas pasan. Verificado en el navegador: la página de módulos desplegada en dos
 columnas y la tabla de tarifa diciendo $1,000 y +250.
+
+---
+
+## 2026-12-08 · tarde (marca / nómina) — El logo plano ya está puesto, y el salario mínimo de 2027
+
+### 1. El logo: aplicado, y con dos dibujos en vez de uno
+
+El usuario mandó el arte original limpio y pidió aplicarlo **sin medallón**, cuidando que
+se vea bien a **40 y 24 px**. Se midió el PNG trazo por trazo —relleno desde el borde para
+que el cromado no confundiera la silueta— y salió una geometría exacta: caja de 1000 × 1384,
+ápice del arco arriba al centro, diagonales con pendiente 1.5, piernas de 195 milésimas de
+ancho, dos tableros interiores que son **paralelogramos** de lados verticales, y el galón de
+abajo como banda de grosor constante. El encimado del dibujo nuevo sobre el original
+coincide casi al milímetro.
+
+**Y a 24 px no se veía nada.** La marca es más alta que ancha, así que a 24 px de alto mide
+17 de ancho y los huecos —6.5 % del ancho— caen a 1.1 px: se los come el antialias y las tres
+piezas se funden. Está documentado en `ERRORES_Y_SOLUCIONES.md` #103, con lo que no funcionó.
+La salida son **dos dibujos de la misma silueta** en el mismo componente: el fiel de 32 px
+para arriba y uno compacto —mismos vértices exteriores, huecos abiertos a ~110 milésimas,
+banda más gruesa— por debajo. El corte en 32 px no es a ojo: se rasterizaron los dos a 40,
+32, 28, 24 y 16 px y se miraron ampliados sin suavizado.
+
+Qué cambió en pantalla:
+
+| Dónde | Antes | Ahora |
+| --- | --- | --- |
+| `GdmLogo.tsx` | `<img>` del PNG de 256×256, `rounded-full object-cover` | SVG en línea, dos trazos, color por prop |
+| Sidebar, landing | 40 px con `shadow-md` y recorte circular | 40 px, marca sola |
+| Registro | 52 px con medallón | 52 px, marca sola |
+| Login | 64 px con `drop-shadow-lg` | 64 px, sin sombra |
+| Documentos legales | 28 px | 28 px → **dibujo compacto**, automático |
+| Favicon | sólo `gdm-logo.png` | `gdm-logo.svg` primero, PNG de respaldo |
+
+La sombra y el `rounded-full` eran del medallón: sobre un SVG transparente, `shadow-md`
+dibuja una sombra cuadrada alrededor de la nada. El SVG del favicon cambia a blanco solo
+cuando la pestaña está en tema oscuro, donde el azul marino desaparecería. El PNG original
+**no se borró**: queda de respaldo y como archivo del arte con cromado.
+
+Pesa ~400 bytes contra los 20 KB de antes, y es un solo color que se hereda: el mismo dibujo
+sirve en azul sobre blanco y en blanco sobre azul.
+
+### 2. Salarios mínimos 2027
+
+De la publicación que mandó el usuario —boletín **09/2026** de la CONASAMI, del 07/12/2026,
+acuerdo por unanimidad del Consejo de Representantes—:
+
+| Zona | 2026 | 2027 | Alza |
+| --- | --- | --- | --- |
+| Zona del Salario Mínimo General | $315.04 | **$348.12** | +10.5 % |
+| Zona Libre de la Frontera Norte | $440.87 | **$462.91** | +5.0 % |
+
+Vigentes desde el **01/01/2027**. Los mensuales que publica el mismo boletín —$10,588.65 y
+$14,080.18— **no se guardan**: son el diario × 365/12, y tener el derivado al lado es tener
+dos versiones del mismo dato.
+
+Migración `2026-12-08b_salario_minimo_2027.sql`. Si alguien ya capturó 2027 a mano y lo marcó
+confirmado, **no se le pisa**: confirmar es una firma.
+
+**Lo que esta migración NO trae, y por eso 2027 nace sin confirmar.** La UMA de 2027 todavía
+no existe —la publica el INEGI en enero y entra en vigor el 1 de febrero—; lo sembrado es la
+de 2026, que es exactamente la que rige en **enero** de 2027 y estará mal de febrero en
+adelante. La tarifa del Art. 96 sale del Anexo 8 de la RMF 2027, que el SAT publica a fin de
+diciembre. El subsidio al empleo depende del decreto anual. Nada de eso se inventa.
+
+El motor ya se defendía solo y se comprobó: sin tarifa cargada, `calcularIsr` **se detiene**
+en vez de retener con la del año pasado, y `cargarTasas` del IMSS devuelve `null` en vez de
+reusar las de 2026. O sea: con esta migración ya no se puede calcular una nómina de 2027 por
+accidente, pero el salario mínimo que mandan las exenciones y la cuota obrera ya es el bueno.
+
+Prueba nueva, `salario-minimo-2027.test.ts` (8 casos), con el caso que importa: **alguien que
+ganaba el mínimo de 2026 y no recibe aumento queda, en 2027, por debajo del mínimo**, así que
+la cuota obrera del IMSS la absorbe el patrón completa (Art. 36 LSS). Con la cifra vieja
+sembrada se le seguiría descontando. Se falsificó dos veces —un dedo cambiado en la migración
+y el motor quedándose con el mínimo de 2026— y la prueba cayó las dos veces.
+
+### 3. De paso: el precio que se había quedado escondido
+
+Abriendo `index.html` por el favicon aparecieron, en los datos estructurados de Schema.org,
+cuatro planes que ya no existen: Esencial $399, Pyme $699, Empresarial $1,399 y un pago por
+timbre de $4.99. El barrido de la mañana no los encontró porque buscaba las cifras viejas
+($750, $500) y ahí los números son otros. **Eso es lo que Google lee** para mostrar el precio
+en el resultado de búsqueda. Sustituidos por un solo `Offer` con la tarifa real, comprobando
+que el bloque sigue siendo JSON válido. Documentado en `ERRORES_Y_SOLUCIONES.md` #104.
+
+775 pruebas, 47 suites, todas pasan. `tsc` limpio en los dos lados. Verificado en el
+navegador: la marca en la barra de la landing, en registro y en login, y el favicon vectorial
+servido con HTTP 200.

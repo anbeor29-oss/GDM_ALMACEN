@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1384">
+  <!-- Favicon de GDM NEXO. Lleva el dibujo COMPACTO (huecos abiertos) porque un
+       favicon se ve a 16 y 32 px, donde el trazo fiel se vuelve una mancha.
+       El trazo fiel vive en src/components/GdmLogo.tsx.
+       En una pestaña con tema oscuro el azul desaparece, así que ahí va blanco. -->
+  <style>
+    path { fill: #002152; }
+    @media (prefers-color-scheme: dark) { path { fill: #ffffff; } }
+  </style>
+  <path d="M500 0 1000 333 1000 1057 820 937 820 483 500 270 180 483 180 937 0 1057 0 333Z"/>
+  <path d="M565 413 710 510 710 864 565 767Z"/>
+  <path d="M435 413 435 767 290 864 290 510Z"/>
+  <path d="M500 824 1000 1157 1000 1384 500 1051 0 1384 0 1157Z"/>
+</svg>

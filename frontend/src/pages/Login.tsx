@@ -78,7 +78,7 @@ export function LoginPage({ variante = 'nexo' }: { variante?: 'nexo' | 'comercio
       <div className="bg-white rounded-lg shadow-xl p-8 w-full max-w-md">
         {/* Header */}
         <div className="text-center mb-8">
-          <GdmLogo size={64} className="inline-block mb-3 drop-shadow-lg" />
+          <GdmLogo size={64} className="inline-block mb-3" />
           <h1 className="text-3xl font-bold text-gray-900 mb-1">GDM NEXO</h1>
           <p className="text-gray-500 text-sm">Inicia sesión para continuar</p>
         </div>

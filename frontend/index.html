@@ -2,6 +2,8 @@
 <html lang="es-MX">
   <head>
     <meta charset="UTF-8" />
+    <!-- El SVG manda; el PNG queda de respaldo para navegadores viejos. -->
+    <link rel="icon" type="image/svg+xml" href="/gdm-logo.svg" />
     <link rel="icon" type="image/png" href="/gdm-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
@@ -60,12 +62,13 @@
       "operatingSystem": "Web",
       "description": "ERP de facturación electrónica CFDI 4.0 para México. Timbrado real ante el SAT vía PAC autorizado SW Sapien.",
       "inLanguage": "es-MX",
-      "offers": [
-        { "@type": "Offer", "name": "Esencial", "price": "399", "priceCurrency": "MXN" },
-        { "@type": "Offer", "name": "Pyme",     "price": "699", "priceCurrency": "MXN" },
-        { "@type": "Offer", "name": "Empresarial", "price": "1399", "priceCurrency": "MXN" },
-        { "@type": "Offer", "name": "Uso libre", "price": "4.99", "priceCurrency": "MXN", "description": "Pay-per-stamp" }
-      ],
+      "offers": {
+        "@type": "Offer",
+        "name": "Suscripción mensual por usuario",
+        "price": "1000",
+        "priceCurrency": "MXN",
+        "description": "$1,000 por usuario facturable al mes. Incluye 1,000 timbres mensuales más 250 por cada usuario adicional; los kioscos del checador no se cobran. Contrato mensual, sin plazo forzoso."
+      },
       "provider": {
         "@type": "Organization",
         "name": "HCGM",

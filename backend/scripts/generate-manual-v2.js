@@ -16,7 +16,33 @@ const path = require('path');
 const { icons } = require('./manual-icons');
 
 const OUT = path.resolve(__dirname, '..', '..', 'frontend', 'public', 'manual-usuario.pdf');
-const LOGO = path.resolve(__dirname, '..', '..', 'frontend', 'public', 'gdm-logo.png');
+/* LA MARCA, DIBUJADA EN VECTORIAL DENTRO DEL PDF.
+ *
+ * Antes la portada pegaba `gdm-logo.png` —el emblema plateado con cromado—. Se
+ * cambio por el trazo plano, el mismo de `frontend/public/gdm-logo.svg`, y se
+ * dibuja con las rectas en vez de con un mapa de bits: queda nitido a cualquier
+ * zoom, pesa nada y **se puede pintar del color que haga falta**. Eso ultimo es
+ * lo que importa aqui: la portada es azul marino, asi que el logo va BLANCO.
+ * Un PNG azul sobre fondo azul no se habria visto.
+ *
+ * La caja del dibujo es 1000 de ancho por 1384 de alto. `marca()` lo escala por
+ * el ALTO y lo centra solo. */
+const MARCA = [
+  'M500 0 1000 333 1000 1076 805 946 805 427 500 224 195 427 195 946 0 1076 0 333Z',
+  'M544 331 740 462 740 894 544 763Z',
+  'M456 331 456 763 260 894 260 462Z',
+  'M500 824 1000 1157 1000 1384 500 1051 0 1384 0 1157Z',
+];
+const MARCA_ANCHO = 1000;
+const MARCA_ALTO = 1384;
+
+/** Pinta la marca con su centro horizontal en `cx`, la cima en `y`. */
+function marca(doc, cx, y, alto, color) {
+  const escala = alto / MARCA_ALTO;
+  doc.save().translate(cx - (MARCA_ANCHO * escala) / 2, y).scale(escala);
+  for (const d of MARCA) doc.path(d);
+  doc.fill(color).restore();
+}
 
 /* ─── Paleta (misma del PDF de facturas) ─── */
 const NAVY = '#1e3a8a';
@@ -242,9 +268,7 @@ doc.rect(0, 0, 595.28, 841.89).fill(NAVY_DARK);
 doc.circle(500, 120, 190).fillOpacity(0.06).fill(GOLD).fillOpacity(1);
 doc.circle(80, 700, 150).fillOpacity(0.05).fill('#3b82f6').fillOpacity(1);
 
-if (fs.existsSync(LOGO)) {
-  try { doc.image(LOGO, 595.28 / 2 - 55, 130, { width: 110, height: 110 }); } catch {}
-}
+marca(doc, 595.28 / 2, 130, 110, '#ffffff');
 
 doc.rect(595.28 / 2 - 30, 268, 60, 3).fill(GOLD);
 

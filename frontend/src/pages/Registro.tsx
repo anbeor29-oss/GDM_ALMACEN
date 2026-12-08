@@ -68,7 +68,7 @@ export function RegistroPage() {
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 py-10 px-4">
       <div className="max-w-2xl mx-auto">
         <div className="mb-6 flex items-center gap-3">
-          <GdmLogo size={52} className="shadow-md rounded-full shrink-0" />
+          <GdmLogo size={52} />
           <div>
             <h1 className="text-3xl font-bold text-slate-900 leading-tight">Crea tu cuenta</h1>
             <p className="text-slate-500 text-sm"><b>72 horas gratis</b> para explorar — 1 RFC, sin tarjeta.</p>

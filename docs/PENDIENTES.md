@@ -33,17 +33,41 @@ A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
     git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
 
-Entran **dos migraciones**: `2026-12-07_estado_cuenta_periodo.sql` y
-`2026-12-08_precio_usuario_1000.sql`. Se aplican solas al desplegar; a mano en el Web Shell
+Entran **tres migraciones**: `2026-12-07_estado_cuenta_periodo.sql`,
+`2026-12-08_precio_usuario_1000.sql` y `2026-12-08b_salario_minimo_2027.sql`. Se aplican solas al desplegar; a mano en el Web Shell
 sólo si el deploy queda en rojo. Después, **Ctrl+F5**.
 
-**3. Decidir el logo.** Está dibujado y sin aplicar, esperando tu palabra: con **medallón
-azul** (como hoy) o la **marca sola** sobre el fondo. Aplicarlo son diez minutos: cambia
-`GdmLogo.tsx` y el favicon, y de ahí lo heredan landing, registro, login y menú.
+**3. EL EJERCICIO 2027 ESTÁ A MEDIAS, A PROPÓSITO.** Ya tiene el salario mínimo nuevo
+($348.12 general y $462.91 frontera, CONASAMI desde el 01/01/2027), pero le faltan tres
+cosas que **nadie ha publicado todavía** y que hay que capturar en Nómina → Parámetros
+en cuanto salgan:
+
+- **UMA 2027** — la publica el INEGI en enero, entra en vigor el **1 de febrero**. Lo que
+  hay sembrado es la de 2026, que es la correcta para **enero** y estará mal después.
+  Esta no hay que teclearla a ciegas: NEXO la **propone** desde el INPC de diciembre de
+  2026 con el método oficial, en Contabilidad → Indicadores, en cuanto el INEGI publique
+  ese INPC (hacia el 9 de enero). Sigue siendo propuesta: hay que cotejarla y firmarla.
+- **Tarifa del Art. 96 (Anexo 8 de la RMF 2027)** — DOF de fin de diciembre.
+- **Subsidio al empleo 2027** — decreto anual, y depende de la UMA de febrero.
+- **Cuotas IMSS 2027** — la tabla `nomina_cuotas_imss` sólo tiene 2026, y el **escalón de
+  cesantía y vejez** del transitorio de la reforma de 2020 sube cada 1 de enero hasta 2030.
+  No se sembró porque no venía en la publicación de la CONASAMI: no se inventan tasas.
+
+Mientras falten, **una nómina de 2027 no se puede calcular**: el motor se detiene en vez de
+usar los números de 2026. Eso es lo correcto, pero conviene saberlo antes del 1 de enero.
+Cuando salga la resolución de la CONASAMI en el DOF, **confirmar** el ejercicio 2027 en
+Nómina → Parámetros (hoy está sin confirmar y la pantalla lo advierte).
+
+**3-bis. El logo ya está aplicado** (landing, registro, login, menú, documentos legales y
+favicon), con la marca sola y sin medallón. El PNG con cromado sigue en
+`frontend/public/gdm-logo.png` como respaldo: si se quiere volver atrás, es cambiar
+`GdmLogo.tsx`.
 
 **4. Cotejar en vivo.** Sigue pendiente todo lo del 07/12 (ver el bloque de abajo) y, de hoy:
-la tabla de tarifa de `/registro`, la página de módulos desplegada, y que la lista de cobro
-del día 30 salga con $1,000 × usuarios y los incluidos en 1,000 + 250 × (usuarios − 1).
+la tabla de tarifa de `/registro`, la página de módulos desplegada, que la lista de cobro
+del día 30 salga con $1,000 × usuarios y los incluidos en 1,000 + 250 × (usuarios − 1), y
+que el logo se vea bien **en tu pantalla** —en el menú lateral a 40 px y en la pestaña del
+navegador—, que es donde más se usa.
 
 **5. El ZIP del hosting.** Lo de hoy es casi todo pantalla y la copia de `hcgm.com.mx/erp`
 no se actualiza con el push:

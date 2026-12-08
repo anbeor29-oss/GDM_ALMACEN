@@ -382,7 +382,7 @@ export function Layout() {
         <div className="flex items-center justify-between p-4 border-b border-slate-200">
           {sidebarOpen && (
             <div className="flex items-center gap-2.5">
-              <GdmLogo size={40} className="shadow-md shrink-0" />
+              <GdmLogo size={40} />
               <div className="leading-tight">
                 <h1 className="font-semibold text-sm text-slate-800 tracking-tight">{soloEcommerce ? 'Comercio Electrónico' : 'GDM NEXO'}</h1>
               </div>
