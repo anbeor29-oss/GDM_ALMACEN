@@ -127,41 +127,51 @@ function TablaCedula({ filas, defs, mesActual = 0, claveDestacada }: {
   );
 }
 
-/* Plataformas Digitales (625): captura el ingreso cobrado por actividad y mes; el
- * ISR retenido (tasa Art. 113-A) y el IVA (16 % causado, 8 % retenido) se calculan. */
-function PanelPlataformas({ anio }: { anio: number }) {
-  const q = useQuery({ queryKey: ['cedula-plataformas', anio], queryFn: () => api.getCedulaPlataformas(anio) });
-  const actividades: any[] = q.data?.data?.actividades || [];
+/* Plataformas Digitales (625): el ingreso cobrado por actividad y mes; el ISR
+ * retenido (tasa Art. 113-A) y el IVA (16 % causado, 8 % retenido) se calculan.
+ *
+ * EL INGRESO LLEGA YA PUESTO. El backend lo propone desde el origen elegido
+ * arriba —los CFDI cobrados o las pólizas—, porque son cifras que el sistema ya
+ * tiene y teclearlas a mano es trabajo tirado. Lo propuesto se marca en ámbar y
+ * NO está guardado: está para revisarlo y darle «Guardar ingresos». Lo que el
+ * usuario capturó manda siempre sobre la propuesta. */
+function PanelPlataformas({ anio, origen }: { anio: number; origen: 'cfdi' | 'contabilidad' }) {
+  const q = useQuery({
+    queryKey: ['cedula-plataformas', anio, origen],
+    queryFn: () => api.getCedulaPlataformas(anio, origen),
+  });
+  const d = q.data?.data;
+  const actividades: any[] = d?.actividades || [];
+  const propuestas = Number(d?.propuestas) || 0;
+  const nombreOrigen = origen === 'contabilidad' ? 'la contabilidad' : 'los CFDI cobrados';
   const [edit, setEdit] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
+  // Cambió el año o el origen: lo tecleado era de la pantalla anterior.
+  useEffect(() => { setEdit({}); setMsg(''); }, [anio, origen]);
+
+  const tecleado = (clave: string, m: number) => edit[`${clave}|${m}`];
   const valorIngreso = (clave: string, m: number, capt: number) => {
-    const k = `${clave}|${m}`;
-    return edit[k] !== undefined ? edit[k] : (capt ? String(capt) : '');
+    const t = tecleado(clave, m);
+    return t !== undefined ? t : (capt ? String(capt) : '');
   };
   const num = (clave: string, m: number, capt: number) => Number(valorIngreso(clave, m, capt)) || 0;
 
-  /* Traer de contabilidad: los CFDI de retención de la plataforma no entran a la
-   * bóveda como tipo I, por eso esta cédula se captura a mano. Pero si la
-   * contabilidad del año ya está asentada, los ingresos YA están ahí: teclear
-   * doce cifras que el sistema puede leer es trabajo tirado. Se dejan EN EDICIÓN,
-   * no se guardan: el usuario revisa y decide. */
-  const traerDeContabilidad = async (clave: string) => {
-    setBusy(true); setMsg('');
-    try {
-      const r: any = await api.getIngresosContabilidad(anio);
-      const filas: Array<{ mes: number; ingreso: number }> = r?.data?.filas || [];
-      if (!filas.some((f) => f.ingreso > 0)) {
-        setMsg('La contabilidad de ' + anio + ' no tiene ingresos asentados.');
-        return;
-      }
-      const cambios: Record<string, string> = { ...edit };
-      for (const f of filas) cambios[`${clave}|${f.mes}`] = f.ingreso ? String(f.ingreso) : '';
-      setEdit(cambios);
-      setMsg('Ingresos traídos de la contabilidad (' + money(Number(r?.data?.total) || 0) + '). Revísalos y guarda.');
-    } catch (e: any) { setMsg(e?.response?.data?.message || 'No se pudieron traer los ingresos.'); }
-    finally { setBusy(false); }
+  /* El reparto entre actividades no se puede adivinar, así que la propuesta
+   * automática cae en una sola. Este botón se la pasa a OTRA: le pone lo que el
+   * origen trae de cada mes y las demás actividades no se llevaron. No guarda. */
+  const traerDelOrigen = (act: any) => {
+    const cambios: Record<string, string> = { ...edit };
+    let total = 0;
+    for (const f of act.filas) {
+      const v = Number(f.disponible) || 0;
+      cambios[`${act.clave}|${f.n}`] = v ? String(v) : '';
+      total += v;
+    }
+    if (!total) { setMsg('No queda ingreso de ' + nombreOrigen + ' en ' + anio + ' por repartir.'); return; }
+    setEdit(cambios);
+    setMsg('Ingresos traídos de ' + nombreOrigen + ' (' + money(total) + '). Revísalos y guarda.');
   };
 
   const guardar = async () => {
@@ -187,16 +197,34 @@ function PanelPlataformas({ anio }: { anio: number }) {
           {busy ? 'Guardando…' : 'Guardar ingresos'}
         </button>
         {msg && <span className="text-sm text-emerald-700">{msg}</span>}
-        <span className="text-xs text-gray-400">Captura el ingreso cobrado por actividad; el ISR retenido y el IVA se calculan.</span>
+        <span className="text-xs text-gray-400">
+          El ingreso sale de {nombreOrigen} ({money(Number(d?.fuente?.total) || 0)} en {anio});
+          el ISR retenido y el IVA se calculan. Cualquier mes se puede corregir a mano.
+        </span>
       </div>
+      {/* Lo propuesto se ve en pantalla pero todavía no existe en la base:
+          decirlo evita que alguien la cierre creyendo que ya quedó guardado. */}
+      {propuestas > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <b>{propuestas}</b> importe{propuestas === 1 ? '' : 's'} en ámbar vienen de {nombreOrigen} y
+          <b> todavía no están guardados</b>. Revísalos y dale «Guardar ingresos»; si no cuadran,
+          corrígelos aquí o cambia el <b>Origen</b> de arriba.
+        </div>
+      )}
       {actividades.map((act) => (
         <div key={act.clave} className="bg-white rounded-lg shadow overflow-x-auto">
           <div className="px-3 py-2 bg-gray-50 border-b text-sm font-semibold text-gray-800 flex items-center gap-2 flex-wrap">
             <span>{act.nombre} <span className="text-xs font-normal text-gray-500">· retención ISR {(act.tasaIsr * 100).toFixed(1)}%</span></span>
-            <button onClick={() => traerDeContabilidad(act.clave)} disabled={busy}
-              className="ml-auto text-xs font-normal border rounded px-2 py-1 hover:bg-white disabled:opacity-50 text-gray-700"
-              title="Llena los doce meses de esta actividad con los ingresos asentados en la contabilidad del año (sin IVA). No guarda: puedes corregir antes.">
-              Traer de contabilidad
+            {act.principal && (
+              <span className="text-[10px] font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700 rounded px-1.5 py-0.5"
+                title="Es la actividad a la que se le propone el ingreso del origen. Si no es la tuya, usa «Traer» en la que corresponda.">
+                principal
+              </span>
+            )}
+            <button onClick={() => traerDelOrigen(act)} disabled={busy}
+              className="ml-auto shrink-0 text-xs font-normal border rounded px-2 py-1 hover:bg-white disabled:opacity-50 text-gray-700"
+              title="Pone en esta actividad el ingreso que el origen trae de cada mes y las demás actividades no se llevaron (sin IVA). No guarda: puedes corregir antes.">
+              Traer de {origen === 'contabilidad' ? 'contabilidad' : 'los CFDI'}
             </button>
           </div>
           <table className="w-full text-xs">
@@ -209,13 +237,18 @@ function PanelPlataformas({ anio }: { anio: number }) {
             <tbody className="divide-y">
               <tr>
                 <td className={c0}>Ingreso cobrado</td>
-                {act.filas.map((f: any) => (
-                  <td key={f.n} className="px-1 py-1">
-                    <input value={valorIngreso(act.clave, f.n, f.ingreso)}
-                      onChange={(e) => setEdit({ ...edit, [`${act.clave}|${f.n}`]: e.target.value })}
-                      className="input py-1 text-xs w-20 text-right" />
-                  </td>
-                ))}
+                {act.filas.map((f: any) => {
+                  // Ámbar = lo trajo el origen y nadie lo ha guardado todavía.
+                  const propuesto = !!f.propuesto && tecleado(act.clave, f.n) === undefined;
+                  return (
+                    <td key={f.n} className="px-1 py-1">
+                      <input value={valorIngreso(act.clave, f.n, f.ingreso)}
+                        onChange={(e) => setEdit({ ...edit, [`${act.clave}|${f.n}`]: e.target.value })}
+                        title={propuesto ? `Viene de ${nombreOrigen}; todavía no está guardado.` : undefined}
+                        className={`input py-1 text-xs w-20 text-right${propuesto ? ' bg-amber-50 border-amber-400' : ''}`} />
+                    </td>
+                  );
+                })}
               </tr>
               <tr className="bg-indigo-50/60 font-semibold">
                 <td className={`${c0} bg-indigo-50/60`}>ISR retenido</td>
@@ -488,7 +521,7 @@ export function CedulasFiscalesPage() {
   const resicoQ = useQuery({ queryKey: ['cedula-resico', anio, origen], queryFn: () => api.getCedulaResico(anio, origen), enabled: tab === 'resico' });
   const pmQ = useQuery({ queryKey: ['cedula-pm', anio, origen], queryFn: () => api.getCedulaPM601(anio, origen), enabled: tab === 'pm' });
   const ivaQ = useQuery({ queryKey: ['cedula-iva', anio, origen], queryFn: () => api.getCedulaIva(anio, origen), enabled: tab === 'iva' });
-  const capxQ = useQuery({ queryKey: ['cedula-capx', anio], queryFn: () => api.getCapituloX(anio), enabled: tab === 'capx' });
+  const capxQ = useQuery({ queryKey: ['cedula-capx', anio, origen], queryFn: () => api.getCapituloX(anio, origen), enabled: tab === 'capx' });
   // De dónde salen los números. No entra en el cálculo: es para poder ver si un
   // cero es «no hubo ingresos», «no han llegado los XML» o «todo es PPD sin cobrar».
   const fuenteQ = useQuery({ queryKey: ['cedula-fuente', anio], queryFn: () => api.getFuenteCedulas(anio) });
@@ -682,7 +715,7 @@ export function CedulasFiscalesPage() {
           : pmQ.data?.data ? <TablaCedula filas={pmQ.data.data.filas} defs={FILAS_PM} /> : null}
         </div>
       )}
-      {tab === 'plat' && <PanelPlataformas anio={anio} />}
+      {tab === 'plat' && <PanelPlataformas anio={anio} origen={origen} />}
       {tab === 'ret' && <PanelRetenciones anio={anio} mesVigente={mesVigente} />}
       {tab === 'iva' && (
         <div className="space-y-2">

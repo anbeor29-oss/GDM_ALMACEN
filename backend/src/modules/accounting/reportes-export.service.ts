@@ -865,7 +865,7 @@ async function datosCedula(companyId: string, cedula: ClaveCedula, anio: number,
   if (cedula === 'resico') return cedulaResico(companyId, anio, origen);
   if (cedula === 'pm-601') return cedulaPM601(companyId, anio, origen);
   if (cedula === 'retenciones') return cedulaRetenciones(companyId, anio);
-  return cedulaPlataformas(companyId, anio);
+  return cedulaPlataformas(companyId, anio, origen);
 }
 
 /** Los bloques de la cédula: uno por actividad en plataformas, uno solo en las demás. */
@@ -1068,9 +1068,9 @@ function renglonesCapituloX(d: any): RenglonPapel[] {
 }
 
 export async function capituloXExcel(
-  companyId: string, anio: number,
+  companyId: string, anio: number, origen: OrigenCedula = 'cfdi',
 ): Promise<{ buffer: Buffer; nombre: string }> {
-  const [emp, d] = await Promise.all([empresaDe(companyId), cedulaCapituloXAnual(companyId, anio)]);
+  const [emp, d] = await Promise.all([empresaDe(companyId), cedulaCapituloXAnual(companyId, anio, origen)]);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Capítulo X');
 
@@ -1104,9 +1104,9 @@ export async function capituloXExcel(
 }
 
 export async function capituloXPdf(
-  companyId: string, anio: number,
+  companyId: string, anio: number, origen: OrigenCedula = 'cfdi',
 ): Promise<{ buffer: Buffer; nombre: string }> {
-  const [emp, d] = await Promise.all([empresaDe(companyId), cedulaCapituloXAnual(companyId, anio)]);
+  const [emp, d] = await Promise.all([empresaDe(companyId), cedulaCapituloXAnual(companyId, anio, origen)]);
 
   const filas = renglonesCapituloX(d).map((x) => ({
     concepto: x.titulo ? x.concepto.toUpperCase() : x.concepto,

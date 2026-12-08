@@ -4068,3 +4068,59 @@ estado que alguien derivo de ella. Si dos columnas cuentan la misma historia
 Pruebas: `backend/src/modules/treasury/conciliacion-facturas-lote.test.ts`
 («deshacer una poliza de grupo»), incluida la que exige leer los hermanos antes
 del DELETE.
+
+---
+
+## 100. La cedula que no se llenaba: un boton manual dentro de una pantalla que ya tenia selector
+
+**El sintoma.** «No me llena los espacios de ingresos cobrados desde la
+contabilidad.» La cedula de Plataformas (625) salia en blanco aunque el ano
+estuviera contabilizado y aunque la pantalla tuviera, arriba, un selector
+**Origen: CFDI | Contabilidad** que las otras cuatro cedulas si obedecen.
+
+**Por que.** `cedulaPlataformas(companyId, anio)` ni siquiera recibia el
+`origen`: leia `cedula_plataformas` y nada mas. Lo que se habia entregado el dia
+antes era un boton **Traer de contabilidad** por actividad, con su propio
+endpoint. Apretarlo funciona, pero:
+
+* hay que descubrirlo, y vive con `ml-auto` en la orilla derecha de un panel con
+  `overflow-x-auto` y una tabla de trece columnas: en una pantalla normal queda
+  fuera de lo que se ve sin desplazarse;
+* trae solo de contabilidad, asi que mover el selector a CFDI no hacia nada;
+* duplica la decision: el usuario ya dijo arriba de donde quiere los numeros.
+
+**La solucion.** El dato se propone en el backend; no se pide con un boton:
+
+```ts
+const [r, mesesFuente] = await Promise.all([
+  query<any>(`SELECT mes, actividad, ingreso FROM cedula_plataformas WHERE company_id=$1 AND anio=$2`,
+    [companyId, anio]),
+  mesesDe(companyId, anio, 'ingresos', origen),
+]);
+```
+
+`mesesDe` es el mismo repartidor que usan las demas cedulas, asi que las cifras
+coinciden por construccion y los dos origenes no se suman.
+
+**El cuidado que si costaba dinero.** El origen da UN ingreso por mes para toda
+la empresa; la cedula lo necesita por actividad y cada una retiene a su tasa
+(2.1 %, 4 %, 1 %). Ponerle el total del mes a las tres triplicaria la retencion.
+Por eso se descuenta lo capturado en las demas y solo se propone el resto, a una:
+
+```ts
+const otras = ACTIVIDADES_PLATAFORMA.reduce(
+  (a, o) => (o.clave === act.clave ? a : a + capturado(m, o.clave)), 0);
+const disponible = Math.max(0, r2(fuente.filas[m - 1].importe - otras));
+const sugerido = act.clave === principal ? disponible : 0;
+```
+
+`disponible` se devuelve en las tres actividades —es lo que el boton ofrece— y
+`sugerido` solo en la principal, que es lo que se pone solo.
+
+**La leccion.** Si una pantalla ya tiene un selector global, un panel que lo
+ignora no se arregla dandole un boton propio: se arregla obedeciendo el selector.
+Un boton de mas es una decision de mas, y encima hay que encontrarlo.
+
+Pruebas: `backend/src/modules/accounting/cedula-plataformas-origen.test.ts`
+(«lo capturado en otra actividad se respeta y solo se propone el resto» y «si lo
+capturado ya se paso del ingreso del mes, lo disponible no se va a negativo»).

@@ -10945,3 +10945,60 @@ retención sigue pendiente.
 14 pruebas nuevas en `backend/src/modules/treasury/conciliacion-reclasificar.test.ts`;
 756 en total, todas pasan. Las tres consultas nuevas verificadas con `EXPLAIN`
 contra `gdmnexo_dev`: las tres por índice (la de la póliza por `ux_journal_origen_uuid`).
+
+---
+
+## 2026-12-07 (contabilidad) — La cédula de Plataformas (625) se llena sola, del origen que esté elegido
+
+**El reclamo.** «No me llena los espacios de ingresos cobrados desde la
+contabilidad… aquí lo harás con los XML y la contabilidad, y en todas las
+cédulas de ISR.» Tenía razón, y el problema de fondo no era el botón: era que la
+cédula de Plataformas vivía al margen del selector **Origen** que esa misma
+pantalla ya tiene arriba. Las otras cédulas lo obedecen; ésta pedía además que el
+usuario descubriera un botón en la orilla derecha de un panel que se desplaza en
+horizontal.
+
+**Ahora el ingreso llega puesto.** `cedulaPlataformas` recibe el `origen` y se
+alimenta de `mesesDe(...)`, el mismo repartidor que usan ISR 612, RESICO 626,
+PM 601 y la de IVA. Origen **CFDI** = lo cobrado (PUE en su mes de emisión, PPD
+en el de su complemento, más lo timbrado en NEXO que la bóveda todavía no tiene);
+origen **Contabilidad** = las pólizas (cuentas de INGRESO o agrupador SAT 4,
+fuera las de cierre). Los dos **nunca se suman**: un CFDI contabilizado ya es una
+póliza.
+
+**El reparto entre actividades no se inventa.** El origen da UN ingreso por mes
+para toda la empresa, y la cédula lo necesita por actividad porque cada una
+retiene a su tasa: 2.1 % transporte de pasajeros y entrega de bienes, 4 %
+hospedaje, 1 % enajenación (Art. 113-A LISR). Como el reparto no se puede
+adivinar, no se adivina: lo capturado en las otras actividades se respeta y sólo
+el **resto** se propone, a una sola —la «principal», la que más ingreso tiene
+capturado en el año; sin captura, la primera, y lleva su etiqueta en pantalla—.
+Así la suma de las tres nunca pasa del ingreso del mes, que es el error que de
+verdad costaría dinero: inflar el ingreso infla la retención.
+
+El botón **Traer de…** se queda, pero cambia de oficio: ahora le pasa a OTRA
+actividad lo que el origen trae de cada mes y las demás no se llevaron, para
+cuando la principal no sea la que el contribuyente factura. Y ya no le pide nada
+al servidor: la cédula trae ese `disponible` en las tres.
+
+**Lo propuesto se ve, pero no está guardado**, y la pantalla lo dice en lugar de
+dejarlo a la suerte: celdas en **ámbar**, un aviso con la cuenta de cuántas son y
+la instrucción de dar «Guardar ingresos». Lo que el usuario capturó manda siempre
+sobre la propuesta.
+
+**Capítulo X también.** Su propuesta de ingresos y deducciones salía siempre de
+los CFDI en base devengada; ahora respeta el selector —también al exportar— y el
+aviso dice de cuál de los dos salió.
+
+**Lo que NO cambió, y por qué.** La cédula de **Retenciones** sigue leyendo sólo
+nómina timbrada y CFDI recibidos. Es un papel de trabajo **por RFC y por
+concepto**, y la contabilidad guarda el total de la cuenta de retenciones, no a
+quién se le retuvo: alimentarla de las pólizas perdería justo lo que la hace
+útil.
+
+Se fue el endpoint `GET /accounting/cedulas/ingresos-contabilidad/:anio` y su
+método en `api.ts`: la propia cédula ya trae el ingreso, así que sobraba.
+
+11 pruebas nuevas en `backend/src/modules/accounting/cedula-plataformas-origen.test.ts`;
+**767 en total, todas pasan**. No hay SQL nuevo que verificar con `EXPLAIN`: la
+cédula reusa las consultas que las otras cédulas ya hacían.

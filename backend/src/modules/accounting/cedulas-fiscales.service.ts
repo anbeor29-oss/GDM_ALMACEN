@@ -784,10 +784,12 @@ export async function setCapturaCapituloX(
  * pisarlos con los de su declaración, que es el número bueno. Se devuelven los
  * dos, propuesto y usado, para que se vea de dónde salió cada cosa.
  */
-export async function cedulaCapituloXAnual(companyId: string, anio: number) {
+export async function cedulaCapituloXAnual(
+  companyId: string, anio: number, origen: OrigenCedula = 'cfdi',
+) {
   const [ing, ded, captura] = await Promise.all([
-    porMesDevengado(companyId, 'emitidos', anio),
-    porMesDevengado(companyId, 'recibidos', anio),
+    mesesDe(companyId, anio, 'ingresos', origen, 'devengado'),
+    mesesDe(companyId, anio, 'deducciones', origen, 'devengado'),
     getCapturaCapituloX(companyId, anio),
   ]);
 
@@ -826,7 +828,8 @@ export async function cedulaCapituloXAnual(companyId: string, anio: number) {
   }
   if (captura.ingresos_acumulables == null || captura.deducciones_autorizadas == null) {
     avisos.push(
-      'Los ingresos y las deducciones salen de los CFDI en base devengada. Son una propuesta: ' +
+      `Los ingresos y las deducciones salen de ${origen === 'contabilidad'
+        ? 'las pólizas de la contabilidad' : 'los CFDI en base devengada'}. Son una propuesta: ` +
       'captura los de tu declaración si no coinciden (la depreciación, el ajuste anual por ' +
       'inflación y el costo de lo vendido no están en un comprobante).',
     );
@@ -840,7 +843,7 @@ export async function cedulaCapituloXAnual(companyId: string, anio: number) {
   }
 
   return {
-    propuesto, captura, avisos,
+    origen, propuesto, captura, avisos,
     excepciones: EXCEPCIONES_78E,
     ...cedula,
   };
@@ -855,26 +858,6 @@ export const ACTIVIDADES_PLATAFORMA: Array<{ clave: string; nombre: string; tasa
   { clave: 'ENAJENACION', nombre: 'Enajenación de bienes y prestación de servicios', tasaIsr: 0.01 },
 ];
 const CLAVES_PLAT = ACTIVIDADES_PLATAFORMA.map((a) => a.clave);
-
-/**
- * Los ingresos del año SEGÚN LA CONTABILIDAD, mes por mes y sin IVA.
- *
- * La cédula de Plataformas se captura a mano porque los CFDI de retención que
- * emite la plataforma no entran a la bóveda como tipo I. Pero si la
- * contabilidad del año ya está asentada, esos ingresos YA ESTÁN ahí: teclear
- * doce cifras que el sistema puede leer es trabajo tirado, y cada captura es
- * una oportunidad de equivocarse.
- *
- * Es el MISMO cálculo que usan las otras cédulas con origen «contabilidad»
- * (cuentas de INGRESO o agrupador SAT 4, fuera las pólizas de cierre), así que
- * las cifras de las dos coinciden por construcción. El importe es la BASE, sin
- * IVA: la cédula le calcula encima el 16 % causado y el 8 % retenido.
- */
-export async function ingresosContablesPorMes(companyId: string, anio: number) {
-  const meses = await porMesContabilidad(companyId, anio, 'ingresos');
-  const filas = meses.map((m, i) => ({ mes: i + 1, nombre: MESES[i], ingreso: r2(m.subtotal) }));
-  return { anio, filas, total: r2(filas.reduce((a, f) => a + f.ingreso, 0)) };
-}
 
 /** Guarda (batch) los ingresos capturados por actividad y mes. */
 export async function setPlataformas(companyId: string, anio: number, filas: Array<{ mes: number; actividad: string; ingreso: number }>) {
@@ -894,31 +877,86 @@ export async function setPlataformas(companyId: string, anio: number, filas: Arr
 
 /**
  * Cédula de Plataformas Digitales (625): por ACTIVIDAD y mes, el ISR retenido por la
- * plataforma (ingreso × tasa Art. 113-A) y el IVA (causado 16 %, retenido 8 %). Los
- * ingresos salen de la captura (`cedula_plataformas`); la vía automática desde los
- * CFDI de retención queda pendiente (hoy esos CFDI no se ingestan como tipo I).
+ * plataforma (ingreso × tasa Art. 113-A) y el IVA (causado 16 %, retenido 8 %).
+ *
+ * DE DÓNDE SALE EL INGRESO. Nació como cédula de pura captura porque los CFDI de
+ * retención que emite la plataforma no entran a la bóveda como tipo I. Pero el
+ * ingreso sí está en el sistema: en los CFDI que el contribuyente emite y cobra
+ * o, si no factura todo, en las pólizas. Teclear doce cifras que el sistema ya
+ * tiene es trabajo tirado y doce oportunidades de equivocarse, así que la cédula
+ * las PROPONE desde el origen elegido —el mismo selector CFDI/Contabilidad de las
+ * demás cédulas, y el mismo cálculo, para que no se contradigan entre ellas— y lo
+ * capturado manda siempre sobre la propuesta.
+ *
+ * EL REPARTO ENTRE ACTIVIDADES. El origen da UN ingreso por mes para toda la
+ * empresa, y la cédula lo necesita por actividad porque cada una retiene a su
+ * tasa (2.1 %, 4 %, 1 %). El reparto no se puede adivinar, así que no se inventa:
+ * lo capturado en las otras actividades se respeta y sólo el RESTO se propone, a
+ * una sola actividad —la «principal», la que más ingreso tiene capturado en el
+ * año; sin nada capturado, la primera—. Así la suma de las tres nunca pasa del
+ * ingreso del mes, que es el error que costaría dinero. `disponible` lleva ese
+ * resto en TODAS las actividades, para que la pantalla pueda ofrecérselo a otra
+ * cuando la principal no sea la que el contribuyente factura.
  */
-export async function cedulaPlataformas(companyId: string, anio: number) {
-  const r = await query<any>(
-    `SELECT mes, actividad, ingreso FROM cedula_plataformas WHERE company_id=$1 AND anio=$2`,
-    [companyId, anio]);
-  const capt = new Map<string, number>();   // `${mes}|${actividad}` → ingreso
+export async function cedulaPlataformas(
+  companyId: string, anio: number, origen: OrigenCedula = 'cfdi',
+) {
+  const [r, mesesFuente] = await Promise.all([
+    query<any>(
+      `SELECT mes, actividad, ingreso FROM cedula_plataformas WHERE company_id=$1 AND anio=$2`,
+      [companyId, anio]),
+    mesesDe(companyId, anio, 'ingresos', origen),
+  ]);
+  const capt = new Map<string, number>();   // `${mes}|${actividad}` → ingreso capturado
   for (const row of r.rows) capt.set(`${row.mes}|${row.actividad}`, Number(row.ingreso) || 0);
+  const capturado = (m: number, clave: string) => r2(capt.get(`${m}|${clave}`) || 0);
 
+  // La principal: la que más tiene capturado en el año; sin captura, la primera.
+  const delAnio = (clave: string) => {
+    let t = 0;
+    for (let m = 1; m <= 12; m++) t += capturado(m, clave);
+    return t;
+  };
+  let principal = ACTIVIDADES_PLATAFORMA[0].clave;
+  let mayor = 0;
+  for (const a of ACTIVIDADES_PLATAFORMA) {
+    const t = delAnio(a.clave);
+    if (t > mayor) { mayor = t; principal = a.clave; }
+  }
+
+  const fuente = {
+    origen,
+    filas: mesesFuente.map((m, i) => ({ n: i + 1, mes: MESES[i], importe: r2(m.subtotal) })),
+    total: r2(mesesFuente.reduce((a, m) => a + m.subtotal, 0)),
+  };
+
+  let propuestas = 0;
   const actividades = ACTIVIDADES_PLATAFORMA.map((act) => {
     const filas = [];
     for (let m = 1; m <= 12; m++) {
-      const ingreso = r2(capt.get(`${m}|${act.clave}`) || 0);
+      const capturadoMes = capturado(m, act.clave);
+      const otras = ACTIVIDADES_PLATAFORMA.reduce(
+        (a, o) => (o.clave === act.clave ? a : a + capturado(m, o.clave)), 0);
+      // Lo que el origen trae y las demás actividades no se llevaron.
+      const disponible = Math.max(0, r2(fuente.filas[m - 1].importe - otras));
+      const sugerido = act.clave === principal ? disponible : 0;
+      const propuesto = capturadoMes === 0 && sugerido > 0;
+      if (propuesto) propuestas++;
+      const ingreso = propuesto ? sugerido : capturadoMes;
       filas.push({
         mes: MESES[m - 1], n: m, ingreso,
+        capturado: capturadoMes, disponible, sugerido, propuesto,
         isrRetenido: r2(ingreso * act.tasaIsr),
         ivaCausado: r2(ingreso * 0.16),
         ivaRetenido: r2(ingreso * 0.08),
       });
     }
-    return { clave: act.clave, nombre: act.nombre, tasaIsr: act.tasaIsr, filas };
+    return {
+      clave: act.clave, nombre: act.nombre, tasaIsr: act.tasaIsr,
+      principal: act.clave === principal, filas,
+    };
   });
-  return { anio, actividades };
+  return { anio, origen, principal, fuente, propuestas, actividades };
 }
 
 /** El régimen fiscal de la empresa (para activar la cédula correcta). */

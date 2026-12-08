@@ -1469,8 +1469,8 @@ class APIClient {
   }
 
   /** El papel de trabajo del Capítulo X y del Art. 28-XXXII (LISR 2027). */
-  async getCapituloX(anio: number) {
-    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/capitulo-x/${anio}`);
+  async getCapituloX(anio: number, origen?: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/capitulo-x/${anio}${qOrigen(origen)}`);
     return r.data;
   }
   async guardarCapituloX(anio: number, datos: any) {
@@ -1508,14 +1508,10 @@ class APIClient {
     const r = await this.client.put<APIResponse<any>>(`/accounting/cedulas/coeficiente/${anio}`, { coeficiente });
     return r.data;
   }
-  async getCedulaPlataformas(anio: number) {
-    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/plataformas/${anio}`);
-    return r.data;
-  }
-  /** Los ingresos del año según las pólizas, mes por mes y sin IVA. */
-  async getIngresosContabilidad(anio: number) {
-    const r = await this.client.get<APIResponse<{ anio: number; total: number; filas: Array<{ mes: number; nombre: string; ingreso: number }> }>>(
-      `/accounting/cedulas/ingresos-contabilidad/${anio}`);
+  /** La cédula de Plataformas (625). El ingreso viene ya propuesto desde el
+   *  origen elegido —CFDI cobrados o pólizas—; lo capturado manda sobre él. */
+  async getCedulaPlataformas(anio: number, origen?: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/plataformas/${anio}${qOrigen(origen)}`);
     return r.data;
   }
   async setCedulaPlataformas(anio: number, filas: Array<{ mes: number; actividad: string; ingreso: number }>) {

@@ -1056,16 +1056,7 @@ router.put('/cedulas/coeficiente/:anio', requireCapability('contabilidad:captura
 router.get('/cedulas/plataformas/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.cedulaPlataformas(companyId(req), anio) });
-}));
-
-/** GET /accounting/cedulas/ingresos-contabilidad/:anio — los ingresos del año
- *  según las pólizas, mes por mes y sin IVA, para llenar una cédula de captura
- *  sin teclear doce cifras que el sistema ya tiene. */
-router.get('/cedulas/ingresos-contabilidad/:anio', asyncHandler(async (req: Request, res: Response) => {
-  const anio = Number(req.params.anio);
-  if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.ingresosContablesPorMes(companyId(req), anio) });
+  res.json({ success: true, data: await cedulas.cedulaPlataformas(companyId(req), anio, origenCedula(req)) });
 }));
 
 /** GET /accounting/cedulas/retenciones/:anio — lo que la empresa retiene como
@@ -1081,7 +1072,7 @@ router.get('/cedulas/retenciones/:anio', asyncHandler(async (req: Request, res: 
 router.get('/cedulas/capitulo-x/:anio', asyncHandler(async (req: Request, res: Response) => {
   const anio = Number(req.params.anio);
   if (!anio) throw new ValidationError('Año inválido.');
-  res.json({ success: true, data: await cedulas.cedulaCapituloXAnual(companyId(req), anio) });
+  res.json({ success: true, data: await cedulas.cedulaCapituloXAnual(companyId(req), anio, origenCedula(req)) });
 }));
 
 router.put('/cedulas/capitulo-x/:anio', requireCapability('contabilidad:capturar'),
@@ -1118,8 +1109,8 @@ router.get('/cedulas/:cedula/:anio/:formato(excel|pdf)',
     const esPdf = req.params.formato === 'pdf';
     const { buffer, nombre } = cedula === 'capitulo-x'
       ? (esPdf
-          ? await reportesExport.capituloXPdf(companyId(req), anio)
-          : await reportesExport.capituloXExcel(companyId(req), anio))
+          ? await reportesExport.capituloXPdf(companyId(req), anio, origenCedula(req))
+          : await reportesExport.capituloXExcel(companyId(req), anio, origenCedula(req)))
       : (esPdf
           ? await reportesExport.cedulaPdf(companyId(req), cedula as any, anio, origenCedula(req))
           : await reportesExport.cedulaExcel(companyId(req), cedula as any, anio, origenCedula(req)));

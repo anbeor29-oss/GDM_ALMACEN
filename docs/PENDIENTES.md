@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-06. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-07. Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 06/12/2026) — empezar por aquí
 
@@ -102,6 +102,31 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 - **Cambios del POS:** ¿puede el cajero emitir la nota de crédito, o se queda en
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
+
+## 🔜 Abierto (2026-12-07) — Plataformas (625): el ISR retenido se CALCULA, no se lee
+
+La cédula de Plataformas ya se llena sola con el ingreso del origen elegido
+(CFDI cobrados o pólizas), pero el **ISR retenido** que muestra es el que
+**debería** retener la plataforma: ingreso × la tasa del Art. 113-A (2.1 %
+transporte de pasajeros y entrega de bienes, 4 % hospedaje, 1 % enajenación).
+**No** es el que la plataforma retuvo de verdad.
+
+El dato real vive en el **CFDI de retenciones e información de pagos** que emite
+la plataforma, y ése **no entra a la bóveda como tipo I**: hoy no se ingesta.
+Mientras tanto:
+
+- si la plataforma retuvo distinto —por un ajuste, una devolución o un mes a
+  caballo—, la cédula no lo sabe y hay que corregir el ingreso a mano para que
+  cuadre;
+- el ingreso del origen se propone a UNA sola actividad, la «principal». Si el
+  contribuyente hace dos, la segunda se llena con el botón **Traer de…** y el
+  sistema respeta lo que ya quedó capturado en la otra.
+
+**Lo que falta:** ingestar el CFDI de retenciones de la plataforma y leer de ahí
+el ISR y el IVA retenidos en vez de calcularlos. Entonces la cédula **coteja**
+—lo retenido contra lo que debió retenerse— en lugar de suponer.
+
+---
 
 ## 🔜 Abierto (2026-12-07) — El APK del checador apunta al servicio de DESARROLLO
 
