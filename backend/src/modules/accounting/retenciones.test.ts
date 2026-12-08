@@ -196,3 +196,40 @@ describe('Lo que la cédula NO puede ver, lo dice', () => {
     expect(c.avisos.join(' ')).toMatch(/Retenciones e información de pagos/);
   });
 });
+
+/**
+ * LA REGLA DEL ORIGEN.
+ *
+ * Las demás cédulas obedecen el selector «Origen» (CFDI o Contabilidad). Ésta
+ * no, y la diferencia tiene que ser visible: es un papel por RFC y por
+ * concepto, y de la contabilidad sólo sale el saldo de la cuenta de
+ * retenciones —un total por mes, sin tercero—. Lo que se prueba es que la
+ * cédula DECLARE la regla, porque de eso depende que la pantalla apague el
+ * selector en vez de dejarlo encendido sin efecto.
+ */
+describe('El origen no se elige: siempre el XML', () => {
+  it('la cédula declara que su origen es fijo', async () => {
+    monta();
+    const c: any = await cedulaRetenciones('emp', 2026);
+    expect(c.origenFijo).toBe(true);
+    expect(c.origen).toBe('cfdi');
+  });
+
+  it('trae la regla escrita, para que pantalla y PDF digan lo mismo', async () => {
+    monta();
+    const c: any = await cedulaRetenciones('emp', 2026);
+    expect(c.reglaOrigen).toMatch(/SIEMPRE de los XML/);
+    expect(c.reglaOrigen).toMatch(/por RFC y por concepto/);
+  });
+
+  it('no acepta un origen aunque se lo manden: la firma no lo recibe', async () => {
+    /* Si algún día alguien le agrega un parámetro `origen`, este caso deja de
+     * compilar o deja de pasar, que es justo lo que se quiere: la regla no se
+     * cambia por accidente. */
+    monta();
+    const conExtra = (cedulaRetenciones as any)('emp', 2026, 'contabilidad');
+    const c: any = await conExtra;
+    expect(c.origen).toBe('cfdi');
+    expect(cedulaRetenciones.length).toBe(2);   // companyId y anio, nada más
+  });
+});

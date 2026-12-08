@@ -17,6 +17,28 @@
  * nómina cuenta en el mes de la FechaPago del complemento, no en el de emisión del
  * recibo: es la fecha que determina a qué mes pertenece el entero.
  *
+ * EL ORIGEN NO SE ELIGE: ESTA CÉDULA NACE DEL XML, SIEMPRE
+ * Las demás cédulas de la pantalla obedecen el selector **Origen** (CFDI o
+ * Contabilidad). Ésta no, y no es un olvido: es la regla.
+ *
+ * El motivo es que la pregunta que contesta no se puede contestar desde la
+ * contabilidad. Esto es un papel de trabajo **por RFC y por concepto** —a quién
+ * se le retuvo, cuánto, con qué fundamento—, y la contabilidad guarda el SALDO
+ * de la cuenta de retenciones: un total por mes, sin tercero y sin concepto. De
+ * una balanza no se puede reconstruir el renglón «ISR honorarios de LÓPEZ»; del
+ * XML sí, porque el nodo `Retencion` trae impuesto, base e importe, y el
+ * comprobante trae el RFC. Dejar que el selector cambiara el origen sólo podría
+ * producir dos cosas: un papel más pobre, o uno inventado.
+ *
+ * Por eso `cedulaRetenciones` NO recibe `origen`, y la respuesta declara
+ * `origenFijo: true` para que la pantalla apague el selector en vez de dejarlo
+ * encendido sin efecto —un control que no hace nada es peor que no tenerlo— y
+ * para que el PDF y el Excel rotulen de dónde salieron los números.
+ *
+ * Consecuencia práctica: **sin los XML en la bóveda, esta cédula sale en
+ * ceros**, por más que las pólizas de retenciones estén capturadas. Eso es
+ * correcto: lo que falta es el respaldo, no el cálculo.
+ *
  * LO QUE NO ESTÁ Y SE DICE EN PANTALLA
  * Los CFDI de «Retenciones e información de pagos» (pagos al extranjero,
  * dividendos, intereses) son otro esquema y hoy no se descargan: no entran aquí.
@@ -29,6 +51,15 @@ import {
 } from './retenciones-xml';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+/** De dónde salen SIEMPRE los números de esta cédula. No es configurable. */
+export const ORIGEN_RETENCIONES = 'cfdi' as const;
+
+/** La regla, en una línea, para que la pantalla y los reportes digan lo mismo. */
+export const REGLA_ORIGEN =
+  'Esta cédula sale SIEMPRE de los XML: es un papel por RFC y por concepto, y la ' +
+  'contabilidad sólo guarda el saldo de la cuenta de retenciones, sin tercero ni ' +
+  'concepto. El selector «Origen» no aplica aquí. Si falta un XML, falta el renglón.';
 
 const CLAVES_ISR_PROV = ['ISR_RESICO', 'ISR_HONORARIOS', 'ISR_ARRENDAMIENTO', 'ISR_DIEZ', 'ISR_OTRAS'];
 const CLAVES_IVA_PROV = ['IVA_DOS_TERCIOS', 'IVA_FLETES', 'IVA_SERVICIOS_PERSONAL', 'IVA_TOTAL', 'IVA_OTRAS'];
@@ -231,5 +262,12 @@ export async function cedulaRetenciones(companyId: string, anio: number) {
     detalle: [...detalle.values()].sort(
       (a, b) => a.mes - b.mes || a.clave.localeCompare(b.clave) || b.importe - a.importe),
     avisos,
+    /* LA REGLA, declarada en el dato y no sólo en el código (ver el bloque
+     * «EL ORIGEN NO SE ELIGE» de arriba). Va en la respuesta para que la
+     * pantalla apague el selector, el PDF rotule bien y nadie tenga que
+     * acordarse: la cédula dice de dónde salió. */
+    origen: ORIGEN_RETENCIONES,
+    origenFijo: true,
+    reglaOrigen: REGLA_ORIGEN,
   };
 }

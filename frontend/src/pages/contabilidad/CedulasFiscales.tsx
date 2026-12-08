@@ -357,6 +357,17 @@ function PanelRetenciones({ anio, mesVigente }: { anio: number; mesVigente: numb
         patrón conocido queda en <b>«otras»</b> en vez de forzarlo a un renglón.
       </p>
 
+      {/* LA REGLA DEL ORIGEN, dicha donde se usa. El selector de arriba queda
+          apagado en esta pestaña; si no se explica por qué, parece descompuesto. */}
+      {d.origenFijo && (
+        <p className="text-xs text-indigo-900 bg-indigo-50 border border-indigo-200 rounded px-3 py-2 flex items-start gap-1.5">
+          <Info size={13} className="mt-0.5 shrink-0" />
+          <span>
+            <b>Origen: los XML, siempre.</b> {d.reglaOrigen}
+          </span>
+        </p>
+      )}
+
       {(d.avisos || []).map((a: string, i: number) => (
         <p key={i} className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-1.5 flex items-start gap-1.5">
           <Info size={13} className="mt-0.5 shrink-0" /> {a}
@@ -483,7 +494,10 @@ export function CedulasFiscalesPage() {
 
   async function bajar(formato: 'excel' | 'pdf') {
     setBajando(formato); setErrorBaja('');
-    try { await api.descargarCedula(CEDULA_DE[tab], anio, formato, origen); }
+    /* `origenEfectivo` y no `origen`: en Retenciones el papel sale del XML
+       aunque el botón se hubiera quedado en «Contabilidad» de otra pestaña, y
+       el PDF no debe rotular un origen que no se usó. */
+    try { await api.descargarCedula(CEDULA_DE[tab], anio, formato, origenEfectivo); }
     catch (e: any) { setErrorBaja(e?.response?.data?.message || e?.message || 'No se pudo descargar.'); }
     finally { setBajando(null); }
   }
@@ -535,6 +549,14 @@ export function CedulasFiscalesPage() {
     if (origenTocado || !fuente) return;
     if (!fuente.cuentanEnFlujo && Number(fuente.contabilidad?.ingresos || 0) > 0) setOrigen('contabilidad');
   }, [fuente, origenTocado]);
+
+  /* RETENCIONES no obedece el selector: nace del XML por regla (el motivo largo
+   * está en retenciones.service.ts). El selector se bloquea en esa pestaña, y
+   * `origenEfectivo` es lo que de verdad se usa —lo que importa es que la
+   * descarga de PDF/Excel no rotule «Contabilidad» en un papel que salió de los
+   * XML sólo porque el botón se había quedado ahí de la pestaña anterior—. */
+  const origenBloqueado = tab === 'ret';
+  const origenEfectivo: 'cfdi' | 'contabilidad' = origenBloqueado ? 'cfdi' : origen;
 
   const guardarCoef = async () => {
     await api.setCoeficienteUtilidad(anio, Number(coefInput) || 0);
@@ -629,18 +651,28 @@ export function CedulasFiscalesPage() {
         </label>
 
         {/* De dónde salen los números. Dos botones y no un menú: son dos, y
-            tienen que verse los dos para que se entienda que son excluyentes. */}
-        <div className="inline-flex items-center rounded-lg border border-gray-200 overflow-hidden text-xs"
-             title="Los dos orígenes nunca se suman: un CFDI contabilizado ya es una póliza">
+            tienen que verse los dos para que se entienda que son excluyentes.
+            En RETENCIONES el selector se BLOQUEA: esa cédula nace del XML por
+            regla (es un papel por RFC y concepto, y la contabilidad sólo guarda
+            el saldo de la cuenta). Dejarlo encendido sin efecto hacía creer que
+            cambiaba algo. */}
+        <div className={`inline-flex items-center rounded-lg border overflow-hidden text-xs
+                        ${origenBloqueado ? 'border-gray-200 opacity-60' : 'border-gray-200'}`}
+             title={origenBloqueado
+               ? 'La cédula de Retenciones sale SIEMPRE de los XML: es un papel por RFC y por concepto, y la contabilidad sólo guarda el saldo de la cuenta de retenciones.'
+               : 'Los dos orígenes nunca se suman: un CFDI contabilizado ya es una póliza'}>
           <span className="px-2 py-1.5 text-gray-500 bg-gray-50 border-r border-gray-200">Origen</span>
-          <button onClick={() => { setOrigen('cfdi'); setOrigenTocado(true); }}
-            className={`px-2.5 py-1.5 ${origen === 'cfdi' ? 'bg-indigo-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50'}`}>
-            CFDI
+          <button onClick={() => { setOrigen('cfdi'); setOrigenTocado(true); }} disabled={origenBloqueado}
+            className={`px-2.5 py-1.5 ${origenEfectivo === 'cfdi' ? 'bg-indigo-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50'}
+                        ${origenBloqueado ? 'cursor-not-allowed' : ''}`}>
+            {origenBloqueado ? 'XML (fijo)' : 'CFDI'}
           </button>
-          <button onClick={() => { setOrigen('contabilidad'); setOrigenTocado(true); }}
-            className={`px-2.5 py-1.5 border-l border-gray-200 ${origen === 'contabilidad' ? 'bg-indigo-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50'}`}>
-            Contabilidad
-          </button>
+          {!origenBloqueado && (
+            <button onClick={() => { setOrigen('contabilidad'); setOrigenTocado(true); }}
+              className={`px-2.5 py-1.5 border-l border-gray-200 ${origen === 'contabilidad' ? 'bg-indigo-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50'}`}>
+              Contabilidad
+            </button>
+          )}
         </div>
 
         {/* Lo que se ve en pantalla, en archivo. Sale la cédula de la pestaña
@@ -680,7 +712,7 @@ export function CedulasFiscalesPage() {
 
       {/* El recuento de las fuentes: lo primero que alguien necesita cuando la
           cédula sale en ceros y jura que sí facturó. */}
-      {fuente && <PanelFuente f={fuente} origen={origen} />}
+      {fuente && <PanelFuente f={fuente} origen={origenEfectivo} />}
 
       {tab === 'capx' && (
         capxQ.isLoading ? <p className="text-sm text-gray-500">Calculando…</p>
