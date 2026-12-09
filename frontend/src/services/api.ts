@@ -1258,6 +1258,12 @@ class APIClient {
     const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${id}/contabilizar-especial`, payload);
     return r.data;
   }
+  /** Traspaso entre cuentas propias: una póliza y las DOS puntas marcadas. */
+  async contabilizarTraspasoMovimiento(id: string, cuentaDestinoId: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/treasury/bancos/movimientos/${id}/contabilizar-traspaso`, { cuentaDestinoId });
+    return r.data;
+  }
   async descontabilizarMovimiento(id: string) {
     const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${id}/descontabilizar`, {});
     return r.data;

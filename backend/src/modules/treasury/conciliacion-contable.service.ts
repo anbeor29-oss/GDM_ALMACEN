@@ -814,6 +814,166 @@ export async function contabilizarFacturasLote(
   return { ok: true, folio: pol.folio, movimientos: movs.length, facturas: facturasAMarcar.length };
 }
 
+/* ═════════════════ TRASPASO ENTRE CUENTAS PROPIAS ══════════════════════════
+ *
+ * ── EL PROBLEMA ──
+ * El mismo dinero aparece DOS VECES: sale del banco A y entra al banco B, y
+ * cada estado de cuenta trae su renglón. No hay CFDI —nadie se factura a sí
+ * mismo—, así que `sugerir` los deja en «Otro» en las dos puntas.
+ *
+ * Antes se resolvía con «Cuenta directa» contra la 102 del otro banco, en UNA
+ * punta, y la otra se cotejaba sola cuando el extractor encontraba la partida
+ * en el auxiliar. Funcionaba, pero dependía por completo de que la persona
+ * supiera el truco, y **si contabilizaba las dos puntas se duplicaba**: el
+ * candado anti-duplicado del motor es por `cfdi_uuid`, y aquí no hay UUID.
+ * Quedaban dos pólizas idénticas, los dos bancos movidos el doble, y nada que
+ * avisara.
+ *
+ * ── LO QUE HACE ──
+ * UNA póliza por el traspaso completo —cargo a la cuenta que RECIBE, abono a la
+ * que ENTREGA— y las DOS puntas marcadas de una vez: ésta contabilizada, la
+ * espejo conciliada contra la línea de esta misma póliza. Así la segunda ya no
+ * se puede volver a asentar, que es justo el daño que había que evitar.
+ *
+ * La punta espejo se busca en el banco destino por IMPORTE exacto, lado
+ * contrario y fecha cercana (±`DIAS_ESPEJO`), entre las que no estén ya
+ * contabilizadas. Un traspaso tarda entre cero y unos días en aparecer del otro
+ * lado, y el importe es idéntico porque la comisión —si la hay— viene en su
+ * propio renglón.
+ *
+ * ── LAS TRES SALIDAS, TODAS DICHAS ──
+ *  1. Hay espejo libre      → póliza + las dos puntas amarradas.
+ *  2. El espejo YA está contabilizado → **no se hace nada** y se dice con qué
+ *     póliza: asentarlo otra vez es exactamente la duplicación de arriba.
+ *  3. No hay espejo (todavía no se sube ese estado de cuenta) → **la póliza se
+ *     crea igual** y se avisa. Es lo que ya pasaba y lo que el usuario espera:
+ *     cuando suba el otro estado, «Cotejar con el libro» encuentra la partida
+ *     que esta póliza dejó en esa 102. Lo que cambia es que ahora se dice en
+ *     voz alta en vez de dejarlo a la suerte.
+ *
+ * ── LA TARJETA DE CRÉDITO TAMBIÉN ES DESTINO VÁLIDO ──
+ * Pagar la tarjeta propia es un traspaso: sale del banco y entra al pasivo. El
+ * asiento es el mismo —cargo al destino (baja el adeudo), abono al banco—, así
+ * que no se excluye.
+ */
+const DIAS_ESPEJO = Math.min(30, Math.max(0, Number(process.env.TRASPASO_DIAS_ESPEJO) || 5));
+
+export async function contabilizarTraspaso(
+  companyId: string,
+  movId: string,
+  cuentaDestinoId: string,
+  userId?: string,
+): Promise<
+  | { ok: true; folio: number; espejo: 'amarrado' | 'no_encontrado'; aviso: string }
+  | { error: string }
+> {
+  if (!cuentaDestinoId) return { error: 'elige la cuenta de banco a la que va (o de la que viene) el dinero' };
+
+  const m = (await query<any>(
+    `SELECT bm.*, TO_CHAR(bm.fecha,'YYYY-MM-DD') AS fecha_ymd,
+            bc.cuenta_contable_id AS banco_cuenta_id, bc.alias AS banco_alias
+       FROM bancos_movimientos bm JOIN bancos_cuentas bc ON bc.id = bm.cuenta_id
+      WHERE bm.id=$1 AND bm.company_id=$2`, [movId, companyId])).rows[0];
+  if (!m) return { error: 'no se encontró el movimiento' };
+  if (m.poliza_id) return { error: 'este movimiento ya está contabilizado' };
+  if (!m.banco_cuenta_id) {
+    return { error: 'define la cuenta contable (102-xx) de ESTA cuenta bancaria antes de contabilizar' };
+  }
+  if (String(m.cuenta_id) === String(cuentaDestinoId)) {
+    return { error: 'el origen y el destino son la misma cuenta: eso no es un traspaso' };
+  }
+
+  const destino = (await query<any>(
+    `SELECT id, alias, cuenta_contable_id, tipo FROM bancos_cuentas
+      WHERE id=$1 AND company_id=$2`, [cuentaDestinoId, companyId])).rows[0];
+  if (!destino) return { error: 'no se encontró la cuenta de banco elegida' };
+  if (!destino.cuenta_contable_id) {
+    return { error: `«${destino.alias}» no tiene su cuenta contable ligada: ponla en Tesorería → Bancos y vuelve` };
+  }
+
+  const dep = round2(m.deposito), ret = round2(m.retiro);
+  const importe = dep > 0 ? dep : ret;
+  if (!(importe > 0)) return { error: 'el movimiento no tiene importe' };
+  if (dep > 0 && ret > 0) return { error: 'el movimiento trae depósito y retiro a la vez: revísalo' };
+
+  /* ── La punta espejo, antes de asentar nada ── */
+  const espejo = (await query<any>(
+    `SELECT bm.id, bm.poliza_id, bm.concil_estado,
+            TO_CHAR(bm.fecha,'DD/MM/YYYY') AS fecha_dmy,
+            je.folio, je.tipo AS poliza_tipo
+       FROM bancos_movimientos bm
+       LEFT JOIN journal_entries je ON je.id = bm.poliza_id
+      WHERE bm.company_id=$1 AND bm.cuenta_id=$2
+        AND ABS(COALESCE(${dep > 0 ? 'bm.retiro' : 'bm.deposito'}, 0) - $3::numeric) < 0.005
+        AND COALESCE(${dep > 0 ? 'bm.deposito' : 'bm.retiro'}, 0) = 0
+        AND bm.fecha BETWEEN $4::date - $5::int AND $4::date + $5::int
+      ORDER BY bm.poliza_id IS NULL DESC, ABS(bm.fecha - $4::date)
+      LIMIT 1`,
+    [companyId, cuentaDestinoId, importe, m.fecha_ymd, DIAS_ESPEJO])).rows[0];
+
+  if (espejo?.poliza_id) {
+    return { error:
+      `la otra punta de este traspaso (${espejo.fecha_dmy}, en «${destino.alias}») YA está ` +
+      `contabilizada en la póliza ${espejo.poliza_tipo} #${espejo.folio}. Asentar ésta también ` +
+      'movería los dos bancos el doble. Déjala así: este movimiento se concilia con «Cotejar con el libro».' };
+  }
+
+  /* ── El asiento: carga quien RECIBE, abona quien ENTREGA ── */
+  const fecha = m.fecha_ymd || String(m.fecha).slice(0, 10);
+  const concepto = (m.concepto || 'Traspaso entre cuentas').toString().slice(0, 180);
+  const recibeId = dep > 0 ? m.banco_cuenta_id : destino.cuenta_contable_id;
+  const entregaId = dep > 0 ? destino.cuenta_contable_id : m.banco_cuenta_id;
+  const glosa = dep > 0
+    ? `Traspaso recibido de ${destino.alias}`
+    : `Traspaso enviado a ${destino.alias}`;
+
+  const pol = await crearPoliza(companyId, {
+    tipo: 'DIARIO', fecha, concepto: `${glosa} — ${concepto}`.slice(0, 180),
+    origen: 'BANCO', origen_uuid: `BANCO:${movId}`, regla: 'conciliacion_traspaso',
+    lineas: [
+      { account_id: recibeId, cargo: importe, concepto: glosa },
+      { account_id: entregaId, abono: importe, concepto: glosa },
+    ],
+  }, userId);
+
+  await query(
+    `UPDATE bancos_movimientos
+        SET poliza_id=$2, concil_estado='contabilizado',
+            clasificacion='traspaso', contra_cuenta_id=$3
+      WHERE id=$1`,
+    [movId, pol.id, destino.cuenta_contable_id]);
+
+  if (!espejo) {
+    return { ok: true, folio: pol.folio, espejo: 'no_encontrado', aviso:
+      `Póliza #${pol.folio} creada. NO se encontró la otra punta en «${destino.alias}» ` +
+      `(±${DIAS_ESPEJO} días): seguramente ese estado de cuenta todavía no se sube. Cuando lo subas, ` +
+      'esta póliza ya dejó su partida en esa 102 y «Conciliar todo» la empata sola. ' +
+      'NO la contabilices otra vez.' };
+  }
+
+  /* ── Amarrar la punta espejo a la línea que esta póliza dejó en SU 102 ── */
+  const linea = (await query<any>(
+    `SELECT id FROM journal_lines WHERE entry_id=$1 AND account_id=$2 LIMIT 1`,
+    [pol.id, destino.cuenta_contable_id])).rows[0];
+  if (linea) {
+    const grupo = (await query<{ id: string }>('SELECT gen_random_uuid() AS id')).rows[0].id;
+    await query(
+      `UPDATE bancos_movimientos
+          SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3,
+              conciliado_grupo_id=$4, clasificacion='traspaso'
+        WHERE id=$1`,
+      [espejo.id, pol.id, linea.id, grupo]);
+    await query(
+      `INSERT INTO bancos_conciliacion_lineas (company_id, grupo_id, line_id, entry_id)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (company_id, line_id) DO NOTHING`,
+      [companyId, grupo, linea.id, pol.id]);
+  }
+
+  return { ok: true, folio: pol.folio, espejo: 'amarrado', aviso:
+    `Póliza #${pol.folio}: una sola, para las dos puntas. El movimiento del ${espejo.fecha_dmy} ` +
+    `en «${destino.alias}» quedó conciliado con ésta y ya no pide contrapartida.` };
+}
+
 export async function contabilizarEspecial(
   companyId: string, movId: string, payload: any, userId?: string,
 ): Promise<{ ok: true; folio: number } | { error: string }> {

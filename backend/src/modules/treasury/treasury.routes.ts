@@ -565,6 +565,18 @@ router.post(
   })
 );
 
+/** TRASPASO entre cuentas propias (body: { cuentaDestinoId }). Una sola póliza
+ *  —cargo a la que recibe, abono a la que entrega— y las DOS puntas marcadas:
+ *  ésta contabilizada y la espejo conciliada, para que no se asiente dos veces. */
+router.post(
+  '/bancos/movimientos/:id/contabilizar-traspaso',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await concil.contabilizarTraspaso(
+      companyId(req), req.params.id, String(req.body?.cuentaDestinoId || ''), req.user?.userId) });
+  })
+);
+
 /** Cotejo MANUAL N↔M: liga uno o varios movimientos del banco con una o varias
  *  líneas de la 102 (body: { movIds: string[], lineIds: string[] }).
  *  `lineId` suelto se sigue aceptando por si queda alguna pantalla vieja. */

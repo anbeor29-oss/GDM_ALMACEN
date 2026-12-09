@@ -444,6 +444,19 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
   const contabilizarEspecial = (m: any, payload: any) => correr(
     () => api.contabilizarEspecialMovimiento(m.id, payload),
     (r) => { const d = r?.data; if (d?.error) setMsg(d.error); else if (d?.folio) setMsg(`Póliza #${d.folio} creada.`); });
+  /* El traspaso devuelve un AVISO largo —si amarró la otra punta o no— y hay que
+   * enseñarlo entero: ahí está la diferencia entre «ya quedaron las dos» y «la
+   * otra sigue suelta, no la contabilices otra vez». Además refresca las dos
+   * listas, porque pudo tocar un movimiento de OTRO estado de cuenta. */
+  const traspasar = (m: any, cuentaDestinoId: string) => correr(
+    () => api.contabilizarTraspasoMovimiento(m.id, cuentaDestinoId),
+    (r) => {
+      const d = r?.data;
+      if (d?.error) { setMsg(d.error); return; }
+      setMsg(d?.aviso || `Póliza #${d?.folio} creada (traspaso).`);
+      qc.invalidateQueries({ queryKey: ['bancos-cuentas'] });
+      qc.invalidateQueries({ queryKey: ['libro', eid] });
+    });
   const deshacer = (id: string) => correr(() => api.descontabilizarMovimiento(id));
   const descargarConcil = async () => {
     if (!eid) return;
@@ -729,11 +742,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           {sel && (
             <div className="bg-white rounded-lg border shadow-sm p-4">
               <DetalleMov sel={sel} ctas={ctas} cfg={cfg} mascara={mascara} busy={busy} esTarjeta={esTarjeta}
+                cuentasBanco={cuentas} cuentaActualId={cid}
                 onConfirmar={() => marcar(sel.id, { concilEstado: 'confirmado' })}
                 onOmitir={() => marcar(sel.id, { concilEstado: 'omitido' })}
                 onContabilizar={(contraId?: string) => contabilizar(sel, contraId)}
                 onContabilizarNomina={(reciboIds: string[]) => contabilizarNomina(sel, reciboIds)}
                 onContabilizarEspecial={(payload: any) => contabilizarEspecial(sel, payload)}
+                onTraspaso={(cuentaDestinoId: string) => traspasar(sel, cuentaDestinoId)}
                 onDeshacer={() => deshacer(sel.id)}
                 onAbrirComis={() => setModalComis(true)} />
             </div>
@@ -891,9 +906,9 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
 }
 
 /* ── Panel derecho ── */
-function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, onConfirmar, onOmitir, onContabilizar, onContabilizarNomina, onContabilizarEspecial, onDeshacer, onAbrirComis }: any) {
+function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, cuentasBanco, cuentaActualId, onConfirmar, onOmitir, onContabilizar, onContabilizarNomina, onContabilizarEspecial, onTraspaso, onDeshacer, onAbrirComis }: any) {
   const [contra, setContra] = useState('');
-  const [modo, setModo] = useState<'cuenta' | 'nomina' | 'ingreso' | 'proveedor' | 'cliente'>('cuenta');   // modo de la sección "otro"
+  const [modo, setModo] = useState<'cuenta' | 'nomina' | 'ingreso' | 'proveedor' | 'cliente' | 'traspaso'>('cuenta');   // modo de la sección "otro"
   useEffect(() => { setModo('cuenta'); }, [sel.id]);   // al cambiar de movimiento, vuelve al modo base
   const dep = Number(sel.deposito) > 0;
   const monto = dep ? sel.deposito : sel.retiro;
@@ -994,6 +1009,10 @@ function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, onConfirmar, onO
             <div className="border rounded p-3 space-y-2">
               <div className="flex gap-1.5 flex-wrap">
                 <ModoBtn activo={modo === 'cuenta'} onClick={() => setModo('cuenta')}>Cuenta directa</ModoBtn>
+                {/* Traspaso va en los DOS lados: un traspaso se ve como retiro
+                    en el banco que entrega y como depósito en el que recibe, y
+                    se puede asentar desde cualquiera de las dos puntas. */}
+                <ModoBtn activo={modo === 'traspaso'} onClick={() => setModo('traspaso')}>Traspaso entre mis bancos</ModoBtn>
                 {dep && <ModoBtn activo={modo === 'cliente'} onClick={() => setModo('cliente')}>Cliente (cobrar facturas)</ModoBtn>}
                 {dep && <ModoBtn activo={modo === 'ingreso'} onClick={() => setModo('ingreso')}>Ingreso (con IVA)</ModoBtn>}
                 {!dep && <ModoBtn activo={modo === 'nomina'} onClick={() => setModo('nomina')}>Nómina (pagar recibos)</ModoBtn>}
@@ -1019,6 +1038,11 @@ function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, onConfirmar, onO
               {modo === 'proveedor' && !dep && (
                 <ProveedorPasivo ctas={ctas} monto={Number(monto)} busy={busy}
                   onContabilizar={(p: any) => onContabilizarEspecial({ modo: 'proveedor_facturas', ...p })} />
+              )}
+              {modo === 'traspaso' && (
+                <TraspasoEntreBancos cuentas={cuentasBanco || []} cuentaActualId={cuentaActualId}
+                  esDeposito={!!dep} monto={Number(monto)} mascara={mascara} busy={busy}
+                  onContabilizar={(cuentaDestinoId: string) => onTraspaso(cuentaDestinoId)} />
               )}
             </div>
           )}
@@ -1094,6 +1118,89 @@ function IngresoConIva({ ctas, monto, busy, onContabilizar }: { ctas: any; monto
         className="flex items-center gap-1 text-sm bg-sky-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
         <PlayCircle size={14} /> Contabilizar ingreso
       </button>
+    </div>
+  );
+}
+
+/* ── Sub-panel: TRASPASO entre cuentas propias ──
+ *
+ * El mismo dinero sale de un banco y entra en otro, y cada estado de cuenta trae
+ * su renglón. No hay CFDI —nadie se factura a sí mismo—, así que los dos quedan
+ * en «Otro». Aquí se elige la OTRA cuenta y el motor hace UNA póliza y marca las
+ * DOS puntas: la de este estado contabilizada y la espejo conciliada contra la
+ * misma póliza. Eso es lo que impide la duplicación que antes nadie detenía:
+ * el candado anti-duplicado del motor es por UUID, y un traspaso no tiene.
+ *
+ * La tarjeta de crédito propia SÍ aparece en la lista: pagarla es un traspaso
+ * (sale del banco, baja el pasivo) y el asiento es el mismo.
+ */
+function TraspasoEntreBancos(
+  { cuentas, cuentaActualId, esDeposito, monto, mascara, busy, onContabilizar }:
+  { cuentas: any[]; cuentaActualId: string; esDeposito: boolean; monto: number;
+    mascara: any; busy: boolean; onContabilizar: (cuentaDestinoId: string) => void },
+) {
+  const [destino, setDestino] = useState('');
+  const otras = (cuentas || []).filter((c: any) => c.id !== cuentaActualId);
+  const elegida = otras.find((c: any) => c.id === destino);
+  const sinCuentaContable = elegida && !elegida.cuenta_contable_id;
+
+  return (
+    <div className="space-y-2">
+      <div className="text-xs text-gray-600">
+        {esDeposito
+          ? <>Este <b>depósito</b> viene de otra cuenta tuya. ¿De cuál?</>
+          : <>Este <b>retiro</b> va a otra cuenta tuya. ¿A cuál?</>}
+      </div>
+
+      {otras.length === 0 ? (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+          Sólo tienes una cuenta dada de alta: no hay entre qué traspasar. Las cuentas se
+          agregan en <b>Tesorería → Bancos</b>.
+        </p>
+      ) : (
+        <>
+          <select value={destino} onChange={(e) => setDestino(e.target.value)}
+            className="border rounded px-2 py-1.5 text-sm w-full">
+            <option value="">— elige la cuenta —</option>
+            {otras.map((c: any) => (
+              <option key={c.id} value={c.id}>
+                {c.alias} · {c.banco_nombre}{c.tipo === 'TARJETA_CREDITO' ? ' (tarjeta)' : ''}
+                {c.cuenta_contable_id ? '' : '  ⚠ sin cuenta contable'}
+              </option>
+            ))}
+          </select>
+
+          {sinCuentaContable && (
+            <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-1.5">
+              «{elegida.alias}» no tiene su cuenta contable ligada. Pónsela en
+              <b> Tesorería → Bancos</b> y vuelve: sin ella no hay contra qué asentar.
+            </p>
+          )}
+
+          {elegida && !sinCuentaContable && (
+            <div className="text-xs bg-gray-50 border rounded px-2 py-1.5 space-y-0.5">
+              <div className="font-medium text-gray-700">Una sola póliza, por las dos puntas:</div>
+              <div>
+                {esDeposito
+                  ? <>cargo a <b>{formatCuenta(elegida.codigo_contable || '102', mascara)}</b> de esta cuenta / abono a la de «{elegida.alias}»</>
+                  : <>cargo a la de <b>«{elegida.alias}»</b> / abono a esta cuenta</>}
+                {' '}por <b>{money(monto)}</b>.
+              </div>
+              <div className="text-gray-500">
+                Busco la otra punta en «{elegida.alias}» por el mismo importe y fecha cercana.
+                Si la encuentro, queda conciliada con esta misma póliza y ya no se puede
+                asentar dos veces. Si todavía no subes ese estado de cuenta, la póliza se hace
+                igual y «Conciliar todo» la empatará cuando lo subas.
+              </div>
+            </div>
+          )}
+
+          <button onClick={() => onContabilizar(destino)} disabled={busy || !destino || !!sinCuentaContable}
+            className="flex items-center gap-1 text-sm bg-sky-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
+            <BookOpen size={14} /> Contabilizar el traspaso
+          </button>
+        </>
+      )}
     </div>
   );
 }
