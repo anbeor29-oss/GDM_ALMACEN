@@ -138,6 +138,13 @@ interface InvoiceLine {
   cantidad: number;
   precioUnit: number;
   taxPresetId: string;
+  /* Descuento DEL RENGLON. Nace en CERO siempre: el descuento es una decision
+   * de quien factura, renglon por renglon, porque un mismo cliente puede
+   * llevar unas partidas con descuento y otras sin el. `descNivel` dice de
+   * cual de los cinco escalones de la casa salio el por ciento; en null, el
+   * por ciento se escribio a mano (doble clic en la celda). */
+  descPct: number;
+  descNivel: number | null;
 }
 
 const emptyLine = (): InvoiceLine => ({
@@ -151,6 +158,8 @@ const emptyLine = (): InvoiceLine => ({
   cantidad: 0,
   precioUnit: 0,
   taxPresetId: 'iva16',
+  descPct: 0,
+  descNivel: null,
 });
 
 /* ─────────────── página ─────────────── */
@@ -228,6 +237,18 @@ export function NewInvoicePage() {
     staleTime: Infinity,
   });
 
+  /* Los cinco escalones de descuento de la casa (N1..N5). Se definen en
+   * Almacen -> Descuentos N1-N5 y son los MISMOS para todo el catalogo: el
+   * producto ya no lleva por cientos propios. Se piden una vez y react-query
+   * los reparte a los quince renglones. */
+  const { data: nivelesCasaResp } = useQuery({
+    queryKey: ['niveles-precio-empresa'],
+    queryFn: () => api.getNivelesPrecioEmpresa(),
+    staleTime: 5 * 60 * 1000,
+  });
+  const nivelesCasa: Array<{ n: number; nombre: string; pct: number; activo: boolean }> =
+    ((nivelesCasaResp as any)?.data?.niveles || []).filter((x: any) => x?.activo);
+
   /* Ambiente de timbrado REAL, preguntado al backend. Antes esta pantalla
    * decía siempre «modo simulación con PAC MOCK», aunque la empresa estuviera
    * timbrando de verdad. El dato no es global: depende del PAC configurado Y
@@ -300,6 +321,8 @@ export function NewInvoicePage() {
           cantidad: Number(it.quantity) || 0,
           precioUnit: Number(it.unit_price) || 0,
           taxPresetId: it.tax_preset_id || 'iva16',
+          descPct: Number(it.discount_pct) || 0,
+          descNivel: it.discount_nivel == null ? null : Number(it.discount_nivel),
         }))
       );
     }
@@ -335,6 +358,8 @@ export function NewInvoicePage() {
           cantidad: Number(it.quantity) || 0,
           precioUnit: Number(it.unit_price) || 0,
           taxPresetId: it.tax_preset_id || 'iva16',
+          descPct: Number(it.discount_pct) || 0,
+          descNivel: it.discount_nivel == null ? null : Number(it.discount_nivel),
         }))
       );
     }
@@ -383,6 +408,7 @@ export function NewInvoicePage() {
    * timbrado se frena. La regla vive en utils/dinero.ts. */
   const calc = useMemo(() => {
     let subtotal = 0;
+    let descuento = 0;
     let ivaTrasladado = 0;
     let ivaRetenido = 0;
     let isrRetenido = 0;
@@ -390,13 +416,21 @@ export function NewInvoicePage() {
       const linea = r2(l.cantidad * l.precioUnit);
       if (linea <= 0) continue;
       subtotal += linea;
+      /* El descuento NO baja el importe del concepto —el SAT exige que sea
+       * cantidad x precio— sino la BASE sobre la que se calcula el impuesto.
+       * Es la misma cuenta que hace el servidor al guardar y el XML al
+       * timbrar; si aqui se hiciera de otro modo, la pantalla diria un total
+       * y la factura otro. */
+      const dto = Math.min(linea, r2(linea * Math.min(100, Math.max(0, l.descPct || 0)) / 100));
+      const base = r2(linea - dto);
+      descuento += dto;
       const p = TAX_PRESETS.find((x) => x.id === l.taxPresetId)!;
-      ivaTrasladado += r2(linea * (p.rateIva || 0));
-      ivaRetenido   += r2(linea * (p.retIva || 0));
-      isrRetenido   += r2(linea * (p.retIsr || 0));
+      ivaTrasladado += r2(base * (p.rateIva || 0));
+      ivaRetenido   += r2(base * (p.retIva || 0));
+      isrRetenido   += r2(base * (p.retIsr || 0));
     }
-    const total = r2(subtotal + ivaTrasladado - ivaRetenido - isrRetenido);
-    return { subtotal, ivaTrasladado, ivaRetenido, isrRetenido, total };
+    const total = r2(subtotal - descuento + ivaTrasladado - ivaRetenido - isrRetenido);
+    return { subtotal, descuento, ivaTrasladado, ivaRetenido, isrRetenido, total };
   }, [lines]);
 
   // Una línea se considera "completa" cuando tiene cantidad > 0
@@ -503,6 +537,9 @@ export function NewInvoicePage() {
             // Solo relevantes en texto libre; en catálogo el backend prioriza el producto.
             claveSat: (l.claveSat || '').trim() || undefined,
             unitCode: (l.unitCode || '').trim() || undefined,
+            // Descuento del renglon: el por ciento manda, el nivel es memoria.
+            discountPct: l.descPct > 0 ? l.descPct : 0,
+            discountNivel: l.descNivel,
           })),
       };
       return isEditing
@@ -752,6 +789,9 @@ export function NewInvoicePage() {
                 <th className="px-2 py-2 text-left text-xs text-gray-500">Unidad</th>
                 <th className="px-2 py-2 text-right text-xs text-gray-500">Precio Unit.</th>
                 <th className="px-2 py-2 text-left text-xs text-gray-500" style={{ minWidth: 160 }}>Impuesto</th>
+                <th className="px-2 py-2 text-left text-xs text-gray-500" style={{ minWidth: 130 }}>
+                  Descuento <span className="normal-case font-normal text-gray-400">(doble clic)</span>
+                </th>
                 <th className="px-2 py-2 text-right text-xs text-gray-500">Subtotal</th>
                 <th className="w-10 px-2 py-2"></th>
               </tr>
@@ -763,6 +803,7 @@ export function NewInvoicePage() {
                   index={idx + 1}
                   line={l}
                   customer={customer}
+                  nivelesCasa={nivelesCasa}
                   onChange={(patch) => updateLine(l.uid, patch)}
                   onRemove={() => removeLine(l.uid)}
                 />
@@ -791,6 +832,9 @@ export function NewInvoicePage() {
         <div className="bg-white rounded-lg shadow border border-gray-200 p-5">
           <h3 className="text-xs uppercase tracking-wide text-gray-500 mb-3">Totales</h3>
           <Row label="Subtotal" value={calc.subtotal} />
+          {calc.descuento > 0 && (
+            <Row label="Descuento" value={calc.descuento} sign="−" color="text-amber-600" />
+          )}
           <Row label="IVA trasladado" value={calc.ivaTrasladado} sign="+" />
           {calc.ivaRetenido > 0 && (
             <Row label="IVA retenido" value={calc.ivaRetenido} sign="−" color="text-red-600" />
@@ -862,17 +906,25 @@ function LineRow({
   index,
   line,
   customer,
+  nivelesCasa,
   onChange,
   onRemove,
 }: {
   index: number;
   line: InvoiceLine;
   customer?: any;
+  nivelesCasa: Array<{ n: number; nombre: string; pct: number; activo: boolean }>;
   onChange: (p: Partial<InvoiceLine>) => void;
   onRemove: () => void;
 }) {
   const [showPicker, setShowPicker] = useState(false);
   const subtotal = (line.cantidad || 0) * (line.precioUnit || 0);
+  /* Doble clic en la celda del descuento: en vez del combo sale una caja para
+   * teclear el por ciento que sea. Hay descuentos negociados que no caen en
+   * ninguno de los cinco escalones, y obligar a dar de alta un nivel para una
+   * factura suelta seria peor. Al escribirlo a mano el nivel se suelta. */
+  const [dtoLibre, setDtoLibre] = useState(false);
+  const [dtoBuf, setDtoBuf] = useState('');
   const customerForLines = customer;
   /* Una sola peticion para toda la tabla: react-query comparte la respuesta
    * entre los renglones (misma clave) y con las demas pantallas. */
@@ -1034,8 +1086,69 @@ function LineRow({
         </select>
       </td>
 
+      <td className="px-2 py-2"
+        onDoubleClick={() => { setDtoBuf(line.descPct ? String(line.descPct) : ''); setDtoLibre(true); }}
+        title="Doble clic para teclear un por ciento que no esté en los niveles">
+        {dtoLibre ? (
+          <div className="flex items-center gap-1">
+            <input
+              /* Enfocar NO basta: hay que dejar el texto seleccionado para que
+               * lo primero que se teclee REEMPLACE el por ciento anterior. Sin
+               * esto, sobre un 10 % se teclea 12.5 y queda 1012.5. */
+              ref={(el) => { if (el && document.activeElement !== el) { el.focus(); el.select(); } }}
+              type="text"
+              value={dtoBuf}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^\d.,]/g, '').replace(',', '.');
+                setDtoBuf(raw);
+                const v = parseNum(raw);
+                onChange({ descPct: v < 0 ? 0 : (v > 100 ? 100 : v), descNivel: null });
+              }}
+              onBlur={() => setDtoLibre(false)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); setDtoLibre(false); } }}
+              placeholder="0.00"
+              className="w-16 px-2 py-1 border border-amber-400 rounded text-right text-xs"
+              inputMode="decimal"
+            />
+            <span className="text-xs text-gray-500">%</span>
+          </div>
+        ) : (
+          <select
+            value={line.descNivel != null ? `N${line.descNivel}` : (line.descPct > 0 ? 'libre' : '0')}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === '0') { onChange({ descPct: 0, descNivel: null }); return; }
+              if (v === 'libre') { setDtoBuf(line.descPct ? String(line.descPct) : ''); setDtoLibre(true); return; }
+              const n = Number(v.slice(1));
+              const nivel = nivelesCasa.find((x) => x.n === n);
+              onChange({ descPct: Number(nivel?.pct) || 0, descNivel: n });
+            }}
+            className={`w-full px-2 py-1 border rounded text-xs ${
+              line.descPct > 0 ? 'border-amber-400 bg-amber-50 text-amber-900 font-semibold' : 'border-gray-300'}`}
+            title={line.descPct > 0 ? `Descuento de $ ${fmtMoney(subtotal * line.descPct / 100)}` : 'Sin descuento'}
+          >
+            <option value="0">Sin descuento</option>
+            {nivelesCasa.map((x) => (
+              <option key={x.n} value={`N${x.n}`}>N{x.n} · {x.nombre} — {x.pct}%</option>
+            ))}
+            {/* Siempre hay UNA opción «libre». Cuando el por ciento se escribió a
+                mano, esa opción es la que está elegida y dice cuánto es. */}
+            <option value="libre">
+              {line.descNivel == null && line.descPct > 0
+                ? `A mano — ${line.descPct}%`
+                : 'Otro por ciento…'}
+            </option>
+          </select>
+        )}
+      </td>
+
       <td className="px-2 py-2 text-right font-semibold text-gray-900">
         $ {fmtMoney(subtotal)}
+        {line.descPct > 0 && (
+          <div className="text-[10px] font-normal text-amber-600">
+            −$ {fmtMoney(subtotal * line.descPct / 100)} ({line.descPct}%)
+          </div>
+        )}
       </td>
 
       <td className="px-2 py-2 text-right">

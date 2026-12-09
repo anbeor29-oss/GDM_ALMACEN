@@ -166,7 +166,14 @@ export function renderFacturaFarsystems(doc: PDFDoc, ctx: CtxFarsystems): void {
   doc.font('Helvetica').fontSize(7).fillColor(TXT);
   const items = invoice.items || [];
   items.forEach((it: any, idx: number) => {
-    const desc = String(it.description || '');
+    /* El descuento del renglon se escribe DEBAJO de la descripcion: esta tabla
+     * ya va a ocho columnas y meter una novena dejaria los importes partidos en
+     * dos lineas. Abajo, en los totales, va la suma. */
+    const dto = Math.max(0, Number(it.discount) || 0);
+    const pctDto = Number(it.discount_pct) || 0;
+    const desc = String(it.description || '')
+      + (dto > 0 ? `
+Descuento${pctDto > 0 ? ` ${pctDto}%` : ''}: -$${fmtMoney(dto)}` : '');
     const descH = doc.heightOfString(desc, { width: cols[1].w - 6, lineGap: 0 });
     const rowH = Math.max(14, descH + 6);
     if (idx % 2 === 1) doc.rect(PAGE_LEFT, y, W, rowH).fill('#f3f4f6');

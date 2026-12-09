@@ -580,6 +580,11 @@ export function Layout() {
                          * clave genérica 01010101. Cuelga de Productos porque lo
                          * que se corrige es el producto, no la venta. */
                         { to: '/products/claves-sat', icon: emoji3D('🏷️'), label: 'Claves del SAT' },
+                        /* Los cinco escalones de descuento de la casa. Cuelgan
+                         * de Productos porque es la escalera del catálogo, pero
+                         * quien los usa es la factura: ahí se eligen renglón
+                         * por renglón. */
+                        { to: '/products/descuentos', icon: emoji3D('🔖'), label: 'Descuentos N1-N5' },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },

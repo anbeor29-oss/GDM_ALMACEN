@@ -11823,3 +11823,79 @@ base de desarrollo con el logo real de GRUPO HCGM: PDF apaisado y vertical
 mirados hoja por hoja, y el Excel del catálogo con el logo anclado en la última
 columna del encabezado y la leyenda debajo de los datos.
 
+---
+
+## 09/12/2026 - El descuento vive en el renglon de la factura
+
+**Contexto.** La factura no sabia descontar. Habia un `invoices.discount` que
+restaba del total **sin bajar la base**, de modo que el IVA salia sobre el
+precio sin descuento: el cliente pagaba menos y el SAT cobraba de mas. Y la
+cotizacion, para expresar un descuento al convertirse en factura, **bajaba el
+precio unitario**, con lo que el papel mentia sobre a cuanto se vendio.
+
+**Decision.** El descuento es del RENGLON y se declara como tal, igual que lo
+pide el Anexo 20:
+
+    Importe = Cantidad x ValorUnitario      <- no lleva descuento
+    Base    = Importe - Descuento           <- sobre esto va el impuesto
+    Total   = SubTotal - Descuento + Traslados - Retenciones
+
+Tres columnas nuevas en `invoice_items`: `discount` (el importe en pesos),
+`discount_pct` (el por ciento, que es el que manda) y `discount_nivel` (de que
+escalon se tomo, 1..5 o nada si se escribio a mano). `invoice_items.subtotal`
+**sigue siendo bruto**, que es lo que el PAC coteja contra cantidad x precio.
+`invoices.discount` deja de ser un dato suelto: ahora es la SUMA de los
+renglones, al alta y al editar.
+
+**La escalera es UNA, y es de la empresa.** Los cinco escalones salen de
+`companies.precio_niveles_default` --la misma tabla que ya existia-- y se
+editan en la pantalla nueva **Almacen -> Descuentos N1-N5**. Nace sin
+descuento: el combo de cada renglon empieza en «Sin descuento» y el mismo
+cliente puede llevar N3 en unas partidas y nada en otras. Con doble clic en la
+celda se teclea un por ciento que no este en los cinco.
+
+**Lo que se quito.** El panel de niveles por producto, el que se abria con
+doble clic en la columna Mayoreo. Eran cinco por cientos por cada producto;
+ahora son cinco para toda la casa.
+
+**Lo que NO se toco, a peticion expresa.** El precio de mayoreo del mostrador.
+`products.wholesale_price` se queda con sus datos, se sigue capturando en la
+ficha del producto y la caja lo cobra al llegar a la cantidad de mayoreo,
+igual que antes. `precios-nivel.service.ts` tampoco se borro: su
+`recalcularTrasCambioDePrecio` es lo que mantiene ese importe en su sitio
+cuando sube el precio de lista.
+
+**Los seis formatos de factura enseñan el descuento.** «bandas» y «lineal» ya
+tenian columna --vacia desde siempre, porque la columna de la base de datos no
+existia-- y ademas se les puso el renglon en los totales; «farsystems» y
+«gncys» lo escriben debajo de la descripcion; el formato propio de NEXO, en
+ambos lados.
+
+### Dos defectos que salieron en el camino
+
+**El segundo escritor de XML** (error #117). `cfdi.service.ts` arma el XML por
+su cuenta --es el que contesta `GET /cfdi/:id/xml`-- y no sabia del descuento:
+declaraba `Base="1000.00"` con `Importe="144.00"`, una cuenta imposible que el
+PAC rechaza. Se vio **leyendo el XML generado**, no en una prueba.
+
+**El menos que se imprimia como comilla** (error #118). El renglon «Descuento»
+de los totales usaba el menos matematico U+2212, que Helvetica no tiene: salia
+`" $ 112.50`. Llevaba años ahi, invisible porque el descuento siempre valia
+cero. Dos renglones mas abajo, en el mismo archivo, habia un comentario
+advirtiendo exactamente de esto para las retenciones.
+
+### Comprobacion
+
+32 pruebas nuevas en `descuento-renglon.test.ts` y `pdf-glifos.test.ts`,
+falsificadas por sabotaje: calcular el IVA sobre el importe sin descontar,
+cotejar la guardia del PAC contra la base, declarar el importe ya descontado,
+tomar el descuento del cuerpo de la peticion o devolver el menos bonito tumban
+la suya. **63 suites, 1,044 pruebas**, `tsc` limpio en los dos lados.
+
+Verificado contra `gdmnexo_dev` con una factura de tres renglones --uno con
+N3, uno sin descuento y uno con 12.5% a mano--: importes 1,000 / 1,000 / 100,
+descuentos 100 / 0 / 12.50, bases 900 / 1,000 / 87.50, IVA 144 / 160 / 14,
+`SubTotal="2100.00" Descuento="112.50" Total="2305.50"` y el traslado agregado
+sobre `Base="1987.50"`. Los cinco formatos de PDF se **miraron hoja por hoja**,
+y la pantalla se probo en el navegador: al elegir N3 el IVA baja de $160 a
+$144 sola.

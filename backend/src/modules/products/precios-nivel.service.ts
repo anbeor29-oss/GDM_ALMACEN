@@ -21,6 +21,18 @@
  * Sin esa marca, subir el precio de lista borraria en silencio el precio
  * negociado con un cliente.
  *
+ * ESTOS NIVELES YA NO TIENEN PANTALLA (09/12/2026)
+ * El usuario los saco del producto: los descuentos N1..N5 son UNA sola
+ * escalera de la empresa (`companies.precio_niveles_default`), se editan en
+ * Almacen -> Descuentos N1-N5 y se eligen renglon por renglon al FACTURAR.
+ * El panel que se abria con doble clic en la columna Mayoreo se borro.
+ *
+ * Lo que sigue vivo aqui, y por que: `recalcularTrasCambioDePrecio` mantiene
+ * `wholesale_price` en su sitio cuando sube el precio de lista de un producto
+ * que YA tenia niveles guardados. Sin eso, el mostrador seguiria cobrando el
+ * mayoreo viejo contra un precio de lista nuevo. El usuario pidio
+ * expresamente no tocar el mostrador, asi que esto se queda.
+ *
  * POR QUE SIGUE EXISTIENDO wholesale_price
  * Porque lo leen el punto de venta, la plantilla de Excel y la factura. Uno de
  * los cinco niveles es "el mayoreo" (`products.nivel_mayoreo`) y su precio se

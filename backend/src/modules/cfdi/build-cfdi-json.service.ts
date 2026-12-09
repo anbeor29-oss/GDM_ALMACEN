@@ -277,7 +277,18 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
   const retencionesResumen = new Map<string, { Impuesto: string; Importe: number }>();
 
   for (const it of items) {
-    const base = Number(it.subtotal) || 0;
+    /* IMPORTE contra BASE. No son lo mismo en cuanto hay descuento:
+     *
+     *   Importe = Cantidad x ValorUnitario      <- lo que revisa el PAC
+     *   Base    = Importe - Descuento           <- sobre esto se calcula el IVA
+     *
+     * `invoice_items.subtotal` guarda el IMPORTE, bruto, justo para que la
+     * guardia de abajo pueda cotejarlo contra cantidad x precio. El descuento
+     * se declara aparte, en Concepto.Descuento, y su suma va en
+     * Comprobante.Descuento. */
+    const importe  = Number(it.subtotal) || 0;
+    const descuento = Math.min(importe, Math.max(0, Number(it.discount) || 0));
+    const base = redondea(importe - descuento, dec);
 
     /* GUARDIA: el SAT exige Importe = Cantidad x ValorUnitario, con una
      * tolerancia de una unidad en la ultima posicion decimal declarada (un
@@ -290,11 +301,11 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
      * guardado de 12,887.93. Esos decimales NO se pueden recuperar: hay que
      * volver a capturar el precio. */
     const calculado = redondea(Number(it.quantity) * Number(it.unit_price), dec);
-    if (!dentroDeTolerancia(calculado, redondea(base, dec), dec)) {
+    if (!dentroDeTolerancia(calculado, redondea(importe, dec), dec)) {
       throw new ValidationError(
         `El concepto «${(it.description || '').substring(0, 40) || 'sin descripcion'}» no cuadra: ` +
         `${conDecimales(it.quantity, 3)} x ${conDecimales(it.unit_price, 6)} da ${conDecimales(calculado, dec)}, ` +
-        `pero el importe guardado es ${conDecimales(base, dec)}. ` +
+        `pero el importe guardado es ${conDecimales(importe, dec)}. ` +
         `Si esta factura se capturo antes del 25/11/2026, el precio unitario perdio sus decimales al guardarse: ` +
         `abrela, vuelve a teclear el precio completo y guarda otra vez.`
       );
@@ -314,8 +325,8 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
       Descripcion: (it.description || 'Servicio').substring(0, 1000),
       // Precio hasta 6 decimales; importe con los de la moneda (ver decimales.ts).
       ValorUnitario: money(it.unit_price, 6),
-      Importe: money(base, dec),
-      Descuento: undefined,
+      Importe: money(importe, dec),
+      Descuento: descuento > 0 ? money(descuento, dec) : undefined,
       ObjetoImp: objetoImp,
     };
 

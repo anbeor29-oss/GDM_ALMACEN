@@ -226,6 +226,9 @@ export function renderFacturaLineal(doc: PDFDoc, ctx: CtxLineal): void {
     ty += Math.max(alto, 11) + 1;
   };
   renglon('SUB-TOTAL', Number(invoice.subtotal || 0));
+  /* Ver la nota del mismo renglon en pdf-bandas.ts: sin el descuento, la
+   * cuenta de la esquina no cierra. */
+  if (Number(invoice.discount) > 0) renglon('Descuento', Number(invoice.discount));
   const trasl = resumenTraslados(items);
   const rets = resumenRetenciones(items);
   renglon('Total de Impuestos Trasladados', trasl.reduce((a, x) => a + x.importe, 0));

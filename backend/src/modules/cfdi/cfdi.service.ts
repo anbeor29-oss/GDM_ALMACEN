@@ -124,7 +124,12 @@ function escapeXml(s: any): string {
 function generateConceptos(items: any[]): string {
   return items
     .map((item) => {
-      const base    = Number(item.subtotal || 0);
+      /* IMPORTE contra BASE. `invoice_items.subtotal` es el IMPORTE, bruto,
+       * porque el SAT exige Importe = Cantidad x ValorUnitario. El descuento
+       * va en su propio atributo y lo que baja es la BASE del impuesto. */
+      const importe = Number(item.subtotal || 0);
+      const dto     = Math.min(importe, Math.max(0, Number(item.discount) || 0));
+      const base    = Math.round((importe - dto) * 100) / 100;
       const ivaTasa = Number(item.tax_rate || 0);
       const ivaAmt  = Number(item.tax_amount || 0);
       const retIvaR = Number(item.ret_iva_rate || 0);
@@ -186,7 +191,7 @@ ${retenciones.length ? `        <cfdi:Retenciones>\n${retenciones.join('\n')}\n 
       ClaveUnidad="${item.unit_code || 'H87'}"
       Descripcion="${escapeXml(item.description || 'Concepto')}"
       ValorUnitario="${Number(item.unit_price).toFixed(2)}"
-      Importe="${base.toFixed(2)}"
+      Importe="${importe.toFixed(2)}"${dto > 0 ? `\n      Descuento="${dto.toFixed(2)}"` : ''}
       ObjetoImp="${objetoImp}">${impuestosBlock}
     </cfdi:Concepto>`;
     })
@@ -206,7 +211,11 @@ function generateImpuestosNode(items: any[]): string {
   let totalRetenciones = 0;
 
   for (const it of items || []) {
-    const base    = Number(it.subtotal || 0);
+    // Misma cuenta que arriba: la base del traslado es el importe menos el
+    // descuento, porque es sobre eso que se calculo el impuesto.
+    const importeIt = Number(it.subtotal || 0);
+    const dtoIt     = Math.min(importeIt, Math.max(0, Number(it.discount) || 0));
+    const base    = Math.round((importeIt - dtoIt) * 100) / 100;
     const ivaTasa = Number(it.tax_rate || 0);
     const ivaAmt  = Number(it.tax_amount || 0);
     const retIvaR = Number(it.ret_iva_rate || 0);

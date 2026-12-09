@@ -588,8 +588,14 @@ function generateItems(doc: PDFDoc, items: any[]) {
     // Medimos primero la altura real de la fila ANTES de pintar el zebra,
     // para que el fondo cubra exactamente lo que ocupa la descripción wrap.
     doc.font('Helvetica').fontSize(8);
-    const descHeight = doc.heightOfString(String(it.description || ''),
-      { width: cols.desc.w });
+    /* El descuento del renglon se escribe debajo de la descripcion. No lleva
+     * columna propia porque las siete que hay ya ocupan el ancho util; lo que
+     * importa es que el cliente vea CUANTO se le desconto en ESE concepto. */
+    const dto = Math.max(0, Number(it.discount) || 0);
+    const pctDto = Number(it.discount_pct) || 0;
+    const descTxt = String(it.description || '')
+      + (dto > 0 ? `\nDescuento${pctDto > 0 ? ` ${pctDto}%` : ''}: -$ ${fmtMoney(dto)}` : '');
+    const descHeight = doc.heightOfString(descTxt, { width: cols.desc.w });
     const rowH = Math.max(20, descHeight + 6);
 
     if (idx % 2 === 1) {
@@ -599,7 +605,7 @@ function generateItems(doc: PDFDoc, items: any[]) {
 
     doc.font('Helvetica').fontSize(8).fillColor('#0f172a')
       .text(fmtQty(it.quantity), cols.cant.x, y, { width: cols.cant.w, align: 'right' });
-    doc.text(String(it.description || ''), cols.desc.x, y, { width: cols.desc.w });
+    doc.text(descTxt, cols.desc.x, y, { width: cols.desc.w });
     // unit_code y clave_sat ACOTADOS por width + sin saltos, para que no
     // se desborden a las columnas vecinas (precio, IVA, importe).
     doc.font('Courier').fontSize(7.5).fillColor('#475569')
@@ -655,7 +661,9 @@ function generateTotals(doc: PDFDoc, invoice: any) {
   }
   line('Subtotal',  `$ ${fmtMoney(invoice.subtotal)}`);
   if (Number(invoice.discount) > 0) {
-    line('Descuento', `−$ ${fmtMoney(invoice.discount)}`);
+    // ASCII a proposito: Helvetica no tiene el menos matematico U+2212 y lo
+    // pinta como una comilla. Ver la nota de las retenciones aqui abajo.
+    line('Descuento', `-$ ${fmtMoney(invoice.discount)}`);
   }
   if (Number(invoice.tax_transferred) > 0) {
     line('IVA trasladado', `$ ${fmtMoney(invoice.tax_transferred)}`);

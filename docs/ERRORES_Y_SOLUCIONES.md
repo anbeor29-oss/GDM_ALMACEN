@@ -4926,3 +4926,70 @@ mitad derecha y dentro del margen. Sabotear el arreglo la tumba.
 
 **La leccion.** Un documento que se IMPRIME hay que **verlo**. Las pruebas de
 texto confirman que el contenido esta; ninguna te dice que esta tapado.
+
+---
+
+## 117. El segundo escritor de XML que no sabia del descuento
+
+**Sintoma.** Con el descuento por renglon ya funcionando --la factura guardaba
+bien, el PDF lo imprimia y las 25 pruebas nuevas en verde--, el XML que
+descarga el usuario declaraba:
+
+    <cfdi:Concepto ... Importe="1000.00" ObjetoImp="02">   <- sin Descuento
+      <cfdi:Traslado Base="1000.00" ... Importe="144.00"/>
+
+Base 1,000 al 16% son 160, no 144. Ningun PAC acepta eso.
+
+**Lo que NO lo detecto.** Todas las pruebas de `build-cfdi-json.service.ts`
+pasaban, porque ese archivo **estaba bien**. El `tsc` tambien. Se vio
+descargando el XML de una factura de prueba y **leyendolo**.
+
+**Causa.** Hay DOS armadores de XML. `build-cfdi-json.service.ts` es el que se
+timbra; `cfdi.service.ts` tiene su propio `generateConceptos`, que es el que
+responde `GET /cfdi/:invoiceId/xml` y guarda `invoices.xml_content`. El segundo
+leia `invoice_items.subtotal` y lo usaba a la vez como Importe y como Base
+--cuando no habia descuento daban lo mismo, asi que nadie lo noto en años--.
+
+**Remedio.** En `cfdi.service.ts`, separar las dos cosas en los dos lugares
+donde se usan: `generateConceptos` (el renglon) y `generateImpuestosNode` (el
+agregado). El concepto emite `Importe` bruto y, si hay, su atributo
+`Descuento`; la base del traslado es `importe - descuento`.
+
+**Detalle que cuesta tiempo.** `GET /cfdi/:id/xml` NO regenera: devuelve el
+`xml_content` guardado. Despues de tocar el armador hay que volver a llamar
+`POST /cfdi/:id/generate` o se sigue leyendo el XML viejo. Pasa lo mismo con el
+servidor de desarrollo: si no recargo, se renderiza con el codigo anterior y
+parece que el cambio no sirvio.
+
+---
+
+## 118. El menos que Helvetica imprime como comilla doble (otra vez)
+
+**Sintoma.** El renglon de totales del PDF de la factura salia asi:
+
+    Descuento        " $ 112.50
+
+Una comilla doble en lugar del signo de menos.
+
+**Causa.** Exactamente la de `utils/reporte-pdf.ts`: Helvetica solo sabe
+escribir la tabla WinAnsi y el menos matematico «U+2212» no esta ahi; PDFKit no
+avisa, pinta otro glifo. El codigo decia:
+
+    line('Descuento', `−$ ${fmtMoney(invoice.discount)}`);
+
+**Lo humillante.** Dos renglones mas abajo, en el MISMO archivo, estaba el
+comentario que lo advertia para las retenciones: «el signo Unicode U+2212 se
+renderiza mal en algunas fuentes PDF; usamos "-" ASCII». El renglon del
+descuento se escribio antes y nadie lo corrigio porque `invoice.discount`
+siempre valia cero: el defecto estaba ahi, pero nunca tenia que imprimirse.
+
+**Remedio.** Menos ASCII, y una prueba que ya no depende de que alguien mire el
+papel: `pdf-glifos.test.ts` lee los seis formatos de factura, les quita los
+comentarios y exige que el texto que se imprime no lleve ninguno de los signos
+que Helvetica no tiene (U+2212, las flechas, las palomitas, los <= y >=).
+
+**Leccion.** Un defecto que solo aparece cuando un valor deja de ser cero no se
+encuentra con pruebas del valor cero. Al encender un campo que llevaba años
+apagado, hay que mirar TODO lo que lo imprime.
+
+---

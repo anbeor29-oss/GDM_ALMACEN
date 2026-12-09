@@ -60,6 +60,11 @@ interface InvoiceLineItem {
   claveSat?: string;
   unitCode?: string;
   description?: string;
+  /* Descuento DEL RENGLÓN. El por ciento es el que manda —de ahí sale el
+   * importe en pesos— y el nivel sólo dice de qué escalón de la casa se tomó,
+   * para poder reimprimir el renglón tal como se capturó. Sin descuento = 0. */
+  discountPct?: number;            // 0 a 100
+  discountNivel?: number | null;   // 1..5, o nada si se escribió a mano
 }
 
 /**
@@ -124,12 +129,24 @@ async function resolverLineaFactura(companyId: string, item: InvoiceLineItem) {
   const preset = resolveTaxPreset(item.taxPresetId, product);
 
   const unitPrice    = item.unitPrice || product?.base_price || 0;
+  /* El IMPORTE del renglón va BRUTO: el SAT exige Importe = Cantidad x
+   * ValorUnitario y lo revisa al timbrar. El descuento no lo baja; se declara
+   * aparte, en Concepto.Descuento, y lo que sí baja es la BASE del impuesto.
+   *      Base = Importe - Descuento                       (Anexo 20)
+   * Descontar sobre el precio unitario —como hacía la conversión de una
+   * cotización— deja un precio que el cliente no reconoce y borra el rastro de
+   * cuánto se le descontó. */
   const lineSubtotal = r2(item.quantity * unitPrice);
-  const lineIvaTrasl = r2(lineSubtotal * preset.rateIva);
-  const lineRetIva   = r2(lineSubtotal * preset.retIva);
-  const lineRetIsr   = r2(lineSubtotal * preset.retIsr);
-  const lineIeps     = r2(lineSubtotal * preset.iepsRate);
-  const lineTotal    = r2(lineSubtotal + lineIvaTrasl + lineIeps - lineRetIva - lineRetIsr);
+  const pct          = Math.min(100, Math.max(0, Number(item.discountPct) || 0));
+  const lineDiscount = Math.min(lineSubtotal, r2(lineSubtotal * pct / 100));
+  const base         = r2(lineSubtotal - lineDiscount);
+  const lineIvaTrasl = r2(base * preset.rateIva);
+  const lineRetIva   = r2(base * preset.retIva);
+  const lineRetIsr   = r2(base * preset.retIsr);
+  const lineIeps     = r2(base * preset.iepsRate);
+  const lineTotal    = r2(base + lineIvaTrasl + lineIeps - lineRetIva - lineRetIsr);
+  const nivel        = Number(item.discountNivel);
+  const discountNivel = nivel >= 1 && nivel <= 5 ? Math.trunc(nivel) : null;
 
   const claveSat    = (product?.clave_sat || item.claveSat || '').toString().trim();
   const unitCode    = (product?.unit_code || item.unitCode || '').toString().trim();
@@ -160,9 +177,12 @@ async function resolverLineaFactura(companyId: string, item: InvoiceLineItem) {
     retIsrAmount: lineRetIsr,
     iepsAmount: lineIeps,
     isExempt: preset.isExempt,
+    discount: lineDiscount,
+    discountPct: pct,
+    discountNivel,
   };
 
-  return { line, lineSubtotal, lineIvaTrasl, lineRetIva, lineRetIsr, lineIeps };
+  return { line, lineSubtotal, lineDiscount, lineIvaTrasl, lineRetIva, lineRetIsr, lineIeps };
 }
 
 export { TAX_PRESETS };
@@ -200,6 +220,7 @@ export async function createInvoice(
     // 3. Validate items (productos) y construir desglose Anexo 20 por línea
     const invoiceItems: any[] = [];
     let subtotal = 0;
+    let totDescuento = 0;
     let totIvaTraslado = 0;
     let totIvaRetenido = 0;
     let totIsrRetenido = 0;
@@ -209,6 +230,7 @@ export async function createInvoice(
       const r = await resolverLineaFactura(companyId, item);
       invoiceItems.push(r.line);
       subtotal       += r.lineSubtotal;
+      totDescuento   += r.lineDiscount;
       totIvaTraslado += r.lineIvaTrasl;
       totIvaRetenido += r.lineRetIva;
       totIsrRetenido += r.lineRetIsr;
@@ -220,7 +242,11 @@ export async function createInvoice(
     }
 
     // 4. Calculate totals (Anexo 20: Total = SubT + Trasl − Ret − Desc)
-    const discount = data.discount || 0;
+    /* El descuento del comprobante es LA SUMA DE LOS RENGLONES, no un número
+     * suelto. Así nunca puede decir una cosa arriba y otra abajo, y el
+     * Comprobante.Descuento del XML cuadra con la suma de los
+     * Concepto.Descuento, que es justo lo que revisa el PAC. */
+    const discount = r2(totDescuento);
     const totRetenido = r2(totIvaRetenido + totIsrRetenido);
     const total = r2(subtotal + totIvaTraslado + totIeps - totRetenido - discount);
     const totalTax = r2(totIvaTraslado); // legado — se sigue guardando en tax_transferred
@@ -300,9 +326,11 @@ export async function createInvoice(
           subtotal, tax_amount, total, description,
           clave_sat, unit_code, tax_rate,
           tax_preset_id, ret_iva_rate, ret_isr_rate, ieps_rate,
-          ret_iva_amount, ret_isr_amount, ieps_amount, is_exempt)
+          ret_iva_amount, ret_isr_amount, ieps_amount, is_exempt,
+          discount, discount_pct, discount_nivel)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                 $13, $14, $15, $16, $17, $18, $19, $20)`,
+                 $13, $14, $15, $16, $17, $18, $19, $20,
+                 $21, $22, $23)`,
         [
           invoice.id,
           item.productId,
@@ -324,6 +352,9 @@ export async function createInvoice(
           item.retIsrAmount,
           item.iepsAmount,
           item.isExempt,
+          item.discount,
+          item.discountPct,
+          item.discountNivel,
         ]
       );
     }
@@ -544,6 +575,7 @@ export async function updateInvoice(
     const customer = await customersService.getCustomerById(companyId, targetCustomerId);
 
     let subtotal = 0;
+    let totDescuento = 0;
     let totIvaTraslado = 0;
     let totIvaRetenido = 0;
     let totIsrRetenido = 0;
@@ -554,6 +586,7 @@ export async function updateInvoice(
       const r = await resolverLineaFactura(companyId, item);
       invoiceItems.push(r.line);
       subtotal       += r.lineSubtotal;
+      totDescuento   += r.lineDiscount;
       totIvaTraslado += r.lineIvaTrasl;
       totIvaRetenido += r.lineRetIva;
       totIsrRetenido += r.lineRetIsr;
@@ -564,7 +597,10 @@ export async function updateInvoice(
       throw new ValidationError('La factura debe tener al menos un concepto');
     }
 
-    const discount = data.discount ?? (Number(existing.discount) || 0);
+    /* Igual que al dar de alta: el descuento del comprobante es la suma de los
+     * renglones que se acaban de recalcular, no el que traía guardado. Si se
+     * le quitó el descuento a un renglón, el de arriba tiene que bajar con él. */
+    const discount = r2(totDescuento);
     const totRetenido = r2(totIvaRetenido + totIsrRetenido);
     const total = r2(subtotal + totIvaTraslado + totIeps - totRetenido - discount);
     const totalTax = r2(totIvaTraslado);
@@ -648,9 +684,11 @@ export async function updateInvoice(
           subtotal, tax_amount, total, description,
           clave_sat, unit_code, tax_rate,
           tax_preset_id, ret_iva_rate, ret_isr_rate, ieps_rate,
-          ret_iva_amount, ret_isr_amount, ieps_amount, is_exempt)
+          ret_iva_amount, ret_isr_amount, ieps_amount, is_exempt,
+          discount, discount_pct, discount_nivel)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                 $13, $14, $15, $16, $17, $18, $19, $20)`,
+                 $13, $14, $15, $16, $17, $18, $19, $20,
+                 $21, $22, $23)`,
         [
           invoiceId,
           it.productId,
@@ -672,6 +710,9 @@ export async function updateInvoice(
           it.retIsrAmount,
           it.iepsAmount,
           it.isExempt,
+          it.discount,
+          it.discountPct,
+          it.discountNivel,
         ]
       );
     }

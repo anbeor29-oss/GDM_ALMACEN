@@ -31,10 +31,24 @@ export interface Retencion {
   importe: number;
 }
 
-/** Base gravable de la línea: el importe ya calculado, o cantidad × precio. */
-export function baseDeLinea(it: any): number {
+/** El IMPORTE de la línea: cantidad × precio, SIN descontar nada. */
+export function importeDeLinea(it: any): number {
   if (it?.subtotal !== null && it?.subtotal !== undefined && it.subtotal !== '') return Number(it.subtotal) || 0;
   return redondea(Number(it?.quantity || 0) * Number(it?.unit_price || 0), 2);
+}
+
+/**
+ * Base GRAVABLE de la línea = Importe − Descuento.
+ *
+ * El descuento del Anexo 20 no baja el importe del concepto —ése tiene que
+ * seguir siendo cantidad × precio, porque el PAC lo coteja—: baja la BASE
+ * sobre la que se calcula el impuesto. Por eso aquí se resta, y por eso el PDF
+ * imprime una cosa en la columna «Importe» y otra en «Base» del desglose.
+ */
+export function baseDeLinea(it: any): number {
+  const importe = importeDeLinea(it);
+  const descuento = Math.max(0, Number(it?.discount) || 0);
+  return redondea(Math.max(0, importe - descuento), 2);
 }
 
 /**

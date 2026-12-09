@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete en los reportes · sitio hcgm.com.mx). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete en los reportes · sitio hcgm.com.mx · descuento por renglón). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,15 +26,19 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY CUATRO COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
+**2. HAY CINCO COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
 (`gdmalmacen/main` quedó en `c8d2664`). Faltan por subir:
 
     afda0b1  el PDF del banco con contraseña se abre con la contraseña
              (+ el commit de documentación que va justo encima)
              (+ el de «Varias cuentas», del 09/12, con su documentación)
              (+ el del membrete de la empresa en los reportes, del 09/12)
+             (+ el del DESCUENTO POR RENGLÓN, del 09/12 — **éste SÍ lleva
+                migración**: `2026-12-09_descuento_renglon_factura.sql`,
+                tres columnas nuevas en `invoice_items`. Entra sola al
+                desplegar.)
 
-No llevan migración. La rama **`produccion` sigue cientos de commits atrás**:
+Salvo el del descuento, no llevan migración. La rama **`produccion` sigue cientos de commits atrás**:
 promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
 hace sola.
 
@@ -1571,3 +1575,46 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
   separador afecta a todos los bancos, así que hay que medirlo antes.
   *Es anterior a este trabajo:* el mismo archivo da exactamente lo mismo con el
   código de antes del pliegue.
+
+---
+
+## Descuento por renglón (09/12/2026) — lo que falta
+
+Lo que quedó funcionando está en `BITACORA.md`. Aquí sólo lo pendiente.
+
+**1. La cotización todavía baja el precio unitario.** Al convertir una
+cotización en factura, `cotizacion_lineas.descuento_pct` se expresa **bajando
+el precio unitario** del renglón, porque cuando se escribió eso la factura no
+tenía dónde poner un descuento. Ya lo tiene. Mientras no se cambie, una
+cotización con descuento produce una factura que dice que el producto se
+vendió más barato, en vez de decir que se vendió a su precio con un descuento:
+el papel no coincide con lo pactado y el renglón no se puede auditar.
+**Es un cambio chico y vale la pena**: mapear `descuento_pct` a
+`discountPct` y dejar el unitario en paz. No se hizo hoy para no mezclarlo con
+el alta del descuento en la factura.
+
+**2. Facturas viejas, intactas.** Las que ya existen quedan con
+`discount = 0` en todos sus renglones, que es exactamente lo que valían. Las
+timbradas no se tocan nunca. Si alguna tenía un `invoices.discount` capturado
+a mano, **ese importe sigue ahí** pero ya no cuadra contra la suma de los
+renglones; al editar esa factura se recalcula y el total cambia. Son pocas o
+ninguna, pero conviene saberlo antes de abrir una vieja.
+
+**3. Cotejar en vivo.** Emitir una factura real con descuento y **timbrarla
+contra el PAC de pruebas**: aquí se verificó el XML completo y los cinco
+formatos de PDF contra la base de desarrollo, pero el PAC no ha visto un
+`Descuento` de NEXO todavía. Es lo único que falta para darlo por cerrado.
+
+**4. Otros PDF con el mismo menos mal impreso (error #118).** La prueba nueva
+`pdf-glifos.test.ts` cubre los seis formatos de factura. **Fuera de ahí quedan
+dos archivos con el mismo defecto latente**, que no se tocaron por no
+ensanchar el cambio:
+
+* `modules/reports/receivables-pdf.service.ts` (renglones ~179 y ~184) — los
+  abonos y las notas de crédito de la cobranza se imprimen con `−`.
+* `modules/treasury/conciliacion-contable.service.ts` (~1723 y ~1735) — los
+  grupos «(−) Cheques en circulación» y «(−) Cargos del banco».
+
+Ambos salen hoy con comilla doble en el papel. Es cambiar el signo por `-`
+ASCII y, de paso, ampliar la prueba a esos archivos.
+

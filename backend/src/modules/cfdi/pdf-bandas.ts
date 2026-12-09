@@ -260,6 +260,10 @@ export function renderFacturaBandas(doc: PDFDoc, ctx: CtxBandas): void {
     ty += H_CELDA;
   };
   renglon('SUB-TOTAL', Number(invoice.subtotal || 0));
+  /* El descuento va DEBAJO del subtotal, que es donde se resta:
+   * Total = SubTotal - Descuento + Traslados - Retenciones. Sin este
+   * renglon la suma de la esquina no cierra a ojo. */
+  if (Number(invoice.discount) > 0) renglon('Descuento', Number(invoice.discount));
   renglon('Total de Impuestos Trasladados', trasl.reduce((a, x) => a + x.importe, 0));
   renglon('Total de Impuestos Retenidos', rets.reduce((a, x) => a + x.importe, 0));
   for (const tr of trasl) renglon(etiquetaTasa(tr), tr.importe);

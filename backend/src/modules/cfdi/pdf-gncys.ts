@@ -142,7 +142,13 @@ export function renderFacturaGncys(doc: PDFDoc, ctx: CtxGncys): void {
   doc.font('Helvetica').fontSize(7.5).fillColor(TXT);
   const items = invoice.items || [];
   items.forEach((it: any, idx: number) => {
-    const desc = String(it.description || '');
+    /* El descuento del renglon va DEBAJO de la descripcion: esta tabla ya trae
+     * ocho columnas con filetes y una novena dejaria los importes partidos en
+     * dos lineas. La suma de todos aparece abajo, en el bloque de totales. */
+    const dto = Math.max(0, Number(it.discount) || 0);
+    const pctDto = Number(it.discount_pct) || 0;
+    const desc = String(it.description || '')
+      + (dto > 0 ? `\nDescuento${pctDto > 0 ? ` ${pctDto}%` : ''}: -$${fmtMoney(dto)}` : '');
     const descH = doc.heightOfString(desc, { width: cols[5].w - 6 });
     const rowH = Math.max(16, descH + 8);
     const vals: Record<string, string> = {

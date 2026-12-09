@@ -369,6 +369,7 @@ steps([
   'Entra a Facturas y pulsa Nueva Factura.',
   'Elige el cliente. Si no existe, puedes darlo de alta desde ahí mismo o leer su Constancia de Situación Fiscal en PDF.',
   'Agrega los conceptos: busca cada producto de tu catálogo, indica cantidad y precio.',
+  'Si el cliente lleva descuento, elige el escalón en la columna Descuento de ese renglón. Cada renglón es independiente: puedes dar N3 en uno y nada en el siguiente.',
   'Revisa los datos fiscales: uso de CFDI, forma y método de pago.',
   'Guarda. La factura queda en estado BORRADOR y todavía se puede editar.',
   'Cuando esté correcta, pulsa el icono de timbrar. El sistema la sella con tu CSD y la envía al PAC.',
@@ -376,6 +377,36 @@ steps([
 
 box('danger', 'Una factura timbrada ya no se edita',
   'Al timbrar, el CFDI queda registrado ante el SAT. Si te equivocaste, la única salida es cancelar y emitir una nueva. Revisa importes, RFC y uso de CFDI antes de pulsar timbrar.');
+
+h2('El descuento por rengl\u00f3n');
+p('Cada rengl\u00f3n de la factura tiene su propia columna DESCUENTO, despu\u00e9s de la del impuesto. '
+  + 'Nace siempre en CERO: una factura normal no cambia en nada. Cuando el cliente lleva descuento, '
+  + 'lo eliges ah\u00ed, rengl\u00f3n por rengl\u00f3n.');
+
+steps([
+  'Despliega la columna Descuento del rengl\u00f3n y elige el escal\u00f3n: N1 a N5.',
+  'Si el por ciento que necesitas no es ninguno de los cinco, da DOBLE CLIC en esa celda y escr\u00edbelo (por ejemplo 12.5).',
+  'El rengl\u00f3n te muestra de inmediato cu\u00e1nto se descuenta y el total de abajo se recalcula solo.',
+]);
+
+box('info', 'Un mismo cliente puede llevar descuentos distintos en la misma factura',
+  'El descuento no se amarra al cliente ni al producto: se elige rengl\u00f3n por rengl\u00f3n. '
+  + 'As\u00ed puedes dar N3 en las partidas de una l\u00ednea y nada en las de otra, en el mismo comprobante.');
+
+h3('De d\u00f3nde salen los cinco escalones');
+p('Los por cientos de N1 a N5 son los mismos para toda la empresa y se definen en ALMAC\u00c9N, '
+  + 'secci\u00f3n DESCUENTOS N1-N5. Ah\u00ed le pones nombre a cada escal\u00f3n (por ejemplo "Cliente frecuente" '
+  + 'o "Mayorista"), su por ciento, y puedes apagar los que no uses. De f\u00e1brica son 5, 7, 10, 15 y 20 por ciento.');
+
+box('warn', 'El descuento baja el IVA, y as\u00ed debe ser',
+  'El SAT pide que el impuesto se calcule sobre el importe YA descontado. Un rengl\u00f3n de $1,000 con 10 por ciento '
+  + 'de descuento paga IVA sobre $900, no sobre $1,000: $144 en lugar de $160. El PDF y el XML lo declaran as\u00ed, '
+  + 'con el importe completo por un lado y el descuento por el otro, que es como el SAT lo revisa.');
+
+box('tip', 'El precio de mayoreo del mostrador es otra cosa',
+  'En el Punto de Venta, el precio de MAYOREO se sigue capturando como un importe en la ficha de cada producto '
+  + 'y la caja lo cobra sola al llegar a la cantidad de mayoreo. Eso no cambi\u00f3. Los escalones N1-N5 son '
+  + 'descuentos de facturaci\u00f3n y no tocan la caja.');
 
 h2('Los botones de cada factura');
 p('Al final de cada renglón encontrarás una fila de iconos. Los que aparecen dependen del estado de la factura:');
