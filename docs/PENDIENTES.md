@@ -26,21 +26,16 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY CINCO COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
-(`gdmalmacen/main` quedó en `c8d2664`). Faltan por subir:
+**2. HAY UN COMMIT SIN EMPUJAR.** Lo anterior ya se subió todo
+(`gdmalmacen/main` cotejado el 09/12 por la tarde). Falta por subir:
 
-    afda0b1  el PDF del banco con contraseña se abre con la contraseña
-             (+ el commit de documentación que va justo encima)
-             (+ el de «Varias cuentas», del 09/12, con su documentación)
-             (+ el del membrete de la empresa en los reportes, del 09/12)
-             (+ el del DESCUENTO POR RENGLÓN, del 09/12 — **éste SÍ lleva
-                migración**: `2026-12-09_descuento_renglon_factura.sql`,
-                tres columnas nuevas en `invoice_items`. Entra sola al
-                desplegar.)
+    3317559  descuento por renglón en la factura (Anexo 20) + escalera N1-N5
 
-Salvo el del descuento, no llevan migración. La rama **`produccion` sigue cientos de commits atrás**:
-promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
-hace sola.
+**Éste SÍ lleva migración**: `2026-12-09_descuento_renglon_factura.sql`, tres
+columnas nuevas en `invoice_items`. Entra sola al desplegar.
+
+La rama **`produccion` sigue cientos de commits atrás**: promoverla es decisión
+tuya (`git push gdmalmacen erp-unificado:produccion`), no se hace sola.
 
 Para la siguiente vez, primero mira qué falta, que esto cambia cada rato:
 
