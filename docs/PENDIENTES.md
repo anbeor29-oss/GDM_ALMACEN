@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete de la empresa en todos los reportes). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete en los reportes · sitio hcgm.com.mx). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -113,6 +113,22 @@ navegador—, que es donde más se usa.
   y comprueba que el renglón del banco y el total del acuse digan lo mismo.
 - **La pantalla de claves del SAT**, si ya tienes VR-n capturados en una empresa real
   (aquí la base no tenía ninguno: se sembraron tres, se probó y se borraron).
+
+**6. SITIO CORPORATIVO hcgm.com.mx — hay un ZIP aparte, del 09/12.** No es NEXO: es la
+página del despacho. Se dejó **un solo azul marino** (`#16325F`) donde había cinco
+(`#060F2E`, `#091B4E`, `#0D2463`, `#0A1F54` y el azul rey `#1246A8`) y se cambiaron los
+**dos logotipos** por los plateados que mandaste, recortados con fondo transparente.
+El ZIP trae `css/styles.css`, `assets/logo.png` y `assets/nexo-logo.png`: se descomprime
+**encima de `public_html`** respetando las carpetas, y se recarga con **Ctrl+F5**.
+Copia durable en `E:\Obsidian\PAGINA A SUBIR\_subir-2026-12-09\`.
+
+> ⚠️ **Ese sitio NO tiene fuente en ninguna parte.** La carpeta
+> `E:\Obsidian\PAGINA A SUBIR\` quedó en julio y lo que está publicado es **más nuevo**
+> (tiene las tarjetas de productos, las calculadoras y `nexo-logo.png`, que ahí no
+> existen). Para trabajarlo hubo que **bajar el sitio vivo** y editar sobre eso. Mientras
+> siga así, cada cambio obliga a descargar primero y cualquier edición hecha en cPanel se
+> pierde en el siguiente. Dime si quieres que deje `PAGINA A SUBIR` igual a lo publicado
+> —y, mejor, dentro de un repositorio— para que esto no se repita.
 
 **5. El ZIP del hosting ESTÁ REGENERADO — sólo falta subirlo.**
 `E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del **09/12/2026**.
