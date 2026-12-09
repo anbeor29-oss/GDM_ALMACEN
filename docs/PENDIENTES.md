@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-08. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-08 (cierre de la noche). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,10 +26,19 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. Empujar lo que quede.** Al cierre del **08/12/2026 por la noche**, `gdmalmacen/main`
-quedó en `1126a40` (acciones en bloque de la conciliación) —o sea, **dev tiene todo**—.
-La rama **`produccion` sigue 298 commits atrás**: promoverla es decisión tuya
-(`git push gdmalmacen erp-unificado:produccion`), no se hace sola.
+**2. HAY CINCO COMMITS SIN EMPUJAR.** Al cerrar la noche del **08/12/2026**,
+`gdmalmacen/main` está en `1126a40` y faltan por subir:
+
+    1e04f75  OCR del PDF escaneado desde la pantalla
+    f449350  la cédula de Retenciones declara su regla
+    4375a9c  traspasos entre bancos, con las dos puntas amarradas
+    336348f  botón del lote de prueba del SUA
+    049c39a  claves del SAT para los VR-n
+
+Van con **una migración** (`2026-12-08d_indices_producto_usado.sql`: dos índices por
+`product_id`), que se aplica sola al desplegar. La rama **`produccion` sigue 298 commits
+atrás**: promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
+hace sola.
 
 Para la siguiente vez, primero mira qué falta, que esto cambia cada rato:
 
@@ -75,14 +84,71 @@ del día 30 salga con $1,000 × usuarios y los incluidos en 1,000 + 250 × (usua
 que el logo se vea bien **en tu pantalla** —en el menú lateral a 40 px y en la pestaña del
 navegador—, que es donde más se usa.
 
-**5. El ZIP del hosting YA ESTÁ GENERADO — sólo falta subirlo.**
-`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, regenerado el
-**08/12/2026 a las 15:07** (8 183 KB). Trae **todo** lo de hoy: se comprobó que el paquete
-contiene las cadenas nuevas («Marca movimientos a la izquierda…», «Cancelar proveedores»,
-«XML casado», «Token de Banxico»). Sube la carpeta `erp/` de adentro a `public_html/erp`
-y recarga con **Ctrl+F5**. Si vuelves a tocar pantalla, se regenera con:
+**De lo de esta noche, lo que sólo tú puedes cotejar:**
+
+- **El OCR, con el Banorte escaneado de verdad.** Aquí se probó con un PDF armado a
+  propósito; el tuyo tiene otra tipografía y otro contraste. Súbelo, pulsa **«Leerlo con
+  OCR»**, espera —tarda— y **compara el saldo final contra el papel** antes de dar nada por
+  bueno. Si el aviso dice que faltan páginas, lo cargado está incompleto.
+- **El lote del SUA, inyectado de verdad.** Es la prueba que nadie ha hecho y la única que
+  vale: Nómina → SUA → **«Lote de prueba»**, con un registro patronal **ficticio** (o con
+  respaldo previo). Lee el `00-LEEME.txt` antes. Lo que interesa es **qué contesta el SUA**,
+  sobre todo si alguno de los cuatro archivos `9x-` —los que deberían ser rechazados—
+  entra: eso sería hallazgo, y querría decir que el SUA no valida lo que creíamos.
+- **Un traspaso real entre dos de tus bancos**, con los dos estados de cuenta subidos: que
+  la segunda punta quede conciliada sola y que intentar contabilizarla otra vez se niegue.
+- **La pantalla de claves del SAT**, si ya tienes VR-n capturados en una empresa real
+  (aquí la base no tenía ninguno: se sembraron tres, se probó y se borraron).
+
+**5. El ZIP del hosting ESTÁ REGENERADO — sólo falta subirlo.**
+`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del **08/12/2026 por la
+noche** (8 204 KB). Trae **todo** lo de hoy, incluido lo de esta noche: el botón de OCR, el
+modo de traspaso, el lote de prueba del SUA y la pantalla de claves del SAT. Sube la carpeta
+`erp/` de adentro a `public_html/erp` y recarga con **Ctrl+F5**. Si vuelves a tocar
+pantalla, se regenera con:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
+
+---
+
+## ✅ HECHO (2026-12-08 noche, segunda tanda) — Cinco cosas que estaban pedidas
+
+**1. OCR del PDF escaneado, desde la pantalla.** El aviso «Activa el OCR en el servidor
+(ENABLE_OCR)» mandaba a Render a quien tiene el PDF en la mano. Ahora el permiso se da
+**por carga**: un botón «Leerlo con OCR» en el propio aviso. No se prendió por omisión
+porque el OCR corre dentro de la petición y come memoria: en una instancia `starter` eso lo
+pagan los demás. Salieron tres defectos reales al probarlo —tesseract escribía 8 MB de
+diccionarios dentro de `backend/`, el tope de páginas recortaba en silencio, y un `catch`
+vacío hacía que quedarse sin memoria se viera igual que tener el OCR apagado—. El aviso
+dice **revisa las cifras**: un OCR no es una lectura fiel. Commit `1e04f75`, ERRORES #109.
+
+**2. La cédula de Retenciones declara su regla.** El selector **Origen** se veía en esa
+pestaña y no hacía nada —el backend lo ignoraba—. Ahora la regla está escrita en el dato,
+no sólo en el código: el backend devuelve `origenFijo` y el texto, el selector muestra
+**«XML (fijo)»** y esconde Contabilidad. El motivo, para que no se vuelva a preguntar: la
+cédula es un papel **por RFC y por concepto**, y la contabilidad sólo guarda el saldo de la
+cuenta de retenciones, sin tercero ni concepto. Commit `f449350`.
+
+**3. Traspasos entre bancos.** Modo «Traspaso entre mis bancos» en el panel derecho, desde
+cualquiera de las dos puntas, con **una póliza** y la punta espejo amarrada. Si la espejo ya
+está contabilizada, se niega nombrando la póliza; si todavía no se sube ese estado de
+cuenta, la póliza se hace igual y se avisa. Esto cierra un hueco real: el candado
+anti-duplicado del motor es por `cfdi_uuid` y un traspaso no tiene UUID, así que
+contabilizar las dos puntas duplicaba sin avisar. Commit `4375a9c`, ERRORES #110.
+
+**4. Botón del lote de prueba del SUA.** Nómina → SUA → «Lote de prueba» baja el ZIP con los
+nueve archivos y el instructivo. Antes era un script de línea de comandos dentro de
+`backend`, lo que dejaba la prueba en manos de quien tuviera el repositorio clonado —y el
+SUA está en tu máquina—. Sólo pide el registro patronal. **La prueba sigue pendiente: es la
+corrida real contra el SUA, y ésa la tienes que hacer tú** (punto 4 de arriba).
+Commit `336348f`.
+
+**5. Claves del SAT para los VR-n.** Almacén → **Claves del SAT**: lista las ventas rápidas
+con la genérica `01010101` primero, con el buscador del catálogo en el renglón, y dice si ya
+salieron facturadas y **si ya se timbraron** —eso último no se arregla: el CFDI guarda su
+propia clave—. De paso se tapó un hueco: `updateProduct` no tenía el candado anti-gemelos
+que sí tiene el alta, así que ponerle la clave buena podía crear un duplicado y **partir las
+existencias en dos**. Commit `049c39a`, ERRORES #111.
 
 ---
 
@@ -206,11 +272,9 @@ y subir el ZIP a `public_html/erp`, recargando con **Ctrl+F5**. En
 - **¿Se marca cobrada una factura pagada de menos?** Hoy sí: se marca cobrada y
   la diferencia se va a la cuenta de remanente. La alternativa son dos líneas.
   Detalle en la sección «Conciliación: el remanente del depósito», más abajo.
-- **¿La cédula de Retenciones desde la contabilidad?** Es la única cédula de ISR
-  que no obedece el selector **Origen**, y es a propósito: es un papel de trabajo
-  **por RFC y por concepto**, y la contabilidad guarda el total de la cuenta de
-  retenciones, no a quién se le retuvo. Si se quiere igual, hay que decidir con
-  qué detalle se arma.
+- ~~**¿La cédula de Retenciones desde la contabilidad?**~~ **RESUELTO el 08/12/2026:**
+  nace del XML, siempre. La regla quedó escrita en el código, en la respuesta del backend
+  y en la pantalla, y el selector muestra «XML (fijo)». Commit `f449350`.
 - **Plataformas (625):** el ISR retenido que muestra es el **calculado** a la tasa
   del Art. 113-A, no el que la plataforma retuvo. Ver la sección propia, abajo.
 
@@ -311,10 +375,9 @@ PROVEEDORES con agrupador 206, y rehacer los cobros sin las líneas 209 → 208.
 - **Niveles de precio:** ¿los por cientos 5/7/10/15/20 son los definitivos para
   la casa? Se pueden cambiar de una vez para toda la empresa con el botón «Usar
   estos % en toda la empresa» del cuadro de niveles.
-- **Venta rápida:** hoy el producto queda en el catálogo para siempre, con su SKU
-  `VR-n`. Si se van a acumular muchos, falta decidir si se quiere una pantalla
-  para revisarlos y ponerles su clave del SAT de verdad (el motor ya tiene la
-  lista: `GET /products/venta-rapida`).
+- ~~**Venta rápida:** ¿pantalla para revisar los `VR-n` y ponerles clave del SAT?~~
+  **HECHO el 08/12/2026:** Almacén → Claves del SAT. Además dice si ya se facturaron y si
+  ya se timbraron, y no deja crear un gemelo del catálogo. Commit `049c39a`.
 - **Cambios del POS:** ¿puede el cajero emitir la nota de crédito, o se queda en
   ADMIN/gerente? ¿Se devuelve efectivo o vale? ¿A qué almacén entra lo devuelto
   (hoy, al mismo de la venta)?
@@ -368,7 +431,7 @@ verdad el que firmó el APK (es PKCS12: el certificado va cifrado y no se puede 
 contraseña). `keytool -list -v -keystore ...` y cotejar la huella. Si esa llave no sirve, no hay
 manera de actualizar la app instalada en las tabletas.
 
-## 🔜 Abierto (2026-12-07) — Conciliación: Traspasos entre bancos, a mano y sin red
+## ✅ HECHO (2026-12-08) — Conciliación: Traspasos entre bancos, con las dos puntas amarradas
 
 Salió de una pregunta: «¿qué pasa con los traspasos entre bancos?». Hoy **funciona, pero depende
 por completo de que la persona sepa el truco**, y no hay nada que la detenga si lo hace mal.
@@ -393,9 +456,22 @@ como conciliada, buscándola por importe y fecha cercana en el estado del banco 
 encuentra la punta espejo, que lo diga en lugar de dejarla suelta para que alguien la contabilice
 otra vez.
 
-**Decidir antes de programar:** si la punta espejo todavía no se ha subido (el otro estado de
-cuenta no existe), ¿la póliza se crea igual —y la punta espejo se cotejará sola cuando suban ese
-estado, que es lo que pasa hoy— o se detiene? Lo primero es lo que ya funciona; basta con decirlo.
+**Así quedó (08/12/2026, commit `4375a9c`).** Modo «Traspaso entre mis bancos» en el panel
+derecho, en las **dos** direcciones. Se elige la cuenta destino de `bancos_cuentas` —la tarjeta de
+crédito propia incluida, porque pagarla es un traspaso— y el motor hace **una póliza**: cargo a
+quien recibe, abono a quien entrega. Después busca la punta espejo (misma cantidad, lado
+contrario, ±5 días; `TRASPASO_DIAS_ESPEJO`) y:
+
+1. **espejo libre** → queda conciliada contra la línea que esa misma póliza dejó en la 102 destino,
+   y su línea se aparta: ya no se puede asentar dos veces;
+2. **espejo ya contabilizada** → se niega, nombrando la póliza con la que chocaría;
+3. **sin espejo** → la póliza se crea igual (la pregunta que estaba abierta: se resolvió por lo que
+   ya funcionaba) **y se avisa**, con el «NO la contabilices otra vez» por delante.
+
+La clasificación `traspaso` dejó de ser etiqueta muerta: se asigna en las dos puntas. Deshacer ya
+funcionaba solo, porque comparten `poliza_id`. 19 pruebas nuevas; ERRORES #110.
+
+**Falta cotejarlo con dos estados de cuenta tuyos de verdad.**
 
 ## 🔜 Abierto (2026-12-07) — Niveles de precio: nadie los aplica solo
 
@@ -464,10 +540,16 @@ sólo está en la máquina del usuario.
   antes 28). Las nuevas 12 no comparan contra el código: comparan contra el **export real
   del propio SUA** —el bloque de crédito vacío, la cola de cada tipo de movimiento, la
   escala de la cuota fija y del factor VSM, la UMF y la ocupación de `Afil`—.
-- **Generador del lote** (`npm run sua:lote -- --nrp <patronal>`): tres trabajadores
-  inventados y la secuencia completa (alta, ausentismo, modificación de salario,
-  incapacidad, baja, reingreso, y los cuatro movimientos de crédito), más cuatro archivos
-  con casos que el SUA **debe** rechazar. Usa el mismo motor que la pantalla.
+- **BOTÓN del lote (08/12/2026).** Nómina → SUA → **«Lote de prueba»** baja el ZIP con los
+  nueve archivos y el `00-LEEME.txt`. Sólo pide el registro patronal; lo demás lo arma el
+  motor. Antes esto era sólo `npm run sua:lote -- --nrp <patronal>`, que pedía repositorio
+  clonado y terminal —justo lo que no tiene a la mano quien está frente al SUA—. El script
+  sigue sirviendo y ahora llama al mismo servicio, así que **no hay dos escenarios**.
+  Commit `336348f`.
+- **El escenario**: tres trabajadores inventados (apellido ZZPRUEBA) y la secuencia
+  completa (alta, ausentismo, modificación de salario, incapacidad, baja, reingreso, y los
+  cuatro movimientos de crédito), más cuatro archivos con casos que el SUA **debe**
+  rechazar. Usa el mismo motor que la pantalla. 20 pruebas automáticas lo cuidan.
 - **Verificador** (`tools/sua-pruebas/verificar-sua.ps1`): abre una copia de `SUA.MDB` y
   dice qué quedó en `Asegura`, `Afiliacion`, `Movtos` e `Incapacidades`, y saca de los
   cinco `ErrImp*.txt` los rechazos de esos NSS. Probado: corre y reporta.
@@ -490,7 +572,8 @@ sólo está en la máquina del usuario.
 2. **Verificar ANTES** (confirma que los NSS de prueba no existen todavía):
    `powershell -File tools\sua-pruebas\verificar-sua.ps1 -Nrp <patronal> -Nss "<los tres>"`.
    La clave de la base va en `-Clave` o en `$env:SUA_PWD`.
-3. **Generar el lote** con el registro patronal que toque y leer su `00-LEEME.txt`.
+3. **Bajar el lote** desde Nómina → SUA → **«Lote de prueba»**, con el registro patronal
+   que toque, y leer su `00-LEEME.txt` (trae los NSS que se generaron, para el paso 2).
 4. **Importar en Actualizar → Trabajadores → pestaña «Importar Datos»**, en orden:
    `01-Aseg.txt` (Importar Trabajadores) → `01-Afil.txt` (Datos Afiliatorios) →
    `02-Movt.txt` (Movimientos) → `03-Cred.txt` (Créditos INFONAVIT).
@@ -743,7 +826,8 @@ del dibujo justamente para eso.
 - **Stripe — el detalle sigue dependiendo del CSV.** El acomodo ya está (positivos sumados por día,
   negativos uno por uno, comisión retenida en su renglón), pero del **PDF** no se pueden leer las cifras
   de la tabla (fuente sin mapa a Unicode). Para el detalle: **CSV de «balance transactions»**, texto
-  pegado, o `ENABLE_OCR=true`. Ver #14 y #17.
+  pegado, o el botón **«Leerlo con OCR»** del propio aviso (desde el 08/12/2026 ya no hace falta
+  tocar Render). Ver #14, #17 y #109.
 
 ## 🔜 Para mañana (2026-11-24)
 
@@ -753,7 +837,8 @@ del dibujo justamente para eso.
   62,241.30 y final 15,215.86**; (c) que la tarjeta morada muestre **comisión 2,913.15 = base 2,511.34 + IVA
   401.81**; (d) que el aviso diga que **27 renglones** traen las columnas sin cifras. **El PDF NO da el detalle
   movimiento por movimiento** (fuente sin mapa a Unicode): para tenerlo hay que subir el **CSV de «balance
-  transactions»** del portal de Stripe, o pegar el texto, o encender `ENABLE_OCR=true` en Render. Ver
+  transactions»** del portal de Stripe, pegar el texto, o pulsar **«Leerlo con OCR»** en el aviso de la
+  propia pantalla (desde el 08/12/2026; ya no se toca Render). Ver
   [[stripe-cobrador-pagos]] y `ERRORES_Y_SOLUCIONES.md` #14.
 - **PROBAR EL CHECADOR EN LA TABLETA REAL.** Nada de lo del 2026-11-23 se pudo verificar en ejecución (las
   pantallas están detrás del login y el frontend no tiene corredor de pruebas): sólo `tsc` + build. Revisar:

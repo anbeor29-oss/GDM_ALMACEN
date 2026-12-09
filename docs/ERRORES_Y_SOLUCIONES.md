@@ -551,7 +551,8 @@ desglosa 2,913.15 = 2,511.34 + 401.81 y cuadra.
 
 **Límite conocido.** Del PDF con la fuente rota **no se recupera el detalle**: quedan saldos y comisión (y
 los 27 renglones contados en el aviso). Para el movimiento por movimiento hace falta el CSV de Stripe, el
-texto pegado, o encender `ENABLE_OCR` en el servidor.
+texto pegado, o el OCR —que desde el 08/12/2026 se pide con el boton «Leerlo con OCR» del propio aviso, sin
+tocar Render; ver #109—.
 
 ---
 
@@ -4585,3 +4586,140 @@ preguntar **que ve antes de hacer nada**: una accion que solo aparece despues
 del gesto que nadie sabe que puede hacer es inalcanzable por definicion. Y el
 nombre es parte de la funcion: un boton rotulado con el vocabulario del
 programador y no con el del contador esta escondido aunque este a la vista.
+
+---
+
+## 109. «Activa el OCR en el servidor»: el mismo interruptor inalcanzable, con tres trampas adentro
+
+**Sintoma.** Al subir un estado de cuenta de Banorte en Tesoreria, la pantalla
+contestaba: «El PDF no trae texto: esta escaneado. Activa el OCR en el servidor
+(ENABLE_OCR) o sube el PDF digital del portal / CSV». El PDF era una foto del
+estado, no habia version digital a la mano, y el mensaje mandaba a un lugar
+donde la persona que tiene el problema no entra.
+
+**Por que no se arreglaba.** Es el **#107 otra vez**. El OCR estaba escrito y
+funcionaba; lo que faltaba era un interruptor al alcance de quien mira la
+pantalla. La contadora con el PDF en la mano no entra al tablero de Render, y
+quien entra no esta viendo ese aviso.
+
+**Lo que NO se hizo, y por que.**
+
+- *Prenderlo por omision.* El OCR corre DENTRO de la peticion: tarda segundos
+  por pagina y come memoria. En una instancia `starter` prenderlo para todos se
+  paga en cuelgues de los demas usuarios, por un caso que es la excepcion.
+- *Guardarlo en la base como el token de Banxico (#107).* Ahi tenia sentido
+  porque el token es un dato que se captura una vez. Aqui no hay dato que
+  guardar: hay una decision por archivo. Una fila en la base para un si/no que
+  cambia con cada PDF es mas maquinaria de la que el problema pide.
+
+**Lo que se hizo.** El permiso se da **por carga**. El aviso trae un boton
+«Leerlo con OCR» que corre el reconocimiento en ESA subida (`ocr=true` en el
+multipart, con el timeout del cliente subido a 10 minutos). `ENABLE_OCR` sigue
+sirviendo como respaldo para quien lo quiera siempre encendido.
+
+**Las tres trampas que aparecieron al probarlo de verdad** —con un PDF
+escaneado armado a proposito, con datos inventados— y que valen mas que el
+arreglo:
+
+1. **tesseract escribia sus diccionarios en el directorio de trabajo.**
+   Aparecieron `eng.traineddata` y `spa.traineddata`, 8 MB sueltos dentro de
+   `backend/`, a un `git add .` de entrar al repositorio. Las librerias
+   escriben donde se les antoja si no se les dice: ahora van a `os.tmpdir()`
+   (`OCR_CACHE_DIR` para cambiarlo) y `*.traineddata` esta en los dos
+   `.gitignore`.
+2. **El tope de paginas recortaba EN SILENCIO.** `Math.min(paginas, TOPE)`
+   dejaba fuera el resto sin decir nada: el aviso hablaba de «8 paginas
+   reconocidas» y nadie se enteraba de que el estado tenia 15. Un recorte
+   callado es un error de correccion, no de comodidad: lo unico que lo habria
+   descubierto es que el saldo no cuadrara, mucho despues. Ahora se cuentan las
+   paginas reconocidas Y las totales, y el aviso dice cuantas faltan.
+3. **Un `catch` vacio disfrazaba una falla de otra.** Si el OCR se quedaba sin
+   memoria, el mensaje era identico al de «OCR apagado». Dos causas distintas
+   con la misma cara mandan a la persona a buscar donde no es. Ahora el error
+   real se enseña: «El OCR fallo: WASM memory allocation failed».
+
+**Y una trampa de React que no llego a produccion de milagro.** El boton estaba
+escrito `onClick={procesar}`, con `procesar(conOcr = false)`. React pasa el
+evento del clic como primer argumento, y un evento es **truthy**: el boton de
+subir normal habria corrido OCR en TODAS las cargas. Quedo
+`onClick={() => procesar()}` con el comentario de por que.
+
+**La leccion.** Cuando el mensaje de error nombra una variable de entorno, el
+mensaje esta mal dirigido: le habla al que opera el servidor, no al que tiene
+el problema enfrente. Y una operacion cara no se resuelve con un interruptor
+global —ni encendido ni apagado—: se pide permiso cada vez que se va a pagar el
+precio.
+
+Commit `1e04f75`.
+
+---
+
+## 110. El traspaso entre bancos que se podia contabilizar dos veces
+
+**Sintoma.** Nadie lo reporto como error; se pidio como funcion («si deja que
+podamos hacer traspaso entre bancos»). El error estaba escondido en la manera
+de hacerlo a mano.
+
+**Que pasaba.** Un traspaso entre cuentas propias aparece **dos veces**: como
+retiro en el banco que entrega y como deposito en el que recibe, cada uno en su
+estado de cuenta. No hay CFDI, porque nadie se factura a si mismo. Se resolvia
+con «Cuenta directa» contra la 102 del otro banco en UNA punta, confiando en
+que la otra se cotejara sola.
+
+**Por que era peligroso.** El candado anti-duplicado del motor contable es por
+`cfdi_uuid`: dos polizas del mismo comprobante no pueden existir. Un traspaso
+**no tiene UUID**, asi que ese candado no lo cubria. Si la persona contabilizaba
+las dos puntas —que es lo natural cuando se suben los dos estados de cuenta—
+quedaban dos polizas iguales y los dos bancos movidos el doble, sin un solo
+aviso.
+
+**Lo que se hizo.** Un modo «Traspaso entre mis bancos» que hace **una poliza
+para las dos puntas** y despues va a buscar la punta espejo (misma cantidad,
+lado contrario, ±5 dias). Si la encuentra libre, la deja **conciliada contra la
+linea que esa misma poliza dejo en la 102 destino** y aparta esa linea: ya no se
+puede volver a asentar. Si la espejo ya esta contabilizada, **se niega**
+nombrando la poliza con la que chocaria. Y si todavia no se sube ese estado de
+cuenta, la poliza se hace igual pero se avisa con un «NO la contabilices otra
+vez» por delante.
+
+**La leccion.** Un candado anti-duplicado que se apoya en un identificador
+externo (aqui el UUID del CFDI) deja fuera justo a los movimientos que no lo
+tienen —traspasos, comisiones, intereses—, que son los que mas se repiten a
+mano. Donde no hay identificador, el duplicado se evita **marcando las dos
+puntas desde la operacion que las conoce**, no esperando que el motor lo note.
+
+Commit `4375a9c`.
+
+---
+
+## 111. Cambiar la clave del SAT podia crear un gemelo y partir las existencias
+
+**Sintoma.** Tampoco se reporto: salio al construir la pantalla que le pone la
+clave del SAT a los productos de venta rapida.
+
+**Que pasaba.** `createProduct` tiene un candado anti-duplicados: no deja dos
+productos con la **misma clave SAT y el mismo nombre normalizado**, porque un
+gemelo parte las existencias en dos y el kardex deja de cuadrar sin que nadie
+entienda por que falta mercancia que si esta en el anaquel. `updateProduct`
+**no tiene ese candado**: valida la clave contra el catalogo del SAT, pero no
+revisa si el producto queda igual a otro.
+
+Con la venta rapida eso deja de ser teorico. Un producto nace en el mostrador
+con la clave generica `01010101` y un nombre escrito de prisa; el dia que se le
+pone la clave de verdad, puede volverse exactamente el gemelo del que ya estaba
+en el catalogo. El alta se habria negado; la edicion lo dejaba pasar.
+
+**Lo que se hizo.** El mismo candado, antes de actualizar, buscando con el
+**nombre nuevo** (no el viejo: si se renombra y se pone clave de un golpe, el
+choque es contra el nombre que va a quedar) y excluyendo el propio id. Si hay
+gemelo se para y se dice **con que SKU** esta y que hacer. No fusiona: fusionar
+mueve existencias, costos e historial de ventas, y eso no se hace de pasada en
+una pantalla de claves.
+
+**La leccion.** Una regla que solo vive en el alta no es una regla del sistema,
+es una regla de una pantalla. Cualquier camino que modifique los mismos campos
+—una edicion, una importacion, un script— puede llegar al estado que el alta
+prohibe. Cuando una invariante importa (aqui: un articulo, un renglon), tiene
+que estar en todos los caminos que la pueden romper, o en la base.
+
+Commit `049c39a`.

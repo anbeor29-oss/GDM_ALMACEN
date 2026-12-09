@@ -11489,3 +11489,163 @@ modal dijo «4 movimiento(s)» y $4.44, y al palomear la casilla volvió a 6 y $
 prueba se borraron de la base al terminar.
 
 103 pruebas de tesorería, todas pasan. `tsc` limpio en los dos lados.
+
+---
+
+## 2026-12-08 · noche (tesorería) — El PDF escaneado se lee con OCR desde la pantalla, no desde Render
+
+Un estado de cuenta de Banorte llegó escaneado —una foto, sin texto adentro— y la pantalla
+contestó: «Activa el OCR en el servidor (ENABLE_OCR)». Es **el error #107 otra vez**: el
+interruptor está donde la persona que tiene el problema no puede llegar. La contadora con el PDF
+en la mano no entra al tablero de Render, y el que entra no está mirando esa pantalla.
+
+**Ahora el permiso se da por carga, no por variable de entorno.** El aviso trae un botón
+«Leerlo con OCR» que corre el reconocimiento en ESA subida. No se prendió por omisión a
+propósito: el OCR corre dentro de la petición, tarda segundos por página y come memoria; en una
+instancia `starter` prenderlo para todo el mundo se paga en cuelgues de los demás. Pedirlo
+explícitamente, cuando hace falta, cuesta un clic y no le cambia el servidor a nadie.
+`ENABLE_OCR` sigue sirviendo para quien lo quiera siempre encendido.
+
+**Tres defectos que aparecieron al probarlo de verdad**, con un PDF escaneado armado con datos
+inventados:
+
+1. **tesseract escribía sus diccionarios en `backend/`.** Aparecieron `eng.traineddata` y
+   `spa.traineddata`, 8 MB sueltos, a un `git add .` de entrar al repositorio. Ahora van a
+   `os.tmpdir()` (`OCR_CACHE_DIR` si se quiere otra), y `*.traineddata` está en los dos
+   `.gitignore`.
+2. **El tope de páginas recortaba en silencio.** `Math.min(páginas, TOPE)` dejaba fuera el resto
+   sin decirlo: el aviso hablaba de «8 páginas reconocidas» y nadie sabía que el estado tenía
+   15. Ahora se cuentan las dos cosas y el mensaje dice **cuántas faltan** y que lo cargado está
+   incompleto.
+3. **Un `catch` vacío disfrazaba una falla de otra.** Si el OCR se quedaba sin memoria, el
+   mensaje era idéntico al de «OCR apagado». Ahora el error real se enseña: *«El OCR falló:
+   WASM memory allocation failed»*.
+
+Y el aviso dice lo que hay que decir: **revisa las cifras**. Un OCR no es una lectura fiel y el
+saldo del estado es el único juez.
+
+14 pruebas nuevas (`ocr-estado.test.ts`). Commit `1e04f75`.
+
+---
+
+## 2026-12-08 · noche (contabilidad) — La cédula de Retenciones declara su regla: nace del XML, siempre
+
+En Cédulas fiscales hay un selector **Origen** (CFDI / Contabilidad) que manda en ISR, IVA y
+Plataformas. En la pestaña de **Retenciones** se veía igual… y no hacía nada: el backend lo
+ignoraba. Un control que no obedece es peor que no tenerlo, porque quien lo mueve cree que
+cambió algo.
+
+**La regla, ahora escrita donde se puede leer.** Esta cédula es un papel **por RFC y por
+concepto**, y la contabilidad no guarda eso: guarda el saldo de la cuenta de retenciones, sin
+tercero y sin concepto. Por eso sale siempre de los XML. Si falta un XML, falta el renglón —y
+eso también se dice.
+
+No quedó sólo en un comentario del código: el backend devuelve `origen: 'cfdi'`,
+`origenFijo: true` y el texto de la regla, así que la pantalla, el PDF y el Excel dicen lo
+mismo. El selector muestra **«XML (fijo)»** y esconde el botón de Contabilidad mientras esa
+pestaña está abierta.
+
+Commit `f449350`.
+
+---
+
+## 2026-12-08 · noche (conciliación) — Traspasos entre bancos, con las dos puntas amarradas
+
+El mismo dinero aparece **dos veces**: sale del banco A y entra al banco B, y cada estado de
+cuenta trae su renglón. No hay CFDI —nadie se factura a sí mismo—, así que los dos se quedaban
+en «Otro».
+
+Se resolvía con «Cuenta directa» contra la 102 del otro banco en **una** punta, confiando en que
+la otra se cotejara sola. Funcionaba, pero dependía de que la persona supiera el truco, y si
+contabilizaba las dos **se duplicaba sin que nada avisara**: el candado anti-duplicado del motor
+es por `cfdi_uuid`, y un traspaso no tiene UUID. Quedaban dos pólizas iguales y los dos bancos
+movidos el doble.
+
+**Ahora hay un modo «Traspaso entre mis bancos»** en el panel derecho, en las dos direcciones
+—un traspaso se ve como retiro en el que entrega y como depósito en el que recibe—. Se elige la
+otra cuenta (de las cuentas de bancos, no una cuenta contable suelta) y el motor hace **una
+póliza**: cargo a quien recibe, abono a quien entrega. La tarjeta de crédito propia es destino
+válido: pagarla es un traspaso y el asiento es el mismo.
+
+**Las tres salidas, todas dichas en voz alta:**
+
+1. **Hay punta espejo libre** —misma cantidad, lado contrario, fecha dentro de ±5 días
+   (`TRASPASO_DIAS_ESPEJO`)—: queda **conciliada** contra la línea que esta misma póliza dejó en
+   esa 102, y su línea se aparta. Así ya no se puede asentar dos veces.
+2. **La espejo ya está contabilizada:** se **niega**, nombrando la póliza con la que chocaría, y
+   no asienta ni toca nada.
+3. **No hay espejo** porque ese estado de cuenta aún no se sube: la póliza se crea igual —es lo
+   que ya pasaba y lo que el usuario espera— pero se avisa, con el «NO la contabilices otra vez»
+   por delante.
+
+Deshacer ya funcionaba solo: la punta espejo comparte `poliza_id`, así que descontabilizar
+suelta las dos.
+
+19 pruebas nuevas, falsificadas apagando el candado anti-duplicado: caen 2. Commit `4375a9c`.
+
+---
+
+## 2026-12-08 · noche (nómina) — El lote de prueba del SUA, con botón
+
+El formato está probado en frío —40 pruebas medidas contra el export real del propio SUA—, pero
+lo que **nadie ha hecho** es meter un lote y ver qué contesta. Esa corrida sólo la puede hacer el
+usuario, porque el SUA vive en su máquina.
+
+El generador ya existía, y ahí estaba el problema: era un script de línea de comandos dentro de
+`backend`. Pedía repositorio clonado, node y una terminal abierta —justo lo que la persona con
+el SUA enfrente no tiene a la mano—. Es el mismo patrón del #107, con el agravante de que aquí
+el que tiene que probar era el único que no podía.
+
+**Ahora en Nómina → SUA hay un botón «Lote de prueba»** que baja un ZIP con los nueve archivos y
+un `00-LEEME.txt`. Sólo pide el **registro patronal**, que es lo único que no se puede inventar:
+tiene que ser uno que el SUA conozca. Los tres trabajadores (apellido **ZZPRUEBA**), sus NSS con
+dígito verificador válido y el escenario completo los arma el motor.
+
+El ZIP trae las 3 altas (una con crédito INFONAVIT en el propio alta), los movimientos
+—modificación de salario, ausentismo, incapacidad, baja y reingreso—, los cuatro movimientos de
+crédito, y **cuatro archivos `9x-` con casos que el SUA debe rechazar**, cada uno aparte porque
+el SUA tira el lote completo. Si alguno entra, es hallazgo.
+
+El escenario se movió al servicio `sua-lote-prueba.service` y el script ahora lo llama: un solo
+escenario, no dos que se desincronicen. Todo en **latin1**, porque el SUA lee ASCII extendido y
+en UTF-8 cada acento mete dos bytes y recorre un formato de ancho fijo.
+
+La advertencia va **antes** del botón: importar esto escribe de verdad en la base del SUA y
+cambia la liquidación del mes. El LEEME trae las dos maneras de dejarlo como estaba.
+
+20 pruebas nuevas del escenario. Commit `336348f`.
+
+---
+
+## 2026-12-08 · noche (venta rápida) — Pantalla para ponerle la clave del SAT a los VR-n
+
+Lo que el mostrador captura al vuelo nace con la clave genérica **01010101** —«no existe en el
+catálogo»— porque quien vende no siempre sabe cuál va, y frenar la venta para buscarla era peor.
+Pero el pendiente quedaba sin dueño, y 01010101 es justo la clave que el SAT mira con lupa.
+
+**Almacén → Claves del SAT** los lista, con las pendientes primero y el buscador del catálogo
+(52,513 claves) en el renglón.
+
+**Lo que esta pantalla dice y ninguna otra:** si ese producto ya salió en una factura y si esa
+factura **ya se timbró**. Cambia lo que se puede hacer: nunca facturado → se le pone la clave y
+ahí muere; facturado sin timbrar → todavía se corrige; **ya timbrado** → el renglón del CFDI
+guarda su propia clave, así que cambiar el producto **no** arregla lo timbrado, y la pantalla lo
+dice en vez de dejar creer que se compuso algo.
+
+**El candado de gemelos.** `updateProduct` valida la clave contra el catálogo del SAT pero **no
+revisa duplicados**: ese candado sólo existía en el alta. Al cambiar la genérica por la buena, el
+producto del mostrador puede volverse gemelo de uno del catálogo —misma clave, mismo nombre— y
+dejar los dos **parte las existencias en dos**. Ahora se revisa antes, con el nombre nuevo, y si
+hay gemelo se para y se dice con qué SKU está. No fusiona: fusionar mueve existencias, costos e
+historial.
+
+El marcador `es_venta_rapida` **no se borra** al poner la clave: no es un pendiente, es historia
+—dice que nació en el mostrador y por eso no tiene renglón de existencias—.
+
+De paso, el `SATPicker` salió de `Products.tsx` a `components/SATPicker` (la segunda pantalla que
+lo necesitaba iba a copiar cien líneas), y entraron dos índices que faltaban:
+`invoice_items(product_id)` y `pos_sale_items(product_id)` —sólo había índice por documento, así
+que «dónde se usó este producto» recorría entera la tabla que más crece del sistema—.
+
+20 pruebas nuevas, falsificadas apagando el candado: caen 3. Probado en pantalla contra la base
+de desarrollo; los datos de prueba se borraron al terminar. Commit `049c39a`.
