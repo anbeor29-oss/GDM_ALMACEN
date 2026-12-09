@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-09 (conciliación: una póliza contra varias cuentas). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete de la empresa en todos los reportes). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,12 +26,13 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY TRES COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
+**2. HAY CUATRO COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
 (`gdmalmacen/main` quedó en `c8d2664`). Faltan por subir:
 
     afda0b1  el PDF del banco con contraseña se abre con la contraseña
              (+ el commit de documentación que va justo encima)
              (+ el de «Varias cuentas», del 09/12, con su documentación)
+             (+ el del membrete de la empresa en los reportes, del 09/12)
 
 No llevan migración. La rama **`produccion` sigue cientos de commits atrás**:
 promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
@@ -101,6 +102,11 @@ navegador—, que es donde más se usa.
   entra: eso sería hallazgo, y querría decir que el SUA no valida lo que creíamos.
 - **Un traspaso real entre dos de tus bancos**, con los dos estados de cuenta subidos: que
   la segunda punta quede conciliada sola y que intentar contabilizarla otra vez se niegue.
+- **El membrete, con el logo de CADA cliente.** Aquí se probó con el de GRUPO
+  HCGM, que es cuadrado y se ve bien. Un logo muy apaisado se achica para caber
+  en el hueco (tope de 120 pt de ancho), y uno con fondo oscuro puede verse raro
+  contra la hoja blanca: baja un par de reportes de tus empresas con logo y
+  dime si alguno hay que ajustarle el tamaño.
 - **El retiro de impuestos repartido, con tus cifras.** «Varias cuentas» quedó probado
   aquí con el caso que señalaste (14,571.00 contra ISR, IVA e IMSS), pero **el desglose
   verdadero lo tienes tú en el acuse del pago**: ábrelo al lado, captura cuenta por cuenta

@@ -81,6 +81,10 @@ export async function generarPdfRemesa(companyId: string, runId: string): Promis
   const listo = new Promise<Buffer>((res) => doc.on('end', () => res(Buffer.concat(trozos))));
 
   /* ── Encabezado ── */
+  /* El logotipo se queda a la IZQUIERDA, contra la regla del resto de los
+   * reportes —membrete arriba a la derecha—, porque esa esquina la ocupan la
+   * fecha de pago, el estado y quién autorizó, alineados al borde. Un membrete
+   * ahí no sería un membrete: sería un dato tapado. */
   let y = 40;
   if (logo) {
     try { doc.image(logo, PAGE_LEFT, y, { fit: [70, 70] }); } catch { /* sin logo */ }

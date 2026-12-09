@@ -204,7 +204,7 @@ export async function generarListaDeRaya(
 
   anchos(ws, cols.map((c, i) => (i === 0 ? 6 : i === 1 ? 32 : Math.max(13, Math.min(22, c.length + 2)))));
 
-  const buffer = await aBuffer(wb);
+  const buffer = await aBuffer(wb, { empresaId: companyId });
   const nombre =
     `lista-de-raya-${p.tipo.toLowerCase()}-${String(p.numero).padStart(2, '0')}-${p.anio}.xlsx`;
   return { buffer, nombre };

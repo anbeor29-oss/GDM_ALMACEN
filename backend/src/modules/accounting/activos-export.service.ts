@@ -84,7 +84,7 @@ export async function cedulaExcel(companyId: string): Promise<{ buffer: Buffer; 
   wb.creator = 'GDM NEXO';
   hoja(wb, 'Depreciación', 'Cédula de depreciación (LISR 34-35)', emp, dep);
   hoja(wb, 'Amortización', 'Cédula de amortización (LISR 33)', emp, amo);
-  return { buffer: await aBuffer(wb), nombre: 'Cedulas_depreciacion_amortizacion.xlsx' };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: 'Cedulas_depreciacion_amortizacion.xlsx' };
 }
 
 /* ── PDF: las dos cédulas en sus secciones ──────────────────────────────────── */
@@ -126,6 +126,7 @@ export async function cedulaPdf(companyId: string): Promise<{ buffer: Buffer; no
   const buffer = await reporteTablaPdf({
     titulo: 'Cédulas de depreciación y amortización',
     empresa: emp.business_name,
+    empresaId: companyId,
     rfc: emp.rfc,
     subtitulos: ['Tasas máximas LISR arts. 33-35 · línea recta · MOI = costo neto sin IVA'],
     columnas: COLS_PDF,

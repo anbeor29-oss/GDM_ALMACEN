@@ -12,10 +12,10 @@ import PDFDocument from 'pdfkit';
 import { query } from '../../config/database';
 import { ValidationError } from '../../middleware/errorHandler';
 import * as companiesService from '../companies/companies.service';
-import { getOptimizedLogo } from '../cfdi/logo-cache';
 import { drawPageNumbers, fmtMoney, PAGE_TOP } from '../cfdi/pdf-helpers';
 import { fechaMx, fechaHoraMx } from '../../utils/fecha-mx';
-import { pieNexoEnTodasLasPaginas } from '../../utils/pie-nexo';
+import { pieNexoEnTodasLasPaginas, logoEmpresaPdf } from '../../utils/pie-nexo';
+import { logoDeEmpresa } from '../../utils/logo-empresa';
 
 type ColType = 'text' | 'money' | 'qty' | 'int' | 'date' | 'pct';
 
@@ -319,7 +319,10 @@ export async function toPdf(reportKey: string, companyId: string, params: Export
     companiesService.getCompanyById(companyId),
     def.fetch(companyId, params),
   ]);
-  const logoBuf = await getOptimizedLogo((company as any).logo_path);
+  /* Por ID, no por `logo_path`: en Render el disco no es persistente y ese
+   * archivo desaparece en cada despliegue. El logo vive en
+   * `companies.logo_data`. */
+  const logo = await logoDeEmpresa(companyId);
 
   // Horizontal (landscape) para tablas anchas
   const doc = new PDFDocument({ size: 'letter', layout: 'landscape', margin: 36, bufferPages: true });
@@ -332,16 +335,22 @@ export async function toPdf(reportKey: string, companyId: string, params: Export
   const totalWidth = RIGHT - LEFT;
   const wsum = def.columns.reduce((a, c) => a + (c.width || 1), 0);
 
+  /* El logotipo va ARRIBA A LA DERECHA, como el membrete de una papelería, y
+   * por eso el texto arranca en el margen izquierdo: antes el logo iba a la
+   * izquierda y el encabezado estaba recorrido 64 pt para dejarle sitio. */
+  const anchoTexto = totalWidth - (logo ? 130 : 0);
   const drawHeader = () => {
-    if (logoBuf) { try { doc.image(logoBuf, LEFT, PAGE_TOP, { fit: [54, 54] }); } catch {} }
+    if (logo) {
+      logoEmpresaPdf(doc, { y: PAGE_TOP, x: LEFT, ancho: totalWidth, anchoMax: 118, alto: 54, logo });
+    }
     doc.font('Helvetica-Bold').fontSize(15).fillColor('#0f172a')
-      .text(def.title.toUpperCase(), LEFT + 64, PAGE_TOP);
+      .text(def.title.toUpperCase(), LEFT, PAGE_TOP, { width: anchoTexto, height: 19, ellipsis: true });
     doc.font('Helvetica').fontSize(8).fillColor('#475569')
-      .text((company.business_name || '').toUpperCase(), LEFT + 64, PAGE_TOP + 20);
+      .text((company.business_name || '').toUpperCase(), LEFT, PAGE_TOP + 20, { width: anchoTexto, height: 11, ellipsis: true });
     doc.text(`RFC: ${company.rfc || '—'} · Generado: ${fechaHoraMx()}` +
              (params.from ? ` · Del ${fechaMx(params.from)} al ${params.to ? fechaMx(params.to) : 'hoy'}` : ''),
-             LEFT + 64, PAGE_TOP + 31);
-    doc.text(`${rows.length} registro(s)`, LEFT + 64, PAGE_TOP + 42);
+             LEFT, PAGE_TOP + 31, { width: anchoTexto, height: 11, ellipsis: true });
+    doc.text(`${rows.length} registro(s)`, LEFT, PAGE_TOP + 42);
     doc.moveTo(LEFT, PAGE_TOP + 58).lineTo(RIGHT, PAGE_TOP + 58).strokeColor('#e2e8f0').lineWidth(1).stroke();
   };
 

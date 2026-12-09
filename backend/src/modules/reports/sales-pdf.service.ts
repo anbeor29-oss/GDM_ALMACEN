@@ -13,7 +13,7 @@
 import PDFDocument from 'pdfkit';
 import { fechaHoraMx } from '../../utils/fecha-mx';
 import * as companiesService from '../companies/companies.service';
-import { getOptimizedLogo } from '../cfdi/logo-cache';
+import { logoDeEmpresa } from '../../utils/logo-empresa';
 import { drawPageNumbers, fmtMoney, PAGE_LEFT, PAGE_RIGHT, PAGE_TOP } from '../cfdi/pdf-helpers';
 import * as reportsService from './reports.service';
 import { pieNexoEnTodasLasPaginas } from '../../utils/pie-nexo';
@@ -46,7 +46,11 @@ export async function generateSalesSummaryPDF(companyId: string): Promise<Buffer
     companiesService.getCompanyById(companyId),
     reportsService.getSalesSummaryReport(companyId),
   ]);
-  const logoBuf = await getOptimizedLogo((company as any).logo_path);
+  /* Por ID, no por `logo_path`: en Render el disco no es persistente y ese
+   * archivo desaparece en cada despliegue. El logo vive en
+   * `companies.logo_data`, y pedirlo por path era por qué este reporte salía
+   * SIN logo en producción aunque la empresa lo tuviera cargado. */
+  const logoBuf = (await logoDeEmpresa(companyId))?.buffer || null;
 
   const doc = new PDFDocument({ size: 'letter', margin: 40, bufferPages: true });
   const chunks: Buffer[] = [];
@@ -66,6 +70,10 @@ export async function generateSalesSummaryPDF(companyId: string): Promise<Buffer
   };
   const NUM_W = 80;
 
+  /* El logotipo se queda a la IZQUIERDA, contra la regla del resto de los
+   * reportes —membrete arriba a la derecha—, porque esa esquina la ocupan los
+   * recuadros de totales, pegados al borde y al margen superior. Un membrete
+   * ahí no sería un membrete: sería una cifra tapada. */
   const drawHeader = () => {
     if (logoBuf) {
       try { doc.image(logoBuf, PAGE_LEFT, PAGE_TOP, { fit: [56, 56] }); } catch { /* logo opcional */ }
@@ -202,7 +210,11 @@ export async function generateUnpaidInvoicesPDF(companyId: string): Promise<Buff
     companiesService.getCompanyById(companyId),
     reportsService.getUnpaidInvoicesReport(companyId),
   ]);
-  const logoBuf = await getOptimizedLogo((company as any).logo_path);
+  /* Por ID, no por `logo_path`: en Render el disco no es persistente y ese
+   * archivo desaparece en cada despliegue. El logo vive en
+   * `companies.logo_data`, y pedirlo por path era por qué este reporte salía
+   * SIN logo en producción aunque la empresa lo tuviera cargado. */
+  const logoBuf = (await logoDeEmpresa(companyId))?.buffer || null;
 
   const doc = new PDFDocument({ size: 'letter', margin: 40, bufferPages: true });
   const chunks: Buffer[] = [];
@@ -221,6 +233,10 @@ export async function generateUnpaidInvoicesPDF(companyId: string): Promise<Buff
     saldo: PAGE_LEFT + 448,
   };
 
+  /* El logotipo se queda a la IZQUIERDA, contra la regla del resto de los
+   * reportes —membrete arriba a la derecha—, porque esa esquina la ocupan los
+   * recuadros de totales, pegados al borde y al margen superior. Un membrete
+   * ahí no sería un membrete: sería una cifra tapada. */
   const drawHeader = () => {
     if (logoBuf) {
       try { doc.image(logoBuf, PAGE_LEFT, PAGE_TOP, { fit: [56, 56] }); } catch { /* logo opcional */ }

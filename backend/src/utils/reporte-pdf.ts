@@ -14,7 +14,8 @@
 
 import PDFDocument from 'pdfkit';
 import { fechaHoraMx, fechaMx } from './fecha-mx';
-import { pieNexo, membreteNexo } from './pie-nexo';
+import { pieNexo, logoEmpresaPdf } from './pie-nexo';
+import { logoDeEmpresa } from './logo-empresa';
 
 export interface ColumnaPdf {
   titulo: string;
@@ -37,6 +38,12 @@ export interface ReportePdfOpts {
   firmas?: string[];                      // líneas de firma al pie (p. ej. Representante Legal · Contador Público)
   /** Rango de fechas SOLICITADO del reporte; se imprime en el encabezado en DD/MM/AAAA. */
   rango?: { desde?: any; hasta?: any; etiqueta?: string };
+  /**
+   * Empresa dueña del reporte. Con esto se trae SU logotipo para el membrete
+   * de la esquina superior derecha. La que no tiene logo sale sin membrete:
+   * no se sustituye por nada ni se deja un hueco.
+   */
+  empresaId?: string | null;
 }
 
 const fmt = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -64,8 +71,10 @@ export function textoImprimible(s: any): string {
   return t;
 }
 
-/** Hueco reservado para el membrete en la esquina superior derecha, en pt. */
+/** Hueco reservado para el membrete del cliente en la esquina superior derecha, en pt. */
 const ANCHO_MEMBRETE = 120;
+/** Alto del logotipo de la empresa: el de las dos primeras líneas del encabezado. */
+const ALTO_LOGO_EMPRESA = 46;
 
 const AZUL_OSCURO = '#162840';
 const AZUL = '#1E3D6E';
@@ -74,6 +83,9 @@ const TOTAL_FONDO = '#DCE6F5';
 const LINEA = '#E5E7EB';
 
 export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
+  /* El logotipo del cliente, ANTES de abrir el documento: traerlo es ir a la
+   * base y comprimir, y eso no se hace con un PDFDocument a medio escribir. */
+  const logo = await logoDeEmpresa(o.empresaId);
   const landscape = o.orientacion !== 'portrait';
   const M = 36;
   const doc = new PDFDocument({ size: 'LETTER', layout: landscape ? 'landscape' : 'portrait', margin: M, bufferPages: true });
@@ -98,8 +110,10 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
   };
 
   // Encabezado del reporte. Las dos primeras líneas dejan libre la esquina
-  // derecha: ahí va el membrete de la casa, y una razón social larga se le
-  // metería por debajo. De la tercera línea para abajo ya no estorba.
+  // derecha: ahí va el LOGOTIPO DE LA EMPRESA, y una razón social larga se le
+  // metería por debajo. De la tercera línea para abajo ya no estorba. El hueco
+  // se reserva tenga logo o no: así el encabezado de dos empresas distintas
+  // corta en el mismo sitio y los reportes se ven iguales entre sí.
   const anchoTitulos = contentW - ANCHO_MEMBRETE;
   let y = M;
   // `height` además de `width`: sin él, `ellipsis` no recorta —PDFKit parte el
@@ -190,12 +204,19 @@ export async function reporteTablaPdf(o: ReportePdfOpts): Promise<Buffer> {
     doc.font('Helvetica').fontSize(8).fillColor(GRIS)
       .text(`${i + 1}/${paginas.count}`, M, doc.page.height - 26, { width: contentW, align: 'right', lineBreak: false });
     doc.page.margins = margenes;
-    /* Membrete arriba a la derecha SÓLO en la primera hoja. En las de
-     * continuación la cinta oscura de encabezados de la tabla empieza en el
-     * margen superior: un membrete ahí quedaría encima de los títulos de las
-     * columnas, así que en esas hojas la marca se queda al pie. */
-    if (i === 0) membreteNexo(doc, { y: M, x: M, ancho: contentW });
-    else pieNexo(doc);
+    /* La marca de la casa va ABAJO en TODAS las hojas. Arriba a la derecha ya
+     * no cabe —ése es ahora el sitio del logotipo del cliente— y además en las
+     * hojas de continuación la cinta oscura de encabezados empieza en el
+     * margen superior, así que un membrete ahí taparía los títulos. */
+    pieNexo(doc);
+    /* El logotipo del cliente, sólo en la PRIMERA hoja, por lo mismo: de la
+     * segunda en adelante arriba va la cinta de encabezados de la tabla. */
+    if (i === 0 && logo) {
+      logoEmpresaPdf(doc, {
+        y: M, x: M, ancho: contentW, anchoMax: ANCHO_MEMBRETE,
+        alto: ALTO_LOGO_EMPRESA, logo,
+      });
+    }
   }
 
   doc.end();

@@ -4856,3 +4856,73 @@ dijo que no», y mezclarlos borro justamente el control que servia para salir de
 problema. Es pariente de #109: el fallo real se disfrazaba de otra cosa.
 
 Commit `afda0b1`.
+
+---
+
+## 115. El logo del cliente que en Render nunca aparecia
+
+**Sintoma.** Los reportes de **ventas, cobranza e inventario** salian SIN el
+logotipo de la empresa, aunque la empresa lo tuviera cargado y se viera bien en
+la pantalla de «Datos de mi empresa». En la maquina de desarrollo si aparecia.
+Ni un error en la bitacora: el reporte se generaba completo, nada mas sin logo.
+
+**Causa.** Esos tres pedian el logo asi:
+
+    getOptimizedLogo((company as any).logo_path)
+
+`logo_path` es la ruta en DISCO donde se guardo el archivo al subirlo. **En
+Render el filesystem no es persistente**: en cada despliegue el disco se
+rehace, el archivo desaparece y la ruta queda apuntando a la nada. La funcion
+hace `fs.existsSync(...)` y, si no esta, devuelve `null` **sin quejarse** --
+porque un logo es opcional y no debe tumbar un reporte--. Asi que en produccion
+devolvia `null` SIEMPRE, de forma perfectamente silenciosa.
+
+La fuente buena ya existia y estaba documentada en el propio `logo-cache.ts`:
+la columna **`companies.logo_data`**, que es la que lee `getCompanyLogo(companyId)`
+y la que usan las facturas --por eso las facturas si traian el logo y los
+reportes no, lo que hacia el sintoma todavia mas confuso--.
+
+**Remedio.** Los tres piden el logo por **ID de empresa**. Y se **borro**
+`getOptimizedLogo`, que ya no tenia un solo llamador: dejarla ahi era dejar
+puesta la trampa para el siguiente. En su lugar quedo un comentario que dice
+por que no esta.
+
+**La leccion.** Un `catch` que devuelve `null` «porque esto es opcional» apaga
+la alarma de un fallo real. Lo opcional era el LOGO, no la RUTA: que la ruta no
+resuelva nunca es un defecto, y nadie se entero en meses.
+
+## 116. El membrete que aterrizo encima del titulo
+
+**Sintoma.** Al poner el logotipo de la empresa arriba a la derecha de todos
+los reportes, en la primera hoja impresa el logo salia **a media hoja por la
+izquierda, montado sobre el titulo**: «GRUPO HCGM» se leia «GRUPO HCG» y
+«Cobertura de lectura de estados de cuenta» aparecia partido por la imagen.
+
+**Lo que NO lo detecto.** Todo lo demas estaba bien y todo lo demas pasaba:
+
+* el PDF llevaba su JPEG incrustado (se verifico buscando los bytes);
+* el pie salia en las dos paginas (se verifico leyendo el texto con PDFium);
+* el texto del encabezado estaba completo en el PDF --la imagen lo TAPA, no lo
+  borra, asi que un lector de texto no ve nada raro--;
+* `tsc` limpio y 999 pruebas en verde.
+
+Se vio **mirando la hoja**: renderizando la primera pagina a PNG y abriendola.
+
+**Causa.** `logoEmpresaPdf` recibia un solo `ancho` que hacia dos trabajos:
+
+    logoEmpresaPdf(doc, { x: M, ancho: ANCHO_MEMBRETE, ... })
+    // dentro:  const x = o.x + o.ancho - ancho;
+
+`ancho` es el **area contra cuya orilla derecha se pega** el logo. Pasandole el
+HUECO (120 pt) en vez del ancho util de la hoja (740 pt), el logo se pegaba a
+la orilla derecha *del hueco*, o sea a 120 pt del margen izquierdo: justo
+encima del titulo.
+
+**Remedio.** Dos parametros con dos nombres: `ancho` (el area donde se alinea)
+y **`anchoMax`** (lo mas que puede medir el logo, que es el hueco). Y una
+prueba que mide **donde cae** la imagen en coordenadas de la hoja --espia
+`PDFDocument.prototype.image` durante la generacion-- y exige que caiga en la
+mitad derecha y dentro del margen. Sabotear el arreglo la tumba.
+
+**La leccion.** Un documento que se IMPRIME hay que **verlo**. Las pruebas de
+texto confirman que el contenido esta; ninguna te dice que esta tapado.

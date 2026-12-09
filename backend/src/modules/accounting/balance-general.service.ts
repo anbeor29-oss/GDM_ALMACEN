@@ -22,7 +22,8 @@ import { fechaHoraMx } from '../../utils/fecha-mx';
 import { query } from '../../config/database';
 import { balanzaDelPeriodo } from './periodos.service';
 import { listarCuentas } from './catalogo.service';
-import { pieNexoEnTodasLasPaginas } from '../../utils/pie-nexo';
+import { pieNexoEnTodasLasPaginas, logoEmpresaPdf } from '../../utils/pie-nexo';
+import { logoDeEmpresa } from '../../utils/logo-empresa';
 import {
   ExcelJS, C, titulo, dato, encabezado, celda, anchos, aBuffer,
 } from '../nomina/estilo-excel';
@@ -263,7 +264,7 @@ export async function balanceGeneralExcel(companyId: string, anio: number, mes: 
 
   anchos(ws, [16, 40, 16, 16, 40, 16]);
   return {
-    buffer: await aBuffer(wb),
+    buffer: await aBuffer(wb, { empresaId: companyId }),
     nombre: `Balance_general_${anio}-${String(mes).padStart(2, '0')}_${stamp()}.xlsx`,
   };
 }
@@ -294,6 +295,9 @@ export async function balanceGeneralPdf(companyId: string, anio: number, mes: nu
   if (d.vacio) throw new Error(`No hay saldos para el balance de ${String(mes).padStart(2, '0')}/${anio}.`);
 
   const M = 40;
+  /* El logotipo del cliente, antes de abrir el documento: traerlo es ir a la
+   * base y comprimir, y eso no se hace con un PDFDocument a medio escribir. */
+  const logo = await logoDeEmpresa(companyId);
   const doc = new PDFDocument({ size: 'LETTER', layout: 'portrait', margin: M, bufferPages: true });
   const trozos: Buffer[] = [];
   doc.on('data', (c: Buffer) => trozos.push(c));
@@ -306,13 +310,17 @@ export async function balanceGeneralPdf(companyId: string, anio: number, mes: nu
   const rightX = M + colW + gap;
   const bottom = doc.page.height - M - 60; // deja lugar para las firmas
 
-  // Encabezado de la casa.
+  /* Encabezado. El título va CENTRADO, así que el hueco del membrete sólo se
+   * reserva cuando hay logo: reservarlo siempre correría a la izquierda el
+   * encabezado de toda empresa que no tiene uno, sin ganar nada. */
+  const anchoTitulos = contentW - (logo ? 120 : 0);
   let y = M;
+  if (logo) logoEmpresaPdf(doc, { y, x: M, ancho: contentW, anchoMax: 120, alto: 40, logo });
   doc.font('Helvetica-Bold').fontSize(14).fillColor(AZUL_OSCURO)
-    .text(d.empresa.business_name || 'Empresa', M, y, { width: contentW, align: 'center' });
+    .text(d.empresa.business_name || 'Empresa', M, y, { width: anchoTitulos, height: 17, align: 'center', ellipsis: true });
   y += 19;
   doc.font('Helvetica-Bold').fontSize(11).fillColor(AZUL)
-    .text(`Balance general al ${fechaLarga(d.fechaCorte)}`, M, y, { width: contentW, align: 'center' });
+    .text(`Balance general al ${fechaLarga(d.fechaCorte)}`, M, y, { width: anchoTitulos, height: 14, align: 'center', ellipsis: true });
   y += 15;
   doc.font('Helvetica').fontSize(8).fillColor(GRIS)
     .text([d.empresa.rfc ? `RFC: ${d.empresa.rfc}` : '', `Generado: ${fechaGen()}`].filter(Boolean).join('     ·     '),

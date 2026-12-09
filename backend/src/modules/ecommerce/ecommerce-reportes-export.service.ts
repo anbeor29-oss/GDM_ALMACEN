@@ -79,7 +79,7 @@ export async function reporteVentasExcel(companyId: string, opts: Opts): Promise
   for (const t of d.porTienda) { celda(pt, f, 1, t.nombre, { centrado: false }); celda(pt, f, 2, t.pedidos); celda(pt, f, 3, t.ventas); f++; }
   anchos(pt, [34, 12, 16]);
 
-  return { buffer: await aBuffer(wb), nombre: `Ventas_web_${d.rango.desde}_a_${d.rango.hasta}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Ventas_web_${d.rango.desde}_a_${d.rango.hasta}.xlsx` };
 }
 
 /* ── PDF: una tabla con secciones (columnas genéricas) ──────────────────────── */
@@ -106,6 +106,7 @@ export async function reporteVentasPdf(companyId: string, opts: Opts): Promise<{
   const buffer = await reporteTablaPdf({
     titulo: 'Reporte de ventas web',
     empresa: emp.business_name,
+    empresaId: companyId,
     rfc: emp.rfc,
     rango: { desde: d.rango.desde, hasta: d.rango.hasta },
     subtitulos: [

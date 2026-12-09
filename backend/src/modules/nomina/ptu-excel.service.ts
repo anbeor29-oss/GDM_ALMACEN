@@ -100,7 +100,7 @@ export async function generarExcel(companyId: string, periodoId: string): Promis
 
   anchos(ws, [6, 34, 13, 13, 15, 15, 16, 14, 12, 12, 12, 14]);
 
-  const buffer = await aBuffer(wb);
+  const buffer = await aBuffer(wb, { empresaId: companyId });
   return { buffer, nombre: `ptu-${p.anio}-${String(p.numero).padStart(2, '0')}.xlsx` };
 }
 

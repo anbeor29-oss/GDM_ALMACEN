@@ -21,6 +21,7 @@
 
 import { PoolClient } from 'pg';
 import { sellarNexo } from '../../utils/excel-nexo';
+import { logoDeEmpresa } from '../../utils/logo-empresa';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
@@ -75,8 +76,11 @@ const BANCOS_COBERTURA: Array<{ banco: string; clave: string; estado: 'Procesado
 ];
 
 /** Arma el PDF de cobertura desde `BANCOS_COBERTURA` (sin tocar la BD; reusable por un
- *  script para regenerar el PDF de referencia). */
-export function coberturaBancosPdfBuffer(empresa = '', rfc = ''): Promise<Buffer> {
+ *  script para regenerar el PDF de referencia).
+ *
+ *  `empresaId` es opcional porque el script que regenera el PDF de referencia
+ *  no pertenece a ninguna empresa: ése sale sin membrete, que es lo correcto. */
+export function coberturaBancosPdfBuffer(empresa = '', rfc = '', empresaId?: string): Promise<Buffer> {
   const procesados = BANCOS_COBERTURA.filter((b) => b.estado === 'Procesado').length;
   const columnas: ColumnaPdf[] = [
     { titulo: '#',      clave: 'n',       ancho: 1, align: 'center' },
@@ -88,7 +92,7 @@ export function coberturaBancosPdfBuffer(empresa = '', rfc = ''): Promise<Buffer
   const filas = BANCOS_COBERTURA.map((b, i) => ({ n: i + 1, banco: b.banco, clave: b.clave, estado: b.estado, formato: b.formato }));
   return reporteTablaPdf({
     titulo: 'Cobertura de lectura de estados de cuenta',
-    empresa, rfc,
+    empresa, rfc, empresaId,
     subtitulos: [
       `Procesados: ${procesados} · Pendientes: ${BANCOS_COBERTURA.length - procesados}`,
       'Procesado = el sistema lee su estado de cuenta en PDF para la conciliación. Pendiente = por agregar lector.',
@@ -100,7 +104,7 @@ export function coberturaBancosPdfBuffer(empresa = '', rfc = ''): Promise<Buffer
 
 export async function bancosSoportadosPdf(companyId: string): Promise<{ buffer: Buffer; nombre: string }> {
   const e = (await query<any>('SELECT business_name, rfc FROM companies WHERE id=$1', [companyId])).rows[0] || {};
-  const buffer = await coberturaBancosPdfBuffer(e.business_name || '', e.rfc || '');
+  const buffer = await coberturaBancosPdfBuffer(e.business_name || '', e.rfc || '', companyId);
   return { buffer, nombre: 'Cobertura_bancos.pdf' };
 }
 
@@ -782,7 +786,7 @@ export async function excelDeEstado(companyId: string, estadoId: string): Promis
     ws.getColumn(col).alignment = { horizontal: 'right' };
   });
 
-  sellarNexo(wb);
+  sellarNexo(wb, { logoEmpresa: await logoDeEmpresa(companyId) });
   const buffer = await wb.xlsx.writeBuffer();
   const nombre =
     `estado-${String(estado.alias || 'cuenta').replace(/[^\w-]+/g, '_')}-` +

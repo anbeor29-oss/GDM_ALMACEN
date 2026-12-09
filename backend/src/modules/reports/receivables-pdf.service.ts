@@ -12,11 +12,11 @@ import PDFDocument from 'pdfkit';
 import { fechaHoraMx } from '../../utils/fecha-mx';
 import * as companiesService from '../companies/companies.service';
 import * as customersService from '../customers/customers.service';
-import { getOptimizedLogo } from '../cfdi/logo-cache';
+import { logoDeEmpresa } from '../../utils/logo-empresa';
 import { drawPageNumbers, fmtMoney, PAGE_LEFT, PAGE_RIGHT, PAGE_TOP } from '../cfdi/pdf-helpers';
 import * as reportsService from './reports.service';
 import logger from '../../middleware/logger';
-import { pieNexoEnTodasLasPaginas } from '../../utils/pie-nexo';
+import { pieNexoEnTodasLasPaginas, logoEmpresaPdf } from '../../utils/pie-nexo';
 
 const BOTTOM_MARGIN = 60; // reservado para paginación
 
@@ -33,7 +33,11 @@ export async function generateReceivablesReportPDF(
     companiesService.getCompanyById(companyId),
     reportsService.getReceivablesReport(companyId, customerId),
   ]);
-  const logoBuf = await getOptimizedLogo((company as any).logo_path);
+  /* El logo se pide por ID, no por `logo_path`: en Render el disco no es
+   * persistente y ese archivo desaparece en cada despliegue —el logo vive en
+   * `companies.logo_data`—. Pedirlo por path era por qué este reporte salía
+   * sin logo en producción aunque la empresa lo tuviera cargado. */
+  const logo = await logoDeEmpresa(companyId);
 
   // Nombre del cliente cuando el reporte está filtrado por uno solo. Se
   // resuelve aparte del reporte porque si el cliente no tiene saldo > umbral
@@ -59,21 +63,28 @@ export async function generateReceivablesReportPDF(
   const HEADER_BOTTOM = PAGE_TOP + (customerLabel ? 100 : 88);
   const BODY_TOP = HEADER_BOTTOM + 12;
 
+  /* El logotipo va ARRIBA A LA DERECHA, como el membrete de una papelería, y
+   * por eso el texto arranca en el margen izquierdo: antes el logo iba a la
+   * izquierda y todo el encabezado estaba recorrido 82 pt para dejarle sitio. */
+  const ANCHO_LOGO = 110;
+  const anchoTexto = PAGE_RIGHT - PAGE_LEFT - (logo ? ANCHO_LOGO + 12 : 0);
   const drawHeader = () => {
-    if (logoBuf) {
-      try { doc.image(logoBuf, PAGE_LEFT, PAGE_TOP, { fit: [70, 70] }); } catch {}
+    if (logo) {
+      logoEmpresaPdf(doc, {
+        y: PAGE_TOP, x: PAGE_LEFT, ancho: PAGE_RIGHT - PAGE_LEFT,
+        anchoMax: ANCHO_LOGO, alto: 56, logo,
+      });
     }
     // Nombre del reporte
     doc.font('Helvetica-Bold').fontSize(17).fillColor('#0f172a')
-      .text('REPORTE DE COBRANZA DETALLADA', PAGE_LEFT + 82, PAGE_TOP);
+      .text('REPORTE DE COBRANZA DETALLADA', PAGE_LEFT, PAGE_TOP, { width: anchoTexto, height: 21, ellipsis: true });
     // Empresa emisora + RFC
     doc.font('Helvetica').fontSize(9).fillColor('#475569')
-      .text((company.business_name || '').toUpperCase(), PAGE_LEFT + 82, PAGE_TOP + 22);
-    doc.text(`RFC: ${company.rfc || '—'}`, PAGE_LEFT + 82, PAGE_TOP + 34);
+      .text((company.business_name || '').toUpperCase(), PAGE_LEFT, PAGE_TOP + 22, { width: anchoTexto, height: 12, ellipsis: true });
+    doc.text(`RFC: ${company.rfc || '—'}`, PAGE_LEFT, PAGE_TOP + 34);
     // Fecha de impresión (día + hora)
-    doc.text(`Impreso el: ${fechaHoraMx()}`,
-      PAGE_LEFT + 82, PAGE_TOP + 46);
-    doc.text(`Umbral de saldo: > $${fmtMoney(report.threshold)}`, PAGE_LEFT + 82, PAGE_TOP + 58);
+    doc.text(`Impreso el: ${fechaHoraMx()}`, PAGE_LEFT, PAGE_TOP + 46);
+    doc.text(`Umbral de saldo: > $${fmtMoney(report.threshold)}`, PAGE_LEFT, PAGE_TOP + 58);
     // Cliente (solo cuando el reporte está filtrado por uno)
     if (customerLabel) {
       doc.font('Helvetica-Bold').fontSize(9).fillColor('#1e3a8a')

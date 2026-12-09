@@ -68,7 +68,7 @@ export async function generarExcelTe(companyId: string, periodoId: string): Prom
   }));
   anchos(ws, cols.map((c) => c.ancho));
 
-  const buffer = await aBuffer(wb);
+  const buffer = await aBuffer(wb, { empresaId: companyId });
   return { buffer, nombre: `Tiempo_extra_${emp.rfc || 'empresa'}_${per.ini || ''}.xlsx` };
 }
 
@@ -78,6 +78,7 @@ export async function generarPdfTe(companyId: string, periodoId: string): Promis
   const buffer = await reporteTablaPdf({
     titulo: 'Tiempo extraordinario',
     empresa: emp.business_name || '', rfc: emp.rfc || '',
+    empresaId: companyId,
     subtitulos: [`Periodo ${per.tipo || ''} #${per.numero ?? ''} · ${per.ini || ''} a ${per.fin || ''}`, `${filas.length} renglón(es)`],
     columnas: [
       { titulo: 'Trabajador', clave: 'nombre', ancho: 26, align: 'left' },

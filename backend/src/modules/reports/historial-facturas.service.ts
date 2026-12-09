@@ -161,5 +161,5 @@ export async function historialFacturasExcel(
   celda(ws, fila, 3, tot.totalPendiente, { pesos: true, negrita: true, tinta: 'rojo', fondo: C.totalRojo });
 
   const nombre = `Historial_facturas_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  return { buffer: await aBuffer(wb), nombre };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre };
 }

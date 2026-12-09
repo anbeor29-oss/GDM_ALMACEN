@@ -156,7 +156,7 @@ export async function generarExcelRevision(
     { valor: money(imss.resumen.infonavitTotalDiferencia), fondo: C.totalRojo, tinta: 'rojo' },
   ]);
 
-  const buffer = await aBuffer(wb);
+  const buffer = await aBuffer(wb, { empresaId: companyId });
   return { buffer, nombre: `Revision_nomina_${emp.rfc || 'empresa'}_${anio}.xlsx` };
 }
 
@@ -204,6 +204,7 @@ export async function generarPdfRevision(
   const buffer = await reporteTablaPdf({
     titulo: 'Revisión de nómina — diferencias de cálculo',
     empresa: emp.business_name || '',
+    empresaId: companyId,
     rfc: emp.rfc || '',
     subtitulos: [`Ejercicio ${anio}`, `Diferencias detectadas: ${filas.length}`],
     columnas: [

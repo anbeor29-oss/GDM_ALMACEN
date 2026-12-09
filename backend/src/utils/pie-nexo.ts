@@ -1,13 +1,13 @@
 /**
  * pie-nexo — el sello de la casa al pie de TODO reporte.
  *
- * Logo de GDM NEXO en plata y, a su derecha, «Reporte emitido por GDM NEXO».
+ * Logo de GDM NEXO en plata y, a su derecha, «Documento emitido por GDM NEXO».
  * Va en todas las páginas, centrado abajo.
  *
  * QUÉ LO LLEVA Y QUÉ NO
  * Lo llevan los REPORTES —lo que alguien descarga para leer o analizar: balanza,
  * estados financieros, cobranza, ventas, inventario, nómina, remesas…— con la
- * leyenda «Reporte emitido por GDM NEXO», y los COMPROBANTES —factura en sus
+ * leyenda «Documento emitido por GDM NEXO», y los COMPROBANTES —factura en sus
  * seis formatos, nota de crédito y complemento de pago— con «Sistema de GDM
  * NEXO», que es la línea discreta que la factura ya traía desde antes.
  *
@@ -16,12 +16,18 @@
  * peor sitio. El recibo de nómina detallado lleva la suya en su propio recuadro
  * «Emitido desde», que es donde los recibos la ponen.
  *
- * ARRIBA O ABAJO
- * En los REPORTES la marca es un MEMBRETE: va arriba a la derecha de la primera
- * hoja, en azul marino, negrita y cursiva, igual que en los Excel. En las hojas
- * de continuación se queda ABAJO, porque arriba va la cinta de encabezados de
- * la tabla y un membrete encima de ella sería un encabezado tapado. Los
- * COMPROBANTES no cambian: su línea discreta sigue al pie, en plata.
+ * ARRIBA VA EL CLIENTE, ABAJO VA LA CASA
+ * La esquina superior derecha —el sitio del membrete en cualquier papelería— es
+ * del LOGOTIPO DE LA EMPRESA que está usando el sistema, no del nuestro: lo pidió
+ * el usuario y es lo que se espera de un reporte que el contador le entrega a su
+ * cliente. Lo dibuja `logoEmpresaPdf`, y la empresa que no subió logo no ve un
+ * hueco: simplemente no hay membrete.
+ *
+ * GDM NEXO se queda ABAJO, en todas las hojas. Antes alternaba —membrete arriba
+ * en la primera, pie en las de continuación— porque arriba no había nadie más;
+ * ahora que arriba va el cliente, la marca de la casa tiene un solo sitio y es
+ * el mismo en todas las páginas. Los COMPROBANTES no cambian: su línea discreta
+ * sigue al pie, en plata.
  *
  * CÓMO SE DIBUJA
  * Con `bufferPages: true` las páginas siguen abiertas al terminar, así que se
@@ -32,7 +38,7 @@
 
 import { NEXO_LOGO_MARCA_PNG, NEXO_LOGO_MARCA_RATIO } from './nexo-logo-marca.data';
 
-const LEYENDA = 'Reporte emitido por GDM NEXO';
+const LEYENDA = 'Documento emitido por GDM NEXO';
 const GRIS = '#8a94a6';
 /** Azul marino de la casa, el mismo del encabezado de los reportes. */
 const MARINO = '#1E3D6E';
@@ -153,6 +159,54 @@ export function membreteNexo(doc: any, o: {
     doc.fillColor('#000000');
   } catch {
     /* Igual que el pie: una marca que no se pudo dibujar no tumba el documento. */
+  } finally {
+    doc.page.margins = margenes;
+  }
+}
+
+/**
+ * El MEMBRETE DEL CLIENTE: su logotipo pegado a la orilla derecha del área que
+ * se le dé, centrado verticalmente en el alto disponible.
+ *
+ * Es el reemplazo de `membreteNexo` en los reportes. Dos cuidados:
+ *
+ *  · **No se deforma.** El ancho sale del alto por la proporción real de la
+ *    imagen, y si con eso se pasa del tope, manda el tope y el alto se
+ *    recalcula. Un logo apaisado y uno cuadrado caben los dos.
+ *  · **No tumba el reporte.** Si la imagen no se puede dibujar, no pasa nada:
+ *    el reporte sale sin membrete. Nadie pierde una balanza por un PNG roto.
+ *
+ * `ancho` y `anchoMax` son DOS cosas distintas y confundirlas se ve feo:
+ *
+ *  · `ancho` es el ÁREA contra cuya orilla derecha se pega —normalmente el
+ *    ancho útil de la hoja—;
+ *  · `anchoMax` es lo más que puede MEDIR el logotipo, o sea el hueco que el
+ *    encabezado le dejó. Sin él, un logo muy apaisado se extiende hacia la
+ *    izquierda hasta montarse sobre el título.
+ *
+ * Pasar el hueco en `ancho` deja el logo pegado a la orilla derecha DEL HUECO
+ * —a 120 pt del margen izquierdo—, es decir encima del título. Es el error que
+ * se vio al mirar la primera hoja impresa; no lo delata ninguna prueba de
+ * texto, porque el PDF sale perfecto salvo por dónde cae la imagen.
+ */
+export function logoEmpresaPdf(doc: any, o: {
+  y: number; x: number; ancho: number; alto: number; anchoMax?: number;
+  logo: { buffer: Buffer; ratio: number };
+}): void {
+  const margenes = { ...doc.page.margins };
+  doc.page.margins = { top: 0, bottom: 0, left: 0, right: 0 };
+  try {
+    const tope = Math.min(o.anchoMax ?? o.ancho, o.ancho);
+    let alto = o.alto;
+    let ancho = alto * o.logo.ratio;
+    if (ancho > tope) { ancho = tope; alto = ancho / o.logo.ratio; }
+
+    const x = o.x + o.ancho - ancho;          // pegado a la orilla derecha
+    const y = o.y + (o.alto - alto) / 2;      // centrado en el alto disponible
+    doc.image(o.logo.buffer, x, y, { width: ancho, height: alto });
+  } catch {
+    /* Igual que la marca de la casa: un logo que no se pudo dibujar no tumba
+     * el documento. El contenido es lo que el usuario está esperando. */
   } finally {
     doc.page.margins = margenes;
   }

@@ -664,6 +664,7 @@ export async function historialPdf(companyId: string, f: any): Promise<Buffer> {
   return reporteTablaPdf({
     titulo: 'Registro de asistencia',
     empresa: empresa.nombre, rfc: empresa.rfc,
+    empresaId: companyId,
     subtitulos: sub,
     orientacion: 'landscape',
     columnas: [

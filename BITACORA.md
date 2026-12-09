@@ -11750,3 +11750,76 @@ lados. Verificado en el navegador contra la base de desarrollo con el caso real:
 póliza de Diario del 04/11/2026, abono a 102.01 por $14,571.00 contra cargos de
 $4,421.74 (216.02), $8,149.26 (209.01) y $2,000.00 (216.01). Datos de prueba
 borrados.
+
+---
+
+## 2026-12-09 (reportes) — El logotipo de la empresa, arriba a la derecha de TODO reporte
+
+El usuario lo pidió en una línea: «*en todos los reportes que generemos, en la
+parte superior derecha coloca el logo de la empresa, y en la parte de abajo lo
+de documento emitido por gdm nexo … que la empresa que tenga logo, lo aplique a
+sus reportes*». Es la papelería de toda la vida: **arriba va el cliente, abajo
+va la casa**. Aparte de las facturas, que no se tocan.
+
+### Lo que había
+
+La esquina superior derecha la ocupaba **GDM NEXO**: su membrete en la primera
+hoja y su pie en las de continuación. El logotipo de la empresa sólo salía en
+las facturas, la cotización y la remesa.
+
+### Lo que hay ahora
+
+* **Arriba a la derecha, el logotipo de la EMPRESA.** La que no subió logo no ve
+  un hueco ni un sustituto: simplemente no hay membrete.
+* **Abajo, en TODAS las hojas, «Documento emitido por GDM NEXO».** Antes decía
+  «Reporte emitido» y alternaba arriba/abajo; ahora la marca de la casa tiene un
+  solo sitio y es el mismo en todas las páginas.
+
+Alcanza a **todos los Excel y PDF de reporte** del sistema —contabilidad,
+nómina, tesorería, inventario, ventas, cobranza, checador y la tienda— porque
+se hizo en los dos embudos por los que pasan casi todos: `reporteTablaPdf` y
+`aBuffer`/`sellarNexo`. A cada reporte sólo hubo que pasarle **el ID de su
+empresa**; de ahí en adelante el logo se trae, se comprime una vez por empresa
+y se mide solo (`utils/logo-empresa.ts`).
+
+### Lo que NO lo lleva, y por qué
+
+* **Las facturas**, la nota de crédito y el complemento de pago: ya traen el
+  logotipo en su propio diseño y su línea discreta al pie. El usuario las dejó
+  fuera expresamente.
+* **Las plantillas** de productos, empleados y catálogo de cuentas: se llenan y
+  se vuelven a SUBIR, y un renglón de leyenda entraría al importador como un
+  registro más.
+* **El manifiesto del PAC y el documento de baja**: se firman o se presentan
+  ante una autoridad.
+* **Resumen de ventas, Facturas no pagadas y la Remesa de pago** llevan el logo
+  **a la izquierda** y no a la derecha: esa esquina ya la ocupan los recuadros
+  de totales y la fecha de pago, pegados al borde. Un membrete encima de una
+  cifra no es un membrete.
+
+### Dos defectos que salieron en el camino
+
+**El logo que en Render nunca aparecía** (error #115). Ventas, cobranza e
+inventario pedían el logo por `logo_path` —la ruta en disco— y en Render el
+disco se rehace en cada despliegue: el archivo no está, la función devuelve
+`null` sin quejarse y el reporte sale sin logo. Llevaba meses así. Ahora los
+tres lo piden por ID, que lee la columna `companies.logo_data`. La función
+vieja se **borró**: ya no tenía un solo llamador y dejarla era dejar la trampa.
+
+**El membrete encima del título** (error #116). La primera versión ponía el
+logo a media hoja, tapando «GRUPO HCGM», y **pasaba todas las pruebas**: el
+JPEG iba dentro del PDF, el pie estaba en las dos páginas y el texto salía
+completo —la imagen lo tapa, no lo borra—. Se vio renderizando la hoja a PNG y
+**mirándola**. La causa: un solo `ancho` hacía dos trabajos. Ahora son dos
+parámetros y hay una prueba que mide **dónde cae** la imagen en la hoja.
+
+### Comprobación
+
+29 pruebas nuevas entre `excel-nexo.test.ts` (reescrita) y `membrete-pdf.test.ts`,
+falsificadas por sabotaje: invertir la orilla, quitar el tope de ancho, dejar el
+pie sólo en la primera hoja o devolver el pie a su sitio viejo tumban la suya.
+**61 suites, 1,012 pruebas**, `tsc` limpio en los dos lados. Verificado contra la
+base de desarrollo con el logo real de GRUPO HCGM: PDF apaisado y vertical
+mirados hoja por hoja, y el Excel del catálogo con el logo anclado en la última
+columna del encabezado y la leyenda debajo de los datos.
+

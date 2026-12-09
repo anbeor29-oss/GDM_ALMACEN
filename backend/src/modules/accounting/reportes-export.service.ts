@@ -26,12 +26,15 @@ import { cedulaRetenciones } from './retenciones.service';
 import { CONCEPTOS_RETENCION } from './retenciones-xml';
 import { FACTOR_ESCALON_78B, FACTOR_RECORTE_78B, FACTOR_PERDIDAS } from './lisr-2027';
 
-interface Empresa { business_name: string; rfc: string; }
+/* El `id` viaja junto al nombre y el RFC porque los reportes lo necesitan para
+ * traer el LOGOTIPO de la empresa al membrete. Sin él, las funciones que sólo
+ * reciben `Empresa` —`estadoPdf`— tendrían que pedir el companyId aparte. */
+interface Empresa { id: string; business_name: string; rfc: string; }
 
 async function empresaDe(companyId: string): Promise<Empresa> {
   const r = await query<any>('SELECT business_name, rfc FROM companies WHERE id=$1', [companyId]);
   const e = r.rows[0] || {};
-  return { business_name: e.business_name || '', rfc: e.rfc || '' };
+  return { id: companyId, business_name: e.business_name || '', rfc: e.rfc || '' };
 }
 
 const fechaGen = () => fechaHoraMx();
@@ -73,7 +76,7 @@ export async function balanzaExcel(companyId: string, anio: number, mes: number)
   ]);
   anchos(ws, [16, 44, 16, 16, 16, 16]);
 
-  return { buffer: await aBuffer(wb), nombre: `Balanza_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Balanza_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -186,7 +189,7 @@ async function armarExcelAnual(
   const preTot = colsPre.map((_, i) => ({ valor: i === 0 ? 'TOTALES' : '', centrado: false }));
   totales(ws, fila, [...preTot, ...sumas.map((s) => ({ valor: Math.round(s * 100) / 100 }))]);
   anchos(ws, [...anchosPre, ...new Array(12).fill(14)]);
-  return { buffer: await aBuffer(wb), nombre: `${nombreBase}_anual_${anio}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: emp.id }), nombre: `${nombreBase}_anual_${anio}.xlsx` };
 }
 
 export async function reporteAnualExcel(
@@ -268,6 +271,7 @@ export async function balanzaPdf(companyId: string, anio: number, mes: number): 
   const buffer = await reporteTablaPdf({
     titulo: 'Balanza de comprobación',
     empresa: emp.business_name, rfc: emp.rfc,
+    empresaId: companyId,
     subtitulos: [`Período: ${nombreMes(mes)} ${anio}`],
     columnas, filas: bal.filas,
     totales: {
@@ -317,7 +321,7 @@ export async function auxiliarExcel(companyId: string, codigo: string, anio: num
   ]);
   anchos(ws, [12, 8, 50, 15, 15, 15]);
 
-  return { buffer: await aBuffer(wb), nombre: `Auxiliar_${aux.cuenta.codigo}_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Auxiliar_${aux.cuenta.codigo}_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
 }
 
 /**
@@ -357,7 +361,7 @@ export async function catalogoExcel(companyId: string): Promise<{ buffer: Buffer
   }
   anchos(ws, [16, 44, 14, 32, 11, 10, 7, 12]);
 
-  return { buffer: await aBuffer(wb), nombre: `Catalogo_${emp.rfc || 'cuentas'}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Catalogo_${emp.rfc || 'cuentas'}.xlsx` };
 }
 
 /**
@@ -407,6 +411,7 @@ export async function auxiliarPdf(companyId: string, codigo: string, anio: numbe
   const buffer = await reporteTablaPdf({
     titulo: 'Auxiliar de cuenta',
     empresa: emp.business_name, rfc: emp.rfc,
+    empresaId: companyId,
     subtitulos: [
       `Cuenta: ${aux.cuenta.codigo} · ${aux.cuenta.nombre}`,
       `Período: ${nombreMes(mes)} ${anio}   ·   Saldo inicial: ${(Number(aux.saldoInicial) || 0).toFixed(2)}`,
@@ -446,12 +451,12 @@ async function estadoExcel(emp: Empresa, tituloReporte: string, subtitulo: strin
     fila++;
   }
   anchos(ws, [58, 20]);
-  return aBuffer(wb);
+  return aBuffer(wb, { empresaId: emp.id });
 }
 
 function estadoPdf(emp: Empresa, tituloReporte: string, subtitulo: string, filas: FilaEstado[]): Promise<Buffer> {
   return reporteTablaPdf({
-    titulo: tituloReporte, empresa: emp.business_name, rfc: emp.rfc, subtitulos: [subtitulo],
+    titulo: tituloReporte, empresa: emp.business_name, rfc: emp.rfc, empresaId: emp.id, subtitulos: [subtitulo],
     orientacion: 'portrait',
     columnas: [
       { titulo: 'Concepto', clave: 'concepto', ancho: 62 },
@@ -597,7 +602,7 @@ export async function cambiosExcel(companyId: string, anio: number, mes: number)
     fila++;
   }
   anchos(ws, [30, ...cc.columnas.map(() => 16), 16]);
-  return { buffer: await aBuffer(wb), nombre: `CambiosCapital_${anio}-${mm(mes)}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `CambiosCapital_${anio}-${mm(mes)}.xlsx` };
 }
 
 export async function cambiosPdf(companyId: string, anio: number, mes: number): Promise<{ buffer: Buffer; nombre: string }> {
@@ -615,6 +620,7 @@ export async function cambiosPdf(companyId: string, anio: number, mes: number): 
   });
   const buffer = await reporteTablaPdf({
     titulo: 'Estado de cambios en el capital contable', empresa: emp.business_name, rfc: emp.rfc,
+    empresaId: companyId,
     subtitulos: [`Del período de ${nombreMes(mes)} ${anio}`], orientacion: 'landscape', columnas, filas,
   });
   return { buffer, nombre: `CambiosCapital_${anio}-${mm(mes)}.pdf` };
@@ -658,7 +664,7 @@ export async function razonesExcel(companyId: string, anio: number, mes: number)
     fila++;
   }
   anchos(ws, [26, 26, 12, 12, 12, 64]);
-  return { buffer: await aBuffer(wb), nombre: `Razones_${anio}-${mm(mes)}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Razones_${anio}-${mm(mes)}.xlsx` };
 }
 
 export async function razonesPdf(companyId: string, anio: number, mes: number): Promise<{ buffer: Buffer; nombre: string }> {
@@ -678,6 +684,7 @@ export async function razonesPdf(companyId: string, anio: number, mes: number): 
   }));
   const buffer = await reporteTablaPdf({
     titulo: 'Razones financieras', empresa: emp.business_name, rfc: emp.rfc,
+    empresaId: companyId,
     subtitulos: [`Del período de ${nombreMes(mes)} ${anio}`], orientacion: 'landscape', columnas, filas,
   });
   return { buffer, nombre: `Razones_${anio}-${mm(mes)}.pdf` };
@@ -736,7 +743,7 @@ export async function cedulaIvaExcel(companyId: string, anio: number, origen: Or
     fila++;
   }
   anchos(ws, [26, ...new Array(12).fill(12)]);
-  return { buffer: await aBuffer(wb), nombre: `Cedula_IVA_${anio}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Cedula_IVA_${anio}.xlsx` };
 }
 
 /* ═══════════════ CÉDULAS FISCALES · Excel y PDF ═══════════════
@@ -949,7 +956,7 @@ export async function cedulaExcel(
 
   // En Excel no hay recorte: la columna se ensancha y cabe el nombre completo.
   anchos(ws, [cedula === 'retenciones' ? 46 : 30, ...new Array(12).fill(12)]);
-  return { buffer: await aBuffer(wb), nombre: `Cedula_${cedula}_${anio}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Cedula_${cedula}_${anio}.xlsx` };
 }
 
 /** La misma cédula a PDF, apaisada para que quepan los doce meses. */
@@ -992,6 +999,7 @@ export async function cedulaPdf(
   const buffer = await reporteTablaPdf({
     titulo: tituloDe(cedula),
     empresa: emp.business_name,
+    empresaId: companyId,
     rfc: emp.rfc,
     subtitulos: [`Ejercicio ${anio}`],
     columnas, filas,
@@ -1100,7 +1108,7 @@ export async function capituloXExcel(
   }
 
   anchos(ws, [62, 20, 70]);
-  return { buffer: await aBuffer(wb), nombre: `Capitulo_X_${anio}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Capitulo_X_${anio}.xlsx` };
 }
 
 export async function capituloXPdf(
@@ -1116,6 +1124,7 @@ export async function capituloXPdf(
   const buffer = await reporteTablaPdf({
     titulo: 'Mecanismo de control de deducciones y pérdidas (Capítulo X)',
     empresa: emp.business_name,
+    empresaId: companyId,
     rfc: emp.rfc,
     subtitulos: [
       `Ejercicio ${anio}`,

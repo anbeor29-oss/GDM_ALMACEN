@@ -163,7 +163,7 @@ export async function balanzaEspecialExcel(companyId: string, anio: number, mes:
     }
   }
   anchos(ws, [16, 44, 16, 16, 16, 16]);
-  return { buffer: await aBuffer(wb), nombre: `Balanza_especial_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Balanza_especial_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
 }
 
 export async function situacionEspecialExcel(companyId: string, anio: number, mes: number) {
@@ -208,5 +208,5 @@ export async function situacionEspecialExcel(companyId: string, anio: number, me
     }
   }
   anchos(ws, [18, 44, 16, 12, 16]);
-  return { buffer: await aBuffer(wb), nombre: `Situacion_especial_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Situacion_especial_${anio}-${String(mes).padStart(2, '0')}.xlsx` };
 }

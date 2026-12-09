@@ -1740,6 +1740,7 @@ export async function conciliacionPdf(companyId: string, estadoId: string): Prom
   const buffer = await reporteTablaPdf({
     titulo: 'CONCILIACIÓN BANCARIA',
     empresa: emp.business_name || '', rfc: emp.rfc || '',
+    empresaId: companyId,
     subtitulos: [
       `Banco: ${d.est.banco_nombre || d.est.alias}   ·   Cuenta contable: ${d.est.cuenta_codigo || '—'}`,
       `Periodo: ${MESES_REP[d.est.mes]} ${d.est.anio}`,

@@ -138,10 +138,12 @@ describe('el Excel de la cotización: la hoja de la casa', () => {
     expect(EXCEL).toMatch(/function medirImagen/);
   });
 
-  it('y entonces el sello de NEXO se va al pie, para no encimarse', () => {
+  it('y entonces el sello NO pone un segundo logotipo encima', () => {
+    /* La cotizacion dibuja el logo de la empresa por su cuenta. `alPie` le
+     * dice al sello que NO ponga el suyo en esa misma esquina. */
     expect(EXCEL).toMatch(/sellarNexo\(wb, \{ alPie: conLogo \}\)/);
     expect(SELLO).toMatch(/alPie\?: boolean/);
-    expect(SELLO).toMatch(/const col = o\.alPie \? 0 : columnaMembrete\(ws\)/);
+    expect(SELLO).toMatch(/!o\.alPie/);
   });
 
   it('no imprime los renglones vacíos de la captura', () => {

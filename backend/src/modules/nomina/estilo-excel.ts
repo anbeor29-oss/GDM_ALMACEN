@@ -17,6 +17,7 @@
 
 import ExcelJS from 'exceljs';
 import { sellarNexo, OpcionesSello } from '../../utils/excel-nexo';
+import { logoDeEmpresa } from '../../utils/logo-empresa';
 
 /** Los colores del formato, tal como estaban. */
 export const C = {
@@ -155,19 +156,27 @@ export function anchos(ws: ExcelJS.Worksheet, cols: number[]) {
 }
 
 /**
- * El libro terminado, listo para mandarse. Aquí se estampa el sello de la casa
- * —logo y «Reporte emitido por GDM NEXO»— porque por esta función pasan casi
- * todos los Excel del sistema: ponerlo en cada reporte sería veinte copias de
- * lo mismo esperando a separarse.
+ * El libro terminado, listo para mandarse. Aquí se estampan las dos marcas
+ * —el LOGOTIPO DE LA EMPRESA arriba a la derecha y «Documento emitido por GDM
+ * NEXO» al pie— porque por esta función pasan casi todos los Excel del
+ * sistema: ponerlo en cada reporte sería veinte copias de lo mismo esperando a
+ * separarse.
+ *
+ * `empresaId` es lo único que hay que pasarle para que salga el membrete del
+ * cliente. Se pide el ID y no el logo ya cargado para que ningún reporte tenga
+ * que saber de dónde sale ni cómo se optimiza: `logoDeEmpresa` lo trae de la
+ * base, lo comprime una vez por empresa y lo mide. Sin `empresaId` —o con una
+ * empresa que no subió logo— el reporte sale sin membrete, no con un hueco.
  *
  * `plantilla: true` para los libros que el usuario llena y vuelve a SUBIR: ahí
  * el renglón de la leyenda entraría al importador como un registro más, así que
  * sólo se sella en las propiedades del archivo y en el pie de impresión.
  */
 export async function aBuffer(
-  wb: ExcelJS.Workbook, o: OpcionesSello = {},
+  wb: ExcelJS.Workbook, o: OpcionesSello & { empresaId?: string | null } = {},
 ): Promise<Buffer> {
-  sellarNexo(wb, o);
+  const logoEmpresa = o.plantilla ? null : await logoDeEmpresa(o.empresaId);
+  sellarNexo(wb, { ...o, logoEmpresa });
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 

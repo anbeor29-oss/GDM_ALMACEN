@@ -88,18 +88,10 @@ export async function getCompanyLogo(companyId: string): Promise<Buffer | null> 
   }
 }
 
-/**
- * Legacy: compatible con código que aún pasa el path directamente.
- * Nuevos callers deben usar getCompanyLogo(companyId).
- */
-export async function getOptimizedLogo(logoPath: string | null | undefined): Promise<Buffer | null> {
-  if (!logoPath || typeof logoPath !== 'string') return null;
-  try {
-    if (!fs.existsSync(logoPath)) return null;
-    const buffer = fs.readFileSync(logoPath);
-    return await optimize(buffer, `fs:${logoPath}`);
-  } catch (e) {
-    logger.warn(`getOptimizedLogo falló para ${logoPath}: ${e instanceof Error ? e.message : 'desconocido'}`);
-    return null;
-  }
-}
+/* Aquí vivía `getOptimizedLogo(logoPath)`, que leía el logo del DISCO. Se
+ * quitó porque era una trampa: en Render el filesystem no es persistente, así
+ * que en producción devolvía `null` SIEMPRE y los reportes que lo usaban
+ * —ventas, cobranza, inventario— salían sin logo aunque la empresa lo tuviera
+ * cargado, sin un solo error en la bitácora. La única puerta es
+ * `getCompanyLogo(companyId)`, que lee la columna y cae al disco sólo como
+ * respaldo de desarrollo local. */

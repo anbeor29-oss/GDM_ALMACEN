@@ -659,7 +659,7 @@ export async function generarExcel(
   anchos(ws, cols.map((c) => c.ancho || 14));
 
   return {
-    buffer: await aBuffer(wb),
+    buffer: await aBuffer(wb, { empresaId: companyId }),
     nombre: `${que}-${f.tipo.toLowerCase()}-${f.desde}a${f.hasta}-${f.anio}.xlsx`,
   };
 }
@@ -744,6 +744,7 @@ export async function generarPdf(
 
   const buffer = await reporteTablaPdf({
     titulo: TITULOS[que], empresa: e.business_name || '', rfc: e.rfc || '',
+    empresaId: companyId,
     subtitulos: [
       `Reg. Patronal: ${e.registro_patronal || '(sin capturar)'}`,
       `Períodos: ${f.tipo} del ${f.desde} al ${f.hasta} de ${f.anio}`,

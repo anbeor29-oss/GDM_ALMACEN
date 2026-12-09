@@ -2,21 +2,26 @@
  * excel-nexo — el sello de la casa en TODO Excel que sale del sistema.
  *
  * Es el gemelo de `pie-nexo` para las hojas de cálculo: el logo de GDM NEXO y
- * la leyenda «Reporte emitido por GDM NEXO», más el nombre de la casa en las
+ * la leyenda «Documento emitido por GDM NEXO», más el nombre de la casa en las
  * propiedades del archivo y en el pie de impresión.
  *
- * DÓNDE VA LA MARCA
- * ARRIBA A LA DERECHA, en la banda del encabezado: el logo y debajo la leyenda
- * en azul marino, como el membrete de una hoja con papelería. Ahí se ve al
- * abrir el archivo —y casi todos los reportes congelan las primeras filas, así
- * que sigue a la vista aunque la hoja se recorra—.
+ * ARRIBA VA EL CLIENTE, ABAJO VA LA CASA
+ * La esquina superior derecha —el sitio del membrete en cualquier papelería—
+ * es del LOGOTIPO DE LA EMPRESA que está usando el sistema. Ahí se ve al abrir
+ * el archivo, y casi todos los reportes congelan las primeras filas, así que
+ * sigue a la vista aunque la hoja se recorra. La empresa que no subió logo no
+ * ve un hueco: simplemente no hay membrete.
  *
- * CUÁNDO SE VA ABAJO
+ * GDM NEXO se queda ABAJO, debajo de los datos. Antes se peleaba la esquina
+ * con el encabezado y bajaba sólo cuando no cabía; ahora que arriba va el
+ * cliente, la marca de la casa tiene un solo sitio en todos los reportes.
+ *
+ * CUÁNDO NO CABE EL LOGO DEL CLIENTE
  * Cuando el encabezado llega hasta la orilla derecha: hojas angostas, o con un
  * dato escrito en las últimas columnas. El texto de una celda se derrama sobre
  * las vecinas vacías, así que un membrete sin aire al lado le cortaría la cola
  * a un dato. Un membrete encima de una cifra no es un membrete: es una cifra
- * tapada. En esos casos la marca baja al pie, como estaba antes.
+ * tapada. En esas hojas el logotipo se omite y queda sólo el pie.
  *
  * POR QUÉ EN UN SOLO LUGAR
  * Hay una veintena de reportes en Excel repartidos entre contabilidad, nómina,
@@ -36,7 +41,7 @@
 import ExcelJS from 'exceljs';
 import { NEXO_LOGO_MARCA_PNG, NEXO_LOGO_MARCA_RATIO } from './nexo-logo-marca.data';
 
-export const LEYENDA_EXCEL = 'Reporte emitido por GDM NEXO';
+export const LEYENDA_EXCEL = 'Documento emitido por GDM NEXO';
 
 /**
  * Azul marino de la casa — el mismo de la banda INGRESOS de la paleta
@@ -45,33 +50,43 @@ export const LEYENDA_EXCEL = 'Reporte emitido por GDM NEXO';
  */
 const MARINO = 'FF1E3D6E';
 
-const ALTO_LOGO = 22;      // px dentro de la hoja
-const FILA_LOGO = 2;       // el membrete vive en la banda del encabezado:
-const FILA_LEYENDA = 4;    // logo arriba, leyenda debajo
+const ALTO_LOGO = 22;      // px dentro de la hoja, el de GDM NEXO al pie
+const FILA_LOGO = 2;       // el membrete del cliente vive en la banda del encabezado
+const FILA_LEYENDA = 4;    // hasta dónde se mira para saber si ahí cabe
+
+/** Alto del logotipo del CLIENTE, en px dentro de la hoja. */
+const ALTO_LOGO_EMPRESA = 46;
+/** Tope de ancho del logotipo del cliente: un logo apaisado no se come el encabezado. */
+const ANCHO_MAX_EMPRESA = 170;
 
 export interface OpcionesSello {
   /** true = plantilla para volver a subir: sin leyenda ni imagen. */
   plantilla?: boolean;
+  /**
+   * Logotipo de la EMPRESA dueña del reporte, ya medido (`logoDeEmpresa`).
+   * Va arriba a la derecha. Sin él, el reporte sale sin membrete.
+   */
+  logoEmpresa?: { buffer: Buffer; ratio: number } | null;
   /** Renglones en blanco entre los datos y la marca, cuando va al pie. */
   separacion?: number;
   /**
-   * Obliga a la marca a irse al pie.
+   * Omite el membrete de arriba.
    *
    * Para las hojas que YA llevan algo arriba a la derecha y el detector no
-   * puede verlo: la cotización pone ahí el logotipo de la empresa, que es una
-   * IMAGEN, y el detector sólo mira celdas. Sin esto, las dos marcas caen en
-   * la misma esquina, una encima de la otra.
+   * puede verlo: la cotización pone ahí el logotipo de la empresa por su
+   * cuenta, que es una IMAGEN, y el detector sólo mira celdas. Sin esto, los
+   * dos logos caerían en la misma esquina, uno encima del otro.
    */
   alPie?: boolean;
 }
 
 /**
- * Sella el libro completo: propiedades, pie de impresión y, en cada hoja con
- * datos, el logo con su leyenda.
+ * Sella el libro completo: propiedades, pie de impresión, el logotipo de la
+ * EMPRESA arriba a la derecha de cada hoja con datos, y el de GDM NEXO al pie.
  *
- * Nunca tumba el reporte: si algo falla al dibujar la marca —una hoja sin filas,
- * una versión de ExcelJS que no acepta la imagen—, el libro sale igual. El
- * contenido es lo que el usuario está esperando.
+ * Nunca tumba el reporte: si algo falla al dibujar una marca —una hoja sin
+ * filas, un logo corrupto, una versión de ExcelJS que no acepta la imagen—, el
+ * libro sale igual. El contenido es lo que el usuario está esperando.
  */
 export function sellarNexo(wb: ExcelJS.Workbook, o: OpcionesSello = {}): void {
   try {
@@ -81,11 +96,20 @@ export function sellarNexo(wb: ExcelJS.Workbook, o: OpcionesSello = {}): void {
     wb.modified = new Date();
   } catch { /* las propiedades son un extra */ }
 
-  let imagenId: number | undefined;
+  /* Las dos imágenes se registran UNA vez en el libro y se referencian por id
+   * en cada hoja: así un reporte de doce hojas no guarda doce copias del PNG. */
+  let idNexo: number | undefined;
+  let idEmpresa: number | undefined;
   if (!o.plantilla) {
     try {
-      imagenId = wb.addImage({ buffer: NEXO_LOGO_MARCA_PNG as any, extension: 'png' });
+      idNexo = wb.addImage({ buffer: NEXO_LOGO_MARCA_PNG as any, extension: 'png' });
     } catch { /* sin imagen, queda la leyenda */ }
+    if (o.logoEmpresa?.buffer?.length) {
+      try {
+        /* `logoDeEmpresa` siempre entrega JPEG: lo produce sharp al optimizar. */
+        idEmpresa = wb.addImage({ buffer: o.logoEmpresa.buffer as any, extension: 'jpeg' });
+      } catch { /* sin logo del cliente, el reporte sale sin membrete */ }
+    }
   }
 
   wb.eachSheet((ws) => {
@@ -94,9 +118,20 @@ export function sellarNexo(wb: ExcelJS.Workbook, o: OpcionesSello = {}): void {
       ws.headerFooter = { ...(ws.headerFooter || {}), oddFooter: `&C&"Helvetica"&8${LEYENDA_EXCEL}` };
       if (o.plantilla) return;
 
-      const col = o.alPie ? 0 : columnaMembrete(ws);
-      if (col) membrete(ws, col, imagenId);
-      else alPie(ws, imagenId, o.separacion ?? 1);
+      /* El sitio del membrete se DECIDE primero, con la hoja todavía como la
+       * dejó el reporte: `alPie` escribe un renglón al final y eso mueve el
+       * `rowCount` del que dependen `columnaMembrete` y `anchoReal`. Medir
+       * después daría membrete a hojas que casi no tienen datos. */
+      const col = (idEmpresa !== undefined && !o.alPie && o.logoEmpresa)
+        ? columnaMembrete(ws) : 0;
+
+      /* La casa, SIEMPRE al pie. */
+      alPie(ws, idNexo, o.separacion ?? 1);
+
+      /* El cliente, arriba a la derecha, si subió logo y si ahí cabe. */
+      if (col && idEmpresa !== undefined && o.logoEmpresa) {
+        membreteEmpresa(ws, col, idEmpresa, o.logoEmpresa.ratio);
+      }
     } catch { /* una hoja sin sellar no justifica perder el reporte */ }
   });
 }
@@ -147,20 +182,25 @@ function vacia(c: ExcelJS.Cell): boolean {
   return v === null || v === undefined || String(v).trim() === '';
 }
 
-/** El membrete: logo arriba, leyenda debajo, pegados a la orilla derecha. */
-function membrete(ws: ExcelJS.Worksheet, col: number, imagenId?: number): void {
-  const c = ws.getCell(FILA_LEYENDA, col);
-  c.value = LEYENDA_EXCEL;
-  c.font = { name: 'Calibri', size: 9, bold: true, italic: true, color: { argb: MARINO } };
-  /* A la derecha: el texto es más largo que la columna y se derrama hacia la
-   * izquierda, sobre las celdas vacías, en vez de salirse de la hoja. */
-  c.alignment = { horizontal: 'right' };
-
-  if (imagenId === undefined) return;
-  ponerLogo(ws, imagenId, col - 1, FILA_LOGO - 1);
+/**
+ * El membrete del CLIENTE: su logotipo solo, pegado a la orilla derecha de la
+ * banda del encabezado. Sin leyenda: la leyenda es de la casa y vive al pie.
+ *
+ * El ancho sale del alto por la proporción real de la imagen, para no
+ * deformarla, y se limita a dos columnas de ancho: un logo apaisado muy largo
+ * se comería el encabezado por la izquierda.
+ */
+function membreteEmpresa(ws: ExcelJS.Worksheet, col: number, imagenId: number, ratio: number): void {
+  const ancho = Math.min(Math.round(ALTO_LOGO_EMPRESA * (ratio || 1)), ANCHO_MAX_EMPRESA);
+  const alto = Math.round(ancho / (ratio || 1));
+  /* La banda del encabezado se alza para que el logo no se salga por abajo
+   * sobre la primera fila de datos. */
+  const fila = ws.getRow(FILA_LOGO);
+  if (!fila.height || fila.height < alto) fila.height = alto;
+  ponerLogo(ws, imagenId, col - 1, FILA_LOGO - 1, { ancho, alto });
 }
 
-/** La marca al pie, para las hojas donde el encabezado llega hasta la orilla. */
+/** La marca de la casa, debajo de los datos, en todas las hojas con contenido. */
 function alPie(ws: ExcelJS.Worksheet, imagenId: number | undefined, separacion: number): void {
   const fila = ws.rowCount + 1 + separacion;
 
@@ -182,10 +222,15 @@ function alPie(ws: ExcelJS.Worksheet, imagenId: number | undefined, separacion: 
  * no deja el logo a media columna sino a unos pocos píxeles. Mejor la esquina,
  * que sí cae donde dice.
  */
-function ponerLogo(ws: ExcelJS.Worksheet, imagenId: number, col: number, fila: number): void {
+function ponerLogo(
+  ws: ExcelJS.Worksheet, imagenId: number, col: number, fila: number,
+  medida?: { ancho: number; alto: number },
+): void {
   ws.addImage(imagenId, {
     tl: { nativeCol: col, nativeColOff: 0, nativeRow: fila, nativeRowOff: 0 } as any,
-    ext: { width: Math.round(ALTO_LOGO * NEXO_LOGO_MARCA_RATIO), height: ALTO_LOGO },
+    ext: medida
+      ? { width: medida.ancho, height: medida.alto }
+      : { width: Math.round(ALTO_LOGO * NEXO_LOGO_MARCA_RATIO), height: ALTO_LOGO },
     editAs: 'oneCell',
   } as any);
 }

@@ -306,7 +306,7 @@ export async function estadoResultadosMensualExcel(companyId: string, anio: numb
     { valor: Number(d.utilidad[0]) }, { valor: Number(d.utilidad[1]) }]);
 
   anchos(ws, [16, 48, 18, 18]);
-  return { buffer: await aBuffer(wb), nombre: `Estado_resultados_${anio}-${String(mes).padStart(2, '0')}_${stamp()}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Estado_resultados_${anio}-${String(mes).padStart(2, '0')}_${stamp()}.xlsx` };
 }
 
 export async function estadoResultadosAnualExcel(companyId: string, anio: number) {
@@ -345,7 +345,7 @@ export async function estadoResultadosAnualExcel(companyId: string, anio: number
     ...d.utilidad.map((v) => ({ valor: Number(v) })), { valor: Number(total12(d.utilidad)) }]);
 
   anchos(ws, [14, 40, ...new Array(12).fill(13), 15]);
-  return { buffer: await aBuffer(wb), nombre: `Estado_resultados_anual_${anio}_${stamp()}.xlsx` };
+  return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Estado_resultados_anual_${anio}_${stamp()}.xlsx` };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -389,6 +389,7 @@ export async function estadoResultadosMensualPdf(companyId: string, anio: number
   const buffer = await reporteTablaPdf({
     titulo: `Estado de resultados del ${fechaLarga(d.fechaCorte)}`,
     empresa: d.empresa.business_name, rfc: d.empresa.rfc,
+    empresaId: companyId,
     subtitulos: ['Tipo Moneda: MXN'],
     orientacion: 'portrait',
     columnas, filas,
@@ -422,6 +423,7 @@ export async function estadoResultadosAnualPdf(companyId: string, anio: number) 
   const buffer = await reporteTablaPdf({
     titulo: `Estado de resultados — ejercicio ${anio} (por mes)`,
     empresa: d.empresa.business_name, rfc: d.empresa.rfc,
+    empresaId: companyId,
     subtitulos: ['Tipo Moneda: MXN'],
     orientacion: 'landscape',
     columnas, filas: conTotal(d),
