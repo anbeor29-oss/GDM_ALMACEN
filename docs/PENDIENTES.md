@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-08 (cierre de la noche). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-08 (cierre de la noche, tercera tanda). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,18 +26,13 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY CINCO COMMITS SIN EMPUJAR.** Al cerrar la noche del **08/12/2026**,
-`gdmalmacen/main` está en `1126a40` y faltan por subir:
+**2. HAY UN COMMIT SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
+(`gdmalmacen/main` quedó en `c8d2664`). Falta por subir:
 
-    1e04f75  OCR del PDF escaneado desde la pantalla
-    f449350  la cédula de Retenciones declara su regla
-    4375a9c  traspasos entre bancos, con las dos puntas amarradas
-    336348f  botón del lote de prueba del SUA
-    049c39a  claves del SAT para los VR-n
+    7e1090c  el PDF del banco con contraseña se abre con la contraseña
 
-Van con **una migración** (`2026-12-08d_indices_producto_usado.sql`: dos índices por
-`product_id`), que se aplica sola al desplegar. La rama **`produccion` sigue 298 commits
-atrás**: promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
+No lleva migración. La rama **`produccion` sigue cientos de commits atrás**:
+promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
 hace sola.
 
 Para la siguiente vez, primero mira qué falta, que esto cambia cada rato:
@@ -86,10 +81,17 @@ navegador—, que es donde más se usa.
 
 **De lo de esta noche, lo que sólo tú puedes cotejar:**
 
-- **El OCR, con el Banorte escaneado de verdad.** Aquí se probó con un PDF armado a
-  propósito; el tuyo tiene otra tipografía y otro contraste. Súbelo, pulsa **«Leerlo con
-  OCR»**, espera —tarda— y **compara el saldo final contra el papel** antes de dar nada por
-  bueno. Si el aviso dice que faltan páginas, lo cargado está incompleto.
+- **El PDF ORIGINAL de Banorte, con su contraseña.** Éste es el camino bueno y el que
+  falta probar: busca el correo del banco con el PDF **tal como llegó** —no el
+  reimpreso—, súbelo y escribe la clave cuando NEXO la pida. El texto sale exacto, sin
+  OCR. Aquí se probó con un PDF cifrado de prueba (sin clave pide clave, con clave mala
+  lo dice, con la buena lee y cuadra), pero **el de Banorte de verdad no lo tengo**. Si
+  resulta que Banorte también manda el original escaneado, dímelo: cambia el remedio.
+- **El OCR, con el Banorte escaneado.** Ya se probó con el tuyo (`Noviembre20.pdf`):
+  5 de 5 páginas en 20 s, **7 movimientos y saldo final 2,161.09**, que es el que
+  declara el documento. Lo que falta es que **tú** cotejes renglón por renglón contra el
+  papel antes de contabilizar: el OCR acertó aquí, no por eso acierta siempre. Si el
+  aviso dice que faltan páginas, lo cargado está incompleto.
 - **El lote del SUA, inyectado de verdad.** Es la prueba que nadie ha hecho y la única que
   vale: Nómina → SUA → **«Lote de prueba»**, con un registro patronal **ficticio** (o con
   respaldo previo). Lee el `00-LEEME.txt` antes. Lo que interesa es **qué contesta el SUA**,
@@ -102,12 +104,37 @@ navegador—, que es donde más se usa.
 
 **5. El ZIP del hosting ESTÁ REGENERADO — sólo falta subirlo.**
 `E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del **08/12/2026 por la
-noche** (8 204 KB). Trae **todo** lo de hoy, incluido lo de esta noche: el botón de OCR, el
-modo de traspaso, el lote de prueba del SUA y la pantalla de claves del SAT. Sube la carpeta
-`erp/` de adentro a `public_html/erp` y recarga con **Ctrl+F5**. Si vuelves a tocar
-pantalla, se regenera con:
+noche** (8 207 KB). Trae **todo** lo de hoy: el botón de OCR, el modo de traspaso, el lote
+de prueba del SUA, la pantalla de claves del SAT y el **campo de contraseña del PDF**. Sube
+la carpeta `erp/` de adentro a `public_html/erp` y recarga con **Ctrl+F5**. Si vuelves a
+tocar pantalla, se regenera con:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
+
+---
+
+## ✅ HECHO (2026-12-08 noche, tercera tanda) — El PDF del banco con contraseña
+
+Al revisar el `Noviembre20.pdf` real salió que **no era un problema de OCR**: el archivo
+venía de reimprimir con «Microsoft Print to PDF» el PDF protegido que manda Banorte, y
+esa reimpresión **convierte el texto en fotos**. Ahora NEXO pide la clave y lee el
+original. Lo que entró:
+
+- **Contraseña del PDF.** Tres lecturas en cascada: `pdf-parse` (sin tocar), **PDFium con
+  la clave** y, sólo al final, el OCR. Si el PDF viene cifrado, la pantalla pide la clave
+  ahí mismo; se usa y **no se guarda**. La capa de PDFium además rescata los PDF modernos
+  que el pdf.js viejo de `pdf-parse` rechaza con «bad XRef entry» y que hasta hoy se
+  reportaban como escaneados.
+- **El mes que el OCR leía con un cero.** «03-N0V-26» no parecía fecha, así que el renglón
+  dejaba de ser un movimiento y se pegaba al anterior: se perdían un depósito de 30,000.00
+  y un cargo de 931.25. Con la reparación, el mismo PDF pasa de 5 movimientos y «NO CUADRA»
+  a **7 y saldo 2,161.09**.
+- **Dos fugas de paso.** El OCR nunca cerraba las páginas de PDFium (doce hojas = doce
+  mapas de bits vivos), y cuando el proceso moría la pantalla caía en «No se pudo procesar»
+  **borrando el botón de OCR**. Las dos, arregladas.
+
+Errores **#112**, **#113** y **#114**. Commit `7e1090c`. 16 pruebas nuevas; suite completa
+en verde (59 suites, 970 pruebas).
 
 ---
 

@@ -25,6 +25,15 @@ jest.mock('./ocr-estado.service', () => ({
   ocrHabilitado: jest.fn(() => false),
   ocrPdf: jest.fn(),
 }));
+/* El segundo lector (PDFium) también se simula, y falla. Es lo que pasa de
+ * verdad aquí: un PDF escaneado no tiene texto que PDFium pueda rescatar. Se
+ * simula para que estas pruebas no levanten el WASM en cada caso —y para dejar
+ * dicho que un fallo suyo NO debe desviar el camino del OCR. */
+jest.mock('./pdf-texto.service', () => ({
+  __esModule: true,
+  pideClave: jest.fn(() => false),
+  textoConPdfium: jest.fn(async () => ({ texto: '', paginas: 0 })),
+}));
 
 import pdfParse from 'pdf-parse';
 import { ocrHabilitado, ocrPdf } from './ocr-estado.service';

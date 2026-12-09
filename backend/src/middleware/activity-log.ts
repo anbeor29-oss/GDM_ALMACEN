@@ -46,8 +46,12 @@ function deriveAction(method: string, path: string): { action: string; entity: s
 /** Quita claves sensibles antes de persistir (espejo de admin.middleware). */
 function sanitize(obj: any, depth = 0): any {
   if (!obj || typeof obj !== 'object' || depth > 4) return undefined;
+  /* Se comparan como SUBCADENA, así que aquí no va 'clave' a secas: tacharía
+   * `clave_sat`, `claveUnidad` y `claveProdServ` en toda la bitácora de
+   * facturación. Las contraseñas llevan su nombre completo. */
   const REDACT = ['password', 'passwordhash', 'password_hash', 'token', 'secret',
-    'csdkey', 'csd_key', 'csdkeypassword', 'keyb64', 'cerb64', 'privatekey'];
+    'csdkey', 'csd_key', 'csdkeypassword', 'keyb64', 'cerb64', 'privatekey',
+    'clavepdf'];   // contraseña de apertura de un PDF (estados de cuenta)
   const clone: any = Array.isArray(obj) ? [] : {};
   for (const k of Object.keys(obj)) {
     const lower = k.toLowerCase();

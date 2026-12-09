@@ -2203,6 +2203,46 @@ export function limpiarPua(texto: string): { texto: string; quitados: number } {
   return { texto: quitados ? texto.replace(rx, '') : texto, quitados };
 }
 
+/* Confusiones clásicas del OCR entre letra y dígito. Sólo se usan DENTRO del mes
+ * de una fecha, donde el resultado se valida contra la lista de meses: fuera de
+ * ahí, cambiar un 0 por una O en un estado de cuenta sería inaceptable. */
+const OCR_DIGITO_A_LETRA: Record<string, string> = {
+  '0': 'O', '1': 'I', '5': 'S', '8': 'B', '6': 'G', '2': 'Z', '4': 'A',
+};
+
+/**
+ * EL MES QUE EL OCR LEYÓ CON DÍGITOS: «03-N0V-26» por «03-NOV-26».
+ *
+ * Caso real, Banorte Enlace Negocios: tesseract lee la O de NOV como un cero en
+ * unos renglones y no en otros, según el grano de la imagen. El daño no es
+ * cosmético: `fechaDeLinea` busca el mes con `[A-Za-z]{3,10}`, así que «N0V» no
+ * es una fecha, el renglón **deja de ser el principio de un movimiento** y se
+ * pega como descripción del anterior. En el estado que lo destapó se perdieron
+ * dos movimientos —un depósito de 30,000.00 y un cargo de 931.25— y el saldo
+ * final quedó 931.25 arriba. Sólo el cuadre lo delató, y quien lo subió vio un
+ * «NO CUADRA» sin ninguna pista de por qué.
+ *
+ * La reparación es deliberadamente estrecha: únicamente el bloque del mes de
+ * algo que YA tiene forma de fecha (día-mes-año), y sólo si al deshacer la
+ * confusión resulta un mes REAL. «03-N0V-26» se arregla; «03-X9Z-26» se queda
+ * como está. No inventa fechas donde no las había.
+ */
+export function repararFechasOcr(texto: string): { texto: string; reparadas: number } {
+  let reparadas = 0;
+  const fuera = String(texto).replace(
+    /\b(\d{1,2})([-/])([A-Za-z0-9]{3})([-/])(\d{2,4})\b/g,
+    (todo, dia, sep1, mes, sep2, anio) => {
+      const arriba = String(mes).toUpperCase();
+      if (MESES_ES[arriba]) return todo;                       // ya era un mes válido
+      const sano = arriba.replace(/[0-9]/g, (d) => OCR_DIGITO_A_LETRA[d] ?? d);
+      if (sano === arriba || !MESES_ES[sano]) return todo;     // no se pudo rescatar
+      reparadas++;
+      return `${dia}${sep1}${sano}${sep2}${anio}`;
+    },
+  );
+  return { texto: fuera, reparadas };
+}
+
 /** Renglones de TOTALES/resumen: nunca son movimientos, aunque traigan cifras. */
 const RX_RESUMEN_STRIPE =
   /RESUMEN|SALDO\s*(INICIAL|FINAL)|ACTIVIDAD\s*NETA|PAGOS?\s*A\s*BANCO\s*$|COBROS\s*\(|COMISIONES\s*STRIPE|^TOTAL/i;
@@ -2905,20 +2945,88 @@ function extraerMovimientosBase(
  * "3,500.00 20,000.00" se vuelve un solo número y el movimiento sale con el
  * importe equivocado. Por eso se revisa el texto ANTES de devolverlo, y si
  * viene pegado se dice, en vez de entregar cifras inventadas.
+ *
+ * Hay TRES intentos, de más fiel a más caro:
+ *   1. `pdf-parse`, que es contra quien están afinados los extractores de cada banco.
+ *   2. **PDFium**, para lo que ese pdf.js de 2018 no abre: un PDF con contraseña
+ *      (Banorte) o uno moderno con «bad XRef entry». El texto sigue siendo el
+ *      del documento, exacto, sin adivinar nada.
+ *   3. El **OCR**, que ya es leer una foto y hay que cotejar las cifras.
+ *
+ * El paso 2 es el que evita el rodeo que se volvió costumbre: como el PDF con
+ * clave no abría, se le volvía a imprimir con «Microsoft Print to PDF», y eso
+ * CONVIERTE EL TEXTO EN IMAGEN. Se perdía gratis la única fuente exacta que
+ * había y se terminaba pagando un OCR para recuperar lo que estaba escrito.
  */
 export async function textoDePdf(
   buffer: Buffer,
-  opts?: { permitirOcr?: boolean },
-): Promise<{ texto: string; utilizable: boolean; motivo?: string; escaneado?: boolean }> {
+  opts?: { permitirOcr?: boolean; clave?: string },
+): Promise<{
+  texto: string; utilizable: boolean; motivo?: string;
+  escaneado?: boolean; requiereClave?: boolean;
+}> {
+  const clave = opts?.clave?.trim() || undefined;
   let texto = '';
+  let fallaPdfParse = '';
   try {
-    const pdfParse = (await import('pdf-parse')).default;
-    const r = await pdfParse(buffer);
-    texto = r.text || '';
+    /* Con contraseña ni se intenta: el pdf.js que trae `pdf-parse` no llega al
+     * descifrado —truena con «Illegal character» aunque se le pase la clave—, y
+     * su excepción sólo ensuciaría el diagnóstico. */
+    if (!clave) {
+      const pdfParse = (await import('pdf-parse')).default;
+      const r = await pdfParse(buffer);
+      texto = r.text || '';
+    }
   } catch (e: any) {
+    fallaPdfParse = String(e?.message || e);
+  }
+
+  /* Segundo lector. Entra sólo cuando el primero no dejó nada, así que no mueve
+   * el piso de ningún banco que hoy funcione. */
+  if (!texto.trim()) {
+    try {
+      const pdfTexto = await import('./pdf-texto.service');
+      const r = await pdfTexto.textoConPdfium(buffer, clave);
+      if (r.texto.trim()) {
+        return {
+          texto: r.texto, utilizable: true,
+          motivo: clave
+            ? 'PDF protegido: se abrió con la contraseña y se leyó su texto ' +
+              'original (sin OCR, cifras exactas).'
+            : undefined,
+        };
+      }
+    } catch (e: any) {
+      const pdfTexto = await import('./pdf-texto.service');
+      if (pdfTexto.pideClave(e)) {
+        /* Cifrado. Decirlo con todas sus letras: sin esto la persona sale a
+         * buscar «otro archivo» cuando lo único que faltaba era la clave que
+         * ya tiene —y el atajo de reimprimirlo es lo que mata el texto. */
+        return {
+          texto: '', utilizable: false, requiereClave: true,
+          motivo: clave
+            ? 'La contraseña no abre este PDF. Revísala: en Banorte suele ser el ' +
+              'RFC sin homoclave o los primeros datos del titular, tal como venga ' +
+              'en el correo del banco.'
+            : 'Este PDF está protegido con contraseña. Escríbela aquí abajo y lo ' +
+              'leo tal cual, con sus cifras exactas. No lo vuelvas a imprimir a ' +
+              'PDF: eso lo convierte en una foto y obliga a usar OCR.',
+        };
+      }
+      /* Cualquier OTRO fallo de PDFium se ignora a propósito. PDFium es la
+       * segunda opinión: que él no sepa abrir el archivo no convierte en
+       * ilegible un PDF escaneado —el caso normal, donde pdf-parse lo lee
+       * perfectamente y devuelve vacío porque no hay letras que leer—. Adoptar
+       * aquí su error cortaba el camino al OCR antes de llegar a él. */
+    }
+  }
+
+  /* Ninguno de los dos lectores dejó texto y EL PRIMERO tronó: es un archivo que
+   * no se puede abrir, no una foto. Son salidas distintas a propósito. */
+  if (!texto.trim() && fallaPdfParse) {
     return {
       texto: '', utilizable: false,
-      motivo: `No se pudo leer el PDF (${e.message}). Si está escaneado, pega el ` +
+      motivo: `No se pudo leer el PDF (${fallaPdfParse}). Si está escaneado, pega el ` +
               'texto o sube el CSV del banco.',
     };
   }
@@ -2942,18 +3050,25 @@ export async function textoDePdf(
       const ocr = await import('./ocr-estado.service');
       ocrOn = pedido || ocr.ocrHabilitado();
       if (ocrOn) {
-        const r = await ocr.ocrPdf(buffer);
+        const r = await ocr.ocrPdf(buffer, clave);
         if (r.texto.trim()) {
           /* Si el PDF traía más hojas que el tope, el texto está INCOMPLETO y
            * hay que decirlo: callarlo entrega un estado al que le faltan
            * movimientos y sólo lo delata el cuadre de saldos, tarde. */
           const faltan = Math.max(0, (r.totalPaginas || r.paginas) - r.paginas);
+          /* El mes leído con dígitos («03-N0V-26») tira el renglón entero: deja
+           * de parecer fecha y el movimiento se pierde pegado al anterior. */
+          const fechas = repararFechasOcr(r.texto);
           return {
-            texto: r.texto, utilizable: true,
+            texto: fechas.texto, utilizable: true,
             motivo: `OCR: se reconocieron ${r.paginas} página(s) de un PDF escaneado. ` +
                     (faltan
                       ? `FALTAN ${faltan} página(s): el tope del servidor es ${r.paginas}. ` +
                         'Lo cargado está INCOMPLETO; sube el resto aparte o usa el CSV. '
+                      : '') +
+                    (fechas.reparadas
+                      ? `Se corrigieron ${fechas.reparadas} fecha(s) que el OCR leyó con ` +
+                        'dígitos en el mes (N0V → NOV). '
                       : '') +
                     'REVISA los importes contra el estado: el OCR puede equivocarse.',
           };
@@ -2967,13 +3082,15 @@ export async function textoDePdf(
     }
     return {
       texto: '', utilizable: false, escaneado: true,
-      motivo: 'El PDF no trae texto: está escaneado. ' +
+      motivo: 'El PDF no trae texto: está escaneado (es una foto). ' +
         (fallo
           ? `El OCR falló: ${fallo}`
           : ocrOn
             ? 'El OCR no reconoció texto — sube el PDF digital del portal o el CSV.'
             : 'Puedes intentar leerlo con OCR aquí mismo (tarda un rato y hay que ' +
-              'revisar las cifras), o subir el PDF digital del portal / CSV.'),
+              'revisar las cifras). Si este archivo salió de reimprimir con ' +
+              '«Microsoft Print to PDF» un PDF que pedía contraseña, mejor sube el ' +
+              'original y escribe la clave: ahí las cifras son exactas.'),
     };
   }
 

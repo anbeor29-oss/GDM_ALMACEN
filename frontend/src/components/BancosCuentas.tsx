@@ -462,6 +462,10 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
    * se intentó y aun así no salió texto. */
   const [escaneado, setEscaneado] = useState(false);
   const [ocrIntentado, setOcrIntentado] = useState(false);
+  /* El PDF venía CIFRADO. Es el caso de Banorte, y es el que vale la pena
+   * atender antes que el OCR: con la clave, el texto sale exacto. */
+  const [requiereClave, setRequiereClave] = useState(false);
+  const [clavePdf, setClavePdf] = useState('');
   const [resultado, setResultado] = useState<any>(null);
 
   const procesar = async (conOcr = false) => {
@@ -473,14 +477,34 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
         texto: archivo ? undefined : texto,
         archivo: archivo || undefined,
         ocr: conOcr,
+        clavePdf: clavePdf || undefined,
       });
       setResultado(r.data);
       setEscaneado(false);
+      setRequiereClave(false);
     } catch (e: any) {
       const d = e?.response?.data;
-      setError(d?.message || 'No se pudo procesar');
-      setEscaneado(d?.escaneado === true);
-      if (d?.ocrIntentado) setOcrIntentado(true);
+      if (d?.message) {
+        setError(d.message);
+        setEscaneado(d.escaneado === true);
+        setRequiereClave(d.requiereClave === true);
+        if (d.ocrIntentado) setOcrIntentado(true);
+      } else {
+        /* La respuesta NO trae nuestro JSON: la petición se cayó en el camino
+         * —se agotó el tiempo, el servidor se quedó sin memoria a media página,
+         * se fue la red—. Antes esto borraba el panel del OCR junto con el
+         * aviso, y quedabas con un «No se pudo procesar» a secas y sin botón
+         * para reintentar. Ahora el ofrecimiento se queda en pie y el mensaje
+         * dice qué pasó. */
+        setError(
+          conOcr
+            ? 'El servidor no terminó de reconocer el PDF (se cortó la conexión o se ' +
+              'quedó sin memoria a media página). Vuelve a intentarlo; si se repite, ' +
+              'sube el PDF original con su contraseña, o el CSV del portal.'
+            : 'No se pudo procesar: no hubo respuesta del servidor. Revisa tu conexión ' +
+              'y vuelve a intentarlo.',
+        );
+      }
     } finally { setBusy(false); }
   };
 
@@ -498,7 +522,48 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
         </div>
 
         <div className="p-5 space-y-4">
-          {error && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2">{error}</p>}
+          {/* Cuando el PDF pide clave, el aviso vive DENTRO del panel azul, junto
+              al campo donde se resuelve. Repetirlo aquí arriba en rojo sólo
+              pintaba de error lo que es un paso que falta. */}
+          {error && !requiereClave && (
+            <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2">{error}</p>
+          )}
+
+          {/* ── El PDF pide contraseña ──
+              Va ANTES del panel de OCR porque es el camino bueno: con la clave
+              se lee el texto original, exacto. El rodeo de reimprimir el PDF
+              con una «impresora digital» para quitarle la clave es justo lo que
+              lo convierte en una foto y obliga al OCR. */}
+          {requiereClave && (
+            <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 space-y-2">
+              {/* El mensaje del servidor distingue «está protegido» de «esa clave
+                  no abre», que es justo lo que hay que leer al segundo intento. */}
+              <p className="text-sm text-sky-900">
+                {error || (
+                  <>
+                    <b>Este PDF está protegido con contraseña.</b> Escríbela y lo leo tal
+                    cual, con sus cifras exactas — sin OCR.
+                  </>
+                )}
+              </p>
+              <div className="flex items-center gap-2">
+                <input type="password" value={clavePdf} autoComplete="off"
+                  onChange={(e) => setClavePdf(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && clavePdf && !busy) procesar(); }}
+                  placeholder="Contraseña del PDF"
+                  className="input text-sm w-64" />
+                <button type="button" onClick={() => procesar()} disabled={busy || !clavePdf}
+                  className="px-3 py-1.5 text-sm bg-sky-600 text-white rounded-lg hover:bg-sky-700 disabled:opacity-50">
+                  {busy ? 'Abriendo…' : 'Abrir con la contraseña'}
+                </button>
+              </div>
+              <p className="text-[11px] text-sky-800">
+                La clave se usa para abrir el archivo y <b>no se guarda</b> en ningún lado.
+                No vuelvas a imprimir el PDF para quitarle la contraseña: eso lo deja sin
+                texto y entonces sólo queda el OCR, que es lento y hay que cotejarlo.
+              </p>
+            </div>
+          )}
 
           {/* ── El PDF está escaneado: el OCR se ofrece aquí mismo ──
               Es caro (segundos por página), así que no corre solo: corre cuando
@@ -557,6 +622,12 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
               <b> resumen</b>, baja la <b>plantilla de Excel</b>, captúralo y súbelo. Un PDF
               {' '}<b>escaneado</b> (una foto) sí se puede: al subirlo te ofrezco leerlo con
               {' '}<b>OCR</b>, que tarda y hay que cotejar las cifras.
+            </p>
+            <p className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded px-2 py-1.5">
+              <b>¿Tu banco manda el PDF con contraseña?</b> Sube el archivo <b>original</b>,
+              tal como llegó: te pido la clave y lo leo exacto. No lo reimprimas con una
+              «impresora digital» para quitarle la protección — eso borra el texto y lo
+              deja convertido en una foto.
             </p>
           </div>
 

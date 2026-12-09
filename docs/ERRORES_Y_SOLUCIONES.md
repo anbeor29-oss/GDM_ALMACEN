@@ -4723,3 +4723,136 @@ prohibe. Cuando una invariante importa (aqui: un articulo, un renglon), tiene
 que estar en todos los caminos que la pueden romper, o en la base.
 
 Commit `049c39a`.
+
+---
+
+## 112. El PDF del banco traia contrasena, y el atajo para quitarsela borraba el texto
+
+**Sintoma.** Un estado de cuenta de Banorte Enlace Negocios no se podia cargar.
+La pantalla contestaba que el PDF estaba escaneado y ofrecia el OCR; el OCR
+tardaba veinte segundos y el resultado **no cuadraba** por 931.25.
+
+**Que pasaba.** Dos cosas encadenadas, y la primera es la que importa.
+
+Banorte manda el estado **protegido con contrasena**. NEXO lee los PDF con
+`pdf-parse`, que arrastra un pdf.js de 2018 (v1.10.100) incapaz de descifrar:
+truena con «Illegal character» y ni siquiera usa la clave si se le pasa. Como el
+archivo no abria, se volvio costumbre quitarle la proteccion **reimprimiendolo**
+con «Microsoft Print to PDF». Eso no desprotege nada: **convierte el documento
+en fotos**. El archivo que llego lo confesaba en su propia ficha:
+
+```
+Producer : Microsoft: Print To PDF
+pdf-parse: 5 paginas, 0 caracteres de texto
+```
+
+Las cifras exactas que el banco habia escrito se tiraban a la basura, y despues
+se pagaba un OCR lento para adivinarlas. El rodeo costaba precision y tiempo
+para resolver un problema que era, literalmente, un campo de contrasena.
+
+**Lo que se hizo.** Tres capas, de mas fiel a mas cara:
+
+1. `pdf-parse`, contra quien estan afinados los extractores de cada banco. No se
+   toco: cambiarlo de golpe movia el piso de todos.
+2. **PDFium** (`pdf-texto.service.ts`), que ya estaba en el proyecto porque el
+   OCR lo usa para dibujar las paginas. Abre el PDF **con su clave** y entrega la
+   capa de texto intacta. Entra solo donde `pdf-parse` no dejo nada, asi que no
+   cambia ningun camino que hoy funcione — y de paso rescata los PDF modernos
+   que ese pdf.js viejo rechaza con «bad XRef entry», que hasta ahora se
+   reportaban como escaneados y se mandaban al OCR a adivinar un texto que
+   estaba ahi.
+3. El OCR, igual que antes, como ultimo recurso.
+
+Cuando el PDF esta cifrado, la respuesta trae `requiereClave: true` y la pantalla
+pide la contrasena en el momento, con el aviso de que **no la guarda** y de que
+no conviene reimprimir el archivo. La clave viaja en un campo llamado `clavePdf`
+y no `clave`: la lista de tachado de `activity-log` compara por **subcadena**, y
+un `clave` a secas habria tachado `clave_sat`, `claveUnidad` y `claveProdServ` en
+toda la bitacora de facturacion.
+
+**La leccion.** Cuando una herramienta no acepta un archivo, la gente no deja de
+trabajar: inventa un rodeo. Vale la pena mirar que destruye ese rodeo. Aqui la
+«impresora digital» se veia inofensiva —el PDF se abria, se veia igual— y estaba
+tirando la unica fuente exacta que existia. El sintoma («esta escaneado») quedaba
+a dos pasos de la causa («no sabemos pedir una contrasena»), y por eso nadie los
+relaciono en meses.
+
+Commit `7e1090c`.
+
+---
+
+## 113. El mes que el OCR leyo con un cero, y los dos movimientos que se perdieron
+
+**Sintoma.** Con el OCR corriendo, el estado de Banorte daba **NO CUADRA: el
+saldo final declarado es 2161.09 y los movimientos extraidos dan 3092.34**. La
+diferencia, 931.25, era exactamente un cargo. Ninguna pista de por que.
+
+**Que pasaba.** Tesseract leyo la **O de NOV como un cero** en algunos renglones
+y no en otros, segun el grano de la imagen:
+
+```
+03-N0V-26  B85131315020773 SPEI RECIBIDO ...  30,000.00  33,579.42   <- se perdio
+03-NOV-26  COMPRA ORDEN DE PAGO SPEI ...       3,579.42  30,000.00   <- si entro
+17-N0V-26  CARGO COBRANZA DOMICILIADA ...        931.25   2,161.09   <- se perdio
+```
+
+El dano no es cosmetico. `fechaDeLinea` busca el mes con `[A-Za-z]{3,10}`, asi
+que «N0V» **no es una fecha**; el renglon deja de ser el principio de un
+movimiento y se pega como descripcion del anterior. Se perdieron un deposito de
+30,000.00 y un cargo de 931.25, y el saldo quedo arriba por la diferencia.
+
+**Lo que se hizo.** `repararFechasOcr`, deliberadamente estrecha: solo el bloque
+del mes de algo que **ya tiene forma de fecha** (dia-mes-anio), y solo si al
+deshacer la confusion (0→O, 1→I, 5→S, 8→B, 6→G, 2→Z, 4→A) resulta un mes **real**.
+«03-N0V-26» se arregla; «03-X9Z-26» se queda igual. Un 0 dentro de un importe, de
+una referencia o de una CLABE **no se toca**. El aviso dice cuantas fechas se
+corrigieron, para que quede en el expediente.
+
+Con eso, el mismo PDF pasa de 5 movimientos y «NO CUADRA» a **7 movimientos y
+saldo final 2,161.09**, que es el que declara el documento.
+
+**Intento descartado.** Hacer tolerante a `aFechaIso` en general. Se descarto: el
+dia que un banco use un codigo de tres caracteres con digitos en una columna de
+fechas, esa tolerancia inventaria un movimiento donde no lo hay. La reparacion
+vive en el camino del OCR, que es de donde viene la confusion.
+
+**La leccion.** El cuadre de saldos hizo su trabajo —delato que faltaba algo—,
+pero delatar no es diagnosticar. Un aviso que dice «faltan 931.25» y no dice
+donde deja a la persona revisando cinco hojas a mano. Cuando una red de seguridad
+detecta algo, conviene preguntarse si puede tambien senalar el renglon.
+
+Commit `7e1090c`.
+
+---
+
+## 114. Las paginas que PDFium nunca soltaba, y el 502 sin explicacion
+
+**Sintoma.** No se reporto como tal: aparecio revisando por que en produccion el
+OCR podia contestar «No se pudo procesar» a secas, sin mensaje y sin el boton
+para reintentar.
+
+**Que pasaba.** Dos defectos que se sumaban.
+
+El primero, en el servidor: el bucle del OCR hacia `doc.getPage(i)` y **nunca
+cerraba la pagina**. PDFium las deja cargadas hasta que alguien las cierra, asi
+que un estado de doce hojas conservaba las doce en memoria —cada una con su mapa
+de bits a escala 2— mientras el reconocimiento avanzaba. En una instancia chica
+eso termina con el proceso muerto a media carga.
+
+El segundo, en la pantalla: cuando el proceso muere, la respuesta **no es
+nuestro JSON** sino un 502 del proxy. El codigo hacia `setError(d?.message || 'No
+se pudo procesar')` y `setEscaneado(d?.escaneado === true)`; con `d` indefinido,
+el mensaje quedaba en el generico **y el panel ambar del OCR desaparecia**. La
+persona se quedaba con cuatro palabras y sin boton para volver a intentar.
+
+**Lo que se hizo.** `page.close()` en un `finally` por pagina. Y en la pantalla,
+una rama aparte para cuando no hay JSON: el ofrecimiento del OCR **se queda en
+pie** y el mensaje dice lo que de verdad paso —se corto la conexion o el servidor
+se quedo sin memoria— con que hacer en seguida.
+
+**La leccion.** Un `a?.b || 'generico'` es comodo hasta que `a` es indefinido por
+una razon que importa. El caso «no hubo respuesta» no es el caso «el servidor
+dijo que no», y mezclarlos borro justamente el control que servia para salir del
+problema. Es pariente de #109: el fallo real se disfrazaba de otra cosa.
+
+Commit `7e1090c`.

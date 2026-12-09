@@ -44,9 +44,13 @@ export function ocrHabilitado(): boolean {
  * falla; el llamador decide el respaldo (seguir mostrando «escaneado»). No cachea el
  * worker de tesseract entre llamadas a propósito: una carga de estado de cuenta es
  * esporádica y mantener el worker vivo gastaría memoria en Render.
+ *
+ * `clave` es la contraseña de apertura del PDF, cuando la pide (Banorte manda así
+ * los estados de Enlace Negocios). Sin ella PDFium ni siquiera abre el documento.
  */
 export async function ocrPdf(
   buffer: Buffer,
+  clave?: string,
 ): Promise<{ texto: string; paginas: number; totalPaginas: number }> {
   const t0 = Date.now();
   const { PDFiumLibrary } = await import('@hyzyla/pdfium');
@@ -61,7 +65,7 @@ export async function ocrPdf(
    * dos para poder avisar que el texto quedó incompleto por el tope. */
   let totalPaginas = 0;
   try {
-    const doc = await lib.loadDocument(new Uint8Array(buffer));
+    const doc = await lib.loadDocument(new Uint8Array(buffer), clave);
     totalPaginas = doc.getPageCount();
     const total = Math.min(totalPaginas, MAX_PAGINAS);
     if (total === 0) return { texto: '', paginas: 0, totalPaginas };
@@ -69,13 +73,22 @@ export async function ocrPdf(
     worker = await createWorker(IDIOMAS, undefined, { cachePath: CACHE_DIR });
     for (let i = 0; i < total; i++) {
       const page = doc.getPage(i);
-      const render = await page.render({ scale: ESCALA, colorSpace: 'RGBA' });
-      const png = new PNG({ width: render.width, height: render.height });
-      png.data = Buffer.from(render.data);
-      const pngBuf = PNG.sync.write(png);
-      const { data } = await worker.recognize(pngBuf);
-      texto += (data?.text || '') + '\n';
-      paginas++;
+      try {
+        const render = await page.render({ scale: ESCALA, colorSpace: 'RGBA' });
+        const png = new PNG({ width: render.width, height: render.height });
+        png.data = Buffer.from(render.data);
+        const pngBuf = PNG.sync.write(png);
+        const { data } = await worker.recognize(pngBuf);
+        texto += (data?.text || '') + '\n';
+        paginas++;
+      } finally {
+        /* PDFium deja la página CARGADA hasta que alguien la cierra. Sin esto,
+         * un estado de 12 hojas conserva las 12 en memoria —cada una con su
+         * mapa de bits a escala 2— mientras el OCR avanza, y en una instancia
+         * chica eso se traduce en que el proceso muere a media carga y el
+         * navegador recibe un 502 sin explicación. */
+        try { page.close(); } catch { /* ya cerrada */ }
+      }
     }
     try { (doc as any).destroy?.(); } catch { /* opcional */ }
   } finally {

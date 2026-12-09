@@ -276,6 +276,12 @@ router.delete(
  * el cuerpo, para que la pantalla pueda ofrecer el botón de OCR en vez de dejar
  * al usuario buscando una variable de entorno. Si vuelve con `ocr=true`, se
  * reconoce el texto aquí mismo (tarda segundos por página).
+ *
+ * Un PDF **con contraseña** se rechaza con `requiereClave: true`, y la pantalla
+ * pide la clave y reintenta mandándola en `clavePdf`. Ese camino es el bueno: el
+ * texto sale exacto. El rodeo de reimprimir el PDF protegido con una «impresora
+ * digital» lo deja sin una sola letra y obliga a pagar OCR por lo que ya estaba
+ * escrito.
  */
 router.post(
   '/bancos/estados',
@@ -305,15 +311,23 @@ router.post(
         /* El OCR es caro: sólo corre si lo pidieron en esta subida (o si el
          * servidor lo trae siempre encendido con ENABLE_OCR). */
         const permitirOcr = /^(true|1|si|sí)$/i.test(String(req.body?.ocr || '').trim());
-        const r = await textoDePdf(req.file.buffer, { permitirOcr });
+        /* Contraseña de apertura del PDF (Banorte manda así los estados de
+         * Enlace Negocios). Se usa y se tira: NO se guarda en la base, NO se
+         * escribe en ningún log y no vuelve en la respuesta. El nombre del campo
+         * es `clavePdf` y no `clave` a propósito: así lo tacha la lista de
+         * `activity-log` sin arrastrar a `clave_sat` y compañía. */
+        const clave = String(req.body?.clavePdf || '');
+        const r = await textoDePdf(req.file.buffer, { permitirOcr, clave });
         if (!r.utilizable) {
-          /* `escaneado` viaja aparte del mensaje para que la pantalla no tenga
-           * que adivinar leyendo el texto del error: con esa bandera dibuja el
-           * botón «Leerlo con OCR» y reintenta la misma subida. */
+          /* `escaneado` y `requiereClave` viajan aparte del mensaje para que la
+           * pantalla no tenga que adivinar leyendo el texto del error: con esas
+           * banderas dibuja el botón «Leerlo con OCR» o el campo de contraseña y
+           * reintenta la misma subida. */
           res.status(400).json({
             success: false, statusCode: 400,
             message: r.motivo || 'No se pudo leer el PDF',
             escaneado: r.escaneado === true,
+            requiereClave: r.requiereClave === true,
             ocrIntentado: permitirOcr,
           });
           return;

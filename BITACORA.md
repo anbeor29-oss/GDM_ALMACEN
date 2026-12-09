@@ -11649,3 +11649,52 @@ que «dónde se usó este producto» recorría entera la tabla que más crece de
 
 20 pruebas nuevas, falsificadas apagando el candado: caen 3. Probado en pantalla contra la base
 de desarrollo; los datos de prueba se borraron al terminar. Commit `049c39a`.
+
+---
+
+## 2026-12-08 · noche (tesorería) — El PDF del banco con contraseña se abre con la contraseña, no reimprimiéndolo
+
+**Contexto.** Un estado de cuenta real de Banorte Enlace Negocios seguía sin
+cargarse. La pantalla decía «está escaneado», el OCR tardaba veinte segundos y
+el resultado **no cuadraba por 931.25**. Al abrir el archivo, su propia ficha
+confesaba el origen: `Producer: Microsoft: Print To PDF`, cinco páginas, **cero
+caracteres de texto**.
+
+**Lo que estaba pasando.** Banorte manda el estado protegido con contraseña, y
+`pdf-parse` —que arrastra un pdf.js de 2018— no sabe descifrar. Como el archivo
+no abría, la costumbre era quitarle la protección **reimprimiéndolo** con una
+«impresora digital». Eso no desprotege: convierte el documento en fotos. Se
+tiraba la única fuente exacta que había y después se pagaba un OCR para adivinar
+lo que ya estaba escrito.
+
+**Decisión.** Que NEXO pida la clave. Tres lecturas, de más fiel a más cara:
+`pdf-parse` (sin tocar: los extractores de cada banco están afinados contra él),
+**PDFium con la contraseña** —ya estaba en el proyecto, el OCR lo usa para
+dibujar páginas— y el OCR como último recurso. Si el PDF viene cifrado, la
+respuesta trae `requiereClave` y la pantalla pide la clave ahí mismo, avisando
+que **no se guarda**. La capa de PDFium además rescata los PDF modernos que ese
+pdf.js viejo rechaza con «bad XRef entry», que hasta hoy se reportaban como
+escaneados.
+
+**El 931.25.** Era otro defecto, debajo. Tesseract leía la **O de NOV como un
+cero** en algunos renglones; «03-N0V-26» deja de parecer una fecha, el renglón
+deja de ser el principio de un movimiento y se pega como descripción del
+anterior. Se perdían un depósito de 30,000.00 y un cargo de 931.25.
+`repararFechasOcr` deshace esa confusión **sólo dentro del mes de algo que ya
+tiene forma de fecha**, y sólo si resulta un mes real: un 0 en un importe, en una
+referencia o en una CLABE no se toca. El mismo PDF pasa de 5 movimientos y «NO
+CUADRA» a **7 movimientos y saldo final 2,161.09**, el que declara el documento.
+
+**Dos cosas más que salieron de paso.** El bucle del OCR nunca cerraba las
+páginas de PDFium, que quedan cargadas hasta que alguien las cierra: doce hojas
+eran doce mapas de bits vivos a la vez. Y cuando el proceso moría, la respuesta
+no era nuestro JSON, así que la pantalla caía en un «No se pudo procesar» genérico
+**y borraba el panel del OCR**, dejando a la persona sin mensaje y sin botón para
+reintentar. Ahora el ofrecimiento se queda en pie y el mensaje dice qué pasó.
+
+**Consecuencia.** El camino bueno es subir el archivo **original** del banco. La
+contraseña viaja en `clavePdf` (no en `clave`: la lista de tachado de la bitácora
+compara por subcadena y habría tachado `clave_sat` en toda la facturación), se
+usa y se tira. Probado de punta a punta contra el estado real y contra un PDF
+cifrado de prueba: sin clave pide clave, con clave equivocada lo dice, con la
+buena lee el texto exacto y cuadra. Errores #112, #113 y #114.

@@ -1169,6 +1169,8 @@ class APIClient {
     cuentaId: string; anio: number; mes: number; texto?: string; archivo?: File;
     /** Reconocer con OCR un PDF escaneado. Tarda segundos por página. */
     ocr?: boolean;
+    /** Contraseña de apertura del PDF (Banorte). Se usa y se tira: no se guarda. */
+    clavePdf?: string;
   }) {
     const fd = new FormData();
     fd.append('cuentaId', d.cuentaId);
@@ -1177,6 +1179,7 @@ class APIClient {
     if (d.texto) fd.append('texto', d.texto);
     if (d.archivo) fd.append('archivo', d.archivo);
     if (d.ocr) fd.append('ocr', 'true');
+    if (d.clavePdf) fd.append('clavePdf', d.clavePdf);
     const r = await this.client.post<APIResponse<any>>('/treasury/bancos/estados', fd, {
       headers: { 'Content-Type': 'multipart/form-data' },
       /* El OCR puede tardar minutos en un estado de varias hojas; con el timeout
