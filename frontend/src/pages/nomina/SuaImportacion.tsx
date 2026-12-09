@@ -21,7 +21,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FileDown, Search, X, AlertTriangle, CheckCircle2, Info,
   SlidersHorizontal, ClipboardList, Trash2, ChevronDown, ChevronRight, FileWarning, Zap,
-  Download, Plus,
+  Download, Plus, FlaskConical,
 } from 'lucide-react';
 import api from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -101,6 +101,7 @@ export function SuaImportacionPage() {
   const qc = useQueryClient();
 
   const [pestana, setPestana] = useState<Pestana>('altas');
+  const [modalPrueba, setModalPrueba] = useState(false);
   const [rango, setRango] = useState(mesActual);
   const [marcas, setMarcas] = useState<Record<string, Marca>>({});
   const [verParametros, setVerParametros] = useState(false);
@@ -477,13 +478,25 @@ export function SuaImportacionPage() {
   return (
     <div className="p-6 space-y-4 bg-white min-h-full">
       {/* ── Encabezado ── */}
-      <div>
-        <h1 className="text-xl font-semibold text-gray-900">SUA · Importación</h1>
-        <p className="text-sm text-gray-600 mt-1">
-          NEXO le arma al SUA los archivos que el SUA importa, para no recapturar nada.
-          Van en dos tiempos: <strong>primero las altas</strong> (el SUA tiene que conocer al
-          trabajador) y <strong>luego sus movimientos</strong>.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">SUA · Importación</h1>
+          <p className="text-sm text-gray-600 mt-1">
+            NEXO le arma al SUA los archivos que el SUA importa, para no recapturar nada.
+            Van en dos tiempos: <strong>primero las altas</strong> (el SUA tiene que conocer al
+            trabajador) y <strong>luego sus movimientos</strong>.
+          </p>
+        </div>
+        {/* El lote de prueba vive aquí arriba y no en una pestaña: no es parte
+            del trabajo del mes, es para estrenar la conexión con el SUA una vez. */}
+        <button
+          onClick={() => setModalPrueba(true)}
+          className="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-violet-300
+                     text-sm text-violet-700 hover:bg-violet-50"
+          title="Genera un lote con trabajadores inventados para probar la importación sin tocar a nadie real"
+        >
+          <FlaskConical className="w-4 h-4" /> Lote de prueba
+        </button>
       </div>
 
       {/* ── Pestañas ── */}
@@ -1162,6 +1175,128 @@ export function SuaImportacionPage() {
           </div>
         </div>
       )}
+
+      {modalPrueba && <ModalLotePrueba onCerrar={() => setModalPrueba(false)} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════ LOTE DE PRUEBA ════════════════════════════════════
+ *
+ * POR QUÉ EXISTE ESTE BOTÓN
+ * El formato está probado en frío con 40 pruebas automáticas, pero lo que nadie
+ * ha hecho es METER UN LOTE DE VERDAD y ver qué contesta el SUA. Esa corrida
+ * sólo la puede hacer el usuario, porque el SUA vive en su máquina. Hasta hoy
+ * el generador era un script de línea de comandos dentro de `backend`: pedía
+ * tener el repositorio clonado y una terminal abierta, que es exactamente lo
+ * que la persona con el SUA enfrente no tiene a la mano.
+ *
+ * LO QUE PIDE Y POR QUÉ
+ * Sólo el registro patronal, porque es lo único que el sistema no puede
+ * inventar: tiene que ser uno que el SUA conozca. Todo lo demás —los tres
+ * trabajadores, sus NSS con dígito verificador válido, el escenario completo—
+ * lo arma el motor.
+ *
+ * LA ADVERTENCIA NO ES DECORATIVA
+ * Importar esto ESCRIBE en la base del SUA y cambia la liquidación del mes. Por
+ * eso el recuadro rojo va antes del botón y no después, y por eso el ZIP trae
+ * un 00-LEEME.txt con las dos maneras de dejarlo todo como estaba.
+ */
+function ModalLotePrueba({ onCerrar }: { onCerrar: () => void }) {
+  const hoy = new Date();
+  const [nrp, setNrp] = useState('');
+  const [mes, setMes] = useState(`${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`);
+  const [municipio, setMunicipio] = useState('');
+  const [bajando, setBajando] = useState(false);
+  const [error, setError] = useState('');
+
+  const nrpOk = /^[A-Za-z0-9]{11}$/.test(nrp.trim());
+
+  const bajar = async () => {
+    setBajando(true); setError('');
+    try {
+      await api.descargarLotePruebaSua({ nrp: nrp.trim().toUpperCase(), mes, municipio: municipio.trim() });
+      onCerrar();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || e?.message || 'No se pudo generar el lote.');
+    } finally { setBajando(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between p-5 border-b">
+          <div>
+            <h3 className="font-bold text-gray-900">Lote de prueba para el SUA</h3>
+            <p className="text-xs text-gray-500">
+              Tres trabajadores inventados y todos los movimientos, para estrenar la importación
+            </p>
+          </div>
+          <button onClick={onCerrar} className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4" /></button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 space-y-1.5">
+            <p className="text-sm text-rose-900 font-medium flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4" /> Esto escribe en la base del SUA
+            </p>
+            <p className="text-xs text-rose-800">
+              Los trabajadores y movimientos de prueba entran de verdad y <b>cambian la liquidación
+              del mes</b>. Antes de importar, una de dos: da de alta un <b>registro patronal
+              ficticio</b> en Actualizar → Patrones y úsalo aquí (recomendado), o haz
+              <b> Utilerías → Respaldar Información</b> y restaura al terminar. El ZIP trae el
+              instructivo completo en <code>00-LEEME.txt</code>.
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="text-xs text-gray-600">Registro patronal (11 caracteres)</span>
+            <input value={nrp} onChange={(e) => setNrp(e.target.value.toUpperCase())}
+              placeholder="A1234567890" maxLength={11}
+              className="input w-full font-mono uppercase" />
+            <span className="text-[11px] text-gray-500">
+              Es lo único que no se puede inventar: el SUA lo tiene que conocer. Se ve en
+              Actualizar → Patrones.
+            </span>
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs text-gray-600">Mes del escenario</span>
+              <input type="month" value={mes} onChange={(e) => setMes(e.target.value)}
+                className="input w-full" />
+            </label>
+            <label className="block">
+              <span className="text-xs text-gray-600">Clave del municipio (opcional)</span>
+              <input value={municipio} onChange={(e) => setMunicipio(e.target.value.toUpperCase())}
+                placeholder="A01" maxLength={3} className="input w-full font-mono uppercase" />
+            </label>
+          </div>
+
+          <div className="rounded-lg border bg-gray-50 p-3 text-xs text-gray-600 space-y-1">
+            <p className="font-medium text-gray-700">Lo que trae el ZIP</p>
+            <p>
+              <b>01-Aseg.txt</b> y <b>01-Afil.txt</b> (3 altas, una con crédito INFONAVIT),
+              {' '}<b>02-Movt.txt</b> (modificación de salario, ausentismo, incapacidad, baja y
+              reingreso), <b>03-Cred.txt</b> (los cuatro movimientos de crédito) y cuatro archivos
+              {' '}<b>9x-</b> con casos que el SUA <b>debe</b> rechazar — si alguno entra, es
+              hallazgo.
+            </p>
+            <p>Los tres trabajadores se reconocen de lejos: apellido <b>ZZPRUEBA</b>.</p>
+          </div>
+
+          {error && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2">{error}</p>}
+
+          <div className="flex justify-end gap-2">
+            <button onClick={onCerrar} className="px-3 py-2 text-sm text-gray-600 hover:text-gray-800">Cancelar</button>
+            <button onClick={bajar} disabled={!nrpOk || bajando}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-violet-700 text-white rounded-lg
+                         hover:bg-violet-800 disabled:opacity-40">
+              <Download className="w-4 h-4" /> {bajando ? 'Generando…' : 'Bajar el lote (ZIP)'}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

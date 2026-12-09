@@ -3135,6 +3135,18 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>('/nomina/sua/candidatos', { params: { desde, hasta } });
     return r.data;
   }
+  /**
+   * El LOTE DE PRUEBA en ZIP: trabajadores inventados y todos los movimientos,
+   * para estrenar la importación del SUA sin tocar a nadie real. Viene como
+   * archivo y no como JSON porque son nueve .txt y un instructivo.
+   */
+  async descargarLotePruebaSua(p: { nrp: string; mes?: string; municipio?: string }) {
+    const r = await this.client.get('/nomina/sua/lote-prueba', {
+      params: { nrp: p.nrp, mes: p.mes || undefined, municipio: p.municipio || undefined },
+      responseType: 'blob',
+    });
+    await this.downloadFile(r.data as Blob, this.nombreDeHeader(r, `sua-lote-prueba-${p.nrp}.zip`));
+  }
   async generarSuaAltas(body: { altas: Array<{ empleadoId: string; fecha?: string; sbc?: number }>;
     afiliatorios?: boolean } & Record<string, any>) {
     const r = await this.client.post<APIResponse<any>>('/nomina/sua/altas', body);

@@ -26,6 +26,7 @@ import * as imssIdse from './imss-idse.service';
 import { TipoIdse, validarArchivoIdse } from './imss-idse';
 import * as suaExport from './sua-export.service';
 import { validarArchivoSua } from './sua-export';
+import { armarLotePrueba } from './sua-lote-prueba.service';
 import * as parametros from './parametros.service';
 import * as ejercicios from './ejercicios.service';
 import { tablasIsr, aniosConTablasIsr } from './tablas-isr.data';
@@ -1525,6 +1526,51 @@ const cfgSua = (b: any) => ({
   claveUbicacion: b?.claveUbicacion, claveMunicipio: b?.claveMunicipio,
   pensionado: b?.pensionado, tablaDisminucion: b?.tablaDisminucion,
 });
+
+/**
+ * GET /nomina/sua/lote-prueba?nrp=&mes=&municipio=&nss= — el LOTE DE PRUEBA en ZIP.
+ *
+ * Trabajadores inventados (apellido ZZPRUEBA) y la secuencia completa de
+ * movimientos, más los cuatro casos que el SUA DEBE rechazar. Existía sólo como
+ * script de línea de comandos, lo que dejaba la prueba en manos de quien tuviera
+ * el repositorio clonado —y el SUA está en la máquina del usuario, no ahí—.
+ *
+ * NO toca la base de NEXO ni la del SUA: devuelve archivos. Lo que escribe en el
+ * SUA es la importación que hace el usuario después, y el LEEME le dice cómo
+ * dejarlo todo como estaba.
+ */
+router.get(
+  '/sua/lote-prueba',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    let lote;
+    try {
+      lote = armarLotePrueba({
+        nrp: String(req.query.nrp || ''),
+        mes: req.query.mes ? String(req.query.mes) : undefined,
+        municipio: req.query.municipio ? String(req.query.municipio) : undefined,
+        nss: req.query.nss ? String(req.query.nss).split(',') : undefined,
+      });
+    } catch (e: any) {
+      throw new ValidationError(e.message);
+    }
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition',
+      `attachment; filename="sua-lote-prueba-${lote.nrp}-${lote.mes}.zip"`);
+    const zip = (archiver as unknown as (f: string, o?: any) => import('archiver').Archiver)('zip', { zlib: { level: 9 } });
+    zip.on('error', (e: Error) => { res.destroy(e); });
+    zip.pipe(res);
+    /* latin1 a propósito: el SUA lee ASCII extendido, no UTF-8. Mandarlo en
+     * UTF-8 le mete dos bytes por cada acento y recorre todas las posiciones de
+     * un formato de ancho fijo. */
+    zip.append(Buffer.from(lote.leeme, 'latin1'), { name: '00-LEEME.txt' });
+    for (const a of lote.archivos) {
+      zip.append(Buffer.from(a.contenido, 'latin1'), { name: a.nombre });
+    }
+    await zip.finalize();
+  })
+);
 
 /** GET /nomina/sua/candidatos?desde=&hasta= — qué hay para mandar al SUA */
 router.get(
