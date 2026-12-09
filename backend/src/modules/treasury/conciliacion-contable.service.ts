@@ -269,9 +269,116 @@ async function contabilizarTarjeta(
   }
 }
 
-/* ── Contabilizar un movimiento: genera la póliza banco↔contraparte ─────────── */
+/** Un renglón del desglose: la cuenta y el lado al que va parte del movimiento. */
+export type RenglonDesglose = {
+  accountId: string; cargo?: number; abono?: number; concepto?: string;
+};
+
+/**
+ * UN movimiento del banco repartido entre VARIAS cuentas, en una sola póliza.
+ *
+ * El caso que lo pidió: «4 NOV PAGO DE IMPUESTOS FOLIO 311070», un retiro de
+ * $14,571.00 que por dentro son el ISR retenido, el IVA y las demás
+ * contribuciones del mes. «Cuenta directa» sólo sabe mandar el total a una
+ * cuenta, así que ese retiro no tenía forma de asentarse desde aquí: había que
+ * capturarlo a mano en el libro diario y después volver a conciliarlo.
+ *
+ * El renglón del banco lo pone el sistema y no se negocia —es el dinero que ya
+ * se movió, por el importe exacto que trae el estado de cuenta—. Los demás los
+ * escribe el usuario, y la póliza nace sólo si CUADRA. Ese cuadre no es un
+ * capricho de la pantalla: la base tiene un trigger que rechaza una póliza
+ * descuadrada, y su error de Postgres no le dice nada a nadie.
+ *
+ * Se guarda con el MISMO `origen_uuid` que la póliza de un movimiento normal
+ * (`BANCO:<movId>`), para no abrir una segunda forma de llegar al mismo estado:
+ * sigue siendo una póliza por movimiento, y «deshacer» la trata igual.
+ */
+async function contabilizarDesglose(
+  companyId: string,
+  m: any,
+  bankId: string,
+  dep: number,
+  ret: number,
+  esTarjeta: boolean,
+  opts: { desglose?: RenglonDesglose[]; fecha?: string; concepto?: string },
+  userId?: string,
+): Promise<{ ok: true; folio: number } | { error: string }> {
+  const renglones = opts.desglose || [];
+  if (dep <= 0 && ret <= 0) return { error: 'el movimiento no tiene importe' };
+
+  const fecha = opts.fecha || m.fecha_ymd || String(m.fecha).slice(0, 10);
+  const concepto = (opts.concepto || m.concepto || 'Movimiento bancario').toString().slice(0, 180);
+
+  /* En el banco (activo) el depósito CARGA y el retiro ABONA. En una tarjeta
+   * (pasivo) es al revés: la compra abona el adeudo y el pago lo carga. */
+  const ladoBanco = (esDeposito: boolean) =>
+    (esDeposito ? !esTarjeta : esTarjeta) ? 'cargo' : 'abono';
+
+  const lineas: any[] = [];
+  const delBanco: any = { account_id: bankId, concepto };
+  if (m.cfdi_uuid) delBanco.uuid_cfdi = m.cfdi_uuid;
+  delBanco[ladoBanco(dep > 0)] = dep > 0 ? dep : ret;
+  lineas.push(delBanco);
+
+  for (const r of renglones) {
+    if (!r.accountId) return { error: 'hay un renglón del desglose sin cuenta' };
+    const cargo = round2(r.cargo);
+    const abono = round2(r.abono);
+    if (cargo <= 0 && abono <= 0) return { error: 'hay un renglón del desglose en cero' };
+    if (cargo > 0 && abono > 0) return { error: 'un renglón no puede llevar cargo y abono a la vez' };
+    if (r.accountId === bankId) {
+      /* Repetir la cuenta del banco cuadraría la póliza sin mover nada y dejaría
+       * el estado de cuenta conciliado contra sí mismo. */
+      return { error: 'un renglón del desglose no puede ir a la misma cuenta del banco' };
+    }
+    lineas.push({
+      account_id: r.accountId, cargo, abono,
+      concepto: (r.concepto || concepto).toString().slice(0, 180),
+    });
+  }
+
+  const sumaCargo = round2(lineas.reduce((a, l) => a + Number(l.cargo || 0), 0));
+  const sumaAbono = round2(lineas.reduce((a, l) => a + Number(l.abono || 0), 0));
+  if (Math.abs(sumaCargo - sumaAbono) > EXACTO) {
+    const dif = round2(sumaCargo - sumaAbono);
+    return {
+      error: `el desglose no cuadra: cargos ${sumaCargo.toFixed(2)} contra abonos ` +
+             `${sumaAbono.toFixed(2)}. Faltan ${Math.abs(dif).toFixed(2)} ` +
+             `${dif > 0 ? 'de abono' : 'de cargo'}`,
+    };
+  }
+
+  try {
+    const pol = await crearPoliza(companyId, {
+      tipo: 'DIARIO', fecha, concepto,
+      origen: 'BANCO', origen_uuid: `BANCO:${m.id}`, regla: 'conciliacion_desglose', lineas,
+    } as any, userId);
+    await query(
+      `UPDATE bancos_movimientos SET poliza_id=$2, concil_estado='contabilizado' WHERE id=$1`,
+      [m.id, pol.id]);
+    return { ok: true, folio: pol.folio };
+  } catch (e: any) {
+    return { error: (e?.message || 'no se pudo contabilizar el desglose').toString().slice(0, 200) };
+  }
+}
+
+/* ── Contabilizar un movimiento: genera la póliza banco↔contraparte ───────────
+ *
+ * `contraCuentaId` es el caso simple: TODO el movimiento contra UNA cuenta.
+ * `desglose` es el caso que no cabía: un solo retiro que se reparte entre VARIAS
+ * cuentas —un pago de impuestos con su ISR, su IVA y sus retenciones— y que
+ * antes obligaba a asentarlo a mano en el libro diario o a pasar por la póliza
+ * del remanente, que está pensada para juntar movimientos, no para partir uno.
+ */
 export async function contabilizar(
-  companyId: string, movId: string, opts?: { contraCuentaId?: string }, userId?: string,
+  companyId: string, movId: string,
+  opts?: {
+    contraCuentaId?: string;
+    desglose?: RenglonDesglose[];
+    fecha?: string;
+    concepto?: string;
+  },
+  userId?: string,
 ): Promise<{ ok: true; folio: number } | { yaContabilizado: true } | { error: string }> {
   const m = (await query<any>(
     `SELECT bm.*, TO_CHAR(bm.fecha,'YYYY-MM-DD') AS fecha_ymd,
@@ -299,6 +406,21 @@ export async function contabilizar(
 
   const dep = round2(m.deposito), ret = round2(m.retiro);
   const bankId = m.banco_cuenta_id;
+
+  /* ── UN MOVIMIENTO REPARTIDO ENTRE VARIAS CUENTAS ──────────────────────────
+   *
+   * Va ANTES de que el camino se bifurque (tarjeta / cobro / pago / comisión)
+   * porque es una instrucción explícita de quien está mirando el movimiento, y
+   * gana sobre la regla automática: si alguien se tomó la molestia de escribir
+   * los renglones, es que la regla no servía para ese retiro.
+   *
+   * El lado del banco sale solo y NO se toca —es el dinero que ya se movió—; el
+   * resto lo pone el usuario y la póliza tiene que cuadrar. El UUID del CFDI,
+   * si lo hay, viaja en el renglón del banco para no romper la liga
+   * documento↔póliza que el resto del módulo da por hecha. */
+  if (opts?.desglose?.length) {
+    return contabilizarDesglose(companyId, m, bankId, dep, ret, esTarjeta, opts, userId);
+  }
 
   /* ── TARJETA DE CRÉDITO (pasivo): deposito = CARGO (compra) · retiro = ABONO
    *    (pago). Una compra ABONA la tarjeta (sube el adeudo); el pago la CARGA. ── */

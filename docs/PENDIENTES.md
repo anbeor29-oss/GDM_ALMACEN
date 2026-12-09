@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-08 (cierre de la noche, tercera tanda). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-09 (conciliación: una póliza contra varias cuentas). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,11 +26,12 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY DOS COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
+**2. HAY TRES COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
 (`gdmalmacen/main` quedó en `c8d2664`). Faltan por subir:
 
     afda0b1  el PDF del banco con contraseña se abre con la contraseña
              (+ el commit de documentación que va justo encima)
+             (+ el de «Varias cuentas», del 09/12, con su documentación)
 
 No llevan migración. La rama **`produccion` sigue cientos de commits atrás**:
 promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
@@ -100,15 +101,19 @@ navegador—, que es donde más se usa.
   entra: eso sería hallazgo, y querría decir que el SUA no valida lo que creíamos.
 - **Un traspaso real entre dos de tus bancos**, con los dos estados de cuenta subidos: que
   la segunda punta quede conciliada sola y que intentar contabilizarla otra vez se niegue.
+- **El retiro de impuestos repartido, con tus cifras.** «Varias cuentas» quedó probado
+  aquí con el caso que señalaste (14,571.00 contra ISR, IVA e IMSS), pero **el desglose
+  verdadero lo tienes tú en el acuse del pago**: ábrelo al lado, captura cuenta por cuenta
+  y comprueba que el renglón del banco y el total del acuse digan lo mismo.
 - **La pantalla de claves del SAT**, si ya tienes VR-n capturados en una empresa real
   (aquí la base no tenía ninguno: se sembraron tres, se probó y se borraron).
 
 **5. El ZIP del hosting ESTÁ REGENERADO — sólo falta subirlo.**
-`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del **08/12/2026 por la
-noche** (8 207 KB). Trae **todo** lo de hoy: el botón de OCR, el modo de traspaso, el lote
-de prueba del SUA, la pantalla de claves del SAT y el **campo de contraseña del PDF**. Sube
-la carpeta `erp/` de adentro a `public_html/erp` y recarga con **Ctrl+F5**. Si vuelves a
-tocar pantalla, se regenera con:
+`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del **09/12/2026**.
+Trae **todo** lo de ayer y lo de hoy: el botón de OCR, el modo de traspaso, el lote de
+prueba del SUA, la pantalla de claves del SAT, el **campo de contraseña del PDF** y la
+pestaña **«Varias cuentas»** de la conciliación. Sube la carpeta `erp/` de adentro a
+`public_html/erp` y recarga con **Ctrl+F5**. Si vuelves a tocar pantalla, se regenera con:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
 

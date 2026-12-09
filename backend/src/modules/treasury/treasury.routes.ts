@@ -524,12 +524,32 @@ router.put(
   })
 );
 
-/** Contabiliza un solo movimiento. */
+/** Contabiliza un solo movimiento.
+ *
+ *  `contraCuentaId` manda TODO contra una cuenta. `desglose` lo reparte entre
+ *  varias —un pago de impuestos con su ISR, su IVA y sus retenciones—: el
+ *  renglón del banco lo pone el servidor y la póliza sólo nace si cuadra. */
 router.post(
   '/bancos/movimientos/:id/contabilizar',
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json({ success: true, data: await concil.contabilizar(companyId(req), req.params.id, { contraCuentaId: req.body?.contraCuentaId }, req.user?.userId) });
+    const desglose = Array.isArray(req.body?.desglose) && req.body.desglose.length
+      ? req.body.desglose
+      : undefined;
+    const r = await concil.contabilizar(
+      companyId(req), req.params.id,
+      {
+        contraCuentaId: req.body?.contraCuentaId,
+        desglose,
+        fecha: req.body?.fecha,
+        concepto: req.body?.concepto,
+      },
+      req.user?.userId,
+    );
+    /* Un desglose que no cuadra es un 400 con su cifra, no un 200 con un
+     * `error` adentro que la pantalla tenga que ir a buscar. */
+    if (desglose && 'error' in r) { res.status(400).json({ success: false, message: r.error }); return; }
+    res.json({ success: true, data: r });
   })
 );
 

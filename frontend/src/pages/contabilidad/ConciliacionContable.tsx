@@ -438,6 +438,19 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
   const contabilizar = (m: any, contraId?: string) => correr(
     () => api.contabilizarMovimiento(m.id, contraId),
     (r) => { const d = r?.data; if (d?.error) setMsg(d.error); else if (d?.folio) setMsg(`Póliza #${d.folio} creada.`); });
+  /* UN movimiento repartido entre VARIAS cuentas. El renglón del banco lo pone
+   * el servidor; aquí sólo viajan los que escribió el usuario. */
+  const contabilizarDesglose = (
+    m: any,
+    desglose: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>,
+    op: { fecha?: string; concepto?: string },
+  ) => correr(
+    () => api.contabilizarMovimiento(m.id, undefined, { desglose, ...op }),
+    (r) => {
+      const d = r?.data;
+      if (d?.error) setMsg(d.error);
+      else if (d?.folio) setMsg(`Póliza #${d.folio} creada con ${desglose.length} renglón(es) de desglose.`);
+    });
   const contabilizarNomina = (m: any, reciboIds: string[]) => correr(
     () => api.contabilizarNominaMovimiento(m.id, reciboIds),
     (r) => { const d = r?.data; if (d?.error) setMsg(d.error); else if (d?.folio) setMsg(`Póliza #${d.folio} creada (pago de nómina).`); });
@@ -746,6 +759,7 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                 onConfirmar={() => marcar(sel.id, { concilEstado: 'confirmado' })}
                 onOmitir={() => marcar(sel.id, { concilEstado: 'omitido' })}
                 onContabilizar={(contraId?: string) => contabilizar(sel, contraId)}
+                onContabilizarDesglose={(renglones: any[], op: any) => contabilizarDesglose(sel, renglones, op)}
                 onContabilizarNomina={(reciboIds: string[]) => contabilizarNomina(sel, reciboIds)}
                 onContabilizarEspecial={(payload: any) => contabilizarEspecial(sel, payload)}
                 onTraspaso={(cuentaDestinoId: string) => traspasar(sel, cuentaDestinoId)}
@@ -906,9 +920,9 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
 }
 
 /* ── Panel derecho ── */
-function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, cuentasBanco, cuentaActualId, onConfirmar, onOmitir, onContabilizar, onContabilizarNomina, onContabilizarEspecial, onTraspaso, onDeshacer, onAbrirComis }: any) {
+function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, cuentasBanco, cuentaActualId, onConfirmar, onOmitir, onContabilizar, onContabilizarDesglose, onContabilizarNomina, onContabilizarEspecial, onTraspaso, onDeshacer, onAbrirComis }: any) {
   const [contra, setContra] = useState('');
-  const [modo, setModo] = useState<'cuenta' | 'nomina' | 'ingreso' | 'proveedor' | 'cliente' | 'traspaso'>('cuenta');   // modo de la sección "otro"
+  const [modo, setModo] = useState<'cuenta' | 'desglose' | 'nomina' | 'ingreso' | 'proveedor' | 'cliente' | 'traspaso'>('cuenta');   // modo de la sección "otro"
   useEffect(() => { setModo('cuenta'); }, [sel.id]);   // al cambiar de movimiento, vuelve al modo base
   const dep = Number(sel.deposito) > 0;
   const monto = dep ? sel.deposito : sel.retiro;
@@ -1009,6 +1023,10 @@ function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, cuentasBanco, cu
             <div className="border rounded p-3 space-y-2">
               <div className="flex gap-1.5 flex-wrap">
                 <ModoBtn activo={modo === 'cuenta'} onClick={() => setModo('cuenta')}>Cuenta directa</ModoBtn>
+                {/* Un solo movimiento repartido entre VARIAS cuentas. «Cuenta
+                    directa» sólo sabe mandar el total a una, y un pago de
+                    impuestos trae por dentro el ISR, el IVA y las retenciones. */}
+                <ModoBtn activo={modo === 'desglose'} onClick={() => setModo('desglose')}>Varias cuentas</ModoBtn>
                 {/* Traspaso va en los DOS lados: un traspaso se ve como retiro
                     en el banco que entrega y como depósito en el que recibe, y
                     se puede asentar desde cualquiera de las dos puntas. */}
@@ -1022,6 +1040,27 @@ function DetalleMov({ sel, ctas, cfg, mascara, busy, esTarjeta, cuentasBanco, cu
                 <>
                   <div className="text-xs text-gray-500">Sin match automático. Elige la cuenta contra la que va (cliente, deudor/acreedor diverso o cualquier cuenta):</div>
                   <SelCuenta ctas={ctas} value={contra} onChange={setContra} />
+                  <div className="text-[11px] text-gray-400">
+                    ¿Va contra más de una cuenta? Usa <b>Varias cuentas</b>.
+                  </div>
+                </>
+              )}
+              {modo === 'desglose' && (
+                <>
+                  <div className="text-xs text-gray-500">
+                    La póliza, de frente: el renglón del banco ya está puesto por el importe
+                    del estado de cuenta y no se toca. Completa los demás hasta que cuadre.
+                  </div>
+                  <EditorPolizaBanco
+                    ctas={ctas} busy={busy} compacto esTarjeta={!!esTarjeta}
+                    sumaDep={dep ? Number(monto) : 0}
+                    sumaRet={dep ? 0 : Number(monto)}
+                    fechaInicial={String(sel.fecha || '').slice(0, 10)}
+                    conceptoInicial={String(sel.concepto || '').slice(0, 180)}
+                    etiquetaDep={esTarjeta ? 'Tarjeta (pasivo) · pago' : 'Banco (102) · depósito'}
+                    etiquetaRet={esTarjeta ? 'Tarjeta (pasivo) · compra' : 'Banco (102) · retiro'}
+                    textoBoton="Contabilizar"
+                    onCrear={(renglones, op) => onContabilizarDesglose(renglones, op)} />
                 </>
               )}
               {modo === 'cliente' && dep && (
@@ -1837,6 +1876,199 @@ function FacturasLote({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onContab
   );
 }
 
+/* ══════════════════════ EL EDITOR DE LA PÓLIZA DEL BANCO ══════════════════════
+ *
+ * El renglón del banco lo pone el sistema y NO se toca: es el dinero que ya se
+ * movió, por el importe exacto del estado de cuenta. Los demás los escribe
+ * quien concilia, y la póliza sólo nace si CUADRA.
+ *
+ * Lo usan dos pantallas que piden lo mismo desde lados opuestos:
+ *   · «Póliza del remanente» — MUCHOS movimientos en UNA póliza.
+ *   · «Varias cuentas» del panel — UN movimiento repartido en VARIOS renglones.
+ * Vive aparte para que no se separen: el día que el cuadre o el lado del banco
+ * cambien, cambian en los dos a la vez.
+ */
+function EditorPolizaBanco({
+  ctas, sumaDep, sumaRet, esTarjeta = false,
+  etiquetaDep, etiquetaRet,
+  fechaInicial = '', conceptoInicial = '',
+  textoBoton = 'Crear la póliza', busy, compacto = false, onCrear,
+}: {
+  ctas: any[];
+  sumaDep: number;
+  sumaRet: number;
+  esTarjeta?: boolean;
+  etiquetaDep?: string;
+  etiquetaRet?: string;
+  fechaInicial?: string;
+  conceptoInicial?: string;
+  textoBoton?: string;
+  busy: boolean;
+  compacto?: boolean;
+  onCrear: (
+    contrapartidas: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>,
+    opts: { fecha?: string; concepto?: string },
+  ) => void;
+}) {
+  /* En el banco (activo) el depósito CARGA y el retiro ABONA. En una tarjeta
+   * (pasivo) es al revés: la compra abona el adeudo y el pago lo carga. */
+  const bancoCargo = esTarjeta ? sumaRet : sumaDep;
+  const bancoAbono = esTarjeta ? sumaDep : sumaRet;
+  const neto = Math.round((bancoCargo - bancoAbono) * 100) / 100;
+
+  /* El renglón que se propone lleva el neto del OTRO lado: es lo que haría
+   * cuadrar la póliza de un solo golpe si todo fuera a una cuenta. */
+  const [filas, setFilas] = useState<Array<{ accountId: string; importe: string; lado: 'cargo' | 'abono'; concepto: string }>>(
+    [{ accountId: '', importe: Math.abs(neto).toFixed(2), lado: neto >= 0 ? 'abono' : 'cargo', concepto: '' }]);
+  const [concepto, setConcepto] = useState(conceptoInicial);
+  const [fecha, setFecha] = useState(fechaInicial);
+
+  const num = (t: string) => Math.round((Number(String(t).replace(/[$,\s]/g, '')) || 0) * 100) / 100;
+  const cargoFilas = filas.reduce((a, f) => a + (f.lado === 'cargo' ? num(f.importe) : 0), 0);
+  const abonoFilas = filas.reduce((a, f) => a + (f.lado === 'abono' ? num(f.importe) : 0), 0);
+  const totCargo = Math.round((bancoCargo + cargoFilas) * 100) / 100;
+  const totAbono = Math.round((bancoAbono + abonoFilas) * 100) / 100;
+  const dif = Math.round((totCargo - totAbono) * 100) / 100;
+  const cuadra = Math.abs(dif) < 0.005;
+  const completas = filas.filter((f) => f.accountId && num(f.importe) > 0);
+  const puede = cuadra && completas.length === filas.length && filas.length > 0 && !busy;
+
+  const setFila = (i: number, cambio: Partial<typeof filas[0]>) =>
+    setFilas((fs) => fs.map((f, k) => (k === i ? { ...f, ...cambio } : f)));
+
+  const pad = compacto ? 'px-2 py-1' : 'px-3 py-2';
+  const anchoImporte = compacto ? 'w-24' : 'w-32';
+
+  return (
+    <div className={compacto ? 'space-y-2' : 'space-y-4'}>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-xs text-gray-600">
+          <span className="block mb-1">Fecha de la póliza</span>
+          <CampoFecha value={fecha} onChange={setFecha} className="w-40" />
+        </label>
+        <label className="text-xs text-gray-600 flex-1 min-w-[12rem]">
+          <span className="block mb-1">Concepto</span>
+          <input value={concepto} onChange={(e) => setConcepto(e.target.value)}
+            className="border rounded px-2 py-1.5 text-sm w-full" />
+        </label>
+        {/* El tipo no se elige: una póliza armada a mano contra el banco es de
+            DIARIO, y decirlo evita que alguien la busque en Ingresos o Egresos. */}
+        <span className="text-[11px] text-gray-500 pb-2">Tipo: <b>Diario</b></span>
+      </div>
+
+      <div className="border rounded-lg overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-gray-600 text-xs">
+            <tr>
+              <th className={`${pad} text-left`}>Cuenta</th>
+              <th className={`${pad} text-left w-24`}>Lado</th>
+              <th className={`${pad} text-right ${compacto ? 'w-28' : 'w-36'}`}>Cargo</th>
+              <th className={`${pad} text-right ${compacto ? 'w-28' : 'w-36'}`}>Abono</th>
+              <th className="px-2 py-2 w-8"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {/* El banco: fijo, no editable. Es el dinero que ya se movió. */}
+            {bancoCargo > 0 && (
+              <tr className="bg-sky-50/60">
+                <td className={`${pad} font-medium text-sky-900`}>{etiquetaDep || 'Banco (102)'}</td>
+                <td className={`${pad} text-xs text-gray-500`}>fijo</td>
+                <td className={`${pad} text-right font-semibold text-sky-800`}>{money(bancoCargo)}</td>
+                <td className={pad}></td>
+                <td></td>
+              </tr>
+            )}
+            {bancoAbono > 0 && (
+              <tr className="bg-sky-50/60">
+                <td className={`${pad} font-medium text-sky-900`}>{etiquetaRet || 'Banco (102)'}</td>
+                <td className={`${pad} text-xs text-gray-500`}>fijo</td>
+                <td className={pad}></td>
+                <td className={`${pad} text-right font-semibold text-sky-800`}>{money(bancoAbono)}</td>
+                <td></td>
+              </tr>
+            )}
+            {filas.map((f, i) => (
+              <tr key={i}>
+                <td className={pad}>
+                  <SelCuenta ctas={ctas} value={f.accountId}
+                    onChange={(id) => setFila(i, { accountId: id })} />
+                </td>
+                <td className={pad}>
+                  <select value={f.lado} onChange={(e) => setFila(i, { lado: e.target.value as 'cargo' | 'abono' })}
+                    className="border rounded px-1.5 py-1 text-xs w-full">
+                    <option value="cargo">Cargo</option>
+                    <option value="abono">Abono</option>
+                  </select>
+                </td>
+                <td className={`${pad} text-right`}>
+                  {f.lado === 'cargo' ? (
+                    <input value={f.importe} onChange={(e) => setFila(i, { importe: e.target.value })}
+                      className={`border rounded px-2 py-1 text-sm ${anchoImporte} text-right`} />
+                  ) : <span className="text-gray-300">—</span>}
+                </td>
+                <td className={`${pad} text-right`}>
+                  {f.lado === 'abono' ? (
+                    <input value={f.importe} onChange={(e) => setFila(i, { importe: e.target.value })}
+                      className={`border rounded px-2 py-1 text-sm ${anchoImporte} text-right`} />
+                  ) : <span className="text-gray-300">—</span>}
+                </td>
+                <td className="px-2 py-2">
+                  {filas.length > 1 && (
+                    <button onClick={() => setFilas((fs) => fs.filter((_, k) => k !== i))}
+                      className="text-gray-400 hover:text-rose-600" title="Quitar este renglón">×</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="bg-gray-50 text-sm">
+            <tr>
+              <td className={`${pad} text-right text-xs text-gray-500`} colSpan={2}>Sumas</td>
+              <td className={`${pad} text-right font-semibold`}>{money(totCargo)}</td>
+              <td className={`${pad} text-right font-semibold`}>{money(totAbono)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div className="flex items-center gap-3 flex-wrap">
+        <button
+          onClick={() => setFilas((fs) => [...fs, {
+            accountId: '', importe: Math.abs(dif).toFixed(2),
+            lado: dif > 0 ? 'abono' : 'cargo', concepto: '',
+          }])}
+          className="text-xs border rounded px-2 py-1 hover:bg-gray-50 text-gray-700">
+          + Agregar renglón
+        </button>
+        {/* El cuadre, con su cifra: es lo único que decide si la póliza nace. */}
+        {cuadra ? (
+          <span className="text-sm font-medium text-emerald-700">✓ La póliza cuadra</span>
+        ) : (
+          <span className="text-sm font-medium text-amber-700">
+            Faltan {money(Math.abs(dif))} por cuadrar
+            {dif > 0 ? ' (de abono)' : ' (de cargo)'}
+          </span>
+        )}
+        <button
+          disabled={!puede}
+          onClick={() => onCrear(
+            filas.map((f) => ({
+              accountId: f.accountId,
+              cargo: f.lado === 'cargo' ? num(f.importe) : 0,
+              abono: f.lado === 'abono' ? num(f.importe) : 0,
+              concepto: f.concepto || concepto,
+            })),
+            { fecha: fecha || undefined, concepto },
+          )}
+          className="ml-auto flex items-center gap-1 bg-sky-700 text-white rounded px-4 py-1.5 text-sm hover:opacity-90 disabled:opacity-50">
+          <PlayCircle size={14} /> {busy ? 'Creando…' : textoBoton}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PolizaRemanente({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onCrear }: {
   ctas: any[]; movs: any[]; sumaDep: number; sumaRet: number; busy: boolean;
   onCancelar: () => void;
@@ -1846,27 +2078,6 @@ function PolizaRemanente({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onCre
   ) => void;
 }) {
   const neto = Math.round((sumaDep - sumaRet) * 100) / 100;
-  /* El banco carga por los depósitos y abona por los retiros; la contrapartida
-   * va al revés, así que el renglón que se propone lleva el neto del otro lado. */
-  const [filas, setFilas] = useState<Array<{ accountId: string; importe: string; lado: 'cargo' | 'abono'; concepto: string }>>(
-    [{ accountId: '', importe: Math.abs(neto).toFixed(2), lado: neto >= 0 ? 'abono' : 'cargo', concepto: '' }]);
-  const [concepto, setConcepto] = useState('Remanente del estado de cuenta');
-  const [fecha, setFecha] = useState(
-    movs.length ? String(movs[movs.length - 1].fecha || '').slice(0, 10) : '');
-
-  const num = (t: string) => Math.round((Number(String(t).replace(/[$,\s]/g, '')) || 0) * 100) / 100;
-  const cargoFilas = filas.reduce((a, f) => a + (f.lado === 'cargo' ? num(f.importe) : 0), 0);
-  const abonoFilas = filas.reduce((a, f) => a + (f.lado === 'abono' ? num(f.importe) : 0), 0);
-  const totCargo = Math.round((sumaDep + cargoFilas) * 100) / 100;
-  const totAbono = Math.round((sumaRet + abonoFilas) * 100) / 100;
-  const dif = Math.round((totCargo - totAbono) * 100) / 100;
-  const cuadra = Math.abs(dif) < 0.005;
-  const completas = filas.filter((f) => f.accountId && num(f.importe) > 0);
-  const puede = cuadra && completas.length === filas.length && filas.length > 0 && !busy;
-
-  const setFila = (i: number, cambio: Partial<typeof filas[0]>) =>
-    setFilas((fs) => fs.map((f, k) => (k === i ? { ...f, ...cambio } : f)));
-
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[92vh] overflow-y-auto">
@@ -1884,136 +2095,18 @@ function PolizaRemanente({ ctas, movs, sumaDep, sumaRet, busy, onCancelar, onCre
           </span>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs text-gray-600">
-              <span className="block mb-1">Fecha de la póliza</span>
-              <CampoFecha value={fecha} onChange={setFecha} className="w-40" />
-            </label>
-            <label className="text-xs text-gray-600 flex-1 min-w-[16rem]">
-              <span className="block mb-1">Concepto</span>
-              <input value={concepto} onChange={(e) => setConcepto(e.target.value)}
-                className="border rounded px-2 py-1.5 text-sm w-full" />
-            </label>
-          </div>
-
-          <div className="border rounded-lg overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 text-gray-600 text-xs">
-                <tr>
-                  <th className="px-3 py-2 text-left">Cuenta</th>
-                  <th className="px-3 py-2 text-left w-28">Lado</th>
-                  <th className="px-3 py-2 text-right w-36">Cargo</th>
-                  <th className="px-3 py-2 text-right w-36">Abono</th>
-                  <th className="px-2 py-2 w-8"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {/* El banco: fijo, no editable. Es el dinero que ya se movió. */}
-                {sumaDep > 0 && (
-                  <tr className="bg-sky-50/60">
-                    <td className="px-3 py-2 font-medium text-sky-900">
-                      Banco (102) · {movs.filter((m) => Number(m.deposito) > 0).length} depósito(s)
-                    </td>
-                    <td className="px-3 py-2 text-xs text-gray-500">fijo</td>
-                    <td className="px-3 py-2 text-right font-semibold text-sky-800">{money(sumaDep)}</td>
-                    <td className="px-3 py-2"></td>
-                    <td></td>
-                  </tr>
-                )}
-                {sumaRet > 0 && (
-                  <tr className="bg-sky-50/60">
-                    <td className="px-3 py-2 font-medium text-sky-900">
-                      Banco (102) · {movs.filter((m) => Number(m.retiro) > 0).length} retiro(s)
-                    </td>
-                    <td className="px-3 py-2 text-xs text-gray-500">fijo</td>
-                    <td className="px-3 py-2"></td>
-                    <td className="px-3 py-2 text-right font-semibold text-sky-800">{money(sumaRet)}</td>
-                    <td></td>
-                  </tr>
-                )}
-                {filas.map((f, i) => (
-                  <tr key={i}>
-                    <td className="px-3 py-2">
-                      <SelCuenta ctas={ctas} value={f.accountId}
-                        onChange={(id) => setFila(i, { accountId: id })} />
-                    </td>
-                    <td className="px-3 py-2">
-                      <select value={f.lado} onChange={(e) => setFila(i, { lado: e.target.value as 'cargo' | 'abono' })}
-                        className="border rounded px-1.5 py-1 text-xs w-full">
-                        <option value="cargo">Cargo</option>
-                        <option value="abono">Abono</option>
-                      </select>
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {f.lado === 'cargo' ? (
-                        <input value={f.importe} onChange={(e) => setFila(i, { importe: e.target.value })}
-                          className="border rounded px-2 py-1 text-sm w-32 text-right" />
-                      ) : <span className="text-gray-300">—</span>}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {f.lado === 'abono' ? (
-                        <input value={f.importe} onChange={(e) => setFila(i, { importe: e.target.value })}
-                          className="border rounded px-2 py-1 text-sm w-32 text-right" />
-                      ) : <span className="text-gray-300">—</span>}
-                    </td>
-                    <td className="px-2 py-2">
-                      {filas.length > 1 && (
-                        <button onClick={() => setFilas((fs) => fs.filter((_, k) => k !== i))}
-                          className="text-gray-400 hover:text-rose-600" title="Quitar este renglón">×</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot className="bg-gray-50 text-sm">
-                <tr>
-                  <td className="px-3 py-2 text-right text-xs text-gray-500" colSpan={2}>Sumas</td>
-                  <td className="px-3 py-2 text-right font-semibold">{money(totCargo)}</td>
-                  <td className="px-3 py-2 text-right font-semibold">{money(totAbono)}</td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setFilas((fs) => [...fs, {
-                accountId: '', importe: Math.abs(dif).toFixed(2),
-                lado: dif > 0 ? 'abono' : 'cargo', concepto: '',
-              }])}
-              className="text-xs border rounded px-2 py-1 hover:bg-gray-50 text-gray-700">
-              + Agregar renglón
-            </button>
-            {/* El cuadre, con su cifra: es lo único que decide si la póliza nace. */}
-            {cuadra ? (
-              <span className="text-sm font-medium text-emerald-700">✓ La póliza cuadra</span>
-            ) : (
-              <span className="text-sm font-medium text-amber-700">
-                Faltan {money(Math.abs(dif))} por cuadrar
-                {dif > 0 ? ' (de abono)' : ' (de cargo)'}
-              </span>
-            )}
-          </div>
+        <div className="p-5">
+          <EditorPolizaBanco
+            ctas={ctas} sumaDep={sumaDep} sumaRet={sumaRet} busy={busy}
+            conceptoInicial="Remanente del estado de cuenta"
+            fechaInicial={movs.length ? String(movs[movs.length - 1].fecha || '').slice(0, 10) : ''}
+            etiquetaDep={`Banco (102) · ${movs.filter((m) => Number(m.deposito) > 0).length} depósito(s)`}
+            etiquetaRet={`Banco (102) · ${movs.filter((m) => Number(m.retiro) > 0).length} retiro(s)`}
+            onCrear={onCrear} />
         </div>
 
         <div className="px-5 py-3 border-t bg-gray-50 flex justify-end gap-2">
           <button onClick={onCancelar} className="border rounded px-3 py-1.5 text-sm hover:bg-white">Cancelar</button>
-          <button
-            disabled={!puede}
-            onClick={() => onCrear(
-              filas.map((f) => ({
-                accountId: f.accountId,
-                cargo: f.lado === 'cargo' ? num(f.importe) : 0,
-                abono: f.lado === 'abono' ? num(f.importe) : 0,
-                concepto: f.concepto || concepto,
-              })),
-              { fecha: fecha || undefined, concepto },
-            )}
-            className="bg-sky-600 text-white rounded px-4 py-1.5 text-sm hover:opacity-90 disabled:opacity-50">
-            {busy ? 'Creando…' : 'Crear la póliza'}
-          </button>
         </div>
       </div>
     </div>

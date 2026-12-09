@@ -11698,3 +11698,55 @@ compara por subcadena y habría tachado `clave_sat` en toda la facturación), se
 usa y se tira. Probado de punta a punta contra el estado real y contra un PDF
 cifrado de prueba: sin clave pide clave, con clave equivocada lo dice, con la
 buena lee el texto exacto y cuadra. Errores #112, #113 y #114.
+
+---
+
+## 2026-12-09 (tesorería / contabilidad) — Un retiro del banco que va contra varias cuentas ya se asienta desde la conciliación
+
+El usuario señaló un retiro de su estado de cuenta: **«PAGO DE IMPUESTOS FOLIO:
+311070», $14,571.00**. Por dentro no es un pago: son el ISR retenido, el IVA y
+las cuotas del mes, tres cargos distintos que salieron en una sola transferencia.
+
+**Lo que había.** «Cuenta directa» manda el **total a UNA cuenta** y nada más.
+Para ese retiro no alcanzaba: o se mentía (todo a Retención de ISR) o se salía
+de la pantalla, se capturaba la póliza a mano en el libro diario y se volvía a
+conciliar después. El usuario lo dijo señalando el hueco junto al botón:
+*«en amarillo te señalo un espacio … igual puedes traer de frente la póliza con
+la fecha de tipo diario, y el abono al banco y terminamos los cargos con las
+cuentas que involucra»*. Eso es exactamente lo que se hizo.
+
+**Lo que hay ahora.** Una pestaña más en el detalle del movimiento, **«Varias
+cuentas»**, que abre la póliza de frente dentro del mismo panel:
+
+* la **fecha** viene del movimiento y el **tipo es Diario**, visible;
+* el **renglón del banco ya está puesto** por el importe del estado de cuenta,
+  del lado que toca —retiro abona, depósito carga, invertido en tarjeta— y
+  **no se puede tocar**: es el dato que el banco ya dio;
+* debajo se escriben los cargos, uno por cuenta, con su propio concepto;
+* cada renglón nuevo nace con **lo que falta por cuadrar**, así que el caso de
+  dos renglones se resuelve sin calcular nada;
+* el pie dice **«La póliza cuadra»** o **«Faltan $X por cuadrar (de abono)»**, y
+  el botón **no se habilita** hasta que cuadra y toda cuenta está elegida.
+
+**El editor no se escribió dos veces.** Ya existía uno igual dentro del modal de
+«Póliza del remanente». Se **extrajo** a `EditorPolizaBanco` y los dos lo usan;
+el modal quedó como una envoltura. Si mañana cambia la forma de capturar una
+póliza, cambia en un solo lugar.
+
+**Del lado del servidor.** `contabilizarDesglose` en
+`conciliacion-contable.service.ts`. Pone **él** el renglón del banco (no lo
+acepta del navegador), rechaza renglón sin cuenta, en cero, con cargo y abono a
+la vez, o **apuntando a la misma cuenta del banco** —ése cuadraría la póliza sin
+mover nada—, y si no cuadra **dice la cifra y el lado que falta** en vez de
+dejar que el trigger de Postgres conteste con su mensaje. La póliza sale
+**DIARIO** y conserva `origen_uuid = BANCO:<movimiento>`: **sigue siendo una
+póliza por movimiento**, así que «Deshacer» y el candado anti-duplicado siguen
+funcionando igual que siempre.
+
+20 pruebas nuevas (`conciliacion-desglose.test.ts`), falsificadas sabotéandolas:
+invertir el lado del banco tumba 12, quitar el cuadre o la guarda de la cuenta
+del banco tumban la suya. **60 suites, 990 pruebas**, `tsc` limpio en los dos
+lados. Verificado en el navegador contra la base de desarrollo con el caso real:
+póliza de Diario del 04/11/2026, abono a 102.01 por $14,571.00 contra cargos de
+$4,421.74 (216.02), $8,149.26 (209.01) y $2,000.00 (216.01). Datos de prueba
+borrados.

@@ -1247,8 +1247,18 @@ class APIClient {
     const r = await this.client.put<APIResponse<any>>(`/treasury/bancos/movimientos/${id}/marcar`, data);
     return r.data;
   }
-  async contabilizarMovimiento(id: string, contraCuentaId?: string) {
-    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${id}/contabilizar`, { contraCuentaId });
+  /** Contabiliza un movimiento: TODO contra una cuenta (`contraCuentaId`) o
+   *  repartido entre varias (`desglose`, un renglón por cuenta). */
+  async contabilizarMovimiento(
+    id: string,
+    contraCuentaId?: string,
+    extra?: {
+      desglose?: Array<{ accountId: string; cargo?: number; abono?: number; concepto?: string }>;
+      fecha?: string; concepto?: string;
+    },
+  ) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/treasury/bancos/movimientos/${id}/contabilizar`, { contraCuentaId, ...(extra || {}) });
     return r.data;
   }
   /** Recibos de nómina timbrados por pagar (modo "Nómina" de la conciliación). */
