@@ -773,8 +773,23 @@ class APIClient {
     return r.data;
   }
 
-  async getVentasRapidas(limite = 100) {
-    const r = await this.client.get<APIResponse<any>>('/products/venta-rapida', { params: { limite } });
+  async getVentasRapidas(limite = 100, soloPendientes = false) {
+    const r = await this.client.get<APIResponse<any>>('/products/venta-rapida', {
+      params: { limite, pendientes: soloPendientes ? 1 : undefined },
+    });
+    return r.data;
+  }
+  /**
+   * Le cambia la clave genérica 01010101 por la de verdad. El servidor valida
+   * la clave contra el catálogo del SAT y se niega si el producto se volvería
+   * gemelo de otro, que es lo que partiría las existencias en dos.
+   */
+  async asignarClaveSatVentaRapida(
+    id: string,
+    d: { claveSat: string; unidadSat?: string; nombre?: string },
+  ) {
+    const r = await this.client.put<APIResponse<any>>(
+      `/products/venta-rapida/${id}/clave-sat`, d);
     return r.data;
   }
 

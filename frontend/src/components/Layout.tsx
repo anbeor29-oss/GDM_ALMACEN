@@ -576,6 +576,10 @@ export function Layout() {
                          * Productos porque es el catálogo de productos con
                          * fotos; lo que devuelve son cotizaciones. */
                         { to: '/products/catalogo-web', icon: emoji3D('🌐'), label: 'Catálogo web' },
+                        /* Lo que el mostrador capturó de prisa y quedó con la
+                         * clave genérica 01010101. Cuelga de Productos porque lo
+                         * que se corrige es el producto, no la venta. */
+                        { to: '/products/claves-sat', icon: emoji3D('🏷️'), label: 'Claves del SAT' },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },

@@ -9,11 +9,12 @@ import { confirmar } from '@/utils/avisos';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus, Trash2, Edit2, FileUp, Loader2, X, CheckCircle, Search, AlertCircle, Boxes, Download, Lock,
+  Plus, Trash2, Edit2, FileUp, Loader2, X, CheckCircle, AlertCircle, Boxes, Download, Lock,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 import { PanelNiveles } from './productos/PanelNiveles';
+import { SATPicker } from '@/components/SATPicker';
 
 /* ─── Helper: mapa preset → tasas visibles en la tabla ─── */
 function ratesFor(presetId?: string, taxType?: string, taxRate?: number): {
@@ -835,119 +836,8 @@ function ProductModal({
   );
 }
 
-/* ===================== Picker de clave SAT ===================== */
-
-function SATPicker({
-  label,
-  type,
-  value,
-  valueLabel,
-  placeholder,
-  onChange,
-}: {
-  label: string;
-  type: 'prodserv' | 'unidad';
-  value: string;
-  valueLabel: string;
-  placeholder: string;
-  onChange: (key: string, description: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const [results, setResults] = useState<Array<{ catalog_key: string; description: string }>>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    if (q.length < 2) { setResults([]); return; }
-    setLoading(true);
-    const id = setTimeout(async () => {
-      try {
-        const r = await api.searchSAT(type, q, 25);
-        setResults(r.data?.entries || []);
-      } finally {
-        setLoading(false);
-      }
-    }, 250);
-    return () => clearTimeout(id);
-  }, [q, type, open]);
-
-  return (
-    <Field label={label}>
-      <div className="relative">
-        <div className="flex">
-          <input
-            type="text"
-            value={value ? `${value} — ${shortLabel(valueLabel)}` : ''}
-            readOnly
-            placeholder={placeholder}
-            onClick={() => setOpen(true)}
-            className="input rounded-r-none cursor-pointer truncate"
-            title={value ? `${value} — ${valueLabel}` : ''}
-          />
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-3 rounded-r-lg flex items-center"
-          >
-            <Search size={16} />
-          </button>
-        </div>
-
-        {open && (
-          <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-gray-300 rounded-lg shadow-xl z-20 max-h-80 overflow-hidden flex flex-col">
-            <div className="bg-white p-2 border-b border-gray-200 flex-shrink-0">
-              <input
-                autoFocus
-                type="text"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder={placeholder}
-                className="input"
-              />
-            </div>
-            <div className="p-2 overflow-y-auto flex-1">
-              {loading && <p className="text-sm text-gray-500 p-2">Buscando…</p>}
-              {!loading && q.length < 2 && (
-                <p className="text-sm text-gray-500 p-2">Escribe al menos 2 caracteres.</p>
-              )}
-              {!loading && q.length >= 2 && results.length === 0 && (
-                <p className="text-sm text-gray-500 p-2">Sin resultados.</p>
-              )}
-              {results.map((r) => (
-                <button
-                  key={r.catalog_key}
-                  type="button"
-                  onClick={() => { onChange(r.catalog_key, r.description); setOpen(false); setQ(''); }}
-                  className="w-full text-left px-3 py-2 hover:bg-blue-50 rounded text-sm flex gap-2 items-start"
-                  title={r.description}
-                >
-                  <span className="font-mono font-semibold text-blue-700 flex-shrink-0">{r.catalog_key}</span>
-                  <span className="text-gray-700 truncate">{r.description}</span>
-                </button>
-              ))}
-            </div>
-            <div className="bg-gray-50 p-2 border-t border-gray-200 text-right flex-shrink-0">
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="text-sm text-gray-600 hover:text-gray-900 px-3 py-1"
-              >Cerrar</button>
-            </div>
-          </div>
-        )}
-      </div>
-    </Field>
-  );
-}
-
-/** Recorta a ~70 chars. Las descripciones SAT pueden tener 200+ y rompen el layout. */
-function shortLabel(s: string): string {
-  if (!s) return '';
-  // Quitar el guion-em del SAT si está al inicio repitiendo la clave
-  const cleaned = s.replace(/^[A-Z0-9]+\s—\s/, '');
-  return cleaned.length > 70 ? cleaned.slice(0, 67) + '…' : cleaned;
-}
+/* El picker de clave SAT vive en components/SATPicker: lo comparte la pantalla
+ * de claves de venta rapida, y una copia pegada se desincroniza sola. */
 
 /* ===================== Preset de impuesto (matriz cliente×impuesto) ===================== */
 

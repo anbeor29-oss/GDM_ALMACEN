@@ -97,6 +97,7 @@ import { CfdiContabilidadPage } from '@/pages/contabilidad/CfdiContabilidad';
 import { AutofacturacionPage } from '@/pages/contabilidad/Autofacturacion';
 import { CotizacionesPage } from '@/pages/Cotizaciones';
 import { CatalogoWebAdminPage } from '@/pages/catalogo/CatalogoWebAdmin';
+import { ClavesVentaRapidaPage } from '@/pages/productos/ClavesVentaRapida';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
 import { CedulasFiscalesPage } from '@/pages/contabilidad/CedulasFiscales';
@@ -211,6 +212,7 @@ export default function ErpPrivado() {
             devuelva sean cotizaciones. La página pública es /c/:slug y vive
             fuera de aquí, sin login. */}
         <Route path="products/catalogo-web"          element={<ModuleRoute module="products"><CatalogoWebAdminPage /></ModuleRoute>} />
+        <Route path="products/claves-sat"           element={<ModuleRoute module="products"><ClavesVentaRapidaPage /></ModuleRoute>} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />

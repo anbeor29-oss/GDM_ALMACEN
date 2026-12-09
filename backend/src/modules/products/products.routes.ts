@@ -179,13 +179,36 @@ router.post('/venta-rapida', puedeEscribirProductos, asyncHandler(async (req: Re
   res.status(201).json({ success: true, data: p });
 }));
 
-/** GET /api/v1/products/venta-rapida — las que se han capturado. */
+/**
+ * GET /api/v1/products/venta-rapida — las que se han capturado.
+ * `pendientes=1` deja solo las que traen la clave generica 01010101.
+ */
 router.get('/venta-rapida', asyncHandler(async (req: Request, res: Response) => {
   const companyId = (req as any).user?.companyId;
   if (!companyId) throw new ValidationError('Company ID is required');
-  const data = await ventaRapida.listarVentasRapidas(companyId, Number(req.query.limite) || 100);
+  const soloPendientes = /^(1|true|si|sí)$/i.test(String(req.query.pendientes || ''));
+  const data = await ventaRapida.listarVentasRapidas(
+    companyId, Number(req.query.limite) || 100, soloPendientes,
+  );
   res.json({ success: true, data });
 }));
+
+/**
+ * PUT /api/v1/products/venta-rapida/:id/clave-sat — cambiarle la generica por
+ * la de verdad. Pide permiso de escribir productos: lo que se esta tocando es
+ * el catalogo, no una venta.
+ */
+router.put('/venta-rapida/:id/clave-sat', puedeEscribirProductos,
+  asyncHandler(async (req: Request, res: Response) => {
+    const companyId = (req as any).user?.companyId;
+    if (!companyId) throw new ValidationError('Company ID is required');
+    const data = await ventaRapida.asignarClaveSat(companyId, req.params.id, {
+      claveSat: req.body?.claveSat,
+      unidadSat: req.body?.unidadSat,
+      nombre: req.body?.nombre,
+    }, { userId: (req as any).user?.userId, email: (req as any).user?.email });
+    res.json({ success: true, data });
+  }));
 
 /** GET /api/v1/products/:id/niveles — los cinco escalones de un producto. */
 router.get('/:id/niveles', asyncHandler(async (req: Request, res: Response) => {

@@ -157,17 +157,146 @@ export async function crearVentaRapida(
   return { ...creado, es_venta_rapida: true, reusado: false };
 }
 
-/** Las ventas rapidas de la empresa, para verlas y ponerles clave despues. */
-export async function listarVentasRapidas(companyId: string, limite = 100) {
+/**
+ * Las ventas rapidas de la empresa, para verlas y PONERLES CLAVE DESPUES.
+ *
+ * LO QUE AGREGA ADEMAS DE LA LISTA
+ * Por cada producto dice si ya salio en una factura y si esa factura se timbro.
+ * Ese dato cambia lo que se puede hacer:
+ *   · nunca facturado  → ponerle la clave buena y ya, no hay rastro de la generica;
+ *   · facturado sin timbrar → se corrige la factura antes de timbrarla;
+ *   · YA TIMBRADO → el renglon del CFDI guarda SU PROPIA clave (invoice_items
+ *     tiene clave_sat), asi que cambiar el producto NO arregla lo que ya se
+ *     timbro. Lo unico que queda es que la siguiente salga bien, y la pantalla
+ *     tiene que decirlo en vez de dar a entender que se compuso algo.
+ *
+ * Las pendientes van PRIMERO: son las que traen la clave generica 01010101, que
+ * es la que el SAT mira con lupa.
+ */
+export async function listarVentasRapidas(
+  companyId: string,
+  limite = 100,
+  soloPendientes = false,
+) {
   const r = await query<any>(
-    `SELECT id, sku, name, clave_sat, unit_code,
-            base_price::float AS base_price, last_cost::float AS last_cost,
-            created_at
-       FROM products
-      WHERE company_id = $1 AND es_venta_rapida AND deleted_at IS NULL
-      ORDER BY created_at DESC
+    `SELECT p.id, p.sku, p.name, p.clave_sat, p.unit_code, p.tax_preset_id,
+            p.base_price::float AS base_price, p.last_cost::float AS last_cost,
+            p.created_at,
+            (p.clave_sat = $3) AS pendiente,
+            (SELECT COUNT(*)::int FROM invoice_items ii
+               JOIN invoices i ON i.id = ii.invoice_id
+              WHERE ii.product_id = p.id AND i.company_id = p.company_id) AS facturado,
+            (SELECT COUNT(*)::int FROM invoice_items ii
+               JOIN invoices i ON i.id = ii.invoice_id
+              WHERE ii.product_id = p.id AND i.company_id = p.company_id
+                AND i.cfdi_uuid IS NOT NULL) AS timbrado,
+            (SELECT COUNT(*)::int FROM pos_sale_items psi
+               JOIN pos_sales ps ON ps.id = psi.pos_sale_id
+              WHERE psi.product_id = p.id AND ps.company_id = p.company_id) AS vendido_pos
+       FROM products p
+      WHERE p.company_id = $1 AND p.es_venta_rapida AND p.deleted_at IS NULL
+        ${soloPendientes ? `AND p.clave_sat = $3` : ''}
+      ORDER BY (p.clave_sat = $3) DESC, p.created_at DESC
       LIMIT $2`,
-    [companyId, Math.min(500, Math.max(1, num(limite) || 100))]
+    [companyId, Math.min(500, Math.max(1, num(limite) || 100)), CLAVE_SAT_GENERICA]
   );
   return r.rows;
+}
+
+/**
+ * LE PONE LA CLAVE DEL SAT a un producto que nacio en el mostrador.
+ *
+ * POR QUE HACE FALTA UNA FUNCION APARTE
+ * `updateProduct` ya sabe cambiar clave_sat y unit_code, y los valida contra el
+ * catalogo del SAT. Lo que NO tiene es el candado de gemelos: ese candado solo
+ * existe en el ALTA (`createProduct`). Al cambiarle la clave generica por la de
+ * verdad, el producto del mostrador puede volverse gemelo de uno del catalogo
+ * —misma clave, mismo nombre—, que es exactamente el caso que el alta se niega
+ * a crear: dos renglones del mismo articulo parten las existencias en dos y el
+ * kardex deja de cuadrar sin que nadie entienda por que.
+ *
+ * Asi que aqui se revisa ANTES, y si hay gemelo no se corrige a medias: se dice
+ * con que SKU esta y se para. Fusionar dos productos mueve existencias, costos
+ * y el historial de ventas; eso no se hace de pasada en una pantalla de claves.
+ *
+ * LO QUE NO TOCA
+ * El marcador `es_venta_rapida` se queda puesto. No es un pendiente, es
+ * historia: dice que ese producto nacio en el mostrador y por eso no tiene
+ * renglon de existencias. Lo que deja de estar pendiente es la CLAVE, y eso se
+ * ve en la clave misma.
+ *
+ * Y NO ARREGLA LO YA TIMBRADO. El renglon del CFDI guarda su propia clave; si
+ * la factura ya se timbro con 01010101, se queda asi. Esto compone de aqui en
+ * adelante.
+ */
+export async function asignarClaveSat(
+  companyId: string,
+  productId: string,
+  d: { claveSat: string; unidadSat?: string; nombre?: string },
+  user?: { userId?: string; email?: string }
+) {
+  const claveSat = String(d?.claveSat || '').trim();
+  if (!/^\d{8}$/.test(claveSat)) {
+    throw new ValidationError('La clave del SAT va de ocho digitos. Buscala por nombre en el catalogo.');
+  }
+  if (claveSat === CLAVE_SAT_GENERICA) {
+    throw new ValidationError(
+      `${CLAVE_SAT_GENERICA} es justamente la clave que hay que cambiar: es la generica ` +
+      `("No existe en el catalogo"). Busca la que describe lo que se vendio.`
+    );
+  }
+
+  const act = await query<any>(
+    `SELECT id, sku, name, clave_sat, es_venta_rapida
+       FROM products
+      WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
+      LIMIT 1`,
+    [productId, companyId]
+  );
+  const p = act.rows[0];
+  if (!p) throw new ValidationError('Ese producto no existe en esta empresa.');
+  if (!p.es_venta_rapida) {
+    throw new ValidationError(
+      `${p.sku} no es una venta rapida: cambiale la clave en el catalogo de productos, ` +
+      `donde se ve todo lo demas del producto.`
+    );
+  }
+
+  const nombre = String(d?.nombre || '').trim() || String(p.name || '');
+  if (nombre.length > 255) {
+    throw new ValidationError('La descripcion no puede pasar de 255 caracteres');
+  }
+
+  /* El candado de gemelos: mismo criterio que usa el alta. */
+  const gemelo = await query<{ sku: string; es_venta_rapida: boolean }>(
+    `SELECT sku, es_venta_rapida
+       FROM products
+      WHERE company_id = $1 AND clave_sat = $2
+        AND UPPER(REGEXP_REPLACE(TRIM(name), '\\s+', ' ', 'g')) = $3
+        AND id <> $4 AND deleted_at IS NULL
+      LIMIT 1`,
+    [companyId, claveSat, normNombre(nombre), productId]
+  );
+  if (gemelo.rows[0]) {
+    const g = gemelo.rows[0];
+    throw new ValidationError(
+      `Con esa clave y ese nombre ya existe ${g.sku}` +
+      `${g.es_venta_rapida ? ' (otra venta rapida)' : ' en el catalogo'}. ` +
+      `Dejar los dos partiria las existencias en dos. Cambiale el nombre a ${p.sku} si ` +
+      `de verdad es otra cosa, o borra ${p.sku} y usa ${g.sku} de aqui en adelante.`
+    );
+  }
+
+  /* `updateProduct` valida la clave y la unidad contra el catalogo del SAT. */
+  const actualizado = await productsService.updateProduct(companyId, productId, {
+    claveSat,
+    unitCode: String(d?.unidadSat || '').trim().toUpperCase() || undefined,
+    name: nombre !== p.name ? nombre : undefined,
+  } as any);
+
+  logger.info(
+    `Venta rapida ${p.sku}: clave SAT ${p.clave_sat} -> ${claveSat}` +
+    `${user?.email ? ` por ${user.email}` : ''}`
+  );
+  return { ...actualizado, es_venta_rapida: true, pendiente: false };
 }
