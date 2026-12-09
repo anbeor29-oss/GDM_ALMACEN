@@ -4777,7 +4777,7 @@ tirando la unica fuente exacta que existia. El sintoma («esta escaneado») qued
 a dos pasos de la causa («no sabemos pedir una contrasena»), y por eso nadie los
 relaciono en meses.
 
-Commit `7e1090c`.
+Commit `afda0b1`.
 
 ---
 
@@ -4821,7 +4821,7 @@ pero delatar no es diagnosticar. Un aviso que dice «faltan 931.25» y no dice
 donde deja a la persona revisando cinco hojas a mano. Cuando una red de seguridad
 detecta algo, conviene preguntarse si puede tambien senalar el renglon.
 
-Commit `7e1090c`.
+Commit `afda0b1`.
 
 ---
 
@@ -4855,4 +4855,4 @@ una razon que importa. El caso «no hubo respuesta» no es el caso «el servidor
 dijo que no», y mezclarlos borro justamente el control que servia para salir del
 problema. Es pariente de #109: el fallo real se disfrazaba de otra cosa.
 
-Commit `7e1090c`.
+Commit `afda0b1`.

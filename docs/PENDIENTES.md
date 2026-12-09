@@ -26,12 +26,13 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY UN COMMIT SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
-(`gdmalmacen/main` quedó en `c8d2664`). Falta por subir:
+**2. HAY DOS COMMITS SIN EMPUJAR.** Las cinco de la primera tanda **ya se subieron**
+(`gdmalmacen/main` quedó en `c8d2664`). Faltan por subir:
 
-    7e1090c  el PDF del banco con contraseña se abre con la contraseña
+    afda0b1  el PDF del banco con contraseña se abre con la contraseña
+             (+ el commit de documentación que va justo encima)
 
-No lleva migración. La rama **`produccion` sigue cientos de commits atrás**:
+No llevan migración. La rama **`produccion` sigue cientos de commits atrás**:
 promoverla es decisión tuya (`git push gdmalmacen erp-unificado:produccion`), no se
 hace sola.
 
@@ -133,7 +134,7 @@ original. Lo que entró:
   mapas de bits vivos), y cuando el proceso moría la pantalla caía en «No se pudo procesar»
   **borrando el botón de OCR**. Las dos, arregladas.
 
-Errores **#112**, **#113** y **#114**. Commit `7e1090c`. 16 pruebas nuevas; suite completa
+Errores **#112**, **#113** y **#114**. Commit `afda0b1`. 16 pruebas nuevas; suite completa
 en verde (59 suites, 970 pruebas).
 
 ---
