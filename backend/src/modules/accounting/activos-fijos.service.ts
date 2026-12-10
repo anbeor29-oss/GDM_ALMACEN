@@ -240,9 +240,23 @@ export async function detectarDesdeCompras(
       let cod = mapaProd.get(cn.clave);
       let deteccion: 'cuenta' | 'concepto' | 'monto' = 'cuenta';
       if (!cod || !reglaDeCuentaActivo(cod)) {
-        // El producto NO está mapeado a una cuenta de activo. Antes aquí se descartaba;
-        // ahora se LEE el XML: descripción del concepto + descripción oficial de su
-        // ClaveProdServ del SAT, por si es un vehículo, pick up, cómputo, etc.
+        /* LA ASIGNACIÓN DEL USUARIO MANDA SOBRE EL TEXTO.
+         *
+         * Si la empresa ya mapeó esta ClaveProdServ a una cuenta que NO es de
+         * activo —115 inventario, 601 gasto—, ya dijo qué es ese producto para
+         * su negocio, y no hay nada que adivinar.
+         *
+         * El caso que lo destapó: una COMERCIALIZADORA de equipo de cómputo.
+         * «Impresora multifuncional» cae en el 156 por su texto y por su clave
+         * del SAT (4321·), así que el detector le proponía como activo fijo
+         * TODO su inventario de reventa. Lo que una impresora es depende de a
+         * qué se dedica quien la compra, y eso el texto no lo sabe: lo sabe la
+         * asignación de cuentas. */
+        if (cod) continue;
+
+        // El producto NO está mapeado. Se LEE el XML: descripción del concepto +
+        // descripción oficial de su ClaveProdServ del SAT, por si es un vehículo,
+        // pick up, cómputo, etc.
         let agr = clasificarAgrupadorPorConcepto(cn.clave, cn.descripcion, descripcionDeClave(cn.clave));
         if (agr) {
           deteccion = 'concepto';

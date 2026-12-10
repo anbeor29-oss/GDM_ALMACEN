@@ -5138,3 +5138,86 @@ no.
 Adivinar la caja cuesta un viaje.
 
 ---
+
+## 125. El producto que NO se dejaba asignar: la descripcion no cabia y nadie lo decia
+
+**Sintoma.** En Contabilidad -> Asignacion de cuentas, un producto (ClaveProdServ
+43211503, «IMPRESORA MULTIFUNCIONAL A COLOR MARCA EPSON, ...») no se podia
+asignar de ninguna forma: ni con el combo, ni con el enlace «sugerido: 401-01 ·
+usar», ni con el boton «Aplicar sugerencia a 1 que falta(n)». Ningun boton hacia
+NADA. Sin mensaje, sin cambio en pantalla. Los demas productos de la misma tabla
+si se asignaban.
+
+**Causa.** Dos defectos encadenados.
+
+1. `venta_producto_cuenta.descripcion` es `VARCHAR(300)`, y el campo
+   `Descripcion` de un concepto del CFDI admite hasta **1,000** caracteres. Esta
+   factura traia 358 (equipo con numero de serie, modelo, garantia y numero de
+   contrato). Postgres rechazaba el renglon entero:
+   `value too long for type character varying(300)`. Nota que la CUENTA si se
+   recortaba (`.slice(0, 40)`); la descripcion no.
+
+2. El frontend se tragaba el error. `guardar` y `aplicarSugerencias` llamaban a
+   la API **sin `try`**, y el llamador las invocaba sin esperar la promesa: el
+   rechazo moria en el vacio. Por eso el boton parecia muerto en vez de decir
+   que algo habia fallado.
+
+El segundo es el grave. El primero afecta a un producto; el segundo hace que
+CUALQUIER fallo de esa pantalla —403 por falta de la capacidad del catalogo,
+500, la red caida— se vea exactamente igual: como si el boton no sirviera.
+
+**Solucion.**
+- `recorteDescripcion()` en `ventas-cuentas.service.ts`, usada por ventas y por
+  compras (la tabla espejo tiene el mismo tope). Recortar es correcto: esa
+  columna es una ETIQUETA para reconocer la clave en pantalla; lo que manda para
+  contabilizar es la ClaveProdServ, y el texto completo sigue en el XML.
+- Las dos pantallas (`PolizasVenta.tsx`, `PolizasCompra.tsx`) atrapan el error y
+  lo ENSENAN. El boton masivo ya no se detiene en el primero que falla: guarda
+  los que puede y despues nombra los que no.
+- Pruebas: `asignar-cuenta-descripcion.test.ts` (7).
+
+**Como se encontro.** Reproduciendolo en local: se sembro un CFDI inventado con
+una descripcion de 358 caracteres y se intento asignar la cuenta desde la
+pantalla. Salio el mensaje de Postgres, que es justo el que el usuario nunca
+llego a ver.
+
+**Leccion.** Un boton que no hace nada no es «un boton que no funciona»: casi
+siempre es un error que nadie esta mostrando. Y cuando una columna recibe texto
+de un XML del SAT, el tope lo pone el Anexo 20, no lo que parezca razonable.
+
+---
+
+## 126. Una comercializadora no compra activos fijos: compra inventario
+
+**Sintoma.** Reportado por el usuario: «no puede ser activo, es una
+comercializadora». El detector de activos fijos proponia como activo fijo las
+impresoras que la empresa compra PARA REVENDER.
+
+**Causa.** `clasificarAgrupadorPorConcepto` acierta: «IMPRESORA» y
+«MULTIFUNCIONAL» son equipo de computo (agrupador 156), y la ClaveProdServ
+4321·· tambien. El problema es que esa clasificacion se aplicaba **aunque la
+empresa ya hubiera mapeado esa ClaveProdServ a una cuenta que no es de activo**:
+
+    let cod = mapaProd.get(cn.clave);
+    if (!cod || !reglaDeCuentaActivo(cod)) { ...clasificar por texto... }
+
+Con la clave mapeada a 115 (inventario), `reglaDeCuentaActivo` da falso y se
+caia igual al clasificador. La asignacion del usuario no servia de nada.
+
+Lo que una impresora ES depende de a que se dedica quien la compra. El texto no
+lo sabe; la asignacion de cuentas si.
+
+**Solucion.** Si hay mapeo y no es cuenta de activo, el concepto se salta: el
+usuario ya dijo que es. El texto solo decide cuando NO hay asignacion.
+
+    if (cod) continue;
+
+**Lo que NO se toco.** La red por MONTO (> $300,000 se propone aunque no se
+clasifique) sigue igual para los conceptos sin asignar: es una regla que pidio
+el usuario y no es lo que estaba fallando.
+
+**Pruebas.** `activos-mapeo-manda.test.ts` (4): mapeada a 115 y a 601 no se
+propone; sin mapear si (deteccion 'concepto'); mapeada a 156 se propone por la
+cuenta.
+
+---

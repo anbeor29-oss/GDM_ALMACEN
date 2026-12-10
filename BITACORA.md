@@ -11,6 +11,50 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-10 (contabilidad) — El producto que no se dejaba asignar, y la impresora que no era activo fijo
+
+Dos cosas que reporto el usuario sobre **Asignacion de cuentas**, y que resultaron
+ser una falla y un error de criterio.
+
+**1. Un producto que ningun boton asignaba.** La ClaveProdServ 43211503
+(«IMPRESORA MULTIFUNCIONAL A COLOR MARCA EPSON, ...») no se dejaba asignar ni con
+el combo, ni con el enlace «sugerido · usar», ni con el boton masivo. Ninguno
+hacia nada, sin mensaje.
+
+Eran dos defectos encadenados (ERRORES #125). La columna `descripcion` es
+VARCHAR(300) y el `Descripcion` de un concepto del CFDI admite 1,000: esa factura
+traia 358 y Postgres rechazaba el renglon entero. Y el frontend se tragaba el
+error —las llamadas no tenian `try` y nadie esperaba la promesa—, asi que el
+fallo se veia como un boton muerto.
+
+Lo grave es lo segundo: CUALQUIER fallo de esa pantalla (403 por falta de la
+capacidad del catalogo, 500, la red caida) se veia exactamente igual. Ahora la
+descripcion se recorta al guardar —en ventas y en compras, que comparten el
+tope— y las dos pantallas ENSENAN el error; el boton masivo guarda los que puede
+y despues nombra los que no.
+
+**2. Una comercializadora no compra activos fijos: compra inventario.** El
+detector de activos proponia como activo fijo las impresoras que la empresa
+compra para REVENDER. El clasificador acierta —«impresora» es equipo de computo,
+agrupador 156, y su clave del SAT tambien—, pero se aplicaba **aunque la empresa
+ya hubiera mapeado esa clave a 115 inventario o a 601 gasto**: la asignacion del
+usuario no servia de nada.
+
+Lo que una impresora ES depende de a que se dedica quien la compra. El texto no
+lo sabe; la asignacion de cuentas si. Ahora, si hay mapeo y no es cuenta de
+activo, el concepto se salta. La red por MONTO (> $300,000) no se toco: es una
+regla que pidio el usuario y no era lo que fallaba. (ERRORES #126.)
+
+**Como se encontro el primero.** Reproduciendolo: un CFDI inventado con una
+descripcion de 358 caracteres, y asignar la cuenta desde la pantalla. Salio el
+mensaje de Postgres —justo el que el usuario nunca llego a ver— y despues del
+arreglo el renglon quedo asignado y el contador bajo de «Faltan 2» a «Falta 1».
+
+**Pruebas.** 70 suites, 1,110 en verde. Nuevas: `asignar-cuenta-descripcion.test.ts`
+(7) y `activos-mapeo-manda.test.ts` (4), las dos falsificadas con sabotaje.
+
+---
+
 ## 2026-12-10 (nomina / comercial) — Recibos recuperados con visor, filtros y envio; y el contador de timbres que ve la empresa
 
 Cuatro cosas, todas en la misma pantalla o alrededor de ella.

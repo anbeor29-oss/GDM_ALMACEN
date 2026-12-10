@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-10 (recibos recuperados con visor/filtros/envío · contador de timbres · cuenta de demostración · manual y mapa). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-10 (recibos recuperados · contador de timbres · cuenta de demostración · manual y mapa · asignación de cuentas: descripción larga y activo fijo). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,10 +26,11 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY DOS COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
-`8041bff`. Local va dos commits adelante:
+**2. HAY TRES COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
+`8041bff`. Local va tres commits adelante:
 
-    (nuevo)  nomina: recuperados con visor, filtros y envio; contador de timbres
+    (nuevo)  contabilidad: la descripcion larga ya no bloquea la asignacion
+    3498473  nomina: recuperados con visor, filtros y envio; contador de timbres
     323a0bc  docs: cotejo con el cliente Java, error #121 y la lista de manana
 
 **Ninguno lleva migracion**, asi que el orden de despliegue da igual: puedes
@@ -1716,6 +1717,13 @@ El respaldo del sitio vivo está al lado, por si hay que volver atrás.
 módulos, el aviso de vigencia de la constancia, el helper del 401, y los dos
 pendientes de seguridad de `/companies/:id` (devuelve la fila entera, con
 `mail_pass_enc` y la llave del CSD; y el `PUT` no exige ADMIN).
+
+**7. Revisar los activos fijos ya propuestos.** El cambio de criterio (una
+clave mapeada a 115 o 601 ya no se propone como activo) **no toca lo que ya
+esta registrado**: si a la comercializadora se le dieron de alta impresoras como
+activo fijo, siguen ahí con su depreciación. Hay que darlas de baja a mano en
+Contabilidad → Activo fijo. Mira primero que la clave esté mapeada a inventario
+en Asignación → Compras; si no, se volverán a proponer.
 
 ### Abierto de lo de hoy
 

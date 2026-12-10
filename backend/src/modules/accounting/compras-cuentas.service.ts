@@ -7,7 +7,7 @@
  * los productos de los recibidos que SÍ tengan XML. Sin XML no hay conceptos.
  */
 import { query } from '../../config/database';
-import { conceptosDeXml, clavesProdServDeEmitidos } from './ventas-cuentas.service';
+import { conceptosDeXml, clavesProdServDeEmitidos, recorteDescripcion } from './ventas-cuentas.service';
 import { cfdiYaContabilizado } from './cfdi-contabilizado';
 
 // mes 0 (o fuera de 1..12) = TODO EL AÑO — mismo criterio que listarPolizas.
@@ -57,7 +57,7 @@ export async function asignarCuentaProductoCompra(
        DO UPDATE SET cuenta_codigo = EXCLUDED.cuenta_codigo,
                      descripcion   = COALESCE(EXCLUDED.descripcion, compra_producto_cuenta.descripcion),
                      updated_at    = NOW()`,
-    [companyId, clave, descripcion || null, cuenta ? cuenta.trim().slice(0, 40) || null : null]);
+    [companyId, clave, recorteDescripcion(descripcion), cuenta ? cuenta.trim().slice(0, 40) || null : null]);
   return true;
 }
 

@@ -10,7 +10,7 @@
  */
 import { useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Truck, PlayCircle, RefreshCw, Check, Pencil, AlertTriangle } from 'lucide-react';
+import { BookOpen, Truck, PlayCircle, RefreshCw, Check, AlertTriangle, Pencil } from 'lucide-react';
 import api from '@/services/api';
 import { CuentaPicker } from '@/components/CuentaPicker';
 import { ModalCrearSubcuenta } from '@/components/ModalCrearSubcuenta';
@@ -79,9 +79,21 @@ export function TabCargos({ anio, mes, cuentas }: { anio: number; mes: number; c
   const [subMsg, setSubMsg] = useState('');
   const [subiendo, setSubiendo] = useState(false);
 
+  /* Un guardado que falla tiene que DECIRLO.
+   *
+   * Antes estas dos llamadas no atrapaban nada: si el servidor contestaba un
+   * error —la descripcion no cabia, faltaba la capacidad del catalogo—, la
+   * promesa se rechazaba en el vacio y la pantalla se quedaba igual. El usuario
+   * pulsaba el boton, no pasaba nada, y no habia forma de saber por que. */
+  const [error, setError] = useState('');
   const guardar = async (p: any, codigo: string) => {
-    await api.setCompraProducto(p.clave, p.descripcion || null, codigo.trim() || null);
-    qc.invalidateQueries({ queryKey: clave });
+    setError('');
+    try {
+      await api.setCompraProducto(p.clave, p.descripcion || null, codigo.trim() || null);
+      qc.invalidateQueries({ queryKey: clave });
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'No se pudo guardar la cuenta de este producto.');
+    }
   };
 
   // Sugerencia de cuenta por prefijo de ClaveProdServ (misma familia SAT → misma
@@ -100,8 +112,20 @@ export function TabCargos({ anio, mes, cuentas }: { anio: number; mes: number; c
   };
   const conSug = productos.filter((p) => !p.cuenta && sugerir(p.clave));
   const aplicarSugerencias = async () => {
-    for (const p of conSug) { const s = sugerir(p.clave); if (s) await api.setCompraProducto(p.clave, p.descripcion || null, s); }
+    setError('');
+    const fallaron: string[] = [];
+    for (const p of conSug) {
+      const s = sugerir(p.clave);
+      if (!s) continue;
+      /* Uno que falla no detiene a los demas: se apunta y se sigue. */
+      try { await api.setCompraProducto(p.clave, p.descripcion || null, s); }
+      catch { fallaron.push(p.clave); }
+    }
     qc.invalidateQueries({ queryKey: clave });
+    if (fallaron.length) {
+      setError(`No se pudo asignar ${fallaron.length} de ${conSug.length}: ${fallaron.join(', ')}. ` +
+               'Los demas si quedaron. Intenta asignar esos a mano para ver el motivo.');
+    }
   };
 
   const subir = async (files: FileList | null) => {
@@ -140,6 +164,13 @@ export function TabCargos({ anio, mes, cuentas }: { anio: number; mes: number; c
         (119.01)</b>, contra el proveedor.
         {faltan > 0 && <b className="text-amber-700"> Faltan {faltan} por asignar.</b>}
       </p>
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg px-3 py-2 text-sm flex items-start gap-2">
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{error}</span>
+          <button onClick={() => setError('')} className="text-rose-400 hover:text-rose-700">&times;</button>
+        </div>
+      )}
       {conSug.length > 0 && (
         <button onClick={aplicarSugerencias}
           className="flex items-center gap-1.5 border border-emerald-300 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-50 text-sm">

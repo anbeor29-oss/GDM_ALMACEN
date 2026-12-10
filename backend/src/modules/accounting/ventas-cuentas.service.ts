@@ -101,8 +101,27 @@ export async function asignarCuentaProducto(
        DO UPDATE SET cuenta_codigo = EXCLUDED.cuenta_codigo,
                      descripcion   = COALESCE(EXCLUDED.descripcion, venta_producto_cuenta.descripcion),
                      updated_at    = NOW()`,
-    [companyId, clave, descripcion || null, cuenta ? cuenta.trim().slice(0, 40) || null : null]);
+    [companyId, clave, recorteDescripcion(descripcion), cuenta ? cuenta.trim().slice(0, 40) || null : null]);
   return true;
+}
+
+/**
+ * La descripción se guarda RECORTADA a lo que aguanta la columna (300).
+ *
+ * El `Descripcion` de un concepto del CFDI admite hasta 1,000 caracteres, y hay
+ * facturas —obra pública, equipo con número de serie, pólizas de garantía— que
+ * los usan. Sin este recorte, Postgres rechazaba el renglón entero con
+ * «value too long for type character varying(300)» y el producto se volvía
+ * IMPOSIBLE de asignar: la pantalla no decía nada y el botón parecía muerto.
+ *
+ * Recortar es correcto, no un parche: esta columna es una ETIQUETA de referencia
+ * para que el humano reconozca la ClaveProdServ en la pantalla. Lo que manda para
+ * contabilizar es la clave, y el texto completo sigue en el XML, que es la fuente
+ * de verdad.
+ */
+export function recorteDescripcion(d: string | null | undefined): string | null {
+  const s = (d || '').trim();
+  return s ? s.slice(0, 300) : null;
 }
 
 /** Mapa ClaveProdServ → cuenta 401 (sólo las asignadas), para la generación. */
