@@ -1645,3 +1645,11 @@ Lo hecho está en `BITACORA.md` (entrada del 09/12). Falta:
    NEXO la guarda, pero nadie avisa cuando está por vencer. Las vigencias de
    CSD/e.firma sí avisan (30/15 días, bloqueo a 5): convendría colgar ésta del
    mismo mecanismo.
+
+**Añadido 09/12/2026, al cotejar con el cliente Java de SatGo.** El reintento
+por 401 (tirar el JWT y pedir otro) quedó **sólo en `constanciaInfonavit`**.
+`consultarPdf`, `consultarPdfFiel` y `postFiel` —que son las del SAT, el IMSS y
+la CSF— tienen la misma exposición: si SatGo invalida el JWT antes de su `exp`,
+la descarga se cae con «código 401» y hay que volver a dar clic. No se tocaron
+aquí porque no se pueden ejercitar sin la API key de producción y funcionan hoy.
+Cuando haya con qué probarlas, sacar un helper compartido.

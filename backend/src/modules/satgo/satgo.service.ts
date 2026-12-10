@@ -78,6 +78,15 @@ function mensajeErrorSatgo(status: number, body: string): string {
     }
     return `No se pudo obtener en línea: ${base}`;
   }
+  /* 403 ANTES del texto plano: su cuerpo suele ser un «Forbidden» pelón que el
+   * bloque de abajo mostraría tal cual, y «Forbidden» no le dice nada a nadie.
+   * Un 403 no es una credencial mala: es que el PLAN de la API Key no incluye
+   * esa consulta. Sin decirlo, el usuario se va a revisar contraseñas que están
+   * bien. Lo distingue así el cliente Java de referencia de SatGo. */
+  if (status === 403) {
+    return 'Tu plan de SatGo no incluye esta consulta. Pídele a SatGo que la habilite en tu API Key.';
+  }
+
   /* TEXTO PLANO. No todo SatGo contesta JSON: /constancia-infonavit devuelve el
    * 400 con el mensaje del portal **en texto pelón**. Antes se tiraba y al
    * usuario le llegaba «código 400», con lo que no había manera de saber CUÁL
@@ -333,25 +342,41 @@ export async function constanciaInfonavit(d: {
   efirma: { cer: Buffer; key: Buffer; password: string };
   requestId?: string;
 }): Promise<{ pdf: Buffer; requestId?: string; nombreArchivo?: string }> {
-  const jwt = await accessToken();
   const base = await baseUrl();
 
-  const form = new FormData();
-  form.append('RegistroPatronal', String(d.registroPatronal || '').trim());
-  form.append('CorreoElectronico', String(d.correo || '').trim());
-  form.append('ContrasenaInfonavit', String(d.passwordPortal || ''));
-  form.append('Certificado', new Blob([d.efirma.cer]), 'efirma.cer');
-  form.append('llavePrivada', new Blob([d.efirma.key]), 'efirma.key');
-  form.append('Contrasena', String(d.efirma.password || ''));
+  /* El multipart se arma de cero en cada intento: un FormData ya consumido no
+   * se puede volver a enviar. */
+  const armar = () => {
+    const form = new FormData();
+    form.append('RegistroPatronal', String(d.registroPatronal || '').trim());
+    form.append('CorreoElectronico', String(d.correo || '').trim());
+    form.append('ContrasenaInfonavit', String(d.passwordPortal || ''));
+    form.append('Certificado', new Blob([d.efirma.cer]), 'efirma.cer');
+    form.append('llavePrivada', new Blob([d.efirma.key]), 'efirma.key');
+    form.append('Contrasena', String(d.efirma.password || ''));
+    return form;
+  };
 
-  const r = await axios.post(`${base}/api/v2/Consultar/constancia-infonavit`, form, {
-    // Esta ruta NO lleva header RFC ni ?api-version: el contrato que se probó en
-    // vivo manda sólo el Bearer y el multipart. No se le agrega nada de más.
-    params: d.requestId ? { requestId: d.requestId } : undefined,
-    headers: { Authorization: `Bearer ${jwt}` },
-    responseType: 'arraybuffer', timeout: T_INFONAVIT, validateStatus: () => true,
-    maxBodyLength: Infinity, maxContentLength: Infinity,
-  });
+  const enviar = (jwt: string) =>
+    axios.post(`${base}/api/v2/Consultar/constancia-infonavit`, armar(), {
+      // Esta ruta NO lleva header RFC ni ?api-version: el contrato que se probó en
+      // vivo manda sólo el Bearer y el multipart. No se le agrega nada de más.
+      params: d.requestId ? { requestId: d.requestId } : undefined,
+      headers: { Authorization: `Bearer ${jwt}` },
+      responseType: 'arraybuffer', timeout: T_INFONAVIT, validateStatus: () => true,
+      maxBodyLength: Infinity, maxContentLength: Infinity,
+    });
+
+  let r = await enviar(await accessToken());
+
+  /* 401 A MEDIO CAMINO. El JWT se cachea por su propio `exp`, pero si SatGo lo
+   * invalida antes (se renovó la API Key, se reinició su lado) el 401 llegaba
+   * hasta el usuario como «código 401» y había que volver a darle clic a un
+   * botón que tarda un minuto. Se tira el caché y se reintenta UNA vez. */
+  if (r.status === 401) {
+    resetTokenCache();
+    r = await enviar(await accessToken());
+  }
 
   if (r.status < 200 || r.status >= 300) {
     const msg = Buffer.isBuffer(r.data) ? r.data.toString('utf8').slice(0, 400) : '';
@@ -368,11 +393,19 @@ export async function constanciaInfonavit(d: {
   }
 
   const cd = String(r.headers?.['content-disposition'] || '');
-  const nom = /filename=([^;]+)/i.exec(cd);
+  /* filename* (RFC 5987) va PRIMERO: cuando viene, manda sobre filename. */
+  const nom = /filename\*\s*=\s*[^']*''([^;]+)/i.exec(cd) || /filename\s*=\s*([^;]+)/i.exec(cd);
   return {
     pdf,
     requestId: (r.headers?.['x-requestid'] as string) || undefined,
-    nombreArchivo: nom ? nom[1].trim().replace(/^"|"$/g, '') : undefined,
+    /* Se le quitan comillas, rutas y caracteres que Windows no admite: hoy
+     * este nombre no se escribe a disco, pero el día que alguien lo use para
+     * guardar un archivo, un `..\..\algo` venido de fuera ya no servirá. */
+    nombreArchivo: nom
+      ? decodeURIComponent(nom[1].trim().replace(/^"|"$/g, ''))
+          .split(/[\\/]/).pop()!
+          .replace(/[:*?"<>|]/g, '_') || undefined
+      : undefined,
   };
 }
 
