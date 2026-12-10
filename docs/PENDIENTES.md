@@ -26,19 +26,28 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY UN COMMIT SIN EMPUJAR.** Lo del descuento por renglón ya lo subiste
-(`gdmalmacen/main` cotejado el 09/12 por la noche). Falta por subir:
+**2. NO HAY NADA SIN EMPUJAR.** Cotejado con el remoto el 09/12 por la noche:
+`gdmalmacen/main` está en `8041bff`, que es el último commit local. Todo lo del
+descuento por renglón y lo de la constancia del INFONAVIT **ya está arriba**.
 
-    (el de la constancia del INFONAVIT, ver abajo)
+Lo último que subió:
 
-**No lleva migración**: la configuración del INFONAVIT cabe en las columnas que
-`cumplimiento_config` ya tenía (`usuario`, `credencial`, `extra`).
+    8041bff  satgo: reintento por 401, causa del 403, nombre RFC 5987
+    07b80c3  la constancia del INFONAVIT se baja sola desde el Panel fiscal
 
-**Para que funcione en producción** hace falta una cosa que NO está en el
-código: que la empresa capture, en Panel fiscal → INFONAVIT → Configurar, su
-**registro patronal**, su **correo** y su **contraseña del Portal Empresarial**.
-Sin eso el botón contesta diciendo cuál falta. La e.firma ya la tiene cargada.
-Ojo: la contraseña del portal **no** es la de la e.firma.
+Ninguno de los dos lleva migración.
+
+**Antes de dar nada por desplegado, míralo tú:**
+
+    git -C E:\Obsidian\GDM_NEXO fetch gdmalmacen
+    git -C E:\Obsidian\GDM_NEXO log --oneline gdmalmacen/main..erp-unificado
+
+Si no sale nada, no hay nada que subir. Si sale algo:
+
+    git -C E:\Obsidian\GDM_NEXO push gdmalmacen erp-unificado:main
+
+Las migraciones que entren **se aplican solas** al desplegar; a mano en el Web
+Shell sólo si el deploy queda en rojo. Después, **Ctrl+F5**.
 
 La rama **`produccion` sigue cientos de commits atrás**: promoverla es decisión
 tuya (`git push gdmalmacen erp-unificado:produccion`), no se hace sola.
@@ -1646,10 +1655,46 @@ Lo hecho está en `BITACORA.md` (entrada del 09/12). Falta:
    CSD/e.firma sí avisan (30/15 días, bloqueo a 5): convendría colgar ésta del
    mismo mecanismo.
 
-**Añadido 09/12/2026, al cotejar con el cliente Java de SatGo.** El reintento
-por 401 (tirar el JWT y pedir otro) quedó **sólo en `constanciaInfonavit`**.
-`consultarPdf`, `consultarPdfFiel` y `postFiel` —que son las del SAT, el IMSS y
-la CSF— tienen la misma exposición: si SatGo invalida el JWT antes de su `exp`,
-la descarga se cae con «código 401» y hay que volver a dar clic. No se tocaron
-aquí porque no se pueden ejercitar sin la API key de producción y funcionan hoy.
-Cuando haya con qué probarlas, sacar un helper compartido.
+5. **El reintento por 401 quedó sólo en la ruta del INFONAVIT.**
+   `consultarPdf`, `consultarPdfFiel` y `postFiel` —las del SAT, el IMSS y la
+   CSF— tienen la misma exposición: si SatGo invalida el JWT antes de su `exp`,
+   la descarga se cae con «código 401» y hay que volver a dar clic. No se
+   tocaron porque no se pueden ejercitar sin la API key de producción y hoy
+   funcionan. Cuando haya con qué probarlas, sacar un helper compartido.
+
+6. **El timeout quedó en 2.5 min; el cliente Java de SatGo usa 4.** A propósito:
+   esto es un clic en el navegador, no una terminal. Si la primera descarga real
+   se corta, súbelo — y ojo, puede que el que corte sea **Render** antes que
+   NEXO, en cuyo caso subir el nuestro no arregla nada y hay que mirar del lado
+   del hosting.
+
+---
+
+## Para mañana (10/12/2026) — por dónde empezar
+
+Lo de hoy quedó cerrado y subido. Nada urgente abierto. En orden de lo que más
+cuesta si se deja:
+
+**1. Estrenar la constancia del INFONAVIT con una empresa real.** Es lo único
+que no se pudo probar aquí. Captura NRP + correo + contraseña del portal en
+Panel fiscal → INFONAVIT → Configurar y dale «Descargar». Es la prueba de todo
+lo de ayer. Si falla, el mensaje del portal sale tal cual en pantalla: cópialo.
+
+**2. Timbrar una factura CON descuento contra el PAC de pruebas.** El descuento
+por renglón ya está en producción y cuadra en el XML y en los cinco formatos de
+PDF, pero **el PAC todavía no ha visto un `Descuento` de NEXO**. Hasta que lo
+timbre, no está cerrado.
+
+**3. Subir el cambio de hcgm.com.mx.** El ZIP lleva desde ayer sin subir:
+`E:\Obsidian\PAGINA A SUBIR\_subir-2026-12-09\hcgm-marino-unico-y-logotipos-20261209.zip`.
+El respaldo del sitio vivo está al lado, por si hay que volver atrás.
+
+**4. Las dos comillas dobles que quedan en los PDF.** Mismo defecto que ERRORES
+#118, ya localizado: `reports/receivables-pdf.service.ts` (~179, ~184) y
+`treasury/conciliacion-contable.service.ts` (~1723, ~1735). Cambiar el signo por
+`-` ASCII y ampliar la prueba de glifos a esos dos archivos. Es media hora.
+
+**5. Lo demás de esta lista**, que no tiene fecha: `pdf-parse` en los otros
+módulos, el aviso de vigencia de la constancia, el helper del 401, y los dos
+pendientes de seguridad de `/companies/:id` (devuelve la fila entera, con
+`mail_pass_enc` y la llave del CSD; y el `PUT` no exige ADMIN).

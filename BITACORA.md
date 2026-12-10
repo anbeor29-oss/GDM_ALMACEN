@@ -11981,3 +11981,60 @@ contraseña** en vez de dejarla en claro. **Lo que no se pudo probar aquí:** la
 llamada real al portal, porque necesita la API key de SatGo, que es de
 producción.
 
+---
+
+## 2026-12-09 · noche (cumplimiento) — Cotejo contra el cliente Java de SatGo: tres cosas que le faltaban al nuestro
+
+El usuario trajo un **cliente Java de referencia** de SatGo para la misma
+constancia (`constancia-infonavit.zip`: un CLI de ~350 líneas, Java 11, sin
+dependencias) y preguntó cuál está mejor programado. Son **dos programas
+distintos**: el suyo baja UNA constancia y la deja en una carpeta; el nuestro es
+un proveedor dentro del ERP, multiempresa, que además lee el papel y alimenta el
+expediente. Así que «mejor» no aplica en bloque. Pero en lo que sí se solapa —la
+llamada HTTP— el suyo hacía tres cosas que el nuestro no.
+
+**Lo primero que vale: coinciden en el contrato.** Mismo endpoint, mismos nombres
+de campo, mismo multipart, sin header `RFC`, sin `?api-version`, y el
+`X-RequestId` para reutilizar la sesión. Dos implementaciones independientes que
+llegaron a lo mismo es la mejor confirmación de que el contrato está bien leído.
+
+**Lo que se adoptó.**
+
+1. **401 a medio camino.** El JWT se cachea por su propio `exp`, pero si SatGo lo
+   invalida antes (se renovó la API Key, se reinició su lado) el 401 llegaba al
+   usuario como «código 401» y había que volver a darle clic a un botón que tarda
+   un minuto. Ahora se tira el caché y se reintenta **una** vez; si el segundo
+   también da 401, se rinde — no hay bucle.
+2. **El 403 tiene causa propia:** el plan de la API Key no incluye esa consulta.
+   No es una credencial mala, y sin decirlo el usuario se va a revisar
+   contraseñas que están bien.
+3. **Nombre del archivo:** `filename*` (RFC 5987) con preferencia sobre
+   `filename`, desescapado, y sin rutas ni caracteres que Windows rechace.
+
+Al probar el (2) salió que **el bloque estaba debajo de la rama de texto plano,
+que se come el `Forbidden` del cuerpo**: código muerto que parecía vivo, y que
+había pasado la revisión visual dos veces. Ver ERRORES #121.
+
+**Lo que NO se podía traer.** Su `config.properties` guarda la contraseña del
+portal **y** la de la e.firma en texto plano en disco, y el JWT en un
+`.satgo-jwt`. Para un programa que corre una vez en la máquina del contador es
+defendible; dentro de NEXO no, porque ahí las credenciales son de muchas
+empresas y viven cifradas. También acepta `.pfx`, que a NEXO no le sirve porque
+guarda la e.firma ya separada en `.cer` + `.key`.
+
+**Lo que el nuestro hace y el suyo no** —por vivir dentro del ERP, no por estar
+mejor escrito—: multiempresa con credenciales cifradas; lee el PDF y saca
+sentido, folio, fecha y vigencia; distingue BLOCKED (anti-robot del portal) de
+ERROR; nunca convierte un fallo del portal en un sentido fiscal; entra al
+barrido semanal; y verifica los bytes `%PDF` en vez de confiar en el
+`Content-Type`, porque si el plan se agota SatGo puede contestar 200 con una
+página.
+
+**Diferencia que quedó a propósito:** su timeout es de 4 min, el nuestro de 2.5.
+Más corto porque esto es un clic en el navegador, no una terminal — y puede que
+el que corte primero sea Render. Si en la primera descarga real se corta, hay
+que subirlo.
+
+**Probado.** 8 pruebas nuevas en `constancia-infonavit.test.ts` — no había
+**ninguna** de SatGo. 1,079 verdes en total, `tsc` limpio.
+

@@ -5040,3 +5040,28 @@ nadie vuelve a revisar. Si vuelve a pasar, conviene que el backend DIGA su
 horario y la pantalla lo pinte, en vez de repetirlo.
 
 ---
+## #121 - una rama de error inalcanzable, puesta debajo del comodin que se la come
+
+**Sintoma.** Se agrego un mensaje propio para el HTTP 403 de SatGo ("tu plan no
+incluye esta consulta"). Leyendo el codigo se veia bien. En la practica nunca
+salia: el usuario seguia viendo "No se pudo obtener en linea: Forbidden".
+
+**Que era.** `mensajeErrorSatgo` tiene, en orden: (1) rama JSON, (2) rama de
+TEXTO PLANO que muestra el cuerpo tal cual si es legible, (3) mensaje generico.
+El bloque del 403 se escribio **entre (2) y (3)**. Como el cuerpo de un 403 es
+`Forbidden` -- texto legible -- la rama (2) contestaba primero y el bloque del
+403 no se alcanzaba JAMAS. Codigo muerto que parecia vivo.
+
+**Como se encontro.** No leyendolo: la prueba `403 es el PLAN, no una credencial
+mala` fallo con `Received: "No se pudo obtener en linea: Forbidden"`. Habia
+pasado la revision visual dos veces.
+
+**Solucion.** El 403 se evalua ANTES de la rama de texto plano. Si en el futuro
+se agregan mas codigos con mensaje propio, van todos arriba de ella.
+
+**Leccion.** Una cadena de `if` que termina en un comodin generoso (aqui "si hay
+texto legible, enselo") convierte en inalcanzable todo lo que se ponga despues.
+Al agregar un caso nuevo a una cadena asi, el lugar importa tanto como el
+contenido, y leerlo no basta para notarlo: hay que ejercitarlo.
+
+---
