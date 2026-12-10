@@ -5065,3 +5065,76 @@ Al agregar un caso nuevo a una cadena asi, el lugar importa tanto como el
 contenido, y leerlo no basta para notarlo: hay que ejercitarlo.
 
 ---
+
+## 122. El CHECK de la base paro una exencion de cobro que yo mismo escribi
+
+**Sintoma.** El script que crea la cuenta de demostracion revento al correrlo:
+`new row for relation "companies" violates check constraint
+"chk_billing_exempt_solo_hcgm"`.
+
+**Causa.** Para que la demo no causara cobro le puse `billing_exempt = TRUE`.
+Esa bandera esta reservada por regla de negocio a DOS RFC (GHC1707275Y0 y
+SAJ10120859A) y la regla no vive en TypeScript: vive en un CHECK de la tabla.
+La base rechazo lo que el codigo habria dejado pasar.
+
+**Solucion.** El RFC generico de la demo (XAXX010101000) se agrego a la lista
+`RFCS_SIN_COBRO` de `facturacion-usuarios.service.ts`, que es el lugar previsto
+para ambientes de prueba y cuentas de demostracion. El efecto para el cliente es
+el mismo —no se le cobra— sin tocar una bandera que es de otros.
+
+**Lo que no se intento.** Relajar el CHECK. Habria sido un renglon de SQL y es
+justo lo que la restriccion existe para impedir.
+
+**Leccion.** Cuando una regla comercial esta en un CHECK, la base es la ultima
+palabra y hace bien en serlo. Si una restriccion estorba, casi siempre es que la
+solucion esta mal elegida, no la restriccion.
+
+---
+
+## 123. La cuenta de demostracion entraba, pero no veia ni un modulo
+
+**Sintoma.** La demo se creaba bien y el login respondia OK, pero al entrar solo
+aparecia la tarjeta "Activa tu empresa" y el menu vacio.
+
+**Causa.** No era un permiso: era el gateo de alta. NEXO bloquea a toda empresa
+NUEVA hasta que firma el contrato de servicio. "Nueva" se mide por `has_operation`,
+que es TRUE si la empresa tiene facturas o catalogo contable; una empresa recien
+creada no tiene ninguno de los dos.
+
+Y la demo no puede salir por la puerta prevista: firmar exige la **e.firma del
+propio RFC**, y XAXX010101000 no tiene e.firma. El camino normal estaba cerrado
+por definicion.
+
+**Solucion.** El script le siembra el **catalogo de cuentas del SAT** (nivel 2),
+que es el alta normal de cualquier empresa, le da algo real que ensenar y de paso
+satisface `has_operation`. No se le inventan facturas: eso si seria simular
+operacion.
+
+**Intento fallido.** Llamar a `activarContabilidad` desde `dist/` para no duplicar
+la logica de siembra. Requerir ese modulo arrastra el arranque de la app (config,
+JWT, pools) y el script se queda colgado indefinidamente. Se reescribio la siembra
+dentro del script, con un comentario que apunta a `sembrarCatalogoSat` como fuente
+de verdad.
+
+**Leccion.** Un script de operacion no puede `require` un servicio de la app sin
+heredar su arranque. O se expone un entrypoint pensado para scripts, o el script
+habla SQL.
+
+---
+
+## 124. El ambiente de timbrado se escribe en MAYUSCULAS
+
+**Sintoma.** `new row for relation "companies" violates check constraint
+"companies_timbrado_ambiente_check"` al crear la empresa demo con
+`timbrado_ambiente = 'pruebas'`.
+
+**Causa.** El CHECK acepta exactamente `'PRUEBAS'` o `'PRODUCCION'`. Minusculas
+no.
+
+**Solucion.** `'PRUEBAS'`.
+
+**Leccion.** Antes de escribir un valor de un dominio cerrado, leer el CHECK:
+`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='tabla'::regclass`.
+Adivinar la caja cuesta un viaje.
+
+---

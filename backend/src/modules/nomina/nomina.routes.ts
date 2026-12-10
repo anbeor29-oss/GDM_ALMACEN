@@ -48,6 +48,7 @@ import * as nominaPoliza from './nomina-poliza.service';
 import * as docBaja from './documento-baja.service';
 import * as plantillaEmp from './plantilla-empleados.service';
 import * as nominaRecuperados from './nomina-recuperados.service';
+import { miConsumoDeTimbres } from '../billing/facturacion-usuarios.service';
 import * as revisionNomina from './revision-nomina.service';
 import { generarExcelRevision, generarPdfRevision } from './revision-excel.service';
 import * as tiempoExtra from './tiempo-extra.service';
@@ -502,7 +503,18 @@ router.get('/tiempo-extra/:periodoId', asyncHandler(async (req: Request, res: Re
  * Timbrados de periodos anteriores rescatados del respaldo: se listan, se descarga
  * su XML (para dar de alta con el otro menú) y de un clic se pasa al trabajador a activo. */
 router.get('/cfdi-recuperados', asyncHandler(async (req: Request, res: Response) =>
-  res.json({ success: true, data: await nominaRecuperados.listar(companyId(req), Number(req.query.anio) || undefined) })));
+  res.json({ success: true, data: await nominaRecuperados.listar(companyId(req), {
+    anio:   Number(req.query.anio) || undefined,
+    desde:  String(req.query.desde  || '').trim() || undefined,
+    hasta:  String(req.query.hasta  || '').trim() || undefined,
+    nombre: String(req.query.nombre || '').trim() || undefined,
+    uuid:   String(req.query.uuid   || '').trim() || undefined,
+  }) })));
+
+/** El consumo de timbres de MI empresa: incluidos, usados, excedente y lo que
+ *  eso suma al cobro del mes. Es el mismo cálculo del corte del día 30. */
+router.get('/mis-timbres', asyncHandler(async (req: Request, res: Response) =>
+  res.json({ success: true, data: await miConsumoDeTimbres(companyId(req), String(req.query.periodo || '') || undefined) })));
 
 /** Años con CFDI de nómina recuperados (para el filtro por ejercicio). */
 router.get('/cfdi-recuperados/anios', asyncHandler(async (req: Request, res: Response) =>
@@ -518,6 +530,22 @@ router.get('/cfdi-recuperados/:uuid/xml', asyncHandler(async (req: Request, res:
   res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
   res.send(r.xml);
 }));
+
+/** El PDF del recibo (formato detallado), armado desde el XML de la bóveda.
+ *  `inline` lo abre en el visor; sin él, se descarga. */
+router.get('/cfdi-recuperados/:uuid/pdf', asyncHandler(async (req: Request, res: Response) => {
+  const r = await nominaRecuperados.pdfDeUuid(companyId(req), req.params.uuid);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition',
+    `${req.query.inline ? 'inline' : 'attachment'}; filename="${r.nombre}"`);
+  res.send(r.buffer);
+}));
+
+/** Manda el recibo al trabajador: PDF + XML, los dos con el UUID por nombre. */
+router.post('/cfdi-recuperados/:uuid/enviar', asyncHandler(async (req: Request, res: Response) =>
+  res.json({ success: true, data: await nominaRecuperados.enviarPorCorreo(
+    companyId(req), req.params.uuid,
+    { correo: req.body?.correo, actingUserEmail: (req as any).user?.email }) })));
 
 router.post('/cfdi-recuperados/:uuid/activar', soloAdmin, asyncHandler(async (req: Request, res: Response) =>
   res.json({ success: true, data: await nominaRecuperados.activarTrabajador(companyId(req), req.params.uuid) })));

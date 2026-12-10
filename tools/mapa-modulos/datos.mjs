@@ -24,6 +24,8 @@ const MODULOS_BASE = [
           'Serie y folio consecutivos por empresa',
           'Moneda y tipo de cambio CONGELADOS al emitir',
           'Nace en BORRADOR: se revisa antes de timbrar',
+          'Descuento POR RENGLÓN por escalón de mayoreo (N1…N5)',
+          'El descuento baja la base: IVA sobre el importe ya descontado',
           'Desde una cotización aprobada, renglón por renglón',
           'Factura global del día del mostrador (616 · S01)',
           'Autofacturación: el emisor es el enajenante (622)',

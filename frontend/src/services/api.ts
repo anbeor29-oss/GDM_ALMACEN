@@ -3453,8 +3453,45 @@ class APIClient {
   }
 
   /** CFDI de nómina recuperados del respaldo (histórico timbrado en la bóveda). */
-  async getCfdiNominaRecuperados(anio?: number) {
-    const r = await this.client.get<APIResponse<any[]>>('/nomina/cfdi-recuperados', { params: anio ? { anio } : {} });
+  /** Timbres de nómina recuperados. Los filtros se mandan al SERVIDOR: un
+   *  patrón con años de histórico tiene miles, y traerlos todos para filtrar
+   *  en el navegador es lo que hace lenta la pantalla. */
+  async getCfdiNominaRecuperados(f: {
+    anio?: number; desde?: string; hasta?: string; nombre?: string; uuid?: string;
+  } = {}) {
+    const params: any = {};
+    if (f.anio) params.anio = f.anio;
+    if (f.desde) params.desde = f.desde;
+    if (f.hasta) params.hasta = f.hasta;
+    if (f.nombre) params.nombre = f.nombre;
+    if (f.uuid) params.uuid = f.uuid;
+    const r = await this.client.get<APIResponse<any[]>>('/nomina/cfdi-recuperados', { params });
+    return r.data;
+  }
+
+  /** El recibo en PDF (formato detallado) de un timbre recuperado. Devuelve el
+   *  blob para enseñarlo en el visor; el nombre del archivo es el UUID. */
+  async pdfNominaRecuperado(uuid: string): Promise<Blob> {
+    const r = await this.client.get(`/nomina/cfdi-recuperados/${uuid}/pdf`, { responseType: 'blob' });
+    return r.data as Blob;
+  }
+
+  async descargarPdfNominaRecuperado(uuid: string) {
+    const blob = await this.pdfNominaRecuperado(uuid);
+    await this.downloadFile(blob, `${uuid.toUpperCase()}.pdf`);
+  }
+
+  /** Manda el recibo al trabajador: PDF + XML, los dos nombrados con el UUID. */
+  async enviarNominaRecuperado(uuid: string, correo?: string) {
+    const r = await this.client.post<APIResponse<{ enviadoA: string; adjuntos: number }>>(
+      `/nomina/cfdi-recuperados/${uuid}/enviar`, correo ? { correo } : {});
+    return r.data;
+  }
+
+  /** Consumo de timbres de MI empresa (incluidos, usados, excedente y cobro). */
+  async getMisTimbres(periodo?: string) {
+    const r = await this.client.get<APIResponse<any>>('/nomina/mis-timbres',
+      { params: periodo ? { periodo } : {} });
     return r.data;
   }
   /** Años con CFDI de nómina recuperados (para el filtro por ejercicio). */
@@ -3462,9 +3499,11 @@ class APIClient {
     const r = await this.client.get<APIResponse<number[]>>('/nomina/cfdi-recuperados/anios');
     return r.data;
   }
-  async descargarXmlNominaRecuperado(uuid: string, nombre: string) {
+  /** El XML del timbre. Si no se da nombre, se usa el UUID: así el XML y el PDF
+   *  quedan con el MISMO nombre y el par no se separa en el escritorio. */
+  async descargarXmlNominaRecuperado(uuid: string, nombre?: string) {
     const r = await this.client.get(`/nomina/cfdi-recuperados/${uuid}/xml`, { responseType: 'blob' });
-    await this.downloadFile(r.data as Blob, nombre);
+    await this.downloadFile(r.data as Blob, nombre || `${uuid.toUpperCase()}.xml`);
   }
   async activarTrabajadorRecuperado(uuid: string) {
     const r = await this.client.post<APIResponse<any>>(`/nomina/cfdi-recuperados/${uuid}/activar`, {});

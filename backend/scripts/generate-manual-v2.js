@@ -733,6 +733,32 @@ steps([
 h2('IMSS, reportes y bajas');
 p('En IMSS · IDSE preparas lo que se presenta ante el Seguro Social. Reportes entrega los resúmenes de nómina en Excel y PDF. Cuando das de baja a un trabajador, el sistema arma su finiquito y el documento legal (finiquito, renuncia o liquidación) fundado en la Ley Federal del Trabajo, que acompaña al recibo timbrado.');
 
+h2('Recibos recuperados de periodos anteriores');
+p('La pestaña Recuperados, dentro de Nómina → CFDI, reúne los recibos que se timbraron ANTES de usar NEXO y que entraron por el respaldo o por la descarga del SAT. Ahí se acumulan todos: no se vuelven a timbrar, ya están ante el SAT; lo que hace NEXO es ponerlos a la mano.');
+bullets([
+  'Ver el recibo: el icono de documento abre el PDF en pantalla, en el formato detallado, con percepciones, deducciones, el QR y la cadena original.',
+  'Descargar: desde el visor bajas el PDF o el XML. Los dos salen con el MISMO nombre, el folio fiscal (UUID), para que el par no se separe en tu escritorio.',
+  'Enviar al trabajador: el icono del avión manda los dos archivos por correo. Si el expediente no trae correo, NEXO te lo pide en el momento y lo usa sólo para ese envío.',
+]);
+
+h2('Buscar entre los recuperados');
+p('Arriba de la lista hay cuatro filtros que se combinan: trabajador o RFC, un rango de fechas (Desde / Hasta, ambas incluidas), el folio fiscal —basta con los primeros caracteres— y el ejercicio. Pulsa Filtrar para aplicarlos y Limpiar para volver a verlos todos. La búsqueda la hace el servidor, así que da igual que tengas diez recibos o diez mil.');
+
+h2('Mis timbres: lo que llevas gastado');
+p('Al pie de la pantalla de CFDI de nómina está el contador de timbres de tu empresa. No es un dato aparte: lo calcula la MISMA cuenta que arma tu cobro, así que lo que ves ahí es lo que se te va a cobrar.');
+table(
+  [ { label: 'Lo que dice', w: 128 }, { label: 'Qué significa', w: W - 128 } ], [
+  ['Incluidos al mes', 'Los timbres que ya pagas con tu renta. Suben con cada usuario que agregas.'],
+  ['Usados', 'Los que llevas timbrados en el mes en curso (factura, nómina, notas; todos cuentan).'],
+  ['Te quedan', 'Lo que falta para llegar al tope. La barra pasa a ámbar al 80 % y a rojo cuando lo rebasas.'],
+  ['Excedente', 'Los timbres de MÁS y el precio de cada uno. Sólo aparece si te pasaste.'],
+  ['Cargo extra', 'Lo que suman esos excedentes en pesos.'],
+]);
+p('El último renglón arma la cuenta completa: renta (usuarios × precio) + cargo extra = total del mes, sin IVA, con corte el día 30.');
+
+box('info', 'Si tu empresa no paga, también lo dice',
+  'Las cuentas de demostración y los ambientes de prueba no causan renta ni timbres. En esos casos el contador no enseña pesos: avisa que la empresa está en ambiente de prueba.');
+
 /* ══════════════════════════════════════════════════════════
    CAP 14 — CHECADOR · ASISTENCIA
 ══════════════════════════════════════════════════════════ */
@@ -800,6 +826,18 @@ steps([
 
 box('tip', 'Asistente del IMSS',
   'La pestaña IMSS trae un asistente que abre el Buzón IMSS oficial y te guía paso a paso (entrar con e.firma, menú 32-D, descargar) para que registres el PDF de un clic.');
+
+h2('INFONAVIT: la constancia se baja sola');
+p('La tarjeta de INFONAVIT, abajo a la derecha del Panel fiscal, ya no espera a que subas el PDF: pulsa Descargar y NEXO entra al portal del INFONAVIT por ti, baja tu Constancia de cumplimiento y la registra con su sentido, su folio y su vigencia.');
+steps([
+  'Captura una sola vez tus datos del portal: registro patronal, el correo con el que entras y tu contraseña del INFONAVIT.',
+  'Pulsa Descargar. La primera consulta tarda entre 30 y 60 segundos: el portal se toma su tiempo, no es que se haya trabado.',
+  'La constancia queda guardada con su PDF, igual que si la hubieras subido a mano.',
+]);
+p('La constancia ampara tu RFC completo, con todos los registros patronales ligados a él, así que basta con capturar un registro patronal aunque tengas varios. Vence a los 30 días.');
+
+box('warn', 'Si el portal te bloquea, no es tu contraseña',
+  'Cuando el INFONAVIT bloquea la consulta, NEXO te lo dice con todas sus letras: tus credenciales están bien, es el portal el que no quiso atender. Vuelve a intentar más tarde; no cambies tu contraseña por eso.');
 
 /* ══════════════════════════════════════════════════════════
    CAP 18 — XML DEL SAT Y LA BÓVEDA

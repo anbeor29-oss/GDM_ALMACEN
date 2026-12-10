@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete en los reportes · sitio hcgm.com.mx · descuento por renglón · constancia INFONAVIT automática). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-10 (recibos recuperados con visor/filtros/envío · contador de timbres · cuenta de demostración · manual y mapa). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,16 +26,19 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. NO HAY NADA SIN EMPUJAR.** Cotejado con el remoto el 09/12 por la noche:
-`gdmalmacen/main` está en `8041bff`, que es el último commit local. Todo lo del
-descuento por renglón y lo de la constancia del INFONAVIT **ya está arriba**.
+**2. HAY DOS COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
+`8041bff`. Local va dos commits adelante:
 
-Lo último que subió:
+    (nuevo)  nomina: recuperados con visor, filtros y envio; contador de timbres
+    323a0bc  docs: cotejo con el cliente Java, error #121 y la lista de manana
 
-    8041bff  satgo: reintento por 401, causa del 403, nombre RFC 5987
-    07b80c3  la constancia del INFONAVIT se baja sola desde el Panel fiscal
+**Ninguno lleva migracion**, asi que el orden de despliegue da igual: puedes
+subir el backend y el ZIP del frontend en cualquier orden.
 
-Ninguno de los dos lleva migración.
+El empuje lo haces tu, en tu PowerShell:
+
+    cd E:\Obsidian\GDM_NEXO
+    git push gdmalmacen erp-unificado:main
 
 **Antes de dar nada por desplegado, míralo tú:**
 
@@ -1670,31 +1673,59 @@ Lo hecho está en `BITACORA.md` (entrada del 09/12). Falta:
 
 ---
 
-## Para mañana (10/12/2026) — por dónde empezar
+## Para mañana (11/12/2026) — por dónde empezar
 
-Lo de hoy quedó cerrado y subido. Nada urgente abierto. En orden de lo que más
-cuesta si se deja:
+Lo del 10/12 está **commiteado pero NO empujado** (ver el punto 2 de arriba).
+En orden de lo que más cuesta si se deja:
 
-**1. Estrenar la constancia del INFONAVIT con una empresa real.** Es lo único
-que no se pudo probar aquí. Captura NRP + correo + contraseña del portal en
-Panel fiscal → INFONAVIT → Configurar y dale «Descargar». Es la prueba de todo
-lo de ayer. Si falla, el mensaje del portal sale tal cual en pantalla: cópialo.
+**1. Correr el script de la cuenta de demostración en Render.** Es lo único de
+hoy que no se puede probar aquí, porque la cuenta modelo `Cesar@prokinsport.com`
+sólo existe en producción. En el **Web Shell de Render**, después de desplegar:
 
-**2. Timbrar una factura CON descuento contra el PAC de pruebas.** El descuento
+    node backend/scripts/crear-usuario-demo.js
+
+Imprime la contraseña provisional **una sola vez, en tu consola**. Cópiala de
+ahí; no queda guardada en ningún lado ni yo la veo. Entra con ella a
+`demofac@demo.com` y comprueba que **sí se ven los módulos** (si sale «Activa tu
+empresa», el catalogo no se sembró: el script lo dice en su salida).
+
+**Ojo con la demo:** con RFC XAXX010101000 **no se puede timbrar** —no hay CSD
+para ese RFC y el PAC lo rechaza aun en pruebas—. Sirve para enseñar el sistema.
+Y la **nómina le queda bloqueada** hasta capturar parámetros patronales y un CSD;
+si la presentación incluye nómina, házla con una empresa que ya los tenga.
+
+**2. Estrenar la constancia del INFONAVIT con una empresa real.** Sigue sin
+probarse. Panel fiscal → INFONAVIT → Configurar (NRP + correo + contraseña del
+portal) y «Descargar». La primera consulta tarda 30–60 s. Si falla, el mensaje
+del portal sale tal cual en pantalla: cópialo.
+
+**3. Timbrar una factura CON descuento contra el PAC de pruebas.** El descuento
 por renglón ya está en producción y cuadra en el XML y en los cinco formatos de
-PDF, pero **el PAC todavía no ha visto un `Descuento` de NEXO**. Hasta que lo
-timbre, no está cerrado.
+PDF, pero **el PAC todavía no ha visto un `Descuento` de NEXO**.
 
-**3. Subir el cambio de hcgm.com.mx.** El ZIP lleva desde ayer sin subir:
+**4. Subir el cambio de hcgm.com.mx.** El ZIP lleva dos días sin subir:
 `E:\Obsidian\PAGINA A SUBIR\_subir-2026-12-09\hcgm-marino-unico-y-logotipos-20261209.zip`.
 El respaldo del sitio vivo está al lado, por si hay que volver atrás.
 
-**4. Las dos comillas dobles que quedan en los PDF.** Mismo defecto que ERRORES
+**5. Las dos comillas dobles que quedan en los PDF.** Mismo defecto que ERRORES
 #118, ya localizado: `reports/receivables-pdf.service.ts` (~179, ~184) y
 `treasury/conciliacion-contable.service.ts` (~1723, ~1735). Cambiar el signo por
 `-` ASCII y ampliar la prueba de glifos a esos dos archivos. Es media hora.
 
-**5. Lo demás de esta lista**, que no tiene fecha: `pdf-parse` en los otros
+**6. Lo demas de esta lista**, que no tiene fecha: `pdf-parse` en los otros
 módulos, el aviso de vigencia de la constancia, el helper del 401, y los dos
 pendientes de seguridad de `/companies/:id` (devuelve la fila entera, con
 `mail_pass_enc` y la llave del CSD; y el `PUT` no exige ADMIN).
+
+### Abierto de lo de hoy
+
+- **«Que se acumulen los recuperados generados por enlace».** Se implementó lo
+  que sí estaba claro: la pestaña **acumula todos** los CFDI de nómina
+  recuperados de la empresa, vengan del respaldo o de la descarga del SAT, sin
+  límite de ejercicio. Si «por enlace» quería decir otra cosa —un enlace público
+  para que el trabajador baje el suyo, por ejemplo— **dilo y se hace**.
+- **El contador de timbres no se pudo ver con excedente.** `stamp_usage` exige
+  una factura o nota de crédito por renglón, así que montar 1,000 timbres de
+  prueba no salía a cuenta. La aritmética **sí** está probada
+  (`mis-timbres.test.ts`, 8 casos: dentro del tope, justo en el tope, pasado, y
+  a quién no se le cobra). Lo que falta ver con ojos es la barra en ámbar/rojo.

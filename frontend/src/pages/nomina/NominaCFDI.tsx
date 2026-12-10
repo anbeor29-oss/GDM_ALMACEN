@@ -23,9 +23,10 @@ import { confirmar } from '@/utils/avisos';
 import { useQuery } from '@tanstack/react-query';
 import {
   FileCode2, FileDown, Download, Eye, Mail, AlertTriangle, X, CheckCircle2, Stamp, Check, Search, UserCog, Send,
+  FileText, Loader2,
 } from 'lucide-react';
 import api from '@/services/api';
-import { aTextoMx } from '@/components/CampoFecha';
+import { aTextoMx, CampoFecha } from '@/components/CampoFecha';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 import { claseOpcion } from '@/utils/coloresOpciones';
 
@@ -676,6 +677,91 @@ export function NominaCFDIPage() {
           </div>
         </div>
       )}
+
+      <ContadorTimbres />
+    </div>
+  );
+}
+
+/**
+ * Los timbres de la empresa, al pie de donde se timbra.
+ *
+ * POR QUÉ AQUÍ. El consumo sólo lo veía el súper admin: la empresa timbraba a
+ * ciegas y se enteraba del excedente cuando le llegaba el cobro del día 30.
+ * Ponerlo en una pantalla aparte no sirve —nadie la abre antes de timbrar—;
+ * tiene que estar donde se gasta.
+ *
+ * El cálculo NO se repite aquí: lo contesta el servidor con la MISMA función
+ * que arma el cobro del mes, así que lo que se ve es lo que se va a cobrar.
+ */
+function ContadorTimbres() {
+  const q = useQuery({ queryKey: ['mis-timbres'], queryFn: () => api.getMisTimbres() });
+  const d: any = q.data?.data;
+  if (!d) return null;
+
+  const usados = Number(d.usados) || 0;
+  const incluidos = Number(d.incluidos) || 0;
+  const pct = incluidos > 0 ? Math.min(100, Math.round((usados / incluidos) * 100)) : 0;
+  const pasado = Number(d.excedente) > 0;
+  /* Tres tramos: tranquilo, ojo, y ya te pasaste. El color es el aviso que se
+   * ve sin leer. */
+  const barra = pasado ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
+
+  const dato = (etq: string, val: string, clase = 'text-gray-900') => (
+    <div>
+      <p className="text-[11px] text-gray-500">{etq}</p>
+      <p className={`text-sm font-semibold ${clase}`}>{val}</p>
+    </div>
+  );
+
+  return (
+    <div className="bg-white rounded-lg border shadow-sm p-4 space-y-3">
+      <div className="flex items-center gap-2">
+        <Stamp size={16} className="text-gray-500" />
+        <h3 className="font-medium text-gray-900 text-sm">Mis timbres</h3>
+        <span className="text-xs text-gray-400">
+          {aTextoMx(d.periodo)?.slice(3) /* MM/AAAA */}
+        </span>
+        <span className="text-xs text-gray-400 ml-auto">
+          {d.usuarios} usuario(s) · {d.acumuladoHistorico.toLocaleString('es-MX')} timbres desde siempre
+        </span>
+      </div>
+
+      <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
+        <div className={`h-full ${barra} transition-all`} style={{ width: `${pct}%` }} />
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+        {dato('Incluidos al mes', incluidos.toLocaleString('es-MX'))}
+        {dato('Usados', usados.toLocaleString('es-MX'))}
+        {dato('Te quedan', Number(d.restantes).toLocaleString('es-MX'),
+          pasado ? 'text-rose-600' : 'text-emerald-700')}
+        {dato('Excedente', pasado ? `${Number(d.excedente).toLocaleString('es-MX')} × ${money(d.precioExtra)}` : '—',
+          pasado ? 'text-rose-600' : 'text-gray-400')}
+        {dato('Cargo extra', money(d.cargoExtra), pasado ? 'text-rose-600' : 'text-gray-400')}
+      </div>
+
+      {/* LO QUE SE VA A COBRAR, que es la pregunta de verdad. */}
+      <div className="border-t pt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+        {d.seCobra ? (
+          <>
+            <span className="text-gray-600">Cobro del mes:</span>
+            <span className="text-gray-900">{money(d.renta)}</span>
+            <span className="text-gray-400 text-xs">({d.usuarios} × {money(d.precioUsuario)})</span>
+            {pasado && <><span className="text-gray-400">+</span>
+              <span className="text-rose-600">{money(d.cargoExtra)}</span>
+              <span className="text-gray-400 text-xs">de timbres extra</span></>}
+            <span className="text-gray-400">=</span>
+            <span className="font-semibold text-gray-900">{money(d.totalMes)}</span>
+            <span className="text-xs text-gray-400 ml-auto">Se corta el día 30. No incluye IVA.</span>
+          </>
+        ) : (
+          /* Un total en pesos a quien no paga nada asusta de balde. */
+          <span className="text-gray-500">
+            Esta empresa está en <b>ambiente de prueba</b>: no se le cobra renta ni timbres.
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -685,29 +771,79 @@ export function NominaCFDIPage() {
  * pasar al trabajador a activo de un clic (si ya existe; el alta va por Empleados). */
 function CfdiRecuperados() {
   const [anio, setAnio] = useState<number>(0);   // 0 = todos los ejercicios
+  /* Los filtros se mandan al SERVIDOR. Antes el nombre se filtraba aquí, sobre
+   * lo ya traído; con años de histórico eso significa bajar miles de renglones
+   * para enseñar tres. `aplicados` es lo que de verdad se pidió: se separa de
+   * lo que se está tecleando para no disparar una consulta por tecla. */
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
+  const [busca, setBusca] = useState('');
+  const [folio, setFolio] = useState('');
+  const [aplicados, setAplicados] = useState({ desde: '', hasta: '', nombre: '', uuid: '' });
+
   const qAnios = useQuery({ queryKey: ['nomina-cfdi-recuperados-anios'], queryFn: () => api.getAniosNominaRecuperados() });
   const anios: number[] = qAnios.data?.data || [];
-  const q = useQuery({ queryKey: ['nomina-cfdi-recuperados', anio], queryFn: () => api.getCfdiNominaRecuperados(anio || undefined) });
+  const q = useQuery({
+    queryKey: ['nomina-cfdi-recuperados', anio, aplicados],
+    queryFn: () => api.getCfdiNominaRecuperados({ anio: anio || undefined, ...aplicados }),
+  });
   const filas: any[] = q.data?.data || [];
-  const [busca, setBusca] = useState('');
   const [orden, setOrden] = useState<{ campo: 'fecha' | 'nombre'; dir: 1 | -1 }>({ campo: 'fecha', dir: -1 });
   const [msg, setMsg] = useState('');
   const [activando, setActivando] = useState('');
   const [completando, setCompletando] = useState('');
+  const [verPdf, setVerPdf] = useState<{ uuid: string; nombre: string; url: string } | null>(null);
+  const [abriendo, setAbriendo] = useState('');
+  const [enviando, setEnviando] = useState('');
+  const [pidiendoCorreo, setPidiendoCorreo] = useState<any | null>(null);
+
+  const aplicar = () => setAplicados({ desde, hasta, nombre: busca.trim(), uuid: folio.trim() });
+  const limpiar = () => {
+    setDesde(''); setHasta(''); setBusca(''); setFolio(''); setAnio(0);
+    setAplicados({ desde: '', hasta: '', nombre: '', uuid: '' });
+  };
+  const hayFiltro = !!(aplicados.desde || aplicados.hasta || aplicados.nombre || aplicados.uuid || anio);
+
+  /* El PDF se pide una vez y se guarda su URL mientras el visor está abierto;
+   * al cerrarlo se suelta, que si no cada vista deja un blob colgado. */
+  const abrirPdf = async (f: any) => {
+    setAbriendo(f.uuid); setMsg('');
+    try {
+      const blob = await api.pdfNominaRecuperado(f.uuid);
+      setVerPdf({ uuid: f.uuid, nombre: f.nombre || f.rfc, url: URL.createObjectURL(blob) });
+    } catch (e: any) { setMsg(e?.response?.data?.message || 'No se pudo armar el PDF.'); }
+    finally { setAbriendo(''); }
+  };
+  const cerrarPdf = () => { if (verPdf) URL.revokeObjectURL(verPdf.url); setVerPdf(null); };
+  useEffect(() => () => { if (verPdf) URL.revokeObjectURL(verPdf.url); }, [verPdf]);
+
+  const enviar = async (f: any, correo?: string) => {
+    setEnviando(f.uuid); setMsg('');
+    try {
+      const r: any = await api.enviarNominaRecuperado(f.uuid, correo);
+      setMsg(`Enviado a ${r?.data?.enviadoA} (PDF y XML).`);
+      setPidiendoCorreo(null);
+    } catch (e: any) {
+      const m = e?.response?.data?.message || 'No se pudo enviar.';
+      /* Si lo que falta es el correo, no se regaña: se pide ahí mismo. */
+      if (/No hay correo/i.test(m)) { setPidiendoCorreo(f); setMsg(m); }
+      else setMsg(m);
+    } finally { setEnviando(''); }
+  };
 
   const ordenar = (campo: 'fecha' | 'nombre') =>
     setOrden((o) => ({ campo, dir: (o.campo === campo ? (o.dir === 1 ? -1 : 1) : 1) as 1 | -1 }));
 
+  /* Sólo se ORDENA aquí; filtrar es cosa del servidor. */
   const lista = useMemo(() => {
-    const t = busca.trim().toLowerCase();
-    const arr = filas.filter((f) => !t || `${f.nombre} ${f.rfc}`.toLowerCase().includes(t));
+    const arr = [...filas];
     arr.sort((a, b) => {
       const va = orden.campo === 'fecha' ? String(a.fecha_emision || '') : String(a.nombre || '');
       const vb = orden.campo === 'fecha' ? String(b.fecha_emision || '') : String(b.nombre || '');
       return va < vb ? -orden.dir : va > vb ? orden.dir : 0;
     });
     return arr;
-  }, [filas, busca, orden]);
+  }, [filas, orden]);
 
   const activar = async (f: any) => {
     setActivando(f.uuid); setMsg('');
@@ -746,18 +882,47 @@ function CfdiRecuperados() {
         para darlo de alta (Empleados → alta con XML). El <b>check</b> pasa al trabajador a <b>activo</b> si ya existe,
         y <b>Completar</b> rellena sus datos vacíos (NSS, puesto, salarios…) con los del recibo, sin pisar lo capturado.
       </div>
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="relative flex-1 max-w-xs">
-          <Search size={14} className="absolute left-2.5 top-2.5 text-gray-400" />
-          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar trabajador o RFC…"
+      <div className="bg-white rounded-lg border shadow-sm p-3 flex items-end gap-2 flex-wrap">
+        <div className="relative flex-1 min-w-[12rem] max-w-xs">
+          <label className="block text-[11px] text-gray-500 mb-0.5">Trabajador o RFC</label>
+          <Search size={14} className="absolute left-2.5 bottom-2.5 text-gray-400" />
+          <input value={busca} onChange={(e) => setBusca(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && aplicar()}
+            placeholder="Apellido, nombre o RFC…"
             className="w-full border rounded-lg pl-8 pr-3 py-1.5 text-sm" />
         </div>
-        <select value={anio} onChange={(e) => setAnio(Number(e.target.value))}
-          title="Filtrar por ejercicio" className="border rounded-lg px-2 py-1.5 text-sm">
-          <option value={0}>Todos los años</option>
-          {anios.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <span className="text-xs text-gray-500">{lista.length} de {filas.length}</span>
+        <div className="w-36">
+          <label className="block text-[11px] text-gray-500 mb-0.5">Desde</label>
+          <CampoFecha value={desde} onChange={setDesde} className="w-full border rounded-lg px-2 py-1.5 text-sm" />
+        </div>
+        <div className="w-36">
+          <label className="block text-[11px] text-gray-500 mb-0.5">Hasta</label>
+          <CampoFecha value={hasta} onChange={setHasta} className="w-full border rounded-lg px-2 py-1.5 text-sm" />
+        </div>
+        <div className="w-44">
+          <label className="block text-[11px] text-gray-500 mb-0.5">Folio fiscal (UUID)</label>
+          <input value={folio} onChange={(e) => setFolio(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && aplicar()}
+            placeholder="Primeros caracteres…"
+            className="w-full border rounded-lg px-2 py-1.5 text-sm font-mono" />
+        </div>
+        <div className="w-32">
+          <label className="block text-[11px] text-gray-500 mb-0.5">Ejercicio</label>
+          <select value={anio} onChange={(e) => setAnio(Number(e.target.value))}
+            className="w-full border rounded-lg px-2 py-1.5 text-sm">
+            <option value={0}>Todos</option>
+            {anios.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+        <button onClick={aplicar}
+          className="bg-primary text-white px-3 py-1.5 rounded-lg hover:opacity-90 text-sm">Filtrar</button>
+        {hayFiltro && (
+          <button onClick={limpiar}
+            className="border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm text-gray-600">Limpiar</button>
+        )}
+        <span className="text-xs text-gray-500 ml-auto">
+          {q.isFetching ? 'Buscando…' : `${lista.length} recibo(s)`}
+        </span>
       </div>
       {msg && <p className="text-sm bg-sky-50 border border-sky-200 text-sky-900 rounded px-3 py-2">{msg}</p>}
       <div className="bg-white rounded-lg shadow overflow-x-auto">
@@ -769,14 +934,18 @@ function CfdiRecuperados() {
               <th className="px-3 py-2 text-left cursor-pointer select-none w-32" onClick={() => ordenar('fecha')}>Fecha{flecha('fecha')}</th>
               <th className="px-3 py-2 text-left">Folio fiscal (UUID)</th>
               <th className="px-2 py-2 text-center w-20" title="Completar datos vacíos del empleado con los del recibo">Datos</th>
+              <th className="px-2 py-2 text-center w-16" title="Ver el recibo en PDF">Recibo</th>
               <th className="px-2 py-2 text-center w-16">XML</th>
+              <th className="px-2 py-2 text-center w-16" title="Mandar al trabajador el PDF y el XML">Enviar</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {q.isLoading && <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">Cargando…</td></tr>}
+            {q.isLoading && <tr><td colSpan={8} className="px-4 py-6 text-center text-gray-500">Cargando…</td></tr>}
             {!q.isLoading && lista.length === 0 && (
-              <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-500 italic">
-                No hay CFDI de nómina recuperados. Recupéralos en Contabilidad → Importar respaldo.
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-500 italic">
+                {hayFiltro
+                  ? 'Ningún recibo coincide con el filtro. Prueba con un rango de fechas más amplio.'
+                  : 'No hay CFDI de nómina recuperados. Recupéralos en Contabilidad → Importar respaldo.'}
               </td></tr>)}
             {lista.map((f) => (
               <tr key={f.uuid} className="hover:bg-gray-50">
@@ -807,13 +976,94 @@ function CfdiRecuperados() {
                   ) : <span className="text-gray-300" title="Primero dálo de alta con su XML">—</span>}
                 </td>
                 <td className="px-2 py-1.5 text-center">
-                  <button onClick={() => api.descargarXmlNominaRecuperado(f.uuid, `nomina_${f.rfc}_${String(f.uuid).slice(0, 8)}.xml`)}
+                  <button onClick={() => abrirPdf(f)} disabled={abriendo === f.uuid}
+                    title="Ver el recibo en PDF (formato detallado)"
+                    className="p-1.5 text-sky-700 hover:bg-sky-50 rounded-lg disabled:opacity-50">
+                    {abriendo === f.uuid ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
+                  </button>
+                </td>
+                <td className="px-2 py-1.5 text-center">
+                  {/* El XML se baja con el UUID por nombre, igual que el PDF:
+                      así el par no se separa en el escritorio. */}
+                  <button onClick={() => api.descargarXmlNominaRecuperado(f.uuid)}
                     title="Descargar XML" className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg"><Download size={16} /></button>
+                </td>
+                <td className="px-2 py-1.5 text-center">
+                  <button onClick={() => enviar(f)} disabled={enviando === f.uuid}
+                    title="Mandar al trabajador el PDF y el XML"
+                    className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg disabled:opacity-50">
+                    {enviando === f.uuid ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* ── El visor ──
+          Se enseña el PDF dentro de la pantalla en vez de bajarlo: quien
+          revisa un histórico abre veinte y no quiere veinte archivos en
+          Descargas. Bajar sigue a un clic, dentro del propio visor. */}
+      {verPdf && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={cerrarPdf}>
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-4 py-2.5 border-b">
+              <div className="min-w-0">
+                <p className="font-medium text-gray-900 truncate">{verPdf.nombre}</p>
+                <p className="text-[11px] text-gray-400 font-mono truncate">{verPdf.uuid}</p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button onClick={() => api.descargarPdfNominaRecuperado(verPdf.uuid)}
+                  className="flex items-center gap-1.5 border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm">
+                  <FileDown size={15} /> PDF
+                </button>
+                <button onClick={() => api.descargarXmlNominaRecuperado(verPdf.uuid)}
+                  className="flex items-center gap-1.5 border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm">
+                  <FileCode2 size={15} /> XML
+                </button>
+                <button onClick={cerrarPdf} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><X size={18} /></button>
+              </div>
+            </div>
+            <iframe src={verPdf.url} title={`Recibo ${verPdf.uuid}`} className="flex-1 w-full rounded-b-lg" />
+          </div>
+        </div>
+      )}
+
+      {/* Falta el correo: se pide aquí, que es donde se descubre. */}
+      {pidiendoCorreo && (
+        <ModalCorreo fila={pidiendoCorreo} enviando={enviando === pidiendoCorreo.uuid}
+          onCancelar={() => setPidiendoCorreo(null)}
+          onEnviar={(correo) => enviar(pidiendoCorreo, correo)} />
+      )}
+    </div>
+  );
+}
+
+/** Pide el correo del trabajador cuando el expediente no lo tiene. */
+function ModalCorreo({ fila, enviando, onCancelar, onEnviar }: {
+  fila: any; enviando: boolean; onCancelar: () => void; onEnviar: (correo: string) => void;
+}) {
+  const [correo, setCorreo] = useState('');
+  const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim());
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-sm p-4 space-y-3">
+        <h3 className="font-medium text-gray-900">Correo de {fila.nombre || fila.rfc}</h3>
+        <p className="text-sm text-gray-600">
+          Su expediente no tiene correo. Escríbelo para mandarle el recibo; se usa sólo para este envío.
+        </p>
+        <input autoFocus type="email" value={correo} onChange={(e) => setCorreo(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && ok && onEnviar(correo.trim())}
+          placeholder="trabajador@correo.com" className="w-full border rounded-lg px-3 py-2 text-sm" />
+        <div className="flex justify-end gap-2">
+          <button onClick={onCancelar} className="px-3 py-1.5 rounded-lg border text-sm hover:bg-gray-50">Cancelar</button>
+          <button onClick={() => onEnviar(correo.trim())} disabled={!ok || enviando}
+            className="px-3 py-1.5 rounded-lg bg-primary text-white text-sm hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5">
+            {enviando && <Loader2 size={14} className="animate-spin" />} Enviar
+          </button>
+        </div>
       </div>
     </div>
   );

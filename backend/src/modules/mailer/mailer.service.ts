@@ -21,17 +21,23 @@ import { generateInvoicePDF } from '../cfdi/pdf.service';
 import { generateCreditNotePDF } from '../cfdi/pdf-credit-note.service';
 import { generatePaymentPDF } from '../cfdi/pdf-payment.service';
 import { generarReciboPDF } from '../nomina/pdf-recibo.service';
+import { pdfDeUuid as pdfDeNominaRecuperada } from '../nomina/nomina-recuperados.service';
 
 /** Tipos de documento que se pueden adjuntar. */
 export type MailAttachmentKind =
   | 'invoice_pdf' | 'invoice_xml'
   | 'credit_note_pdf' | 'credit_note_xml'
   | 'payment_pdf' | 'payment_xml'
-  | 'nomina_pdf' | 'nomina_xml';
+  | 'nomina_pdf' | 'nomina_xml'
+  /* RECUPERADOS: timbres de nómina que viven en la bóveda (`cfdi_recibidos`) y
+   * NO tienen fila en `nomina_recibos`. Aquí el `id` del spec es el UUID fiscal,
+   * no un id de tabla. */
+  | 'nomina_recuperado_pdf' | 'nomina_recuperado_xml';
 
 export interface MailAttachmentSpec {
   kind: MailAttachmentKind;
-  /** UUID de BD del documento (invoiceId / creditNoteId / paymentId). */
+  /** UUID de BD del documento (invoiceId / creditNoteId / paymentId).
+   *  En los `nomina_recuperado_*` es el UUID FISCAL del CFDI de la bóveda. */
   id: string;
 }
 
@@ -369,6 +375,29 @@ async function buildAttachments(
         if (!row.xml_timbrado) throw new ValidationError('El recibo aún no está timbrado.');
         const fname = `Recibo-${row.num_empleado}-${spec.id.slice(0, 8)}.xml`;
         out.push({ filename: fname, content: Buffer.from(row.xml_timbrado, 'utf-8'), contentType: 'application/xml' });
+        break;
+      }
+      /* ── Timbres de nómina RECUPERADOS de la bóveda ──
+       * El PDF y el XML salen con el MISMO nombre, el UUID, para que el par
+       * quede emparejado en el escritorio de quien lo recibe. */
+      case 'nomina_recuperado_pdf': {
+        const rec = await pdfDeNominaRecuperada(companyId, spec.id);
+        out.push({ filename: rec.nombre, content: rec.buffer, contentType: 'application/pdf' });
+        break;
+      }
+      case 'nomina_recuperado_xml': {
+        const r = await query<{ xml: string | null }>(
+          `SELECT xml FROM cfdi_recibidos
+            WHERE company_id = $1 AND uuid = $2 AND tipo_comprobante = 'N'`,
+          [companyId, String(spec.id).toUpperCase()]
+        );
+        const xml = r.rows[0]?.xml;
+        if (!xml) throw new NotFoundError(`No encontré el XML del timbre ${spec.id}.`);
+        out.push({
+          filename: `${String(spec.id).toUpperCase()}.xml`,
+          content: Buffer.from(xml, 'utf-8'),
+          contentType: 'application/xml',
+        });
         break;
       }
       case 'payment_xml': {

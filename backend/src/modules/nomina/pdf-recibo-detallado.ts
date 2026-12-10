@@ -154,8 +154,14 @@ export async function renderReciboDetallado(d: DatosRecibo): Promise<Buffer> {
 
   let yr = y + 3;
   const wrLab = 86, wrVal = M + ANCHO - MITAD - 6 - wrLab;
+  /* El periodo sale del expediente de NEXO cuando lo hay, y si no del propio
+   * comprobante: un timbre RECUPERADO de la bóveda no tiene fila de periodo, y
+   * sin este respaldo el recibo salía con «Periodo: — - —» teniendo las fechas
+   * ahí mismo, en FechaInicialPago/FechaFinalPago del complemento. */
+  const periIni = d.rec.fecha_inicio || d.nom.FechaInicialPago || '';
+  const periFin = d.rec.fecha_fin    || d.nom.FechaFinalPago   || '';
   par(MITAD, yr, 'Periodo:',
-    `${d.rec.periodo_numero ?? ''}  ${fechaCorta(d.rec.fecha_inicio)} - ${fechaCorta(d.rec.fecha_fin)}`, wrLab, wrVal); yr += 11;
+    `${d.rec.periodo_numero ?? ''}  ${fechaCorta(periIni)} - ${fechaCorta(periFin)}`.trim(), wrLab, wrVal); yr += 11;
   par(MITAD, yr, 'Días de Pago:', String(d.nom.NumDiasPagados || '—'), wrLab, wrVal); yr += 11;
   par(MITAD, yr, 'Fecha Pago:', fechaCorta(d.nom.FechaPago || d.rec.fecha_pago), wrLab, wrVal); yr += 11;
   par(MITAD, yr, 'Depto:', d.recp.Departamento || d.rec.departamento || 'Ninguno', wrLab, wrVal); yr += 11;

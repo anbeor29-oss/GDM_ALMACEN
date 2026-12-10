@@ -9,6 +9,7 @@ import { query } from '../../config/database';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import * as empleados from './empleados.service';
 import { detect } from '../xml-super-import/xml-super-import.service';
+import { construirReciboPDF } from './pdf-recibo.service';
 
 /** Años con CFDI de nómina recuperados (para el filtro por ejercicio). */
 export async function aniosDisponibles(companyId: string): Promise<number[]> {
@@ -21,12 +22,39 @@ export async function aniosDisponibles(companyId: string): Promise<number[]> {
   return r.rows.map((x: any) => x.anio);
 }
 
+export interface FiltrosRecuperados {
+  anio?: number;
+  /** Rango de FECHA DE EMISIÓN, inclusivo, en AAAA-MM-DD. */
+  desde?: string;
+  hasta?: string;
+  /** Nombre o RFC del trabajador. */
+  nombre?: string;
+  /** Folio fiscal: completo o los primeros caracteres. */
+  uuid?: string;
+}
+
 /** Lista los CFDI de nómina del vault con el estado del trabajador (existe/activo).
- *  Filtra por AÑO de emisión cuando se indica (para migraciones por ejercicio). */
-export async function listar(companyId: string, anio?: number) {
+ *
+ *  FILTRAR EN LA BASE, NO EN LA PANTALLA. Un patrón con años de histórico tiene
+ *  miles de estos; mandarlos todos al navegador para que filtre allá es lo que
+ *  hace que la pantalla tarde. El año se mantiene por compatibilidad, pero el
+ *  rango de fechas es más fino y gana cuando los dos vienen. */
+export async function listar(companyId: string, f: FiltrosRecuperados = {}) {
   const params: any[] = [companyId];
   let filtroAnio = '';
-  if (anio) { params.push(anio); filtroAnio = ` AND EXTRACT(YEAR FROM c.fecha_emision) = $${params.length}`; }
+  if (f.anio) { params.push(f.anio); filtroAnio = ` AND EXTRACT(YEAR FROM c.fecha_emision) = $${params.length}`; }
+  if (f.desde) { params.push(f.desde); filtroAnio += ` AND c.fecha_emision >= $${params.length}::date`; }
+  /* El `hasta` es INCLUSIVO: quien escribe 31/12 espera que el 31 entre. Como
+   * fecha_emision lleva hora, se compara contra el día siguiente. */
+  if (f.hasta) { params.push(f.hasta); filtroAnio += ` AND c.fecha_emision < ($${params.length}::date + 1)`; }
+  if (f.nombre) {
+    params.push(`%${f.nombre.trim()}%`);
+    filtroAnio += ` AND (c.nombre_receptor ILIKE $${params.length} OR c.rfc_receptor ILIKE $${params.length})`;
+  }
+  if (f.uuid) {
+    params.push(`${f.uuid.trim().toUpperCase()}%`);
+    filtroAnio += ` AND c.uuid LIKE $${params.length}`;
+  }
   const r = await query<any>(
     `SELECT c.uuid,
             c.rfc_receptor  AS rfc,
@@ -136,4 +164,95 @@ export async function completarDesdeUuid(
     estado: campos.length ? 'completado' : 'sin_cambios',
     rfc, nombre: emp.nombre_completo, num_empleado: emp.num_empleado, campos,
   };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * EL PAPEL Y EL CORREO
+ *
+ * Un timbre recuperado no tiene fila en `nomina_recibos`: sólo su XML en la
+ * bóveda. Aun así vale lo mismo que uno propio —es un CFDI timbrado— y el
+ * trabajador que lo pide necesita verlo y recibirlo, no bajarse un XML que no
+ * puede leer. Se imprime con el MISMO formato detallado de los recibos de NEXO,
+ * armado desde el comprobante.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/** El XML crudo de un timbre recuperado, o un error claro si no está. */
+async function xmlCrudo(companyId: string, uuid: string): Promise<{ xml: string; nombre: string; rfc: string }> {
+  const r = await query<any>(
+    `SELECT xml, nombre_receptor, rfc_receptor FROM cfdi_recibidos
+      WHERE company_id = $1 AND uuid = $2 AND tipo_comprobante = 'N'`,
+    [companyId, String(uuid).toUpperCase()]);
+  const row = r.rows[0];
+  if (!row || !row.xml) throw new NotFoundError('No se encontró el XML de ese CFDI de nómina.');
+  return { xml: row.xml, nombre: row.nombre_receptor || '', rfc: row.rfc_receptor || '' };
+}
+
+/**
+ * El PDF del recibo, en formato DETALLADO, de un timbre recuperado.
+ *
+ * Se fuerza el 'detallado' en vez de respetar `companies.recibo_formato`: el
+ * clásico se apoya en el periodo de nómina de NEXO (número, fechas de inicio y
+ * fin), y un timbre de la bóveda no tiene periodo propio. El detallado saca
+ * todo del complemento, así que es el que puede dibujarse entero.
+ *
+ * El archivo se llama como el UUID, igual que el XML, para que el par quede
+ * emparejado al guardarlos.
+ */
+export async function pdfDeUuid(companyId: string, uuid: string): Promise<{ buffer: Buffer; nombre: string }> {
+  const { xml } = await xmlCrudo(companyId, uuid);
+  const U = String(uuid).toUpperCase();
+  const { buffer } = await construirReciboPDF({
+    companyId, xml, timbrado: true, formato: 'detallado', nombreArchivo: `${U}.pdf`,
+  });
+  return { buffer, nombre: `${U}.pdf` };
+}
+
+/**
+ * Manda el timbre recuperado por correo con sus DOS archivos —PDF y XML— con el
+ * mismo nombre, el UUID.
+ *
+ * El correo se resuelve: el que se teclea manda; si no, el del expediente del
+ * trabajador (por RFC). Si no hay ninguno se dice, en vez de fallar callado.
+ */
+export async function enviarPorCorreo(
+  companyId: string, uuid: string,
+  opts: { correo?: string; actingUserEmail?: string } = {}
+): Promise<{ enviadoA: string; adjuntos: number }> {
+  const U = String(uuid).toUpperCase();
+  const cfdi = await xmlCrudo(companyId, U);
+
+  let destino = String(opts.correo || '').trim();
+  if (!destino && cfdi.rfc) {
+    const e = await query<any>(
+      `SELECT email FROM nomina_empleados
+        WHERE company_id = $1 AND UPPER(rfc) = UPPER($2) AND deleted_at IS NULL
+          AND email IS NOT NULL AND email <> ''
+        ORDER BY activo DESC LIMIT 1`,
+      [companyId, cfdi.rfc]);
+    destino = String(e.rows[0]?.email || '').trim();
+  }
+  if (!destino) {
+    throw new ValidationError(
+      `No hay correo para ${cfdi.nombre || cfdi.rfc || 'ese trabajador'}. ` +
+      `Captúralo aquí o complétalo en su expediente.`);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(destino)) {
+    throw new ValidationError(`«${destino}» no parece un correo válido.`);
+  }
+
+  const { sendInvoiceMail } = await import('../mailer/mailer.service');
+  const r = await sendInvoiceMail({
+    companyId,
+    to: destino,
+    subject: `Recibo de nómina — ${cfdi.nombre || cfdi.rfc}`,
+    message:
+      `Adjunto el recibo de nómina timbrado (PDF y XML).\n\n` +
+      `Folio fiscal: ${U}\n`,
+    attachments: [
+      { kind: 'nomina_recuperado_pdf', id: U },
+      { kind: 'nomina_recuperado_xml', id: U },
+    ],
+    actingUserEmail: opts.actingUserEmail,
+  });
+  return { enviadoA: destino, adjuntos: r.attached };
 }

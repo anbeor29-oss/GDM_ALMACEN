@@ -166,6 +166,30 @@ export async function generarReciboPDF(
   const timbrado = !!rec.xml_timbrado && !!rec.uuid;
   if (!xml) throw new NotFoundError('Ese recibo no tiene XML: vuelve a cerrar el periodo.');
 
+  return construirReciboPDF({ companyId, xml, rec, timbrado });
+}
+
+/**
+ * EL PAPEL, a partir del XML. Separado de `generarReciboPDF` para que lo pueda
+ * usar también la bóveda: un CFDI de nómina RECUPERADO no tiene fila en
+ * `nomina_recibos`, sólo su XML, y aun así debe imprimirse igual que uno
+ * propio. Todo lo que se dibuja sale del comprobante; `rec` es nada más el
+ * respaldo para los pocos datos que el complemento 1.2 puede no traer.
+ *
+ * `formato` fuerza el layout; si no se da, manda el de la empresa
+ * (`companies.recibo_formato`).
+ */
+export async function construirReciboPDF(a: {
+  companyId: string;
+  xml: string;
+  rec?: any;
+  timbrado: boolean;
+  nombreArchivo?: string;
+  formato?: 'detallado' | 'clasico';
+}): Promise<{ buffer: Buffer; nombre: string; timbrado: boolean }> {
+  const { companyId, xml, timbrado } = a;
+  const rec = a.rec || {};
+
   const emp = await query<any>(
     `SELECT business_name, rfc, fiscal_regime, postal_code, registro_patronal,
             street, ext_number, neighborhood, municipality, city, state,
@@ -218,8 +242,10 @@ export async function generarReciboPDF(
    * pedirlo por recibo no cuesta una consulta por hoja. */
   const logo = await getCompanyLogo(companyId);
 
-  const nombreArchivo =
-    `recibo-${rec.num_empleado}-${rec.tipo.toLowerCase()}` +
+  /* El nombre puede venir dado —la bóveda lo arma con el UUID— y si no, se
+   * construye con el periodo, como siempre. */
+  const nombreArchivo = a.nombreArchivo ||
+    `recibo-${rec.num_empleado}-${String(rec.tipo || '').toLowerCase()}` +
     `${String(rec.periodo_numero).padStart(2, '0')}-${rec.anio}` +
     `${timbrado ? '' : '-sin-timbrar'}.pdf`;
 
@@ -227,7 +253,7 @@ export async function generarReciboPDF(
    * 'detallado' tiene layout propio (pdf-recibo-detallado) y arma su propio
    * documento, así que se sale aquí. Cualquier otro valor —incluido el vacío
    * de las empresas que nunca lo eligieron— cae en el clásico de abajo. */
-  if (e.recibo_formato === 'detallado') {
+  if ((a.formato || e.recibo_formato) === 'detallado') {
     const tfdDet = nodos(xml, 'tfd:TimbreFiscalDigital')[0] || {};
     const buffer = await renderReciboDetallado({
       emisorNom, emisorRfc, emisorReg,

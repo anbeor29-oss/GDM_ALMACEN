@@ -37,6 +37,12 @@ export const RFCS_SIN_COBRO = [
   'LOGJ9010071V0',  // JESSICA LOPEZ GONZALEZ — alta en pruebas
   'IAGD860819MP3',  // DAVID ISLAS GUERRERO   — alta en pruebas
   'VIGE6601128E1',  // EDGAR VILLAGRAN GARCIA — parte de GRUPO HCGM, a pruebas (sin cobro)
+  /* Cuenta de DEMOSTRACIÓN para presentaciones (demofac@demo.com), creada con
+   * scripts/crear-usuario-demo.js. No es un cliente: no se cobra. Se puso aquí
+   * —y no en `billing_exempt`— porque un CHECK de la base reserva esa bandera a
+   * dos RFC del grupo, y esta lista es justamente la de «ambientes de prueba /
+   * dueño / demo». */
+  'XAXX010101000',  // DEMOSTRACIÓN GDM NEXO — cuenta de presentación
 ];
 
 const iso = (d: Date) => { const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
@@ -836,4 +842,80 @@ export async function emitirComplementoPago(
 
   logger.info(`[facturacion] complemento de pago ${folio} (${pago.uuid}) por ${monto} sobre ${fm.factura_folio} → ${fm.client_name}`);
   return { folio, uuid: pago.uuid, monto, emisora: inv.emisora_nombre };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * LO QUE VE LA EMPRESA DE SUS PROPIOS TIMBRES
+ *
+ * Hasta hoy el consumo sólo lo veía el súper admin. La empresa timbraba a
+ * ciegas y se enteraba del excedente cuando le llegaba el cobro del día 30.
+ * Esto es el mismo cálculo —a propósito el MISMO, reusando `configDeEmpresa`,
+ * `usuariosFacturables` y la cuenta de `stamp_usage`— pero contestado para UNA
+ * empresa y de cara a ella. Si algún día cambia la fórmula del cobro, esta
+ * pantalla cambia con ella sola, porque es la misma línea de código.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+export interface MiConsumoTimbres {
+  periodo: string;             // AAAA-MM-01
+  usuarios: number;
+  incluidos: number;           // los del mes, según usuarios
+  usados: number;              // timbrados este mes
+  restantes: number;
+  excedente: number;           // timbres por arriba de los incluidos
+  precioExtra: number;         // $ por timbre excedente
+  cargoExtra: number;          // excedente × precioExtra
+  precioUsuario: number;
+  renta: number;               // precioUsuario × usuarios
+  totalMes: number;            // renta + cargoExtra
+  acumuladoHistorico: number;  // todos los timbres de la empresa, desde siempre
+  seCobra: boolean;            // false en ambientes de prueba / demo / exentos
+}
+
+/** El consumo de timbres de UNA empresa, para su propia pantalla. */
+export async function miConsumoDeTimbres(companyId: string, periodoInput?: string): Promise<MiConsumoTimbres> {
+  const { anio, mes } = primerDia(periodoInput);
+  const periodo = iso(new Date(anio, mes, 1));
+
+  const cfg = await getConfig();
+  const mapaDesp = await mapaPreciosDespacho(cfg);
+
+  const c = await query<any>(
+    `SELECT c.id, c.rfc, COALESCE(c.billing_exempt, FALSE) AS exenta,
+            c.prueba_inicio, c.stamp_package_code, ${DESPACHO_EFECTIVO} AS despacho_id
+       FROM companies c WHERE c.id = $1`, [companyId]);
+  const emp = c.rows[0];
+  if (!emp) throw new ValidationError('No encontré la empresa.');
+
+  const cfgE = configDeEmpresa(mapaDesp, emp.despacho_id, cfg);
+  const usuarios = await usuariosFacturables(companyId);
+  const nivel = Math.max(0, usuarios - 1);
+
+  const [mesR, totR] = await Promise.all([
+    query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM stamp_usage WHERE company_id = $1 AND billing_period = $2`, [companyId, periodo]),
+    query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM stamp_usage WHERE company_id = $1`, [companyId]),
+  ]);
+  const usados = Number(mesR.rows[0]?.n) || 0;
+
+  const incluidos   = cfgE.timbresIncluidos + cfgE.timbresPorUsuario * nivel;
+  const precioExtra = r2(cfgE.timbreExtra + cfgE.timbreExtraPorUsuario * nivel);
+  const excedente   = Math.max(0, usados - incluidos);
+  const cargoExtra  = r2(excedente * precioExtra);
+  const renta       = r2(cfgE.precioUsuario * usuarios);
+
+  /* Las mismas exclusiones que usa el corte del día 30. Si no se cobra, la
+   * pantalla lo DICE: un contador que enseña un total en pesos a quien no paga
+   * nada asusta de balde. */
+  const seCobra = !emp.exenta
+    && String(emp.stamp_package_code || '') !== 'PKG_TRIAL'
+    && !RFCS_SIN_COBRO.includes(String(emp.rfc || '').toUpperCase());
+
+  return {
+    periodo, usuarios, incluidos, usados,
+    restantes: Math.max(0, incluidos - usados),
+    excedente, precioExtra, cargoExtra,
+    precioUsuario: cfgE.precioUsuario, renta,
+    totalMes: r2(renta + cargoExtra),
+    acumuladoHistorico: Number(totR.rows[0]?.n) || 0,
+    seCobra,
+  };
 }

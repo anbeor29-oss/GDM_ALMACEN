@@ -11,6 +11,70 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-10 (nomina / comercial) — Recibos recuperados con visor, filtros y envio; y el contador de timbres que ve la empresa
+
+Cuatro cosas, todas en la misma pantalla o alrededor de ella.
+
+**Los recuperados dejaron de ser una lista muerta.** La pestana Recuperados de
+Nomina → CFDI junta los recibos que se timbraron ANTES de usar NEXO y entraron
+por el respaldo o por la descarga del SAT. Hasta ahora solo se podia bajar el
+XML. Ahora:
+
+- **Visor en pantalla.** El PDF se arma con el formato DETALLADO y se abre dentro
+  de la pantalla. Quien revisa un historico abre veinte recibos y no quiere
+  veinte archivos en Descargas.
+- **PDF y XML con el MISMO nombre: el UUID.** El par no se separa en el
+  escritorio de nadie. Antes el XML salia como `nomina_RFC_8chars.xml`.
+- **Envio por correo** de los dos archivos juntos. Si el expediente no trae
+  correo, se pide en el momento y se usa solo para ese envio; si no hay
+  trabajador, el error lo NOMBRA en vez de soltar un id.
+- **Cuatro filtros que se combinan**, resueltos EN EL SERVIDOR: trabajador o RFC,
+  rango de fechas (ambas incluidas), folio fiscal por prefijo y ejercicio. Antes
+  el nombre se filtraba en el navegador sobre lo ya traido: con anos de historico
+  eso es bajar miles de renglones para ensenar tres.
+
+El PDF de un recuperado no tiene renglon en `nomina_recibos`, asi que el periodo
+salia vacio ("Periodo: — - —"). Se toma del complemento del propio XML
+(`FechaInicialPago` / `FechaFinalPago`), que es donde siempre estuvo.
+
+**El contador de timbres, al pie de donde se gasta.** El consumo solo lo veia el
+super admin: la empresa timbraba a ciegas y se enteraba del excedente cuando le
+llegaba el cobro del dia 30. Ahora, al pie de Nomina → CFDI: incluidos al mes,
+usados, los que quedan, el excedente con su precio y el cargo extra, y la cuenta
+completa del mes (renta + extra = total). La barra pasa a ambar al 80 % y a rojo
+al rebasar.
+
+Lo importante no es la tarjeta: es que **la cuenta no se reimplemento**. El
+endpoint reusa `getConfig`, `mapaPreciosDespacho`, `configDeEmpresa` y
+`usuariosFacturables` —las mismas funciones del corte del dia 30—, de modo que lo
+que ve el cliente es, por construccion, lo que se le va a cobrar. A quien no se le
+cobra (exenta, PKG_TRIAL, ambiente de prueba) no se le ensenan pesos: se le dice
+que esta en ambiente de prueba.
+
+**Cuenta de demostracion.** `backend/scripts/crear-usuario-demo.js` clona los
+permisos de una cuenta modelo sobre `demofac@demo.com`, crea la empresa con RFC
+generico XAXX010101000 en ambiente PRUEBAS y imprime una clave provisional UNA
+vez, en la consola de quien lo corre. Es idempotente. Dos cosas que costaron
+(errores #122 y #123): la exencion de cobro NO se hace con `billing_exempt`
+—esa bandera esta reservada a dos RFC por un CHECK de la base— sino agregando el
+RFC a `RFCS_SIN_COBRO`; y la cuenta no veia NINGUN modulo hasta sembrarle el
+catalogo de cuentas, porque el gateo de alta bloquea a las empresas nuevas y la
+demo no puede firmar el contrato (firmar exige la e.firma del propio RFC).
+
+Con XAXX010101000 **no se puede timbrar**: no hay CSD para ese RFC y el PAC lo
+rechaza aun en pruebas. Sirve para ensenar el sistema, no para emitir.
+
+**Manual y mapa al dia.** El manual de usuario gana la seccion de recuperados,
+la tabla del contador de timbres y la descarga automatica de la constancia del
+INFONAVIT (21 paginas). El mapa del sistema gana el descuento por renglon en el
+bloque Emitir (48 paginas).
+
+**Pruebas.** 68 suites, 1 099 pruebas en verde. Nuevas: `nomina-recuperados.test.ts`
+(12, incluye los cinco casos de filtro y el par de adjuntos nombrado por UUID) y
+`mis-timbres.test.ts` (8, la aritmetica del cobro y a quien no se le cobra).
+
+---
+
 ## 2026-08-25 (contabilidad) — Arranca el motor de pólizas: journal, ventas, compras, nómina y subcuentas por tercero
 
 Con los XML ya bajando, empezó la contabilización. Todo se apoya en el `journal`
