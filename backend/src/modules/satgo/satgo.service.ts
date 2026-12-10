@@ -78,6 +78,17 @@ function mensajeErrorSatgo(status: number, body: string): string {
     }
     return `No se pudo obtener en línea: ${base}`;
   }
+  /* TEXTO PLANO. No todo SatGo contesta JSON: /constancia-infonavit devuelve el
+   * 400 con el mensaje del portal **en texto pelón**. Antes se tiraba y al
+   * usuario le llegaba «código 400», con lo que no había manera de saber CUÁL
+   * de las tres credenciales estaba mal. Si hay texto legible, se enseña. */
+  const limpio = String(body || '')
+    .replace(/<[^>]*>/g, ' ')      // por si viene una página de error en HTML
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (limpio && limpio.length <= 300 && /[a-záéíóúñ]{4}/i.test(limpio)) {
+    return `No se pudo obtener en línea: ${limpio}`;
+  }
   return `No se pudo obtener en línea (código ${status}).`;
 }
 
@@ -290,6 +301,79 @@ export async function declaracionesCiec(rfc: string, secretCiec: string, ejercic
   });
   if (r.status < 200 || r.status >= 300) throw new ValidationError(`SatGo declaraciones respondió ${r.status}.`);
   return Buffer.isBuffer(r.data) ? r.data : Buffer.from(r.data || []);
+}
+
+/**
+ * CONSTANCIA DE SITUACIÓN FISCAL DEL **INFONAVIT** (Art. 32-D en materia de
+ * vivienda). SatGo entra al Portal Empresarial del Instituto por nosotros.
+ *
+ * OJO CON EL NOMBRE: el Infonavit le dice «Constancia de Situación Fiscal», que
+ * es EXACTAMENTE como se llama la del SAT (la CIF, con RFC y domicilio) y son
+ * documentos distintos. Aquí es la de vivienda; en NEXO vive bajo INFONAVIT, no
+ * bajo CSF.
+ *
+ * TRES CREDENCIALES, dos de ellas contraseñas, y es facilísimo cruzarlas:
+ *   · `ContrasenaInfonavit` → la del PORTAL del Infonavit.
+ *   · `Contrasena`          → la de la LLAVE PRIVADA de la e.firma.
+ * Cruzadas, el portal contesta un 400 que no dice cuál de las dos falló.
+ *
+ * SE TARDA. La API abre un navegador de verdad para pasar el control anti-bot
+ * del portal: la primera llamada son 30-60 s. Por eso NO usa `T` (45 s), que la
+ * cortaría a media descarga; lleva su propio plazo.
+ *
+ * El `X-RequestId` de la respuesta sirve para reutilizar la sesión del portal en
+ * la siguiente llamada y bajar muchísimo el tiempo. Se devuelve para guardarlo.
+ */
+const T_INFONAVIT = 150_000;   // 2.5 min: la primera llamada son 30-60 s, con holgura
+
+export async function constanciaInfonavit(d: {
+  registroPatronal: string;
+  correo: string;
+  passwordPortal: string;
+  efirma: { cer: Buffer; key: Buffer; password: string };
+  requestId?: string;
+}): Promise<{ pdf: Buffer; requestId?: string; nombreArchivo?: string }> {
+  const jwt = await accessToken();
+  const base = await baseUrl();
+
+  const form = new FormData();
+  form.append('RegistroPatronal', String(d.registroPatronal || '').trim());
+  form.append('CorreoElectronico', String(d.correo || '').trim());
+  form.append('ContrasenaInfonavit', String(d.passwordPortal || ''));
+  form.append('Certificado', new Blob([d.efirma.cer]), 'efirma.cer');
+  form.append('llavePrivada', new Blob([d.efirma.key]), 'efirma.key');
+  form.append('Contrasena', String(d.efirma.password || ''));
+
+  const r = await axios.post(`${base}/api/v2/Consultar/constancia-infonavit`, form, {
+    // Esta ruta NO lleva header RFC ni ?api-version: el contrato que se probó en
+    // vivo manda sólo el Bearer y el multipart. No se le agrega nada de más.
+    params: d.requestId ? { requestId: d.requestId } : undefined,
+    headers: { Authorization: `Bearer ${jwt}` },
+    responseType: 'arraybuffer', timeout: T_INFONAVIT, validateStatus: () => true,
+    maxBodyLength: Infinity, maxContentLength: Infinity,
+  });
+
+  if (r.status < 200 || r.status >= 300) {
+    const msg = Buffer.isBuffer(r.data) ? r.data.toString('utf8').slice(0, 400) : '';
+    throw new ValidationError(mensajeErrorSatgo(r.status, msg));
+  }
+
+  const pdf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(r.data || []);
+  /* Que conteste 200 no basta: si el plan se agotó o el portal devolvió una
+   * página, llega un 200 que NO es un PDF. Se revisa la firma del archivo. */
+  if (pdf.length < 1000 || pdf.subarray(0, 4).toString('latin1') !== '%PDF') {
+    throw new ValidationError(
+      mensajeErrorSatgo(r.status, pdf.toString('utf8').slice(0, 400))
+      + ' (la respuesta no es un PDF)');
+  }
+
+  const cd = String(r.headers?.['content-disposition'] || '');
+  const nom = /filename=([^;]+)/i.exec(cd);
+  return {
+    pdf,
+    requestId: (r.headers?.['x-requestid'] as string) || undefined,
+    nombreArchivo: nom ? nom[1].trim().replace(/^"|"$/g, '') : undefined,
+  };
 }
 
 /**

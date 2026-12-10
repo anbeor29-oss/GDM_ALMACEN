@@ -1,5 +1,5 @@
 /**
- * compliance-cron — BARRIDO SEMANAL (lunes 01:50 CDMX): refresca todas las opiniones
+ * compliance-cron — BARRIDO SEMANAL (lunes 05:30 CDMX): refresca todas las opiniones
  * de las empresas con configuración ACTIVA en automático, vía SatGo, y SUSTITUYE la
  * vigente (no se acumula: solo se conserva la más reciente por tipo, para no ocupar
  * espacio — ver compliance.service).

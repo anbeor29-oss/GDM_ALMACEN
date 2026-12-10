@@ -67,9 +67,12 @@ export class SatGoProvider implements IComplianceProvider {
     let sentido: Sentido = req.tipo === 'CSF' ? 'VIGENTE' : 'OTRO';
     if (req.tipo !== 'CSF') {
       try {
-        const pdfParse = (await import('pdf-parse')).default as any;
-        const texto = (await pdfParse(buf))?.text || '';
-        sentido = mapearSentido(texto) || 'OTRO';
+        /* Antes esto usaba pdf-parse, que falla «bad XRef entry» UNA DE CADA
+         * TRES veces con el mismo archivo (medido con una constancia real).
+         * Como el catch deja el sentido en OTRO sin quejarse, un tercio de las
+         * opiniones salia en gris sin que nadie se enterara. Ver texto-pdf.ts. */
+        const { textoDePdf } = await import('../texto-pdf');
+        sentido = mapearSentido(await textoDePdf(buf)) || 'OTRO';
       } catch { /* se queda OTRO */ }
     }
     return {

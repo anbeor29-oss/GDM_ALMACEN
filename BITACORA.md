@@ -11899,3 +11899,85 @@ descuentos 100 / 0 / 12.50, bases 900 / 1,000 / 87.50, IVA 144 / 160 / 14,
 sobre `Base="1987.50"`. Los cinco formatos de PDF se **miraron hoja por hoja**,
 y la pantalla se probo en el navegador: al elegir N3 el IVA baja de $160 a
 $144 sola.
+
+---
+
+## 2026-12-09 (cumplimiento) — La constancia del INFONAVIT deja de capturarse a mano: NEXO entra al portal y la baja
+
+De las cuatro tarjetas de DOCUMENTOS PERMANENTES del Panel fiscal, tres se
+bajaban solas y la de abajo a la derecha —**Opinión INFONAVIT · Aportaciones de
+vivienda**— decía *«Actualiz.: Manual (captura)»*: abría el portal del Instituto
+en otra pestaña y el usuario tenía que bajar el PDF y volver a subirlo con
+«Registrar». Ya no.
+
+**Cómo entra.** Por SatGo, `POST /api/v2/Consultar/constancia-infonavit`, que
+inicia sesión en el **Portal Empresarial** y devuelve el PDF. Lleva, en un
+`multipart/form-data`: registro patronal, correo y contraseña **del portal**,
+más el `.cer`, el `.key` y la contraseña **de la e.firma**. Dos contraseñas
+distintas que se confunden solas; ver el apartado de abajo.
+
+Dos detalles de esa ruta que NO se parecen al resto de SatGo y costaron medir:
+no lleva el header `RFC` ni el parámetro `?api-version=2` que sí llevan las
+demás, y **tarda 30-60 segundos la primera vez** porque del otro lado hay que
+pasar el control anti-robot del portal. El timeout quedó en **150 s**
+(`T_INFONAVIT`), contra los 45 s del resto. La respuesta trae un
+`X-RequestId` que **reutiliza la sesión del portal**: se guarda en
+`cumplimiento_config.extra.requestId` y la siguiente consulta baja a unos pocos
+segundos.
+
+**La constancia es por RFC, no por registro patronal.** Importa porque decide el
+diseño: el documento mismo dice que ampara los *«registros patronales
+adicionales vinculados a su registro federal de contribuyentes»*. El NRP sólo
+sirve para ENTRAR. Por eso basta **un renglón de configuración por empresa**
+aunque el patrón tenga varios NRP, y no hizo falta tabla nueva: el NRP vive en
+`extra.registroPatronal`, el correo en `usuario` y la contraseña del portal en
+`credencial` (cifrada, como la CIEC).
+
+**Lo que el adaptador NO hace.** Un error del portal **jamás** se convierte en
+un sentido fiscal — la doctrina de `compliance/types.ts`. En concreto:
+
+- El bloqueo anti-robot contesta **BLOCKED** con *«Tus credenciales están
+  bien»*. Mandar al usuario a cambiar una contraseña correcta es el peor
+  desenlace posible de esta pantalla.
+- Si el PDF no se deja leer, el estado es SUCCESS (el documento **sí** se
+  guarda, vale por sí mismo) pero el sentido queda en **OTRO**: no se inventa
+  que está al corriente.
+- Si falta una credencial se dice **cuál**, por su nombre, en vez de «faltan
+  datos».
+- Si el papel que bajó es de **otro RFC** —un NRP mal capturado trae el de otro
+  patrón— se guarda y se **avisa**, con los dos RFC a la vista.
+
+**Lo que se lee del papel** (`infonavit-parse.ts`, 15 pruebas contra el texto
+real del Instituto, con identificadores inventados): sentido, folio, RFC, fecha
+de expedición, vigencia (+30 días) y trabajadores activos por bimestre. La fecha
+se arma **como texto**, sin `new Date`, para que no se recorra un día por zona
+horaria.
+
+**Un hallazgo que no venía a cuento pero valía oro.** Al escoger con qué leer el
+PDF resultó que **`pdf-parse` truena una de cada tres veces con el mismo
+archivo** (`bad XRef entry`). En `satgo.provider.ts` esa lectura estaba dentro
+de un `catch` que deja el sentido en OTRO sin avisar: **un tercio de las
+opiniones del SAT y del IMSS llevaba quién sabe cuánto guardándose en gris**.
+Se cambió todo a PDFium (`texto-pdf.ts`), 5/5 estable. Ver ERRORES #119.
+
+**En la pantalla.** La tarjeta de abajo a la derecha se comporta como las otras
+tres; el botón dice **«Descargar»** en vez de «Portal INFONAVIT»; mientras baja
+avisa que *la primera vez tarda hasta un minuto*, porque sin eso el usuario cree
+que se trabó y vuelve a dar clic. En **Configurar** se capturan las tres cosas
+del portal, con la advertencia de que la contraseña es la **del portal, no la de
+la e.firma** — y que se guarda cifrada. El barrido semanal (lunes 05:30) ya lo
+incluye.
+
+De pasada: Configurar prometía *«los lunes 01:50»* y el Panel fiscal *«lunes
+05:30»* para el mismo cron, que corre a las 05:30. Ver ERRORES #120.
+
+**Probado.** 1,071 pruebas verdes, ambos `tsc` limpios. Las 12 del adaptador se
+falsificaron rompiendo el código a propósito (contraseñas cruzadas, BLOCKED
+apagado, fecha de hoy en vez de la del papel, sentido inventado cuando el PDF no
+se lee, RFC ajeno escondido): las 7 averías caen. En la pantalla se comprobó el
+viaje completo de guardado — el NRP llega a `extra.registroPatronal` y el correo
+a `usuario`—, y que **sin `SAT_VAULT_KEY` el servidor se niega a guardar la
+contraseña** en vez de dejarla en claro. **Lo que no se pudo probar aquí:** la
+llamada real al portal, porque necesita la API key de SatGo, que es de
+producción.
+

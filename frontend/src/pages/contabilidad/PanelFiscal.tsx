@@ -211,10 +211,9 @@ export function PanelFiscalPage() {
               const est = estadoDoc(latest);
               const tone = TONE[est.tone];
               const cfg = cfgs[t.key] || {};
-              const esInfonavit = t.key === 'INFONAVIT';
-              const cond = esInfonavit
-                ? 'Manual (captura)'
-                : cfg.activo ? `Automática · ${HORARIO_REFRESCO}` : 'Manual';
+              /* El INFONAVIT se baja solo desde el 09/12/2026 (Portal
+               * Empresarial via SatGo), asi que ya no tiene trato aparte. */
+              const cond = cfg.activo ? `Automática · ${HORARIO_REFRESCO}` : 'Manual';
               const Icon = t.icon;
               return (
                 <button key={t.key} onClick={() => setModalTipo(t.key)}
@@ -237,7 +236,7 @@ export function PanelFiscalPage() {
                   <div className={`flex items-center justify-between mt-3 pt-2.5 border-t ${C.borde}`}>
                     <span className={`text-[11px] ${C.txt2}`}>
                       Actualiz.: {cond}
-                      {!esInfonavit && cfg.ultima_ejecucion ? ` · ${aTextoMx(cfg.ultima_ejecucion) || cfg.ultima_ejecucion}` : ''}
+                      {cfg.ultima_ejecucion ? ` · ${aTextoMx(cfg.ultima_ejecucion) || cfg.ultima_ejecucion}` : ''}
                     </span>
                     <span className={`text-[11px] ${C.link} inline-flex items-center gap-1 opacity-80 group-hover:opacity-100`}>
                       Gestionar <ArrowRight size={11} />

@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete en los reportes · sitio hcgm.com.mx · descuento por renglón). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-09 (membrete en los reportes · sitio hcgm.com.mx · descuento por renglón · constancia INFONAVIT automática). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,13 +26,19 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY UN COMMIT SIN EMPUJAR.** Lo anterior ya se subió todo
-(`gdmalmacen/main` cotejado el 09/12 por la tarde). Falta por subir:
+**2. HAY UN COMMIT SIN EMPUJAR.** Lo del descuento por renglón ya lo subiste
+(`gdmalmacen/main` cotejado el 09/12 por la noche). Falta por subir:
 
-    3317559  descuento por renglón en la factura (Anexo 20) + escalera N1-N5
+    (el de la constancia del INFONAVIT, ver abajo)
 
-**Éste SÍ lleva migración**: `2026-12-09_descuento_renglon_factura.sql`, tres
-columnas nuevas en `invoice_items`. Entra sola al desplegar.
+**No lleva migración**: la configuración del INFONAVIT cabe en las columnas que
+`cumplimiento_config` ya tenía (`usuario`, `credencial`, `extra`).
+
+**Para que funcione en producción** hace falta una cosa que NO está en el
+código: que la empresa capture, en Panel fiscal → INFONAVIT → Configurar, su
+**registro patronal**, su **correo** y su **contraseña del Portal Empresarial**.
+Sin eso el botón contesta diciendo cuál falta. La e.firma ya la tiene cargada.
+Ojo: la contraseña del portal **no** es la de la e.firma.
 
 La rama **`produccion` sigue cientos de commits atrás**: promoverla es decisión
 tuya (`git push gdmalmacen erp-unificado:produccion`), no se hace sola.
@@ -1613,3 +1619,29 @@ ensanchar el cambio:
 Ambos salen hoy con comilla doble en el papel. Es cambiar el signo por `-`
 ASCII y, de paso, ampliar la prueba a esos archivos.
 
+
+---
+
+## Constancia del INFONAVIT — lo que quedó abierto (09/12/2026)
+
+Lo hecho está en `BITACORA.md` (entrada del 09/12). Falta:
+
+1. **Probarla contra el portal de verdad.** Aquí no se pudo: la llamada necesita
+   la API key de SatGo, que es de producción. En cuanto una empresa capture sus
+   credenciales, el primer «Descargar» es la prueba. Si el portal contesta algo
+   que el adaptador no esperaba, el mensaje sale tal cual en la pantalla —
+   cópialo y se ajusta `esBloqueoDelPortal`.
+
+2. **Medir cuánto ahorra reutilizar la sesión.** Se guarda el `X-RequestId` en
+   `extra.requestId` apostando a que baja de ~60 s a unos pocos. Está sin medir:
+   si no sirve, es una línea menos.
+
+3. **`pdf-parse` sigue en el proyecto.** Ya no lo usa el cumplimiento, pero sí
+   otros módulos (prefactura de proveedores extranjeros, extractor de estados de
+   cuenta). Si alguno de ésos falla «a veces», es esto: cámbialo por
+   `textoDePdf` de `modules/compliance/texto-pdf.ts`. Ver ERRORES #119.
+
+4. **Vigencia de 30 días sin avisar.** La constancia dice hasta cuándo vale y
+   NEXO la guarda, pero nadie avisa cuando está por vencer. Las vigencias de
+   CSD/e.firma sí avisan (30/15 días, bloqueo a 5): convendría colgar ésta del
+   mismo mecanismo.

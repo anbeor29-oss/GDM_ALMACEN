@@ -18,7 +18,7 @@ export const DESC_TIPO: Record<string, { nombre: string; desc: string }> = {
   SAT: { nombre: 'Opinión 32-D', desc: 'Opinión del cumplimiento de obligaciones fiscales (Art. 32-D CFF).' },
   CSF: { nombre: 'CIF/CSF', desc: 'Constancia de Situación Fiscal (CIF) — la identidad fiscal de la empresa (RFC, régimen, domicilio).' },
   IMSS: { nombre: 'IMSS', desc: 'Opinión de cumplimiento de obligaciones en materia de seguridad social.' },
-  INFONAVIT: { nombre: 'INFONAVIT', desc: 'Cumplimiento en materia de aportaciones de vivienda (INFONAVIT) — captura manual.' },
+  INFONAVIT: { nombre: 'INFONAVIT', desc: 'Constancia de situación fiscal en materia de aportaciones de vivienda (Art. 32-D). NEXO entra al Portal Empresarial y la baja.' },
 };
 
 export const SENTIDOS: Array<[string, string]> = [
@@ -53,12 +53,7 @@ export function PanelOpinion({ tipo }: { tipo: string }) {
 
   const descargar = async () => {
     setMsg('');
-    if (tipo === 'INFONAVIT') {
-      window.open('https://portalmx.infonavit.org.mx/wps/portal/infonavitmx/mx2/patrones/tramites_adicionales/constancia_situacion_fiscal/', '_blank', 'noopener,noreferrer');
-      setMsg('Se abrió el portal del INFONAVIT. Descarga tu constancia/opinión y súbela con «Registrar» (NEXO la lee sola).');
-      return;
-    }
-    // SAT / CIF-CSF / IMSS → un clic: el MOTOR lo baja por SatGo y lo registra solo.
+    // SAT / CIF-CSF / IMSS / INFONAVIT → un clic: el MOTOR lo baja y lo registra solo.
     // Si no puede (sin CIEC, cuota agotada, etc.) NO se abre nada solo: se muestra el
     // motivo y queda a la mano el asistente guiado (plan B) para bajarla manualmente.
     setManual(false);
@@ -96,18 +91,16 @@ export function PanelOpinion({ tipo }: { tipo: string }) {
         <p className="text-sm text-gray-600 flex-1 min-w-[14rem]">{info.desc}</p>
         <div className="flex items-center gap-1.5">
           <button onClick={descargar} disabled={bajando}
-            title={tipo === 'INFONAVIT'
-              ? 'Abre el portal del INFONAVIT; descarga tu constancia/opinión y súbela con Registrar (captura manual)'
-              : 'Un clic: NEXO la baja y la registra sola. Si no puede, abre el sitio oficial en tu navegador para descargarla'}
+            title={'Un clic: NEXO la baja y la registra sola. Si no puede, abre el sitio oficial en tu navegador para descargarla'}
             className="flex items-center gap-1.5 border border-primary/40 text-primary px-3 py-1.5 rounded-lg hover:bg-primary/5 text-sm disabled:opacity-60">
             {bajando
               ? <><PuntosCargando /> Descargando</>
-              : <><DownloadCloud size={15} /> {tipo === 'INFONAVIT' ? 'Portal INFONAVIT' : 'Descargar'}</>}
+              : <><DownloadCloud size={15} /> Descargar</>}
           </button>
           {/* Configurar disponible para todas (INFONAVIT incluido): por ahora deja
               lista la configuración mientras se explora su obtención automática. */}
           <button onClick={() => setCfgModal(true)}
-            title="Refresco automático (lunes 01:50) y, para SAT/CIF, la clave CIEC (se guarda cifrada)"
+            title="Refresco automático (lunes 05:30) y, para SAT/CIF, la clave CIEC (se guarda cifrada)"
             className="flex items-center gap-1.5 border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm text-gray-600">
             <Settings size={15} /> Configurar
             {cfgActual?.activo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="refresco automático activo" />}
@@ -121,13 +114,20 @@ export function PanelOpinion({ tipo }: { tipo: string }) {
       {bajando && (
         <div className="text-sm text-primary bg-primary/5 border border-primary/20 rounded px-3 py-2 flex items-center gap-2">
           <PuntosCargando />
-          <span>Consultando el SAT y descargando la {info.nombre}… (puede tardar unos segundos)</span>
+          <span>
+            {tipo === 'INFONAVIT'
+              /* No es adorno: el portal del Infonavit tarda 30-60 s la primera
+               * vez porque hay que pasar su control anti-robot. Sin avisarlo,
+               * el usuario cree que se trabo y le vuelve a dar clic. */
+              ? <>Entrando al Portal Empresarial del INFONAVIT y descargando la constancia… <b>la primera vez tarda hasta un minuto</b> (el portal pide pasar su control anti-robot).</>
+              : <>Consultando el SAT y descargando la {info.nombre}… (puede tardar unos segundos)</>}
+          </span>
         </div>
       )}
       {msg && (
         <div className="text-sm text-gray-700 bg-gray-50 border rounded px-3 py-2 space-y-1.5">
           <p>{msg}</p>
-          {manual && tipo !== 'INFONAVIT' && (
+          {manual && (
             <button onClick={() => (tipo === 'IMSS' ? setAsistenteImss(true) : setAsistenteSat(true))}
               className="inline-flex items-center gap-1.5 text-primary hover:underline text-xs font-medium">
               <ExternalLink size={13} /> Bajarla a mano con el asistente guiado
@@ -312,12 +312,23 @@ function ModalConfig({ tipo, tipoNombre, actual, onCerrar, onHecho }: any) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const usaCiec = tipo === 'SAT' || tipo === 'CSF';
+  const esInfonavit = tipo === 'INFONAVIT';
+  /* Las del Portal Empresarial. El NRP y el correo NO son secretos y se
+   * reenseñan tal cual; la contraseña del portal sí, y viaja igual que la
+   * CIEC: vacía = conservar la guardada. */
+  const [nrp, setNrp] = useState(String(actual?.extra?.registroPatronal || ''));
+  const [correo, setCorreo] = useState(String(actual?.usuario || ''));
 
   const guardar = async () => {
     setBusy(true); setError('');
     try {
       const payload: any = { metodo: 'API', modo: activo ? 'AUTOMATICO' : 'MANUAL', activo };
       if (usaCiec && credencial !== '') payload.credencial = credencial;   // sólo si se teclea
+      if (esInfonavit) {
+        payload.usuario = correo.trim();
+        payload.extra = { ...(actual?.extra || {}), registroPatronal: nrp.trim().toUpperCase() };
+        if (credencial !== '') payload.credencial = credencial;
+      }
       await api.setConfigCumplimiento(tipo, payload);
       onHecho();
     } catch (e: any) { setError(e?.response?.data?.message || 'No se pudo guardar.'); }
@@ -337,8 +348,33 @@ function ModalConfig({ tipo, tipoNombre, actual, onCerrar, onHecho }: any) {
               ? <>NEXO baja la {tipo === 'CSF' ? 'Constancia de Situación Fiscal' : 'Opinión 32-D'} con la <b>clave CIEC</b> de la empresa (el RFC se toma solo). Sin CIEC, el 32-D intenta la <b>opinión pública</b> por RFC (si la activaste en el SAT).</>
               : tipo === 'IMSS'
                 ? <>La opinión del <b>IMSS</b> se baja por <b>RFC</b> — no necesita CIEC. Sólo decide si quieres el refresco automático.</>
-                : <>La opinión del <b>INFONAVIT</b> es por ahora de <b>captura manual</b> (Portal INFONAVIT → «Registrar»). Dejamos aquí la configuración lista; su obtención automática está en exploración.</>}
+                : <>NEXO entra al <b>Portal Empresarial del INFONAVIT</b> con estos datos y baja la constancia sola. Además usa la <b>e.firma</b> de la empresa, la misma que ya tienes cargada — no hay que capturarla otra vez.</>}
           </p>
+          {esInfonavit && (
+            <>
+              <label className="block"><span className="text-xs text-gray-600">Registro patronal (NRP)</span>
+                <input value={nrp} onChange={(e) => setNrp(e.target.value)}
+                  placeholder="A1234567890" className="input w-full" />
+                <span className="text-[11px] text-gray-400">Con el que entras al portal. La constancia sale <b>por RFC</b> y ampara todos tus registros.</span>
+              </label>
+              <label className="block"><span className="text-xs text-gray-600">Correo del portal</span>
+                <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)}
+                  placeholder="usuario@empresa.mx" className="input w-full" />
+              </label>
+              <label className="block">
+                <span className="text-xs text-gray-600">Contraseña <b>del portal del INFONAVIT</b>
+                  {actual?.tiene_credencial && <span className="text-emerald-600"> · guardada</span>}</span>
+                <input type="password" value={credencial} onChange={(e) => setCredencial(e.target.value)}
+                  placeholder={actual?.tiene_credencial ? '•••• (sin cambio)' : 'contraseña del Portal Empresarial'}
+                  className="input w-full" />
+                {/* Las dos contraseñas se confunden solas y el portal contesta
+                    el mismo error para las dos. Se dice cuál es cuál. */}
+                <span className="text-[11px] text-amber-700">
+                  Es la del <b>portal</b>, <b>no</b> la de tu e.firma. Se guarda <b>cifrada</b>; déjala vacía para conservar la actual.
+                </span>
+              </label>
+            </>
+          )}
           {usaCiec && (
             <label className="block"><span className="text-xs text-gray-600">Clave CIEC {actual?.tiene_credencial && <span className="text-emerald-600">· guardada</span>}</span>
               <input type="password" value={credencial} onChange={(e) => setCredencial(e.target.value)}
@@ -348,7 +384,7 @@ function ModalConfig({ tipo, tipoNombre, actual, onCerrar, onHecho }: any) {
           )}
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
-            Refrescar automáticamente <b>los lunes 01:50</b> (sustituye la vigente)
+            Refrescar automáticamente <b>los lunes 05:30</b> (sustituye la vigente)
           </label>
           {error && <p className="text-sm text-rose-700">{error}</p>}
           <div className="flex justify-end gap-2 pt-1">

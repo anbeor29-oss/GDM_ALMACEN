@@ -31,11 +31,14 @@ export async function calcularProxima(companyId: string, tipo: OrganismoTipo): P
   return proximaFecha(r.rows[0], tipo);
 }
 
-/** Config marcadas «Activa» que SatGo puede bajar (INFONAVIT es manual). El barrido
- *  dominical las recorre; basta con marcar «Activa» en Configurar (no depende de modo). */
+/** Config marcadas «Activa» que SatGo puede bajar. El barrido dominical las
+ *  recorre; basta con marcar «Activa» en Configurar (no depende de modo).
+ *  INFONAVIT entro aqui el 09/12/2026, cuando dejo de ser captura manual: si le
+ *  faltan credenciales, el adaptador contesta REQUIRES_USER_ACTION y queda en
+ *  la bitacora, que es justo lo que debe pasar. */
 export async function todasActivas(): Promise<Array<{ company_id: string; tipo: OrganismoTipo }>> {
   const r = await query<any>(
     `SELECT company_id, tipo FROM cumplimiento_config
-      WHERE activo = true AND tipo IN ('SAT','CSF','IMSS')`);
+      WHERE activo = true AND tipo IN ('SAT','CSF','IMSS','INFONAVIT')`);
   return r.rows;
 }

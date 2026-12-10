@@ -4993,3 +4993,50 @@ encuentra con pruebas del valor cero. Al encender un campo que llevaba años
 apagado, hay que mirar TODO lo que lo imprime.
 
 ---
+## #119 - pdf-parse truena UNA DE CADA TRES veces con el MISMO archivo
+
+**Sintoma.** Al leer la constancia del INFONAVIT para sacarle el sentido,
+`pdf-parse` lanzaba `UnknownErrorException: bad XRef entry`... a veces. El mismo
+archivo, el mismo buffer, el mismo proceso: tres corridas seguidas dieron
+OK / TRUENA / OK.
+
+**Por que importa mas de lo que parece.** En `satgo.provider.ts` la lectura
+estaba envuelta en `catch { /* se queda OTRO */ }`. O sea: cuando pdf-parse
+fallaba, la opinion del SAT o del IMSS se guardaba con sentido OTRO, en gris,
+sin un solo renglon de bitacora. Llevaba asi desde que se puso. Nadie lo noto
+porque el PDF SI se guardaba y el sentido en gris parece "el SAT no dijo".
+
+**Intentos fallidos.**
+1. Pensar que era la forma del import (`await import('pdf-parse')` contra
+   `require`). Se comprobo que `m.default === require('pdf-parse')` es `true`:
+   es el mismo objeto, no era eso.
+2. Pensar que el buffer se estaba reusando ya consumido. Se corrio leyendo el
+   archivo de disco otra vez en cada intento, en procesos separados. Igual.
+
+**Solucion.** `modules/compliance/texto-pdf.ts`: un solo `textoDePdf(buf)`
+montado sobre PDFium (`@hyzyla/pdfium`), que es el motor de Chrome. Cinco
+corridas seguidas, cinco resultados identicos. Lo usan el adaptador del
+INFONAVIT y, desde hoy, tambien el del SAT.
+
+**Leccion.** Un `catch` que se queda con el valor neutro y no avisa convierte un
+error intermitente en datos malos silenciosos. Si el catch no puede avisar, el
+valor neutro tiene que doler a la vista.
+
+---
+## #120 - dos horarios distintos para el mismo cron
+
+**Sintoma.** El Panel fiscal prometia "Automatica - lunes 05:30" y la ventana de
+Configurar, a dos clics de distancia, decia "los lunes 01:50". El encabezado del
+propio `compliance-cron.ts` tambien decia 01:50.
+
+**Que era.** El codigo es `cron.schedule('30 5 * * 1', ...)`: lunes 05:30. Los
+tres textos se escribieron cuando el barrido corria a la 01:50 y se movio la
+hora sin mover las etiquetas.
+
+**Solucion.** Los tres textos dicen 05:30, que es lo que hace el codigo.
+
+**Leccion.** Un horario escrito a mano en la pantalla es una copia del cron que
+nadie vuelve a revisar. Si vuelve a pasar, conviene que el backend DIGA su
+horario y la pantalla lo pinte, en vez de repetirlo.
+
+---
