@@ -129,3 +129,77 @@ describe('los filtros se aplican en la BASE', () => {
     expect(p).toEqual(['c1', 2026, '2026-01-01', '2026-12-31', '%ruiz%', 'AB%']);
   });
 });
+
+/* ─────────────────────────────────────────────────────────────────────────
+   ENVÍO EN BLOQUE
+   Lo que se cuida: que uno que falla no se lleve a los demás, que quien se
+   queda fuera salga NOMBRADO con el motivo, y que falta de correo (un dato
+   que el usuario puede arreglar) se distinga de un error de verdad.
+   ───────────────────────────────────────────────────────────────────────── */
+describe('envío en bloque', () => {
+  const U2 = 'ab000000-0000-0000-0000-000000000002';
+  const CFDI2 = { xml: '<x/>', nombre_receptor: 'JORGE ALBERTO PEREZ LIMA', rfc_receptor: 'PELJ850620CD2' };
+
+  /** Para cada UUID el servicio pide: CFDI (nombre), núm. de empleado, CFDI
+   *  otra vez (dentro de enviarPorCorreo) y el correo del expediente. */
+  const unRecibo = (cfdi: any, num: string, email: string | null) => {
+    query.mockResolvedValueOnce({ rows: [cfdi] })
+         .mockResolvedValueOnce({ rows: num ? [{ num_empleado: num }] : [] })
+         .mockResolvedValueOnce({ rows: [cfdi] })
+         .mockResolvedValueOnce({ rows: email ? [{ email }] : [] });
+  };
+
+  it('manda los dos y los cuenta', async () => {
+    unRecibo(CFDI, '003', 'ana@empresa.mx');
+    unRecibo(CFDI2, '004', 'jorge@empresa.mx');
+    const r = await svc.enviarVariosPorCorreo('c1', [UUID, U2]);
+
+    expect(r.enviados).toBe(2);
+    expect(r.fallidos).toBe(0);
+    expect(sendInvoiceMail).toHaveBeenCalledTimes(2);
+    expect(r.detalle.map((d) => d.correo)).toEqual(['ana@empresa.mx', 'jorge@empresa.mx']);
+  });
+
+  it('a quien no tiene correo se le OMITE y se le NOMBRA; el otro sí sale', async () => {
+    unRecibo(CFDI, '003', null);                       // sin correo
+    unRecibo(CFDI2, '004', 'jorge@empresa.mx');
+    const r = await svc.enviarVariosPorCorreo('c1', [UUID, U2]);
+
+    expect(r.enviados).toBe(1);
+    expect(r.omitidos).toBe(1);
+    expect(r.fallidos).toBe(0);                        // falta un dato, no es un error
+    const fuera = r.detalle.find((d) => d.estado === 'OMITIDO')!;
+    expect(fuera.nombre).toBe('ANA SOFIA MENDEZ CASTRO');
+    expect(fuera.num_empleado).toBe('003');
+    expect(fuera.mensaje).toContain('ANA SOFIA MENDEZ CASTRO');
+    expect(sendInvoiceMail).toHaveBeenCalledTimes(1);  // el otro NO se detuvo
+  });
+
+  it('un error de verdad cuenta como FALLO, no como omitido', async () => {
+    unRecibo(CFDI, '003', 'ana@empresa.mx');
+    sendInvoiceMail.mockRejectedValueOnce(new Error('SMTP no responde'));
+    const r = await svc.enviarVariosPorCorreo('c1', [UUID]);
+
+    expect(r.fallidos).toBe(1);
+    expect(r.omitidos).toBe(0);
+    expect(r.detalle[0].mensaje).toContain('SMTP');
+  });
+
+  it('el UUID repetido se manda UNA vez', async () => {
+    unRecibo(CFDI, '003', 'ana@empresa.mx');
+    const r = await svc.enviarVariosPorCorreo('c1', [UUID, UUID.toUpperCase()]);
+    expect(r.detalle).toHaveLength(1);
+    expect(sendInvoiceMail).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin nada marcado no se manda nada', async () => {
+    await expect(svc.enviarVariosPorCorreo('c1', [])).rejects.toThrow(/ningún recibo/i);
+    expect(sendInvoiceMail).not.toHaveBeenCalled();
+  });
+
+  it('una tanda enorme se rechaza en vez de tumbar el correo', async () => {
+    const muchos = Array.from({ length: 201 }, (_, i) => `ab000000-0000-0000-0000-${String(i).padStart(12, '0')}`);
+    await expect(svc.enviarVariosPorCorreo('c1', muchos)).rejects.toThrow(/tandas de 200/i);
+    expect(sendInvoiceMail).not.toHaveBeenCalled();
+  });
+});

@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-10 (recibos recuperados · contador de timbres · cuenta de demostración · manual y mapa · asignación de cuentas: descripción larga y activo fijo). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-10 (recibos recuperados + envío en bloque · contador de timbres · cuenta de demostración · manual y mapa · asignación de cuentas · filtros por mes en conciliación). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,10 +26,11 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY TRES COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
-`8041bff`. Local va tres commits adelante:
+**2. HAY CUATRO COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
+`8041bff`. Local va cuatro commits adelante:
 
-    (nuevo)  contabilidad: la descripcion larga ya no bloquea la asignacion
+    (nuevo)  nomina: envio en bloque de recuperados; filtros por mes en conciliacion
+    31ec1de  contabilidad: la descripcion larga ya no bloquea la asignacion
     3498473  nomina: recuperados con visor, filtros y envio; contador de timbres
     323a0bc  docs: cotejo con el cliente Java, error #121 y la lista de manana
 
@@ -1724,6 +1725,14 @@ esta registrado**: si a la comercializadora se le dieron de alta impresoras como
 activo fijo, siguen ahí con su depreciación. Hay que darlas de baja a mano en
 Contabilidad → Activo fijo. Mira primero que la clave esté mapeada a inventario
 en Asignación → Compras; si no, se volverán a proponer.
+
+**8. Los combos de mes de la conciliación, con datos reales.** El cambio se
+probó con la lógica aislada (meses ordenados, etiqueta «Noviembre/26», el
+«hasta» inclusivo) y la pantalla carga sin errores, pero **no se pudo ejercitar
+en pantalla**: los dos paneles sólo aparecen con un movimiento de banco
+seleccionado y la base local no tiene estados de cuenta cargados. Al conciliar
+el próximo estado, mira que los meses que ofrece lleguen tan atrás como tus
+facturas pendientes.
 
 ### Abierto de lo de hoy
 

@@ -547,6 +547,13 @@ router.post('/cfdi-recuperados/:uuid/enviar', asyncHandler(async (req: Request, 
     companyId(req), req.params.uuid,
     { correo: req.body?.correo, actingUserEmail: (req as any).user?.email }) })));
 
+/* Envío EN BLOQUE de recuperados. No choca con `/:uuid/enviar` de arriba:
+ * aquella tiene un segmento más. */
+router.post('/cfdi-recuperados/enviar-varios', asyncHandler(async (req: Request, res: Response) =>
+  res.json({ success: true, data: await nominaRecuperados.enviarVariosPorCorreo(
+    companyId(req), req.body?.uuids || [],
+    { actingUserEmail: (req as any).user?.email }) })));
+
 router.post('/cfdi-recuperados/:uuid/activar', soloAdmin, asyncHandler(async (req: Request, res: Response) =>
   res.json({ success: true, data: await nominaRecuperados.activarTrabajador(companyId(req), req.params.uuid) })));
 

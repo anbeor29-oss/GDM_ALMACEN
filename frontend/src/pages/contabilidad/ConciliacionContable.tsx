@@ -27,6 +27,49 @@ const money = (n: any) =>
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
+/**
+ * Los meses que de verdad tienen facturas, del más nuevo al más viejo, como
+ * «Noviembre/26».
+ *
+ * POR QUÉ MESES Y NO DOS FECHAS. Hay empresas que pagan facturas de hasta un
+ * año atrás: con dos campos de fecha, dar con el periodo correcto es teclear
+ * cuatro veces y equivocarse una. Con meses se elige y ya.
+ *
+ * La lista sale de las PROPIAS facturas pendientes, no de un calendario fijo:
+ * así llega tan atrás como haga falta y no ofrece meses vacíos.
+ */
+function mesesConFacturas(facturas: Array<{ fecha?: string }>): string[] {
+  const set = new Set<string>();
+  for (const f of facturas) {
+    const m = String(f.fecha || '').slice(0, 7);   // AAAA-MM
+    if (m.length === 7) set.add(m);
+  }
+  return [...set].sort().reverse();
+}
+
+/** 'AAAA-MM' → 'Noviembre/26'. */
+function etiquetaMes(m: string): string {
+  const [a, mm] = m.split('-');
+  return `${MESES[Number(mm)] || mm}/${a.slice(2)}`;
+}
+
+/**
+ * El último día del mes, para que «hasta» INCLUYA el mes elegido.
+ *
+ * Se arma la cadena a mano, SIN `toISOString()`. Ese método pasa por UTC: en un
+ * navegador con huso positivo, la medianoche local del 30 de noviembre es el 29
+ * en UTC, y el filtro se comería el último día del mes. Las fechas fiscales no
+ * se convierten de zona.
+ *
+ * `getDate()` sobre el día 0 del mes siguiente sí es seguro: da el número de
+ * días del mes en hora local, que es un entero, no un instante.
+ */
+function finDeMes(m: string): string {
+  const [a, mm] = m.split('-').map(Number);
+  const dias = new Date(a, mm, 0).getDate();
+  return `${a}-${String(mm).padStart(2, '0')}-${String(dias).padStart(2, '0')}`;
+}
+
 const CLASIF: Record<string, { txt: string; color: string }> = {
   cobro:          { txt: 'Cobro cliente',    color: 'bg-emerald-100 text-emerald-800' },
   pago:           { txt: 'Pago proveedor',   color: 'bg-rose-100 text-rose-800' },
@@ -1265,8 +1308,13 @@ function ProveedorPasivo({ ctas, monto, busy, renglones = 1, onContabilizar }: {
   const [remTxt, setRemTxt] = useState('');
 
   const proveedores = Array.from(new Map(todas.map((f) => [f.rfc_emisor, f.nombre_emisor || f.rfc_emisor])).entries());
+  /* `desde`/`hasta` son MESES ('AAAA-MM'). El `hasta` incluye el mes entero:
+   * elegir Noviembre y perder las facturas del 30 sería una trampa. */
+  const meses = mesesConFacturas(todas);
   const lista = todas.filter((f) =>
-    (!rfc || f.rfc_emisor === rfc) && (!desde || f.fecha >= desde) && (!hasta || f.fecha <= hasta));
+    (!rfc || f.rfc_emisor === rfc) &&
+    (!desde || f.fecha >= `${desde}-01`) &&
+    (!hasta || f.fecha <= finDeMes(hasta)));
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const elegidas = todas.filter((f) => sel.has(f.id));
   const suma = elegidas.reduce((a, f) => a + Number(f.total || 0), 0);
@@ -1288,8 +1336,16 @@ function ProveedorPasivo({ ctas, monto, busy, renglones = 1, onContabilizar }: {
           value={rfc} onChange={setRfc} placeholder="Todos los proveedores"
           opciones={[{ valor: '', etiqueta: 'Todos los proveedores' },
                      ...proveedores.map(([r, n]) => ({ valor: r, etiqueta: n, nota: r }))]} />
-        <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="input text-xs py-1" title="Desde" />
-        <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="input text-xs py-1" title="Hasta" />
+        <select value={desde} onChange={(e) => setDesde(e.target.value)}
+          className="input text-xs py-1" title="Desde este mes">
+          <option value="">Desde: lo más viejo</option>
+          {meses.map((m) => <option key={m} value={m}>Desde {etiquetaMes(m)}</option>)}
+        </select>
+        <select value={hasta} onChange={(e) => setHasta(e.target.value)}
+          className="input text-xs py-1" title="Hasta este mes (incluido)">
+          <option value="">Hasta: lo más nuevo</option>
+          {meses.map((m) => <option key={m} value={m}>Hasta {etiquetaMes(m)}</option>)}
+        </select>
       </div>
       {q.isLoading ? (
         <p className="text-xs text-gray-500">Cargando facturas…</p>
@@ -1360,8 +1416,13 @@ function ClientePorCobrar({ ctas, monto, busy, renglones = 1, onContabilizar }: 
   const [remTxt, setRemTxt] = useState('');
 
   const clientes = Array.from(new Map(todas.map((f) => [f.rfc_receptor, f.nombre_receptor || f.rfc_receptor])).entries());
+  /* Igual que en proveedores: los filtros son MESES, y `hasta` incluye el mes
+   * completo. Un cliente tambien liquida una factura de hace medio ano. */
+  const meses = mesesConFacturas(todas);
   const lista = todas.filter((f) =>
-    (!rfc || f.rfc_receptor === rfc) && (!desde || f.fecha >= desde) && (!hasta || f.fecha <= hasta));
+    (!rfc || f.rfc_receptor === rfc) &&
+    (!desde || f.fecha >= `${desde}-01`) &&
+    (!hasta || f.fecha <= finDeMes(hasta)));
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const elegidas = todas.filter((f) => sel.has(f.id));
   const suma = elegidas.reduce((a, f) => a + Number(f.total || 0), 0);
@@ -1379,8 +1440,16 @@ function ClientePorCobrar({ ctas, monto, busy, renglones = 1, onContabilizar }: 
           value={rfc} onChange={setRfc} placeholder="Todos los clientes"
           opciones={[{ valor: '', etiqueta: 'Todos los clientes' },
                      ...clientes.map(([r, n]) => ({ valor: r, etiqueta: n, nota: r }))]} />
-        <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="input text-xs py-1" title="Desde" />
-        <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="input text-xs py-1" title="Hasta" />
+        <select value={desde} onChange={(e) => setDesde(e.target.value)}
+          className="input text-xs py-1" title="Desde este mes">
+          <option value="">Desde: lo más viejo</option>
+          {meses.map((m) => <option key={m} value={m}>Desde {etiquetaMes(m)}</option>)}
+        </select>
+        <select value={hasta} onChange={(e) => setHasta(e.target.value)}
+          className="input text-xs py-1" title="Hasta este mes (incluido)">
+          <option value="">Hasta: lo más nuevo</option>
+          {meses.map((m) => <option key={m} value={m}>Hasta {etiquetaMes(m)}</option>)}
+        </select>
       </div>
       {q.isLoading ? (
         <p className="text-xs text-gray-500">Cargando facturas…</p>

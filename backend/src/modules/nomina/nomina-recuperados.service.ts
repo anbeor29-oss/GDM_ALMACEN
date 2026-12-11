@@ -256,3 +256,79 @@ export async function enviarPorCorreo(
   });
   return { enviadoA: destino, adjuntos: r.attached };
 }
+
+/** El detalle de UN recibo dentro de un envío en bloque. */
+export interface ResultadoEnvioRecuperado {
+  id: string;                 // el UUID, que es lo que identifica al recibo
+  nombre: string;
+  num_empleado: string;
+  correo: string;
+  estado: 'ENVIADO' | 'FALLO' | 'OMITIDO';
+  mensaje?: string;
+}
+
+/**
+ * Manda VARIOS recibos recuperados de una vez.
+ *
+ * POR QUÉ EN EL SERVIDOR Y NO EN UN BUCLE DEL NAVEGADOR. Son envíos reales de
+ * correo: treinta peticiones sueltas desde la pantalla se quedan a medias si el
+ * usuario cambia de pestaña, y no hay forma de decirle qué sí salió. Aquí se
+ * hace uno por uno, se apunta el resultado de cada quien y se devuelve la
+ * cuenta completa.
+ *
+ * UNO QUE FALLA NO DETIENE A LOS DEMÁS. Lo normal es que a dos o tres
+ * trabajadores les falte el correo en el expediente; eso no puede impedir que
+ * los otros veintisiete reciban el suyo. Quien se queda fuera sale NOMBRADO en
+ * el resultado, con el motivo, para poder arreglarlo y repetir sólo esos.
+ *
+ * Se mandan en SERIE a propósito: un servidor de correo que recibe treinta
+ * conexiones de golpe suele cortar, y entonces fallan todas.
+ */
+export async function enviarVariosPorCorreo(
+  companyId: string, uuids: string[], opts: { actingUserEmail?: string } = {}
+): Promise<{ enviados: number; fallidos: number; omitidos: number; detalle: ResultadoEnvioRecuperado[] }> {
+  const lista = Array.from(new Set((uuids || []).map((u) => String(u).toUpperCase().trim()).filter(Boolean)));
+  if (!lista.length) throw new ValidationError('No marcaste ningún recibo.');
+  if (lista.length > 200) {
+    throw new ValidationError(
+      `Son ${lista.length} recibos de una sola vez. Filtra por periodo y mándalos por tandas de 200.`);
+  }
+
+  const detalle: ResultadoEnvioRecuperado[] = [];
+  for (const U of lista) {
+    /* Los datos del trabajador se leen ANTES de intentar, para poder nombrarlo
+     * aunque el envío truene. Un renglón que sólo dijera el UUID no sirve. */
+    let nombre = U, num = '';
+    try {
+      const cfdi = await xmlCrudo(companyId, U);
+      nombre = cfdi.nombre || cfdi.rfc || U;
+      const e = await query<any>(
+        `SELECT num_empleado FROM nomina_empleados
+          WHERE company_id = $1 AND UPPER(rfc) = UPPER($2) AND deleted_at IS NULL
+          ORDER BY activo DESC LIMIT 1`, [companyId, cfdi.rfc || '']);
+      num = String(e.rows[0]?.num_empleado || '');
+    } catch { /* si ni el CFDI está, el intento de abajo lo dirá */ }
+
+    try {
+      const r = await enviarPorCorreo(companyId, U, { actingUserEmail: opts.actingUserEmail });
+      detalle.push({ id: U, nombre, num_empleado: num, correo: r.enviadoA, estado: 'ENVIADO' });
+    } catch (e: any) {
+      const msg = e?.message || 'No se pudo enviar.';
+      /* Sin correo capturado no es un ERROR del sistema: es un dato que falta.
+       * Se marca OMITIDO para que el usuario distinga lo que debe arreglar él
+       * de lo que se rompió solo. */
+      const falta = /No hay correo/i.test(msg);
+      detalle.push({
+        id: U, nombre, num_empleado: num, correo: '',
+        estado: falta ? 'OMITIDO' : 'FALLO', mensaje: msg,
+      });
+    }
+  }
+
+  return {
+    enviados: detalle.filter((d) => d.estado === 'ENVIADO').length,
+    fallidos: detalle.filter((d) => d.estado === 'FALLO').length,
+    omitidos: detalle.filter((d) => d.estado === 'OMITIDO').length,
+    detalle,
+  };
+}

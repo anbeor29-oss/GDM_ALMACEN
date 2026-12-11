@@ -3488,6 +3488,15 @@ class APIClient {
     return r.data;
   }
 
+  /** Manda varios recuperados de una vez. Devuelve el detalle de cada uno. */
+  async enviarVariosNominaRecuperados(uuids: string[]) {
+    const r = await this.client.post<APIResponse<{
+      enviados: number; fallidos: number; omitidos: number;
+      detalle: Array<{ id: string; nombre: string; num_empleado: string; correo: string; estado: string; mensaje?: string }>;
+    }>>('/nomina/cfdi-recuperados/enviar-varios', { uuids });
+    return r.data;
+  }
+
   /** Consumo de timbres de MI empresa (incluidos, usados, excedente y cobro). */
   async getMisTimbres(periodo?: string) {
     const r = await this.client.get<APIResponse<any>>('/nomina/mis-timbres',

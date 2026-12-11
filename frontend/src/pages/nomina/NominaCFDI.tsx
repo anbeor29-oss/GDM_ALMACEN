@@ -796,6 +796,12 @@ function CfdiRecuperados() {
   const [abriendo, setAbriendo] = useState('');
   const [enviando, setEnviando] = useState('');
   const [pidiendoCorreo, setPidiendoCorreo] = useState<any | null>(null);
+  /* A quien se le manda. Se guarda por UUID y SOBREVIVE a cambiar el filtro:
+   * quien arma un envio de medio ano va mes por mes marcando, y perder lo
+   * marcado al mover una fecha seria empezar de cero cada vez. */
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const [enviandoBloque, setEnviandoBloque] = useState(false);
+  const [resultado, setResultado] = useState<any | null>(null);
 
   const aplicar = () => setAplicados({ desde, hasta, nombre: busca.trim(), uuid: folio.trim() });
   const limpiar = () => {
@@ -816,6 +822,29 @@ function CfdiRecuperados() {
   };
   const cerrarPdf = () => { if (verPdf) URL.revokeObjectURL(verPdf.url); setVerPdf(null); };
   useEffect(() => () => { if (verPdf) URL.revokeObjectURL(verPdf.url); }, [verPdf]);
+
+  const marcar = (uuid: string, si: boolean) => setMarcados((m) => {
+    const n = new Set(m); si ? n.add(uuid) : n.delete(uuid); return n;
+  });
+  const enviarBloque = async () => {
+    const uuids = [...marcados];
+    if (!uuids.length) return;
+    if (!await confirmar(
+      `Se mandara el recibo (PDF y XML) a ${uuids.length} trabajador(es), ` +
+      'al correo de su expediente. Continuar?')) return;
+    setEnviandoBloque(true); setMsg('');
+    try {
+      const r: any = await api.enviarVariosNominaRecuperados(uuids);
+      setResultado(r?.data);
+      /* Se desmarcan SOLO los que si salieron: los que fallaron se quedan
+       * marcados para reintentar sin volver a buscarlos. */
+      const ok = new Set((r?.data?.detalle || [])
+        .filter((d: any) => d.estado === 'ENVIADO').map((d: any) => d.id));
+      setMarcados((m) => new Set([...m].filter((u) => !ok.has(u))));
+    } catch (e: any) {
+      setMsg(e?.response?.data?.message || 'No se pudo hacer el envio.');
+    } finally { setEnviandoBloque(false); }
+  };
 
   const enviar = async (f: any, correo?: string) => {
     setEnviando(f.uuid); setMsg('');
@@ -844,6 +873,15 @@ function CfdiRecuperados() {
     });
     return arr;
   }, [filas, orden]);
+
+  /* «Todos» son los que se estan VIENDO, no los de la base: marcar a ciegas
+   * cinco mil recibos de un clic no es lo que nadie quiere. */
+  const marcarVisibles = (si: boolean) => setMarcados((m) => {
+    const n = new Set(m);
+    for (const f of lista) si ? n.add(f.uuid) : n.delete(f.uuid);
+    return n;
+  });
+  const visiblesMarcados = lista.filter((f) => marcados.has(f.uuid)).length;
 
   const activar = async (f: any) => {
     setActivando(f.uuid); setMsg('');
@@ -924,6 +962,28 @@ function CfdiRecuperados() {
           {q.isFetching ? 'Buscando…' : `${lista.length} recibo(s)`}
         </span>
       </div>
+
+      {/* La barra de envio. Aparece SOLO cuando hay algo marcado: si no, es un
+          renglon de botones apagados que no le dice nada a nadie. */}
+      {marcados.size > 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-3 text-sm">
+          <Mail size={15} className="text-emerald-700" />
+          <span className="text-emerald-900">
+            <b>{marcados.size}</b> recibo(s) marcado(s)
+            {marcados.size !== visiblesMarcados && (
+              <span className="text-emerald-700"> ({visiblesMarcados} en lo que ves ahora)</span>
+            )}
+          </span>
+          <button onClick={() => setMarcados(new Set())}
+            className="text-emerald-700 hover:underline">quitar la marca</button>
+          <button onClick={enviarBloque} disabled={enviandoBloque}
+            title="Manda el PDF y el XML al correo del expediente de cada quien"
+            className="ml-auto bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 flex items-center gap-1.5 disabled:opacity-50">
+            {enviandoBloque ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+            {enviandoBloque ? 'Enviando…' : `Enviar ${marcados.size}`}
+          </button>
+        </div>
+      )}
       {msg && <p className="text-sm bg-sky-50 border border-sky-200 text-sky-900 rounded px-3 py-2">{msg}</p>}
       <div className="bg-white rounded-lg shadow overflow-x-auto">
         <table className="w-full text-sm">
@@ -934,15 +994,21 @@ function CfdiRecuperados() {
               <th className="px-3 py-2 text-left cursor-pointer select-none w-32" onClick={() => ordenar('fecha')}>Fecha{flecha('fecha')}</th>
               <th className="px-3 py-2 text-left">Folio fiscal (UUID)</th>
               <th className="px-2 py-2 text-center w-20" title="Completar datos vacíos del empleado con los del recibo">Datos</th>
+              <th className="px-2 py-2 text-center w-10">
+                <input type="checkbox" className="rounded" title="Marcar los que se ven"
+                  checked={lista.length > 0 && visiblesMarcados === lista.length}
+                  ref={(el) => { if (el) el.indeterminate = visiblesMarcados > 0 && visiblesMarcados < lista.length; }}
+                  onChange={(e) => marcarVisibles(e.target.checked)} />
+              </th>
               <th className="px-2 py-2 text-center w-16" title="Ver el recibo en PDF">Recibo</th>
               <th className="px-2 py-2 text-center w-16">XML</th>
               <th className="px-2 py-2 text-center w-16" title="Mandar al trabajador el PDF y el XML">Enviar</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {q.isLoading && <tr><td colSpan={8} className="px-4 py-6 text-center text-gray-500">Cargando…</td></tr>}
+            {q.isLoading && <tr><td colSpan={9} className="px-4 py-6 text-center text-gray-500">Cargando…</td></tr>}
             {!q.isLoading && lista.length === 0 && (
-              <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-500 italic">
+              <tr><td colSpan={9} className="px-4 py-10 text-center text-gray-500 italic">
                 {hayFiltro
                   ? 'Ningún recibo coincide con el filtro. Prueba con un rango de fechas más amplio.'
                   : 'No hay CFDI de nómina recuperados. Recupéralos en Contabilidad → Importar respaldo.'}
@@ -974,6 +1040,10 @@ function CfdiRecuperados() {
                       title="Completar los datos vacíos del empleado (NSS, puesto, salarios…) con los del recibo"
                       className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg disabled:opacity-50"><UserCog size={16} /></button>
                   ) : <span className="text-gray-300" title="Primero dálo de alta con su XML">—</span>}
+                </td>
+                <td className="px-2 py-1.5 text-center">
+                  <input type="checkbox" className="rounded" checked={marcados.has(f.uuid)}
+                    onChange={(e) => marcar(f.uuid, e.target.checked)} />
                 </td>
                 <td className="px-2 py-1.5 text-center">
                   <button onClick={() => abrirPdf(f)} disabled={abriendo === f.uuid}
@@ -1030,6 +1100,8 @@ function CfdiRecuperados() {
           </div>
         </div>
       )}
+
+      {resultado && <ResultadoEnvio data={resultado} onClose={() => setResultado(null)} />}
 
       {/* Falta el correo: se pide aquí, que es donde se descubre. */}
       {pidiendoCorreo && (

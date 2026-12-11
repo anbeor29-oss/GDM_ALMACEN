@@ -11,6 +11,53 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-10 (nomina / tesoreria) — Envio en bloque de recibos recuperados, y los filtros de factura por MES
+
+**Marcar y mandar, como en la nomina del periodo.** La pestana Recuperados
+gana una columna de casillas, una marca-todos en el encabezado y un boton de
+envio en bloque. Manda el PDF y el XML al correo del expediente de cada quien,
+con los parametros de correo que ya tiene configurados la empresa —no hay
+ajuste nuevo que tocar— y ensena el MISMO resultado detallado que el envio de
+la nomina del periodo.
+
+Tres decisiones:
+
+- **El envio lo hace el SERVIDOR, no un bucle del navegador.** Treinta
+  peticiones sueltas desde la pantalla se quedan a medias si el usuario cambia
+  de pestana, y no hay forma de decirle que si salio. En serie, ademas: un
+  servidor de correo que recibe treinta conexiones de golpe suele cortar.
+- **Uno que falla no detiene a los demas**, y quien se queda fuera sale
+  NOMBRADO con el motivo. Se distingue OMITIDO (le falta el correo en el
+  expediente —dato que el usuario arregla—) de FALLO (algo se rompio).
+- **Lo marcado sobrevive al filtro**, y despues del envio solo se desmarca lo
+  que SI salio. Quien arma un envio de medio ano va mes por mes marcando, y
+  perder la seleccion al mover una fecha seria empezar de cero; los que fallan
+  se quedan marcados para reintentar sin volver a buscarlos.
+
+Tope de 200 por tanda, con aviso que dice que filtre por periodo.
+
+**Los filtros de factura de la conciliacion, por MES.** En los paneles de
+«Proveedor (cancelar pasivo)» y «Cliente (cobrar)», las dos fechas sueltas se
+volvieron combos de mes cerrado —«Noviembre/26», «Octubre/26»—. Lo pidio el
+usuario: hay empresas que pagan facturas de hasta un ano atras, y con dos
+campos de fecha dar con el periodo es teclear cuatro veces y equivocarse una.
+
+La lista de meses sale de las PROPIAS facturas pendientes, no de un calendario
+fijo: llega tan atras como haga falta y no ofrece meses vacios. El «hasta»
+incluye el mes completo —elegir Noviembre y perder las facturas del 30 seria
+una trampa—.
+
+De paso, el fin de mes se arma a mano en vez de con `toISOString()`: ese metodo
+pasa por UTC y en un navegador con huso positivo la medianoche local del 30 es
+el 29 en UTC. Las fechas fiscales no se convierten de zona.
+
+**Pruebas.** 70 suites, 1,116 en verde (+6 del envio en bloque). El envio se
+probo en pantalla con 24 recibos: todos salieron OMITIDO con el nombre del
+trabajador y el motivo, que es lo correcto —son trabajadores inventados y sin
+correo en el expediente—, y la seleccion se conservo para reintentar.
+
+---
+
 ## 2026-12-10 (contabilidad) — El producto que no se dejaba asignar, y la impresora que no era activo fijo
 
 Dos cosas que reporto el usuario sobre **Asignacion de cuentas**, y que resultaron
