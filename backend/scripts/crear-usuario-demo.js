@@ -46,7 +46,11 @@
  *   DEMO_PASSWORD    contraseña a fijar            (def: una generada al azar)
  *   DEMO_FORZAR_CAMBIO  'true' → pide cambiarla al entrar (def: false, para la demo)
  *
- * Uso normal:
+ * GUÍA COMPLETA: docs/CUENTA_DEMOSTRACION.md (límites, qué hacer si al entrar
+ * sale «Activa tu empresa», y por qué no se usa `billing_exempt`).
+ *
+ * Uso normal — el Web Shell de Render abre YA dentro de backend/, así que la
+ * ruta va sin ese prefijo:
  *   node scripts/crear-usuario-demo.js
  *
  * Copiando a otro usuario:

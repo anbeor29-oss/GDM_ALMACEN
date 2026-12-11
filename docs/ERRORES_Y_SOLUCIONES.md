@@ -5221,3 +5221,94 @@ propone; sin mapear si (deteccion 'concepto'); mapeada a 156 se propone por la
 cuenta.
 
 ---
+
+## 127. `toISOString()` sobre una fecha LOCAL corre el dia en medio mundo
+
+**Sintoma.** Ninguno todavia: se detecto leyendo el codigo recien escrito, antes
+de que mordiera. Se deja aqui porque es una trampa que vuelve.
+
+**El caso.** El fin de mes para el filtro «hasta» de la conciliacion:
+
+    new Date(a, mm, 0).toISOString().slice(0, 10)
+
+`new Date(2026, 11, 0)` construye el 30 de noviembre a medianoche EN HORA LOCAL.
+`toISOString()` lo pasa a UTC. En Mexico (UTC-6) esa medianoche son las 06:00
+UTC del MISMO dia y sale «2026-11-30», correcto. En un huso POSITIVO —Madrid,
+Tokio— la medianoche local es el dia ANTERIOR en UTC y sale «2026-11-29»: el
+filtro se comeria todas las facturas del ultimo dia del mes.
+
+Que funcione en la maquina de uno no dice nada: depende del reloj del navegador
+de quien lo use.
+
+**Solucion.** Armar la cadena a mano, sin pasar por UTC:
+
+    const dias = new Date(a, mm, 0).getDate();
+    return `${a}-${String(mm).padStart(2,'0')}-${String(dias).padStart(2,'0')}`;
+
+`getDate()` si es seguro: devuelve un ENTERO (cuantos dias tiene el mes) en hora
+local, no un instante que haya que convertir.
+
+**Leccion.** `toISOString()` no es «formatear una fecha»: es «convertir este
+INSTANTE a UTC». Para una fecha fiscal —que no es un instante, es un dia del
+calendario— nunca sirve. Regla de la casa: las fechas fiscales no se convierten
+de zona. Si en el codigo aparece `toISOString()` junto a algo que acabara en un
+XML, una poliza o un filtro de periodo, hay que mirarlo dos veces.
+
+---
+
+## 128. En el Web Shell de Render ya estas DENTRO de backend/
+
+**Sintoma.**
+
+    render@srv-...:~/project/src/backend$ node backend/scripts/crear-usuario-demo.js
+    Error: Cannot find module '/opt/render/project/src/backend/backend/scripts/crear-usuario-demo.js'
+
+**Causa.** El servicio de Render tiene su raiz en `backend/`, asi que el shell
+abre en `~/project/src/backend`. La ruta que se da desde la raiz del repositorio
+(`backend/scripts/...`) ahi sobra el prefijo y queda duplicada.
+
+**Solucion.**
+
+    node scripts/crear-usuario-demo.js
+
+**Leccion.** Al dar un comando para el Web Shell hay que escribirlo desde
+`backend/`, no desde la raiz del repositorio, que es donde se trabaja en local.
+Son dos directorios de trabajo distintos para el mismo codigo. Si hay duda,
+`pwd` primero.
+
+---
+
+## 129. El script de Python que edita archivos y pierde lo que ya habia hecho
+
+**Sintoma.** Se aplican seis cambios a un archivo, el septimo no encuentra su
+texto, el script revienta con `AssertionError`… y al mirar el archivo NO esta
+ninguno de los seis. El mensaje de exito de los primeros era mentira.
+
+**Causa.** El patron que se venia usando lee el archivo a memoria, aplica todos
+los reemplazos sobre la cadena y **escribe al final**:
+
+    s = io.open(P).read()
+    rep(a, b, 'uno')      # imprime "-> uno"
+    rep(c, d, 'dos')      # revienta aqui
+    io.open(P, 'w').write(s)   # NUNCA se llega
+
+Los `print` de cada paso dan la impresion de progreso guardado, pero el disco no
+se toca hasta la ultima linea. Si algo falla antes, se pierde todo en silencio.
+
+Mordio DOS veces el 10/12/2026: una en el script de la cuenta demo (se creyo
+quitado un `billing_exempt` que seguia ahi) y otra en la conciliacion (se
+creyeron puestos unos ayudantes que no existian; lo delato `tsc` con «Cannot
+find name 'mesesConFacturas'»).
+
+**Solucion.** Dos reglas:
+1. **No confiar en el `print`**: lo que vale es volver a LEER el archivo (o que
+   `tsc`/las pruebas pasen). Un «listo» del script no es evidencia.
+2. Para cambios cortos, usar la herramienta de edicion directa, que escribe cada
+   cambio por separado: si el tercero falla, los dos primeros ya estan en disco
+   y se ve exactamente donde se quedo.
+
+**Leccion.** Un lote que escribe al final es todo-o-nada, y eso esta bien
+siempre que uno lo SEPA. El peligro no es que falle: es que informe exito paso a
+paso de algo que todavia no ha guardado.
+
+---

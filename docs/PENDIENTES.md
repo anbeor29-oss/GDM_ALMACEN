@@ -26,10 +26,11 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY CUATRO COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
-`8041bff`. Local va cuatro commits adelante:
+**2. HAY CINCO COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
+`8041bff`. Local va cinco commits adelante:
 
-    (nuevo)  nomina: envio en bloque de recuperados; filtros por mes en conciliacion
+    (nuevo)  docs: guia de la cuenta demo y errores #127-#129
+    e3b0789  nomina: envio en bloque de recuperados; filtros por mes en conciliacion
     31ec1de  contabilidad: la descripcion larga ya no bloquea la asignacion
     3498473  nomina: recuperados con visor, filtros y envio; contador de timbres
     323a0bc  docs: cotejo con el cliente Java, error #121 y la lista de manana
@@ -1682,14 +1683,18 @@ En orden de lo que más cuesta si se deja:
 
 **1. Correr el script de la cuenta de demostración en Render.** Es lo único de
 hoy que no se puede probar aquí, porque la cuenta modelo `Cesar@prokinsport.com`
-sólo existe en producción. En el **Web Shell de Render**, después de desplegar:
+sólo existe en producción. En el **Web Shell de Render**, después de desplegar. Ojo: el shell abre ya
+dentro de `backend/`, así que la ruta va SIN ese prefijo (ERRORES #128):
 
-    node backend/scripts/crear-usuario-demo.js
+    node scripts/crear-usuario-demo.js
 
 Imprime la contraseña provisional **una sola vez, en tu consola**. Cópiala de
 ahí; no queda guardada en ningún lado ni yo la veo. Entra con ella a
 `demofac@demo.com` y comprueba que **sí se ven los módulos** (si sale «Activa tu
 empresa», el catalogo no se sembró: el script lo dice en su salida).
+
+Todo lo de esta cuenta —variables, límites y qué hacer si algo sale mal—
+está en **`docs/CUENTA_DEMOSTRACION.md`**.
 
 **Ojo con la demo:** con RFC XAXX010101000 **no se puede timbrar** —no hay CSD
 para ese RFC y el PAC lo rechaza aun en pruebas—. Sirve para enseñar el sistema.

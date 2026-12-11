@@ -36,6 +36,11 @@ Tres decisiones:
 
 Tope de 200 por tanda, con aviso que dice que filtre por periodo.
 
+La ruta es `POST /nomina/cfdi-recuperados/enviar-varios` con `{ uuids: [] }`;
+devuelve `{ enviados, fallidos, omitidos, detalle[] }`, la misma forma que ya
+consume el modal `ResultadoEnvio` de la nomina del periodo, que se reusa tal
+cual.
+
 **Los filtros de factura de la conciliacion, por MES.** En los paneles de
 «Proveedor (cancelar pasivo)» y «Cliente (cobrar)», las dos fechas sueltas se
 volvieron combos de mes cerrado —«Noviembre/26», «Octubre/26»—. Lo pidio el
@@ -145,7 +150,8 @@ que esta en ambiente de prueba.
 **Cuenta de demostracion.** `backend/scripts/crear-usuario-demo.js` clona los
 permisos de una cuenta modelo sobre `demofac@demo.com`, crea la empresa con RFC
 generico XAXX010101000 en ambiente PRUEBAS y imprime una clave provisional UNA
-vez, en la consola de quien lo corre. Es idempotente. Dos cosas que costaron
+vez, en la consola de quien lo corre. Es idempotente. La guia completa quedo en
+`docs/CUENTA_DEMOSTRACION.md`. Dos cosas que costaron
 (errores #122 y #123): la exencion de cobro NO se hace con `billing_exempt`
 —esa bandera esta reservada a dos RFC por un CHECK de la base— sino agregando el
 RFC a `RFCS_SIN_COBRO`; y la cuenta no veia NINGUN modulo hasta sembrarle el
@@ -159,6 +165,19 @@ rechaza aun en pruebas. Sirve para ensenar el sistema, no para emitir.
 la tabla del contador de timbres y la descarga automatica de la constancia del
 INFONAVIT (21 paginas). El mapa del sistema gana el descuento por renglon en el
 bloque Emitir (48 paginas).
+
+**Lo tecnico.** Rutas nuevas, todas bajo `/nomina`:
+
+    GET  /cfdi-recuperados            + filtros anio, desde, hasta, nombre, uuid
+    GET  /cfdi-recuperados/:uuid/pdf  ?inline para el visor
+    POST /cfdi-recuperados/:uuid/enviar
+    GET  /mis-timbres
+
+`generarReciboPDF` se partio: la parte que arma el papel es ahora
+`construirReciboPDF`, que acepta el formato y el nombre del archivo, y la vieja
+quedo como envoltorio. El mailer gana dos clases de adjunto,
+`nomina_recuperado_pdf` y `nomina_recuperado_xml`, donde el `id` es el UUID
+fiscal. El contador vive en `miConsumoDeTimbres` (modulo billing).
 
 **Pruebas.** 68 suites, 1 099 pruebas en verde. Nuevas: `nomina-recuperados.test.ts`
 (12, incluye los cinco casos de filtro y el par de adjuntos nombrado por UUID) y
