@@ -4494,6 +4494,30 @@ class APIClient {
     return r.data;
   }
 
+  /* Las correcciones. Cada una va en pareja: simular dice que pasaria, la otra
+   * lo hace. El `confirmar: true` lo pone SOLO el metodo que ejecuta. */
+  async normalizadorSimularMascara(companyId: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/simular-mascara`, {});
+    return r.data;
+  }
+
+  async normalizadorAdoptarMascara(companyId: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/adoptar-mascara`,
+      { confirmar: true });
+    return r.data;
+  }
+
+  async normalizadorSimularCodigos(companyId: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/simular-codigos`, {});
+    return r.data;
+  }
+
+  async normalizadorNormalizarCodigos(companyId: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/normalizar-codigos`,
+      { confirmar: true });
+    return r.data;
+  }
+
   async normalizadorSimularSeparador(companyId: string, de: string, a: string) {
     const r = await this.client.post(`/admin/normalizador/${companyId}/simular-separador`, { de, a });
     return r.data;

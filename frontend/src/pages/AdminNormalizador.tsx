@@ -15,14 +15,23 @@
  * estructura que no es la del contribuyente, y nadie se entera hasta que el
  * catálogo está mezclado.
  *
- * Diagnosticar no modifica nada. Cambiar el separador sí, y ese panel exige
- * simular primero.
+ * ── LAS CORRECCIONES, Y POR QUÉ SON TRES BOTONES Y NO UNO ──────────────────
+ * Diagnosticar no modifica nada. Corregir sí, y cada corrección tiene su propio
+ * riesgo, así que cada una se simula y se aprueba por separado:
+ *
+ *   1. LA MÁSCARA     — arregla el futuro. No toca ningún código.
+ *   2. LOS CÓDIGOS    — arregla el pasado. Reescribe códigos ya guardados.
+ *   3. EL SEPARADOR   — punto ↔ guion en todo el catálogo.
+ *
+ * Un solo botón que hiciera las tres obligaría a aceptar la más arriesgada para
+ * conseguir la más inofensiva. NINGUNO ejecuta sin que antes se haya simulado:
+ * el botón azul no existe hasta que hay plan, y dice el número.
  */
-import { useState, useMemo } from 'react';
+import { useState, useMemo, ReactNode } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
   Ruler, AlertTriangle, CheckCircle2, HelpCircle, Building2, ArrowRight,
-  Replace, Loader2, Search, X,
+  Replace, Loader2, Search, X, ListChecks,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
@@ -70,11 +79,14 @@ const CLASE_TEXTO: Record<string, string> = {
 /** Sin acentos y en mayúscula, para que buscar «demostracion» encuentre
  *  «DEMOSTRACIÓN». Nadie escribe los acentos en un buscador. */
 const sinAcentos = (s: string) =>
-  String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+
+/** El mensaje que de verdad dijo el servidor, para cualquier fallo. */
+const loQueDijo = (e: any, siNo: string): string =>
+  e?.response?.data?.message || e?.message || siNo;
 
 /**
- * El mensaje que de verdad dijo el servidor. Un «no se pudo» a secas deja a
- * quien mira sin nada que hacer ni que contar.
+ * El mensaje que de verdad dijo el servidor al leer la lista.
  *
  * El 404 se explica aparte porque es el caso que MÁS va a pasar y el que peor
  * se adivina: al desplegar se sube el ZIP del frontend antes de que el backend
@@ -88,7 +100,7 @@ function porQueFallo(e: any): string {
       'backend no. Espera a que termine de desplegarse y vuelve a intentar.';
   }
   if (s === 403) return 'Esta herramienta es sólo para el super administrador.';
-  return e?.response?.data?.message || e?.message || 'No se pudo leer la lista de empresas.';
+  return loQueDijo(e, 'No se pudo leer la lista de empresas.');
 }
 
 export default function AdminNormalizador() {
@@ -136,24 +148,24 @@ export default function AdminNormalizador() {
       <div>
         <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
           <Ruler className="w-5 h-5 text-blue-600" />
-          Normalizador del cat\u00e1logo
+          Normalizador del catálogo
         </h1>
         <p className="text-sm text-gray-600 mt-1">
           Herramientas de integridad contable. Se trabaja <strong>empresa por empresa</strong>:
-          cada contribuyente tiene su cat\u00e1logo y su estructura.
+          cada contribuyente tiene su catálogo y su estructura.
         </p>
       </div>
 
-      {/* \u2500\u2500 La lista de empresas \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */}
+      {/* ── La lista de empresas ────────────────────────────────── */}
       <div>
         <div className="flex items-end gap-1">
           <div className={claseOpcion(true)}>Empresas</div>
         </div>
         <div className="border border-blue-600 rounded-b-md rounded-tr-md bg-white p-4">
 
-          {barrido.isLoading && <div className="text-sm text-gray-500">Leyendo los cat\u00e1logos\u2026</div>}
+          {barrido.isLoading && <div className="text-sm text-gray-500">Leyendo los catálogos…</div>}
 
-          {/* El error DICE qu\u00e9 pas\u00f3, y se muestra solo (no junto al vac\u00edo). */}
+          {/* El error DICE qué pasó, y se muestra solo (no junto al vacío). */}
           {barrido.isError && (
             <div className="flex items-start gap-2 text-sm rounded-md border border-red-200 bg-red-50 p-3 text-red-900">
               <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
@@ -169,14 +181,14 @@ export default function AdminNormalizador() {
 
           {!barrido.isLoading && !barrido.isError && (
             <>
-              {/* Buscador + \u00edndice de letras */}
+              {/* Buscador + índice de letras */}
               <div className="flex items-center gap-3 flex-wrap mb-3">
                 <div className="relative">
                   <Search className="w-4 h-4 text-gray-400 absolute left-2 top-2.5" />
                   <input
                     value={busca}
                     onChange={(e) => setBusca(e.target.value)}
-                    placeholder="Buscar por nombre o RFC\u2026"
+                    placeholder="Buscar por nombre o RFC…"
                     className="text-sm border border-gray-300 rounded pl-8 pr-7 py-1.5 w-64 focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                   {busca && (
@@ -187,9 +199,9 @@ export default function AdminNormalizador() {
                 </div>
 
                 {/* El abecedario. Las letras sin empresa salen apagadas, para que
-                    se vea de un golpe d\u00f3nde hay y d\u00f3nde no. */}
+                    se vea de un golpe dónde hay y dónde no. */}
                 <div className="flex flex-wrap gap-0.5">
-                  {'ABCDEFGHIJKLMN\u00d1OPQRSTUVWXYZ#'.split('').map((L) => {
+                  {'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ#'.split('').map((L) => {
                     const hay = letras.includes(L);
                     return (
                       <button
@@ -207,7 +219,7 @@ export default function AdminNormalizador() {
                 </div>
               </div>
 
-              {/* El resumen, s\u00f3lo si hay algo que decidir. */}
+              {/* El resumen, sólo si hay algo que decidir. */}
               {!busca && (
                 <div className={`mb-3 text-sm rounded-md p-3 border ${
                   pendientes
@@ -215,12 +227,12 @@ export default function AdminNormalizador() {
                     : 'bg-emerald-50 border-emerald-200 text-emerald-900'}`}>
                   {pendientes ? (
                     <>
-                      <strong>{pendientes} de {filas.length} empresa(s)</strong> est\u00e1n numerando sus
-                      cuentas nuevas con una estructura que no es la de su cat\u00e1logo. Las cuentas que
-                      ya existen no se tocan; el problema es la <em>pr\u00f3xima</em> que se d\u00e9 de alta.
+                      <strong>{pendientes} de {filas.length} empresa(s)</strong> están numerando sus
+                      cuentas nuevas con una estructura que no es la de su catálogo. Las cuentas que
+                      ya existen no se tocan; el problema es la <em>próxima</em> que se dé de alta.
                     </>
                   ) : (
-                    <>Ninguna empresa tiene la m\u00e1scara en conflicto con su cat\u00e1logo.</>
+                    <>Ninguna empresa tiene la máscara en conflicto con su catálogo.</>
                   )}
                 </div>
               )}
@@ -228,7 +240,7 @@ export default function AdminNormalizador() {
               {!visibles.length && (
                 <div className="text-sm text-gray-500 py-6 text-center">
                   {busca
-                    ? <>Ninguna empresa coincide con \u00ab{busca}\u00bb.</>
+                    ? <>Ninguna empresa coincide con «{busca}».</>
                     : <>No hay empresas registradas.</>}
                 </div>
               )}
@@ -253,17 +265,17 @@ export default function AdminNormalizador() {
                         </div>
 
                         <div className="text-xs text-gray-500 tabular-nums w-20 text-right">
-                          {f.cuentas ? `${f.cuentas.toLocaleString('es-MX')} ctas` : '\u2014'}
+                          {f.cuentas ? `${f.cuentas.toLocaleString('es-MX')} ctas` : '—'}
                         </div>
 
                         <div className="text-xs font-mono w-44 text-right">
                           {f.deducida ? (
                             <>
                               <span className="text-gray-400">{f.configurada || '(ninguna)'}</span>
-                              <span className="text-gray-300 mx-1">\u2192</span>
+                              <span className="text-gray-300 mx-1">→</span>
                               <span className="font-semibold text-gray-900">{f.deducida}</span>
                             </>
-                          ) : <span className="text-gray-300">\u2014</span>}
+                          ) : <span className="text-gray-300">—</span>}
                         </div>
 
                         <span className={`text-xs px-2 py-0.5 rounded border w-28 text-center ${SELLO[f.estado].clase}`}>
@@ -281,7 +293,7 @@ export default function AdminNormalizador() {
                             </button>
                           ) : (
                             <span className="text-xs text-gray-400">
-                              {f.estado === 'SIN_CATALOGO' ? 'sin cat\u00e1logo' : 'muy pocas'}
+                              {f.estado === 'SIN_CATALOGO' ? 'sin catálogo' : 'muy pocas'}
                             </span>
                           )}
                         </div>
@@ -292,9 +304,9 @@ export default function AdminNormalizador() {
               ))}
 
               <p className="text-xs text-gray-500 mt-2">
-                La columna del medio es <strong>la m\u00e1scara configurada \u2192 la que el cat\u00e1logo usa
-                de verdad</strong>. Por debajo del 90% de certeza no se se\u00f1alan irregularidades:
-                medirlas contra una m\u00e1scara dudosa s\u00f3lo llenar\u00eda la pantalla de falsos.
+                La columna del medio es <strong>la máscara configurada → la que el catálogo usa
+                de verdad</strong>. Por debajo del 90% de certeza no se señalan irregularidades:
+                medirlas contra una máscara dudosa sólo llenaría la pantalla de falsos.
               </p>
             </>
           )}
@@ -316,7 +328,11 @@ export default function AdminNormalizador() {
           </div>
           <div className="border border-blue-600 rounded-b-md rounded-tr-md bg-white p-4 space-y-4">
             {diag.isLoading && <div className="text-sm text-gray-500">Revisando el catálogo…</div>}
-            {diag.isError && <div className="text-sm text-red-700">No se pudo diagnosticar.</div>}
+            {diag.isError && (
+              <div className="text-sm text-red-700">
+                {loQueDijo(diag.error, 'No se pudo diagnosticar.')}
+              </div>
+            )}
 
             {d && (
               <>
@@ -419,13 +435,28 @@ export default function AdminNormalizador() {
                   </div>
                 )}
 
-                {/* Cambiar el separador. Simular primero, SIEMPRE. */}
-                {d.mascaraDeducida.confiable && d.mascaraDeducida.separador !== '-' && (
-                  <PanelSeparador companyId={d.empresa.id} de={d.mascaraDeducida.separador} a="-" />
-                )}
-                {d.mascaraDeducida.confiable && d.mascaraDeducida.separador === '-' && (
-                  <PanelSeparador companyId={d.empresa.id} de="-" a="." />
-                )}
+                {/* ── LAS CORRECCIONES ───────────────────────────────────
+                    Cada una se simula aparte y se aprueba aparte. Ver la
+                    cabecera del archivo: un botón único obligaría a aceptar la
+                    más arriesgada para conseguir la más inofensiva. */}
+                <div className="pt-1">
+                  <h3 className="text-sm font-semibold text-gray-900 mb-2">Correcciones</h3>
+                  <div className="space-y-3">
+                    <PanelMascara
+                      companyId={d.empresa.id}
+                      actual={d.mascaraConfigurada}
+                      propuesta={d.mascaraDeducida.mascara}
+                    />
+                    <PanelCodigos companyId={d.empresa.id} />
+                    {d.mascaraDeducida.confiable && (
+                      <PanelSeparador
+                        companyId={d.empresa.id}
+                        de={d.mascaraDeducida.separador}
+                        a={d.mascaraDeducida.separador === '-' ? '.' : '-'}
+                      />
+                    )}
+                  </div>
+                </div>
 
                 {/* La evidencia, para poder darle la razón o quitársela. */}
                 <details className="text-xs text-gray-600">
@@ -478,18 +509,297 @@ function Dato({ titulo, valor, pie, tono = 'gris', mono }: {
   );
 }
 
+/* ═══════════════════ La cáscara común de una corrección ═══════════════════ */
+
 /**
- * Cambiar el separador del catalogo: `105.01` -> `105-01`.
+ * SIMULAR ES OBLIGATORIO, y no por trámite: la simulación es la que detecta los
+ * códigos de destino ya ocupados y cuenta las referencias por texto que hay que
+ * reescribir. Sin ella, el choque lo descubre la restricción de unicidad a media
+ * lista y el error no dice cuál de las 548 cuentas fue.
  *
- * SIMULAR ES OBLIGATORIO, y no por tramite: la simulacion es la que detecta los
- * codigos de destino ya ocupados y cuenta las referencias por texto que hay que
- * reescribir. Sin ella, el choque lo descubre la restriccion de unicidad a
- * media lista y el error no dice cual de las 548 cuentas fue.
- *
- * El boton de ejecutar no existe hasta que hay plan, y dice el numero.
+ * Por eso esta caja sólo sabe hacer una cosa: enseñar el botón de simular, y
+ * dejar sitio debajo para lo que la simulación devuelva. El botón de EJECUTAR lo
+ * pone el panel concreto, dentro de ese hueco, y sólo cuando hay plan.
  */
-function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a: string }) {
+function Caja({ icono, titulo, descripcion, onSimular, simulando, errorSim, children }: {
+  icono: ReactNode; titulo: string; descripcion: ReactNode;
+  onSimular: () => void; simulando: boolean; errorSim?: unknown; children?: ReactNode;
+}) {
+  return (
+    <div className="rounded-md border border-gray-300 bg-gray-50 p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="font-medium text-gray-900 flex items-center gap-2">
+            {icono}
+            {titulo}
+          </div>
+          <p className="text-xs text-gray-600 mt-1 max-w-xl">{descripcion}</p>
+        </div>
+        <button
+          onClick={onSimular}
+          disabled={simulando}
+          className="flex-shrink-0 text-sm px-3 py-1.5 rounded border border-gray-400 bg-white hover:bg-gray-100 disabled:opacity-50"
+        >
+          {simulando ? 'Simulando…' : 'Simular'}
+        </button>
+      </div>
+
+      {!!errorSim && (
+        <div className="mt-3 text-sm text-red-700">{loQueDijo(errorSim, 'No se pudo simular.')}</div>
+      )}
+
+      {children}
+    </div>
+  );
+}
+
+/** El botón azul. No se dibuja si no hay plan: lo decide quien lo usa. */
+function BotonEjecutar({ texto, onClick, ocupado, nota, error }: {
+  texto: string; onClick: () => void; ocupado: boolean; nota: string; error?: unknown;
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-3 pt-1">
+        <button
+          onClick={onClick}
+          disabled={ocupado}
+          className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-2"
+        >
+          {ocupado && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          {texto}
+        </button>
+        <span className="text-xs text-gray-500">{nota}</span>
+      </div>
+      {!!error && (
+        <div className="text-sm text-red-700">{loQueDijo(error, 'No se pudo ejecutar.')}</div>
+      )}
+    </>
+  );
+}
+
+/** Los avisos que trae un plan. Son del servidor, no de la pantalla. */
+const Avisos = ({ de }: { de: string[] }) => (
+  <>
+    {de.map((x, i) => (
+      <div key={i} className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-2">
+        {x}
+      </div>
+    ))}
+  </>
+);
+
+const Listo = ({ children }: { children: ReactNode }) => (
+  <div className="mt-3 flex items-start gap-2 text-sm rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+    <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
+    <div>{children}</div>
+  </div>
+);
+
+/** Tras escribir, la lista y el diagnóstico tienen que volver a leerse: si no,
+ *  la pantalla seguiría enseñando el problema que se acaba de arreglar. */
+function useRefrescar() {
   const qc = useQueryClient();
+  return () => {
+    qc.invalidateQueries({ queryKey: ['normalizador-barrido'] });
+    qc.invalidateQueries({ queryKey: ['normalizador-diag'] });
+  };
+}
+
+/* ═══════════════════ 1. La máscara ═══════════════════ */
+
+/**
+ * Corrige el FUTURO: con qué estructura nacerá la próxima cuenta.
+ *
+ * Es la corrección más inofensiva —no toca ni un código existente, ni una
+ * póliza— y a la vez la que más falta hace: mientras la máscara configurada sea
+ * más corta que el catálogo, el motor que numera una cuenta nueva se rinde en
+ * silencio con todas las cuentas largas.
+ */
+function PanelMascara({ companyId, actual, propuesta }: {
+  companyId: string; actual: string | null; propuesta: string | null;
+}) {
+  const refrescar = useRefrescar();
+  const [plan, setPlan] = useState<any>(null);
+  const [hecho, setHecho] = useState<any>(null);
+
+  const sim = useMutation({
+    mutationFn: () => api.normalizadorSimularMascara(companyId),
+    onSuccess: (r) => { setPlan(r.data); setHecho(null); },
+  });
+  const eje = useMutation({
+    mutationFn: () => api.normalizadorAdoptarMascara(companyId),
+    onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
+  });
+
+  return (
+    <Caja
+      icono={<Ruler className="w-4 h-4 text-gray-600" />}
+      titulo={propuesta ? `Usar la estructura del catálogo: «${propuesta}»` : 'La estructura de la empresa'}
+      descripcion={<>
+        Hoy las cuentas nuevas nacen con <span className="font-mono">{actual || 'la genérica «#-##-##-###»'}</span>
+        {propuesta && <> y el catálogo está escrito en <span className="font-mono">{propuesta}</span></>}.
+        Esto <strong>no cambia ningún código</strong> ni ninguna póliza: sólo con qué
+        estructura se numerará la próxima cuenta que se dé de alta.
+      </>}
+      onSimular={() => sim.mutate()}
+      simulando={sim.isPending}
+      errorSim={sim.isError ? sim.error : undefined}
+    >
+      {plan && (
+        <div className="mt-3 border-t border-gray-300 pt-3 space-y-2">
+          <div className="text-sm text-gray-900">
+            De <span className="font-mono">{plan.actual || '(ninguna)'}</span> a{' '}
+            <span className="font-mono font-semibold">{plan.propuesta || '—'}</span>, deducida de{' '}
+            <strong>{plan.cuentas.toLocaleString('es-MX')}</strong> cuenta(s) con{' '}
+            <strong>{Math.round(plan.certeza * 100)}%</strong> de certeza.
+          </div>
+
+          {/* El número que de verdad explica para qué sirve esto. */}
+          {(plan.noCabenAhora > 0 || plan.noCabenDespues > 0) && (
+            <div className="text-xs text-gray-700">
+              Cuentas que no caben en la máscara:{' '}
+              <strong className="text-red-700">{plan.noCabenAhora}</strong> ahora →{' '}
+              <strong className="text-emerald-700">{plan.noCabenDespues}</strong> después.
+            </div>
+          )}
+
+          <Avisos de={plan.avisos} />
+
+          {plan.ejecutable && (
+            <BotonEjecutar
+              texto={`Usar «${plan.propuesta}» ahora`}
+              onClick={() => eje.mutate()}
+              ocupado={eje.isPending}
+              nota="Un solo campo. Queda el rastro de cuál era antes."
+              error={eje.isError ? eje.error : undefined}
+            />
+          )}
+        </div>
+      )}
+
+      {hecho && (
+        <Listo>
+          Listo: la estructura pasó de <span className="font-mono">{hecho.antes || '(ninguna)'}</span> a{' '}
+          <span className="font-mono font-semibold">{hecho.despues}</span>. Las{' '}
+          {hecho.cuentas.toLocaleString('es-MX')} cuentas que ya existían no se tocaron.
+        </Listo>
+      )}
+    </Caja>
+  );
+}
+
+/* ═══════════════════ 2. Los códigos ═══════════════════ */
+
+/**
+ * Corrige el PASADO: reescribe los códigos que no siguen la estructura.
+ *
+ * SÓLO LOS INEQUÍVOCOS. El servidor descarta los que admiten más de una lectura
+ * y los devuelve en `aMano`, que esta pantalla enseña aparte: verlos y no poder
+ * tocarlos es la información, no la limitación.
+ */
+function PanelCodigos({ companyId }: { companyId: string }) {
+  const refrescar = useRefrescar();
+  const [plan, setPlan] = useState<any>(null);
+  const [hecho, setHecho] = useState<any>(null);
+
+  const sim = useMutation({
+    mutationFn: () => api.normalizadorSimularCodigos(companyId),
+    onSuccess: (r) => { setPlan(r.data); setHecho(null); },
+  });
+  const eje = useMutation({
+    mutationFn: () => api.normalizadorNormalizarCodigos(companyId),
+    onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
+  });
+
+  return (
+    <Caja
+      icono={<ListChecks className="w-4 h-4 text-gray-600" />}
+      titulo="Poner los códigos irregulares en la estructura"
+      descripcion={<>
+        Reescribe los códigos que no siguen la estructura del catálogo, y <strong>sólo
+        aquellos en los que hay una única lectura posible</strong>. Los que admiten
+        varias se quedan como están: elegir una sería inventar la clasificación
+        contable de esa cuenta.
+      </>}
+      onSimular={() => sim.mutate()}
+      simulando={sim.isPending}
+      errorSim={sim.isError ? sim.error : undefined}
+    >
+      {plan && (
+        <div className="mt-3 border-t border-gray-300 pt-3 space-y-2">
+          <div className="text-sm text-gray-900">
+            <strong>{plan.cambios.length}</strong> código(s) se pueden corregir sin adivinar
+            {plan.aMano.length > 0 && <> y <strong>{plan.aMano.length}</strong> hay que verlos a mano</>}.
+          </div>
+
+          {plan.cambios.length > 0 && (
+            <div className="text-xs font-mono text-gray-600">
+              {plan.cambios.slice(0, 4).map((c: any) => `${c.de} → ${c.a}`).join('   ·   ')}
+              {plan.cambios.length > 4 && `   ·   y ${plan.cambios.length - 4} más`}
+            </div>
+          )}
+
+          {plan.aMano.length > 0 && (
+            <details className="text-xs text-gray-600">
+              <summary className="cursor-pointer hover:text-gray-900">
+                Las {plan.aMano.length} que se quedan, y por qué
+              </summary>
+              <div className="mt-1 space-y-1 pl-3 border-l-2 border-gray-200">
+                {plan.aMano.slice(0, 25).map((h: any, i: number) => (
+                  <div key={i}>
+                    <span className="font-mono">{h.codigo}</span> — {h.explicacion}
+                  </div>
+                ))}
+                {plan.aMano.length > 25 && <div>y {plan.aMano.length - 25} más</div>}
+              </div>
+            </details>
+          )}
+
+          <Avisos de={plan.avisos} />
+
+          {!!plan.choques.length && (
+            <div className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-3">
+              <strong>No se puede ejecutar.</strong> Estos destinos están ocupados:
+              <ul className="mt-1 ml-4 list-disc font-mono text-xs">
+                {plan.choques.slice(0, 6).map((c: any, i: number) => (
+                  <li key={i}>{c.de} → {c.a} — {c.ocupadoPor}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {plan.ejecutable && (
+            <BotonEjecutar
+              texto={`Corregir ${plan.cambios.length} código(s) ahora`}
+              onClick={() => eje.mutate()}
+              ocupado={eje.isPending}
+              nota="Todo en una transacción. Queda el código anterior de cada cuenta."
+              error={eje.isError ? eje.error : undefined}
+            />
+          )}
+        </div>
+      )}
+
+      {hecho && (
+        <Listo>
+          Listo: <strong>{hecho.cuentas}</strong> código(s) corregidos
+          {hecho.referencias > 0 && <> y <strong>{hecho.referencias}</strong> referencia(s) reenganchadas</>}.
+          {!!hecho.detalle?.length && (
+            <div className="text-xs mt-1 text-emerald-800">
+              {hecho.detalle.map((x: any) => `${x.tabla}.${x.columna}: ${x.filas}`).join(' · ')}
+            </div>
+          )}
+        </Listo>
+      )}
+    </Caja>
+  );
+}
+
+/* ═══════════════════ 3. El separador ═══════════════════ */
+
+/** Cambiar el separador del catálogo: `105.01` → `105-01`. */
+function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a: string }) {
+  const refrescar = useRefrescar();
   const [plan, setPlan] = useState<any>(null);
   const [hecho, setHecho] = useState<any>(null);
 
@@ -497,45 +807,24 @@ function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a
     mutationFn: () => api.normalizadorSimularSeparador(companyId, de, a),
     onSuccess: (r) => { setPlan(r.data); setHecho(null); },
   });
-
   const eje = useMutation({
     mutationFn: () => api.normalizadorRenumerarSeparador(companyId, de, a),
-    onSuccess: (r) => {
-      setHecho(r.data); setPlan(null);
-      qc.invalidateQueries({ queryKey: ['normalizador-barrido'] });
-      qc.invalidateQueries({ queryKey: ['normalizador-diag'] });
-    },
+    onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
   });
 
   return (
-    <div className="rounded-md border border-gray-300 bg-gray-50 p-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="font-medium text-gray-900 flex items-center gap-2">
-            <Replace className="w-4 h-4 text-gray-600" />
-            Cambiar el separador a «{a}»
-          </div>
-          <p className="text-xs text-gray-600 mt-1 max-w-xl">
-            Cambia cómo se <em>escribe</em> cada código, no a qué cuenta apunta. Las pólizas
-            no se mueven —apuntan a la cuenta por su identificador, no por el código— y el
-            código agrupador del SAT se queda igual, con punto, como exige el Anexo&nbsp;24.
-          </p>
-        </div>
-        <button
-          onClick={() => sim.mutate()}
-          disabled={sim.isPending}
-          className="flex-shrink-0 text-sm px-3 py-1.5 rounded border border-gray-400 bg-white hover:bg-gray-100 disabled:opacity-50"
-        >
-          {sim.isPending ? 'Simulando…' : 'Simular'}
-        </button>
-      </div>
-
-      {sim.isError && (
-        <div className="mt-3 text-sm text-red-700">
-          {(sim.error as any)?.response?.data?.message || 'No se pudo simular.'}
-        </div>
-      )}
-
+    <Caja
+      icono={<Replace className="w-4 h-4 text-gray-600" />}
+      titulo={`Cambiar el separador a «${a}»`}
+      descripcion={<>
+        Cambia cómo se <em>escribe</em> cada código, no a qué cuenta apunta. Las pólizas
+        no se mueven —apuntan a la cuenta por su identificador, no por el código— y el
+        código agrupador del SAT se queda igual, con punto, como exige el Anexo&nbsp;24.
+      </>}
+      onSimular={() => sim.mutate()}
+      simulando={sim.isPending}
+      errorSim={sim.isError ? sim.error : undefined}
+    >
       {plan && (
         <div className="mt-3 border-t border-gray-300 pt-3 space-y-2">
           <div className="text-sm text-gray-900">
@@ -553,11 +842,7 @@ function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a
             </div>
           )}
 
-          {plan.avisos.map((x: string, i: number) => (
-            <div key={i} className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-2">
-              {x}
-            </div>
-          ))}
+          <Avisos de={plan.avisos} />
 
           {!!plan.choques.length && (
             <div className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-3">
@@ -571,46 +856,29 @@ function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a
           )}
 
           {plan.ejecutable && (
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                onClick={() => eje.mutate()}
-                disabled={eje.isPending}
-                className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-2"
-              >
-                {eje.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {eje.isPending
-                  ? 'Renumerando…'
-                  : `Renumerar ${plan.cambios.length} cuenta(s) ahora`}
-              </button>
-              <span className="text-xs text-gray-500">
-                Todo en una transacción. Queda el código anterior de cada cuenta.
-              </span>
-            </div>
-          )}
-
-          {eje.isError && (
-            <div className="text-sm text-red-700">
-              {(eje.error as any)?.response?.data?.message || 'No se pudo renumerar.'}
-            </div>
+            <BotonEjecutar
+              texto={`Renumerar ${plan.cambios.length} cuenta(s) ahora`}
+              onClick={() => eje.mutate()}
+              ocupado={eje.isPending}
+              nota="Todo en una transacción. Queda el código anterior de cada cuenta."
+              error={eje.isError ? eje.error : undefined}
+            />
           )}
         </div>
       )}
 
       {hecho && (
-        <div className="mt-3 flex items-start gap-2 text-sm rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
-          <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
-          <div>
-            Listo: <strong>{hecho.cuentas}</strong> cuenta(s) renumeradas
-            {hecho.referencias > 0 && <> y <strong>{hecho.referencias}</strong> referencia(s) reenganchadas</>}.
-            La máscara quedó en <span className="font-mono">{hecho.mascara}</span>.
-            {!!hecho.detalle?.length && (
-              <div className="text-xs mt-1 text-emerald-800">
-                {hecho.detalle.map((x: any) => `${x.tabla}.${x.columna}: ${x.filas}`).join(' · ')}
-              </div>
-            )}
-          </div>
-        </div>
+        <Listo>
+          Listo: <strong>{hecho.cuentas}</strong> cuenta(s) renumeradas
+          {hecho.referencias > 0 && <> y <strong>{hecho.referencias}</strong> referencia(s) reenganchadas</>}.
+          La máscara quedó en <span className="font-mono">{hecho.mascara}</span>.
+          {!!hecho.detalle?.length && (
+            <div className="text-xs mt-1 text-emerald-800">
+              {hecho.detalle.map((x: any) => `${x.tabla}.${x.columna}: ${x.filas}`).join(' · ')}
+            </div>
+          )}
+        </Listo>
       )}
-    </div>
+    </Caja>
   );
 }

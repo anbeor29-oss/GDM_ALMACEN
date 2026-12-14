@@ -34,8 +34,15 @@
 import { query, transaction } from '../../config/database';
 import { PoolClient } from 'pg';
 
-/** Las columnas que guardan la cuenta como TEXTO del código. Todas por empresa. */
-const REFERENCIAS: Array<{ tabla: string; columna: string }> = [
+/**
+ * Las columnas que guardan la cuenta como TEXTO del código. Todas por empresa.
+ *
+ * SE EXPORTA porque cualquier cosa que reescriba un código tiene que arrastrar
+ * estas mismas columnas (lo hace también `corregir-catalogo.service`). Tener dos
+ * listas acabaría con una desactualizada, y el síntoma sería una asignación de
+ * cuentas apuntando a la nada que nadie relacionaría con esto.
+ */
+export const REFERENCIAS: Array<{ tabla: string; columna: string }> = [
   { tabla: 'accounting_cuentas_excluidas', columna: 'codigo' },
   { tabla: 'activos_fijos',          columna: 'cuenta_activo' },
   { tabla: 'activos_fijos',          columna: 'cuenta_dep_acum' },

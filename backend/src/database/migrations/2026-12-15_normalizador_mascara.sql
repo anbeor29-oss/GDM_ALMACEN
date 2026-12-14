@@ -1,0 +1,13 @@
+-- El rastro del normalizador también guarda lo que NO es de una cuenta.
+--
+-- `accounting_renumeraciones` nació para contestar «esta cuenta antes se
+-- llamaba de otra forma, ¿cuál?», y por eso exigía `account_id`. Pero la
+-- corrección más común del normalizador no cambia ninguna cuenta: cambia la
+-- MÁSCARA de la empresa, que es con la que nacerán las cuentas nuevas.
+--
+-- Ese cambio también hay que poder contarlo después —quién lo hizo, cuándo, de
+-- qué estructura a cuál y con cuánta certeza—, así que vive en esta misma
+-- tabla con `motivo='MASCARA'` y `account_id` en NULL. La alternativa, una
+-- tabla aparte para una sola fila por empresa, obligaría a mirar en dos sitios
+-- para reconstruir lo que el normalizador tocó.
+ALTER TABLE accounting_renumeraciones ALTER COLUMN account_id DROP NOT NULL;
