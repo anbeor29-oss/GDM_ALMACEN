@@ -4494,6 +4494,17 @@ class APIClient {
     return r.data;
   }
 
+  async normalizadorSimularSeparador(companyId: string, de: string, a: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/simular-separador`, { de, a });
+    return r.data;
+  }
+
+  async normalizadorRenumerarSeparador(companyId: string, de: string, a: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/renumerar-separador`,
+      { de, a, confirmar: true });
+    return r.data;
+  }
+
   async adminPrepaidBalances() {
     const r = await this.client.get('/admin/prepaid/balances');
     return r.data;

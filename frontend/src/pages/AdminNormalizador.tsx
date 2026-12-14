@@ -13,9 +13,11 @@
  * porque es la pregunta más barata y la más urgente.
  */
 import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useQuery } from '@tanstack/react-query';
 import {
   Ruler, AlertTriangle, CheckCircle2, HelpCircle, Eye, Building2, ArrowRight,
+  Replace, Loader2,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
@@ -310,6 +312,14 @@ export default function AdminNormalizador() {
                   </div>
                 )}
 
+                {/* Cambiar el separador. Simular primero, SIEMPRE. */}
+                {d.mascaraDeducida.confiable && d.mascaraDeducida.separador !== '-' && (
+                  <PanelSeparador companyId={d.empresa.id} de={d.mascaraDeducida.separador} a="-" />
+                )}
+                {d.mascaraDeducida.confiable && d.mascaraDeducida.separador === '-' && (
+                  <PanelSeparador companyId={d.empresa.id} de="-" a="." />
+                )}
+
                 {/* La evidencia, para poder darle la razón o quitársela. */}
                 <details className="text-xs text-gray-600">
                   <summary className="cursor-pointer hover:text-gray-900">
@@ -357,6 +367,143 @@ function Dato({ titulo, valor, pie, tono = 'gris', mono }: {
       <div className="text-xs text-gray-500">{titulo}</div>
       <div className={`text-lg font-semibold text-gray-900 ${mono ? 'font-mono' : ''}`}>{valor}</div>
       {pie && <div className="text-xs text-gray-500 mt-0.5">{pie}</div>}
+    </div>
+  );
+}
+
+/**
+ * Cambiar el separador del catalogo: `105.01` -> `105-01`.
+ *
+ * SIMULAR ES OBLIGATORIO, y no por tramite: la simulacion es la que detecta los
+ * codigos de destino ya ocupados y cuenta las referencias por texto que hay que
+ * reescribir. Sin ella, el choque lo descubre la restriccion de unicidad a
+ * media lista y el error no dice cual de las 548 cuentas fue.
+ *
+ * El boton de ejecutar no existe hasta que hay plan, y dice el numero.
+ */
+function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a: string }) {
+  const qc = useQueryClient();
+  const [plan, setPlan] = useState<any>(null);
+  const [hecho, setHecho] = useState<any>(null);
+
+  const sim = useMutation({
+    mutationFn: () => api.normalizadorSimularSeparador(companyId, de, a),
+    onSuccess: (r) => { setPlan(r.data); setHecho(null); },
+  });
+
+  const eje = useMutation({
+    mutationFn: () => api.normalizadorRenumerarSeparador(companyId, de, a),
+    onSuccess: (r) => {
+      setHecho(r.data); setPlan(null);
+      qc.invalidateQueries({ queryKey: ['normalizador-barrido'] });
+      qc.invalidateQueries({ queryKey: ['normalizador-diag'] });
+    },
+  });
+
+  return (
+    <div className="rounded-md border border-gray-300 bg-gray-50 p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <div className="font-medium text-gray-900 flex items-center gap-2">
+            <Replace className="w-4 h-4 text-gray-600" />
+            Cambiar el separador a «{a}»
+          </div>
+          <p className="text-xs text-gray-600 mt-1 max-w-xl">
+            Cambia cómo se <em>escribe</em> cada código, no a qué cuenta apunta. Las pólizas
+            no se mueven —apuntan a la cuenta por su identificador, no por el código— y el
+            código agrupador del SAT se queda igual, con punto, como exige el Anexo&nbsp;24.
+          </p>
+        </div>
+        <button
+          onClick={() => sim.mutate()}
+          disabled={sim.isPending}
+          className="flex-shrink-0 text-sm px-3 py-1.5 rounded border border-gray-400 bg-white hover:bg-gray-100 disabled:opacity-50"
+        >
+          {sim.isPending ? 'Simulando…' : 'Simular'}
+        </button>
+      </div>
+
+      {sim.isError && (
+        <div className="mt-3 text-sm text-red-700">
+          {(sim.error as any)?.response?.data?.message || 'No se pudo simular.'}
+        </div>
+      )}
+
+      {plan && (
+        <div className="mt-3 border-t border-gray-300 pt-3 space-y-2">
+          <div className="text-sm text-gray-900">
+            <strong>{plan.cambios.length}</strong> cuenta(s) cambiarían de código
+            {plan.sinSeparador > 0 && <> y <strong>{plan.sinSeparador}</strong> se quedan igual</>}.
+            {' '}La máscara pasaría de{' '}
+            <span className="font-mono">{plan.mascaraAntes || '(ninguna)'}</span> a{' '}
+            <span className="font-mono font-semibold">{plan.mascaraDespues}</span>.
+          </div>
+
+          {plan.cambios.length > 0 && (
+            <div className="text-xs font-mono text-gray-600">
+              {plan.cambios.slice(0, 4).map((c: any) => `${c.de} → ${c.a}`).join('   ·   ')}
+              {plan.cambios.length > 4 && `   ·   y ${plan.cambios.length - 4} más`}
+            </div>
+          )}
+
+          {plan.avisos.map((x: string, i: number) => (
+            <div key={i} className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-2">
+              {x}
+            </div>
+          ))}
+
+          {!!plan.choques.length && (
+            <div className="text-sm text-red-800 bg-red-50 border border-red-200 rounded p-3">
+              <strong>No se puede ejecutar.</strong> Estos códigos de destino ya están ocupados:
+              <ul className="mt-1 ml-4 list-disc font-mono text-xs">
+                {plan.choques.slice(0, 6).map((c: any) => (
+                  <li key={c.a}>{c.de} → {c.a} — lo usa «{c.ocupadoPor}»</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {plan.ejecutable && (
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                onClick={() => eje.mutate()}
+                disabled={eje.isPending}
+                className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 inline-flex items-center gap-2"
+              >
+                {eje.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {eje.isPending
+                  ? 'Renumerando…'
+                  : `Renumerar ${plan.cambios.length} cuenta(s) ahora`}
+              </button>
+              <span className="text-xs text-gray-500">
+                Todo en una transacción. Queda el código anterior de cada cuenta.
+              </span>
+            </div>
+          )}
+
+          {eje.isError && (
+            <div className="text-sm text-red-700">
+              {(eje.error as any)?.response?.data?.message || 'No se pudo renumerar.'}
+            </div>
+          )}
+        </div>
+      )}
+
+      {hecho && (
+        <div className="mt-3 flex items-start gap-2 text-sm rounded-md border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+          <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <div>
+            Listo: <strong>{hecho.cuentas}</strong> cuenta(s) renumeradas
+            {hecho.referencias > 0 && <> y <strong>{hecho.referencias}</strong> referencia(s) reenganchadas</>}.
+            La máscara quedó en <span className="font-mono">{hecho.mascara}</span>.
+            {!!hecho.detalle?.length && (
+              <div className="text-xs mt-1 text-emerald-800">
+                {hecho.detalle.map((x: any) => `${x.tabla}.${x.columna}: ${x.filas}`).join(' · ')}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
