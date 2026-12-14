@@ -908,6 +908,28 @@ export async function getAccountStatus(companyId: string) {
 }
 
 /**
+ * El saldo de timbres SIN pasar por una empresa.
+ *
+ * La cuenta del PAC es UNA sola, de NEXO: el `companyId` de la versión de
+ * arriba no elige cuenta, sólo elige AMBIENTE (pruebas o producción). Para el
+ * inventario del super admin —¿cuántos timbres le quedan a la plataforma?— no
+ * hay empresa a la cual preguntarle, y pasar una cualquiera haría que el
+ * resultado dependiera de en qué ambiente esté esa empresa: una sola en
+ * PRUEBAS devolvería el saldo de pruebas, que no cuesta dinero, y el aviso de
+ * «compra más» nunca llegaría.
+ */
+export async function getAccountStatusDirecto(env: 'production' | 'sandbox' = 'production') {
+  const provider = getProvider();
+  return provider.getAccountStatus({
+    provider: DEFAULT_PROVIDER,
+    username: 'mock_user',
+    password: 'mock_pass',
+    is_test_mode: env !== 'production',
+    env,
+  });
+}
+
+/**
  * Probar conexión con el PAC
  */
 export async function testConnection(companyId: string): Promise<boolean> {

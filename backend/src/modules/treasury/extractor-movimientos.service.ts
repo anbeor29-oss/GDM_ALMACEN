@@ -2062,9 +2062,20 @@ function extraerHSBC(
   const texto = deGarbleHSBC(textoGarbled);
   const lineas = texto.split(/\r?\n/).map((l) => l.trim());
 
-  const per = /(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2})\/(\d{2})\/(\d{4})/.exec(texto);
-  const mes = per ? per[2] : String(opciones.mes || '').padStart(2, '0');
-  const anio = per ? per[3] : String(opciones.anio || '');
+  /* EL PERIODO.
+   *
+   * HSBC lo imprime como «DEL 01/11/2026 AL 30/11/2026», y a veces no en la
+   * primera hoja. Antes se exigía que las dos fechas fueran seguidas (`\s+`),
+   * así que la palabra «AL» en medio bastaba para no reconocerlo. Se acepta
+   * cualquier separador corto entre las dos (AL, A, un guion).
+   *
+   * Si aun así no aparece, manda el mes/año que eligió el usuario en la
+   * pantalla, que SIEMPRE vienen. El `|| ` de cada uno es la última red: sin
+   * ellos se armarían fechas como «-00-01», que la base rechaza. */
+  const per = /(\d{2})\/(\d{2})\/(\d{4})[\s,.-]*(?:AL?|A)?[\s,.-]*(\d{2})\/(\d{2})\/(\d{4})/i.exec(texto);
+  const hoy = new Date();
+  const mes = per ? per[2] : String(opciones.mes || (hoy.getMonth() + 1)).padStart(2, '0');
+  const anio = per ? per[3] : String(opciones.anio || hoy.getFullYear());
 
   /* Saldo inicial y final: los importes del bloque «RESUMEN DE CUENTAS»
    * (el 1º es el inicial; el último, el final). */
@@ -2097,6 +2108,16 @@ function extraerHSBC(
     saneaConcepto(linea.replace(/^\d+/, '').replace(/\d{6,}\s*$/, '')) || 'Movimiento';
   const movimientos: MovimientoExtraido[] = [];
   let prev = saldoInicial ?? 0, orden = 0, enDetalle = false;
+  /* EL DÍA SE ARRASTRA.
+   *
+   * HSBC imprime el día UNA vez y los renglones que siguen lo heredan: así se
+   * lee un estado de cuenta en papel. Antes, el renglón sin día se guardaba con
+   * `fecha: ''`, y como la columna es `date NOT NULL`, la carga entera moría con
+   * «invalid input syntax for type date: ""» — sin decir qué renglón ni por qué.
+   *
+   * Arrastrar el último día visto es lo que hace cualquiera que lo lea a mano, y
+   * es correcto: el detalle va en orden cronológico. */
+  let ultimoDia = '';
 
   for (let i = 0; i < lineas.length; i++) {
     if (/DETALLE\s+MOVIMIENTOS/i.test(lineas[i])) { enDetalle = true; continue; }
@@ -2123,10 +2144,18 @@ function extraerHSBC(
     else if (Math.abs(saldo - (prev - imp)) <= 0.02) retiro = imp;
     else { const d = pesos(saldo - prev); if (d >= 0) deposito = pesos(d); else retiro = pesos(-d); }
 
+    /* Sin día propio, hereda el del renglón anterior; si es el PRIMERO y
+     * tampoco lo trae, se usa el inicio del periodo y se AVISA, para que
+     * quien revise sepa que esa fecha la puso el sistema. */
+    let aviso = '';
+    if (dia) ultimoDia = dia;
+    else if (ultimoDia) dia = ultimoDia;
+    else { dia = '01'; aviso = 'El renglón no traía día; se tomó el inicio del periodo.'; }
+
     movimientos.push({
-      fecha: dia && mes && anio ? `${anio}-${mes}-${dia}` : '',
+      fecha: `${anio}-${mes}-${dia}`,
       concepto: desc.slice(0, 140), referencia: '', retiro, deposito,
-      saldo, saldoCalculado: 0, advertencia: '', inferido: false, duda: false,
+      saldo, saldoCalculado: 0, advertencia: aviso, inferido: false, duda: false,
       orden: orden++, lineaOrigen: lineas[i],
     });
     prev = saldo;

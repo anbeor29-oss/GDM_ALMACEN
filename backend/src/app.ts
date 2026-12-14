@@ -50,6 +50,7 @@ import ivaIntegracionRoutes from './modules/integracion/iva-integracion.routes';
 import vigenciasRoutes from './modules/vigencias/vigencias.routes';
 import pldRoutes from './modules/pld/pld.routes';
 import adminPrepaidRoutes   from './modules/admin/admin-prepaid.routes';
+import adminTimbresRoutes   from './modules/admin/admin-timbres.routes';
 import adminPromocionRoutes from './modules/admin/admin-promocion.routes';
 import manifestRoutes       from './modules/manifest/manifest.routes';
 import posRoutes            from './modules/pos/pos.routes';
@@ -238,6 +239,7 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/admin/despachos`, adminDespachosRoutes);
   app.use(`/api/${config.apiVersion}/admin/satgo`, satgoRoutes);
   app.use(`/api/${config.apiVersion}/admin/prepaid`,   adminPrepaidRoutes);
+  app.use(`/api/${config.apiVersion}/admin/timbres`,   adminTimbresRoutes);
   app.use(`/api/${config.apiVersion}/admin/promocion`, adminPromocionRoutes);
   app.use(`/api/${config.apiVersion}/manifest`,        manifestRoutes);
   app.use(`/api/${config.apiVersion}/pos`,             posRoutes);

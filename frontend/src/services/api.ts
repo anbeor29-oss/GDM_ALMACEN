@@ -4447,6 +4447,18 @@ class APIClient {
 
   /* ────── Prepago FLEX (SUPER_ADMIN) ────── */
 
+  /* Inventario de timbres de la PLATAFORMA (super admin). Distinto de
+   * getMisTimbres(), que es lo que consume UNA empresa. */
+  async adminTimbres() {
+    const r = await this.client.get('/admin/timbres');
+    return r.data;
+  }
+
+  async adminTimbresPorEmpresa(mes?: string) {
+    const r = await this.client.get('/admin/timbres/empresas', { params: mes ? { mes } : {} });
+    return r.data;
+  }
+
   async adminPrepaidBalances() {
     const r = await this.client.get('/admin/prepaid/balances');
     return r.data;

@@ -382,6 +382,30 @@ export async function cargarEstadoDeCuenta(
     );
   }
 
+  /* ── NINGÚN MOVIMIENTO SIN FECHA LLEGA A LA BASE ──
+   *
+   * `bancos_movimientos.fecha` es `date NOT NULL`. Si un extractor deja un
+   * renglón con la fecha vacía, Postgres tumba la carga ENTERA con «invalid
+   * input syntax for type date: ""» — un mensaje que no dice qué banco, qué
+   * renglón ni qué hacer. Le pasó a un estado de HSBC el 14/12/2026.
+   *
+   * Esto es la red, no el arreglo: cada extractor debe dar la fecha. Pero si
+   * alguno falla, más vale decir EXACTAMENTE qué renglón salió mal y pedir el
+   * documento, que soltar el error de la base. */
+  const sinFecha = extraccion.movimientos.filter((m) => !/^\d{4}-\d{2}-\d{2}$/.test(String(m.fecha || '')));
+  if (sinFecha.length) {
+    const muestra = sinFecha.slice(0, 3)
+      .map((m) => `  · ${(m.lineaOrigen || m.concepto || '(renglón vacío)').slice(0, 90)}`)
+      .join('\n');
+    throw new ValidationError(
+      `No se pudo leer la fecha de ${sinFecha.length} movimiento(s) de este estado de ` +
+      `${extraccion.banco || 'cuenta'}, así que no se guardó nada —cargarlo a medias sería peor—.\n\n` +
+      `Renglones con problema:\n${muestra}\n\n` +
+      'Si el PDF viene de una reimpresión o de un escaneo, sube el ORIGINAL del banco. ' +
+      'Si el original ya es así, mándanoslo: el lector de ese banco necesita ajuste.'
+    );
+  }
+
   /* ── EL PERIODO QUE CUBRE ESTE DOCUMENTO ──
    *
    * No todo banco cierra a fin de mes: Banamex corta el 26, así que un estado
