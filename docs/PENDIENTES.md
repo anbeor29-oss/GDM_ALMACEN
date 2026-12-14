@@ -26,10 +26,12 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY OCHO COMMITS SIN EMPUJAR (14/12/2026).** `gdmalmacen/main` sigue en
-`8041bff`. Local va ocho commits adelante:
+**2. HAY DIEZ COMMITS SIN EMPUJAR (14/12/2026).** `gdmalmacen/main` sigue en
+`8041bff`. Local va diez commits adelante:
 
-    (nuevo)  docs: motor antiduplicados, buzon en tres y errores #130-#131
+    (nuevo)  docs: auditoria del normalizador y el separador del catalogo
+    eb5c0b6  contabilidad: el codigo de un tercero sigue el separador del catalogo
+    c508594  docs: motor antiduplicados, buzon en tres y errores #130-#131
     852f2df  contabilidad: motor antiduplicados; buzon del SAT en tres
     b4c403c  tesoreria: HSBC sin fecha; timbres en el super admin
     e6e9873  docs: guia de la cuenta demo y errores #127-#129
@@ -1680,6 +1682,21 @@ Lo hecho está en `BITACORA.md` (entrada del 09/12). Falta:
    del hosting.
 
 ---
+
+**4. El normalizador del catalogo: decidir la Etapa 2.** La auditoria esta en
+`docs/NORMALIZADOR_CATALOGO_AUDITORIA.md`. Lo que hace falta DECIDIR antes de
+programar:
+
+- **La pregunta urgente, primero.** Para cada empresa en PRODUCCION: deducir la
+  mascara real de su catalogo y compararla con la configurada. En local las dos
+  empresas estaban SIN configurar y usan punto; si en produccion pasa igual,
+  hay que mirarlo antes que cualquier otra cosa del motor.
+- **R-1, el riesgo del mes cerrado.** Hoy, reasignar partidas en un mes CERRADO
+  mueve las partidas y NO reconstruye el saldo, en silencio. Conviene taparlo
+  **antes** de que exista un normalizador en lote, no despues. Es un arreglo
+  chico y vive en `cambio-cuenta.service`.
+- **Que NO se va a hacer, y esta bien:** no integrar al flujo de carga, no
+  fusionar los motores de duplicidad. Los dos los pide el propio documento.
 
 ## 📌 Para mañana (15/12/2026)
 

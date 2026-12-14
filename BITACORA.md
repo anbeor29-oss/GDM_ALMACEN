@@ -11,6 +11,69 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-14 (contabilidad) — Auditoria del normalizador, y el guion que no era
+
+**Lo que se pidio.** El §17 del documento del normalizador del catalogo dice
+auditar la arquitectura y presentar un plan **antes de programar**. Eso es
+`docs/NORMALIZADOR_CATALOGO_AUDITORIA.md`. No se toco ningun dato para
+escribirla.
+
+**Lo mas util que encontro.** El riesgo que teme el documento es MENOR de lo
+que parece: `journal_lines` apunta a la cuenta por **UUID**, no por codigo. Asi
+que renumerar `105-40-001` → `105-01-003` es un UPDATE de UNA fila: cero
+partidas movidas, cero UUID rotos, cero saldos alterados. La «identidad
+permanente» que pide el §10 ya existe, y es la llave primaria.
+
+Media especificacion ya estaba escrita: el §9 (reasignar movimientos) es
+`cambio-cuenta.service`, el §11 (reconstruir saldos) es `alimentarDesdePolizas`,
+el §8-B (normalizar mascaras sin separador) es `normalizarAMascara`, y el §8-D
+(primer hueco libre) ya es la regla de la casa.
+
+**El hueco real es el §4:** NEXO no DEDUCE la mascara del catalogo, la lee de
+`companies.mascara_cuenta`, un campo que casi nadie llena. Ahi va el motor.
+
+**Un riesgo concreto (R-1).** Si se reasignan partidas que caen en un mes
+CERRADO, las partidas se mueven pero el saldo guardado de ese mes NO se
+reconstruye: `alimentarDesdePolizas` lanza error y `cambio-cuenta` lo descarta
+con un `catch` vacio. Hoy esta acotado porque se usa poco y a mano; un
+normalizador en lote lo multiplicaria.
+
+---
+
+**Y un defecto REAL que salio de mirar los catalogos de verdad.**
+
+Las dos empresas locales tienen 684 y 679 cuentas, **ninguna con guion**: el
+catalogo del SAT se escribe con punto (`101`, `105.01`). Ninguna tiene mascara
+configurada. Al dar de alta un cliente salia:
+
+    105.01  +  #-##-##-###   ->  105-01-001    <- guion
+    105.01  +  ###.##.###    ->  105-01-001    <- guion IGUAL
+
+O sea: el cliente nuevo entraba con guion entre 684 cuentas con punto, **y
+configurar la mascara no servia de nada**, porque ese camino nunca la miraba
+(`105.01` tiene 5 digitos y la mascara espera 8, asi que caia siempre al atajo
+que forzaba el guion). El camino de la mascara tenia el defecto al reves:
+devolvia digitos pelados en un catalogo escrito con guiones.
+
+**Arreglado:** el separador sale del CONTROL, no se inventa.
+
+    105.01       ->  105.01.001
+    1-10-25-000  ->  1-10-25-001
+    11025000     ->  11025001      (sin separador: nunca lo tuvo)
+
+Cada catalogo consistente consigo mismo. Es la REGLA DE ORO del documento
+aplicada al detalle mas pequeno. **No renumera nada existente.**
+
+En esas dos empresas todavia no hay ninguna cuenta de tercero, asi que el dano
+no se materializo: la primera factura a un cliente lo habria provocado.
+
+7 pruebas contra la funcion REAL (se exporto a proposito: una prueba que copia
+la implementacion no prueba nada), falsificadas por separado en los dos caminos
+— 3 y 2 fallos. El primer sabotaje fue un no-op y paso inadvertido; de ahi sale
+la regla de comprobar el sabotaje en disco (ERRORES #131).
+
+---
+
 ## 2026-12-14 (contabilidad) — Motor antiduplicados: una operacion, una poliza
 
 **El principio, que es lo que mas facil se hace mal.** Una factura SI tiene
