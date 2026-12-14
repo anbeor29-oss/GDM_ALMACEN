@@ -5312,3 +5312,94 @@ siempre que uno lo SEPA. El peligro no es que falle: es que informe exito paso a
 paso de algo que todavia no ha guardado.
 
 ---
+
+## 130. El estado de HSBC que moria con «invalid input syntax for type date»
+
+**Sintoma.** Al subir un estado de cuenta de HSBC, la pantalla devolvia
+
+    invalid input syntax for type date: ""
+
+y no se guardaba nada. El mensaje no decia que banco, que renglon ni que hacer.
+
+**Causa.** HSBC imprime el dia UNA vez y los renglones que siguen lo heredan
+—asi se lee un estado de cuenta en papel—. Cuando la descripcion de un
+movimiento ocupa varias lineas y los importes caen solos al final, el extractor
+buscaba el dia hacia atras tres renglones; si no lo encontraba, armaba el
+movimiento con la fecha en blanco:
+
+    fecha: dia && mes && anio ? `${anio}-${mes}-${dia}` : '',
+
+`bancos_movimientos.fecha` es `date NOT NULL`, asi que Postgres rechazaba ESE
+renglon y, con el, la carga entera. Un solo movimiento mal leido tumbaba las
+otras doscientas.
+
+**Lo que se probo y no era.** La primera sospecha fue la caratula: que el
+periodo no se reconociera y mes/anio salieran vacios. No era —el selector de la
+pantalla siempre los manda— pero al mirarlo se encontro un defecto REAL de
+paso: el reconocimiento del periodo exigia que las dos fechas fueran seguidas
+(`\s+`), asi que «DEL 01/11/2026 AL 30/11/2026» no se reconocia por culpa de la
+palabra «AL». Eso se arreglo tambien, aunque no era la causa.
+
+**Solucion.** Tres cosas:
+1. **El dia se arrastra.** El renglon sin dia hereda el del anterior, que es lo
+   que hace cualquiera que lea el documento a mano y es correcto porque el
+   detalle va en orden cronologico.
+2. Si el PRIMER movimiento tampoco trae dia, se usa el inicio del periodo y se
+   pone `advertencia` en ese movimiento, para que quien revise sepa que esa
+   fecha la puso el sistema y no el banco.
+3. **Una red en el guardado**, en `bancos.service`: antes de insertar se
+   comprueba que TODOS los movimientos traigan fecha con forma `AAAA-MM-DD`. Si
+   alguno no, se rechaza la carga con un mensaje que NOMBRA los renglones con
+   problema y dice que hacer (subir el original, o mandarlo para ajustar el
+   lector). No se guarda a medias: cargar la mitad de un estado de cuenta es
+   peor que no cargarlo.
+
+**Leccion.** Un extractor puede fallar en UN renglon de doscientos, y eso no
+debe costar la carga entera sin explicacion. Donde un dato del parser entra a
+una columna `NOT NULL`, hace falta una red que traduzca el fallo a lenguaje
+humano ANTES de que la base lo rechace. Es la misma leccion de #125 vista desde
+el otro lado: el error crudo de Postgres nunca es una respuesta para el usuario.
+
+---
+
+## 131. Una prueba que pasaba sin probar nada (y como se descubrio)
+
+**Sintoma.** Ninguno. La prueba estaba en verde y decia exactamente lo que se
+queria comprobar:
+
+    it('el COBRO no se bloquea porque la factura este contabilizada', ...)
+
+**Causa.** El mock devolvia vacio para TODAS las consultas:
+
+    q.mockReset().mockResolvedValue({ rows: [] });
+
+O sea: la base no tenia la factura contabilizada. La prueba comprobaba que no
+se bloquea un cobro cuando no hay nada con que empatar, que es trivial. El caso
+que de verdad importa —la factura SI esta contabilizada y aun asi el cobro debe
+pasar— nunca se ejecutaba.
+
+**Como se descubrio.** Por SABOTAJE. Se rompio a proposito la linea que limita
+la busqueda por UUID a los eventos del documento:
+
+    const esDocumento = c.evento === 'VENTA' || ...;   →   const esDocumento = true;
+
+Con ese sabotaje el motor bloquearia todos los cobros de facturas
+contabilizadas, que es el peor error posible en este motor. **La suite siguio
+en verde.** Si la prueba hubiera valido, ese sabotaje tenia que tumbarla.
+
+**Solucion.** Montar el estado que la prueba dice estar probando: primera
+consulta vacia (ese cobro es nuevo), las siguientes devolviendo la poliza de la
+venta. Y se agrego la pareja: con la MISMA base, una VENTA repetida SI se
+bloquea. Dos casos, mismo estado, distinta decision: eso prueba que lo que
+separa los casos es el evento. Con eso, el sabotaje tumba 2 pruebas.
+
+**Leccion.** Una prueba en verde no dice que el codigo sirva; dice que la
+prueba no fallo. La unica forma barata de saber si una prueba vale es ROMPER a
+proposito lo que dice vigilar y ver si se entera. Si no se entera, la prueba es
+decoracion —y peor que ninguna, porque da confianza.
+
+Regla para este repositorio: toda prueba de una regla de negocio importante se
+falsifica al menos una vez, y en la bitacora se anota cuantas fallaron. Si el
+sabotaje no tumba nada, la prueba esta mal.
+
+---

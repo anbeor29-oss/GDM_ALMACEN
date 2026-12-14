@@ -11,6 +11,142 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-14 (contabilidad) — Motor antiduplicados: una operacion, una poliza
+
+**El principio, que es lo que mas facil se hace mal.** Una factura SI tiene
+varios asientos legitimos: la venta, cada cobro, su nota de credito, su
+cancelacion. Lo que no se repite es el MISMO EVENTO sobre el mismo documento.
+Por eso la llave del motor no es el UUID: es **EVENTO + UUID**. Un
+antiduplicados que compare solo el folio fiscal impediria contabilizar el pago
+de una PPD —porque su factura «ya esta»— y eso rompe la contabilidad de quien
+tiene razon, que es peor que el duplicado que pretendia evitar.
+
+**Tres niveles, y solo uno bloquea.**
+
+| Nivel | Que empata | Que hace |
+|---|---|---|
+| 1 · Exacto | Mismo evento y mismo UUID, o el comprobante ya esta contabilizado por cualquiera de las tres vias | **Bloquea** |
+| 2 · Datos fiscales | Sin UUID: tercero, folio y fecha | Avisa |
+| 3 · Economico | Misma fecha, importe y tercero | Avisa |
+
+La regla: **se bloquea solo lo seguro**. Un falso bloqueo detiene a alguien que
+tiene razon; un falso aviso solo pide una mirada. Dos pagos iguales al mismo
+proveedor el mismo dia son normales, asi que el nivel 3 nunca bloquea.
+
+**Donde vive.** En `crearPoliza`, que es el EMBUDO por el que pasan el motor
+del XML, la captura manual y los importadores. Un camino que se olvide de
+revisar no puede existir si la revision esta en el unico lugar por el que todos
+pasan. Corre DENTRO de la transaccion, asi que ve lo que esa misma transaccion
+ya escribio.
+
+**La garantia dura no cambia.** Sigue siendo el indice unico
+`ux_journal_origen_uuid`. Si dos usuarios se cruzan por milisegundos, lo impide
+la base; lo que se gano es que su error («duplicate key value violates unique
+constraint») ahora se traduce a algo que se entiende.
+
+**Lo que NO se llavea por UUID.** La depreciacion (`DEPRE-AAAA-MM`) y la nomina
+del periodo (`NOMINA-PERIODO:<id>`) se identifican por PERIODO y cada una trae
+su propia guardia. Inventarles un prefijo en el motor habria hecho que la llave
+nunca empatara con la real: la revision pareceria mirar y estaria ciega. Se
+reconocen al LEER, para explicar una poliza que ya existe.
+
+**La bitacora.** Tabla `poliza_duplicados_log`: que se intento, cuando, desde
+donde y quien. Nunca revienta hacia afuera —un log que tumba la operacion que
+vigila es peor que no tener log—.
+
+**La pantalla.** Contabilidad → Antiduplicados, tres pestanas: los intentos,
+los duplicados YA asentados y «donde quedo esta factura». **Ninguna modifica la
+contabilidad**: un duplicado asentado se corrige con su poliza de reversa, y eso
+lo decide el contador. Un barrido automatico que borre o fusione asientos haria
+mas dano que el duplicado.
+
+**Lo tecnico.**
+
+    POST /accounting/antiduplicados/revisar      antes de guardar
+    GET  /accounting/antiduplicados/registro     que quedo en que poliza
+    GET  /accounting/antiduplicados/bitacora     los intentos
+    GET  /accounting/antiduplicados/historicos   duplicados ya asentados
+
+**Pruebas.** 29 del motor. Se falsifico DOS veces: quitando la separacion por
+evento (3 fallos) y aplicando el nivel 1b a todos los eventos (2 fallos). El
+segundo sabotaje destapo una prueba que no probaba nada —los mocks devolvian
+vacio, asi que el caso nunca se daba— y quedo reforzada. El SQL se ejercito
+contra la base local dentro de un ROLLBACK: los tres niveles encuentran lo que
+deben, la llave de COBRO NO encuentra la poliza de la venta, y el indice unico
+rechaza el repetido.
+
+---
+
+## 2026-12-14 (cumplimiento) — El buzon del SAT, separado por lo que OBLIGA
+
+Antes eran dos columnas, «Comunicados» y «Avisos», y en la segunda caia todo
+lo notificado junto. Un **requerimiento** —que corre plazo y acaba en multa si
+se deja pasar— se veia igual que un aviso informativo, perdido entre veinte
+renglones.
+
+Ahora son tres: **Requerimientos**, **Notificaciones** y **Comunicados**. El
+proveedor no marca cual es cual, asi que el clasificador mira el ACTO, que es
+texto del propio SAT. **Ante la duda se queda en Notificaciones**, nunca al
+reves: meter de mas en requerimientos convierte la pestana en ruido y deja de
+mirarse, que es justo lo que se queria evitar.
+
+El comunicado que avisa de una omision se **marca** sin ascenderlo a
+requerimiento: no obliga —lo dice el mismo— pero es el que llega ANTES del
+requerimiento.
+
+**El modal paso de 512 px a 56rem.** Un comunicado del SAT es una carta entera
+—pasos para aclarar, fundamento legal, telefonos— y en esa anchura salia en una
+columna intransitable. Y el buzon acepta `?meses=` para mirar mas atras (6 por
+omision, tope 24, porque el portal se vuelve lento con periodos largos).
+
+18 pruebas con los textos que usa el SAT de verdad, no inventados para que
+pasen.
+
+---
+
+## 2026-12-14 (tesoreria / comercial) — HSBC sin fecha, y el inventario de timbres
+
+**El estado de HSBC que no se dejaba subir.** Moria con «invalid input syntax
+for type date: ""». El renglon de continuacion —el que no repite el dia porque
+la descripcion ocupa varias lineas— salia con la fecha vacia, y la columna es
+`date NOT NULL`: se caia la carga ENTERA sin decir cual renglon.
+
+El dia ahora se **arrastra**, que es como se lee un estado de cuenta en papel:
+el banco lo imprime una vez y los renglones que siguen lo heredan. Si el primero
+tampoco lo trae, se usa el inicio del periodo y se AVISA en el movimiento, para
+que quien revise sepa que esa fecha la puso el sistema.
+
+De paso, el periodo se reconoce aunque diga «DEL 01/11/2026 AL 30/11/2026»:
+antes se exigia que las dos fechas fueran seguidas, asi que la palabra «AL» en
+medio bastaba para no verlo.
+
+Y una red en el guardado: **ningun movimiento sin fecha llega a la base**. Si un
+extractor falla, se dice que renglon y que hacer, en vez de soltar el error
+crudo de Postgres. No se guarda a medias.
+
+**Timbres (super admin).** Pantalla nueva: cuanto queda, cuanto se consume y
+cuando hay que comprarle mas al PAC. Si se acaban, NINGUNA empresa puede
+timbrar. La cifra que manda es **LIBRES = lo que queda en el PAC menos lo
+comprometido** (prepago que los clientes ya pagaron y no han usado: es deuda,
+no stock).
+
+Tres decisiones que importan:
+- Lo consumido se cuenta de **dos** lados: `pac_stamps` (facturas y notas) y
+  `nomina_recibos` timbrados, que van por el camino del XML y no dejan renglon
+  en `pac_stamps`. Contar solo el primero subestima el gasto de cualquier
+  empresa con nomina, y subestimar aqui es quedarse sin timbres antes de lo
+  previsto.
+- El ritmo promedia los meses **completos**: el mes en curso va a medias y
+  bajaria el promedio justo cuando mas importa acertar.
+- Si el PAC no contesta **no se inventa** un saldo ni una fecha de compra. Un
+  cero falso dispararia una compra que no hace falta; un numero viejo
+  tranquilizaria sin razon.
+
+Pruebas: 8 de HSBC (fixture inventada que reproduce el cifrado de la fuente y el
+renglon sin dia; falsificada: 5 fallos) y 15 del inventario.
+
+---
+
 ## 2026-12-10 (nomina / tesoreria) — Envio en bloque de recibos recuperados, y los filtros de factura por MES
 
 **Marcar y mandar, como en la nomina del periodo.** La pestana Recuperados

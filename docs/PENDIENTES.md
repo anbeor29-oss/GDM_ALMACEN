@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-10 (recibos recuperados + envío en bloque · contador de timbres · cuenta de demostración · manual y mapa · asignación de cuentas · filtros por mes en conciliación). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-14 (HSBC sin fecha · inventario de timbres · buzón del SAT en tres · motor antiduplicados). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,17 +26,22 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY CINCO COMMITS SIN EMPUJAR (10/12/2026).** `gdmalmacen/main` sigue en
-`8041bff`. Local va cinco commits adelante:
+**2. HAY OCHO COMMITS SIN EMPUJAR (14/12/2026).** `gdmalmacen/main` sigue en
+`8041bff`. Local va ocho commits adelante:
 
-    (nuevo)  docs: guia de la cuenta demo y errores #127-#129
+    (nuevo)  docs: motor antiduplicados, buzon en tres y errores #130-#131
+    852f2df  contabilidad: motor antiduplicados; buzon del SAT en tres
+    b4c403c  tesoreria: HSBC sin fecha; timbres en el super admin
+    e6e9873  docs: guia de la cuenta demo y errores #127-#129
     e3b0789  nomina: envio en bloque de recuperados; filtros por mes en conciliacion
     31ec1de  contabilidad: la descripcion larga ya no bloquea la asignacion
     3498473  nomina: recuperados con visor, filtros y envio; contador de timbres
     323a0bc  docs: cotejo con el cliente Java, error #121 y la lista de manana
 
-**Ninguno lleva migracion**, asi que el orden de despliegue da igual: puedes
-subir el backend y el ZIP del frontend en cualquier orden.
+**UNO LLEVA MIGRACION** (`852f2df`): crea la tabla `poliza_duplicados_log`.
+Render la corre sola al desplegar. El orden es: **primero el backend** (que
+aplica la migracion) y **despues el ZIP del frontend**; al reves, la pantalla
+de Antiduplicados pediria una tabla que todavia no existe.
 
 El empuje lo haces tu, en tu PowerShell:
 
@@ -1673,6 +1678,37 @@ Lo hecho está en `BITACORA.md` (entrada del 09/12). Falta:
    se corta, súbelo — y ojo, puede que el que corte sea **Render** antes que
    NEXO, en cuyo caso subir el nuestro no arregla nada y hay que mirar del lado
    del hosting.
+
+---
+
+## 📌 Para mañana (15/12/2026)
+
+**1. Ver las tres pantallas nuevas con datos de verdad.** Ninguna se pudo
+ejercitar en pantalla: para entrar hacia falta una sesion y no se quiso adivinar
+contrasenas. Las tres compilan y su logica esta probada, pero **nadie las ha
+visto funcionando**:
+
+- **Super admin → Timbres.** Lo que importa comprobar es que el PAC conteste:
+  si no contesta, la pantalla debe DECIRLO y no mostrar un saldo. La aritmetica
+  si esta probada (15 pruebas).
+- **Panel fiscal → Notificaciones, ahora en tres.** Hay que ver con un buzon
+  real si el clasificador acierta: cuantos requerimientos quedaron bien y si
+  alguno se fue a Notificaciones de mas (que es el error preferido: avisa de
+  menos, nunca de mas). **Si algun acto real quedo mal clasificado, el texto
+  exacto sirve para ajustar el reconocedor.**
+- **Contabilidad → Antiduplicados.** Con una empresa que tenga historia, la
+  pestana «Ya asentados» dira si hay duplicados viejos. Ojo: una factura y su
+  nota de credito pueden aparecer ahi y ser legitimas.
+
+**2. El motor antiduplicados, en caliente.** Lo que falta probar con datos
+reales es el caso que mas importa: **contabilizar el pago de una PPD cuya
+factura ya tiene poliza**. Debe pasar sin estorbo. Esta probado en pruebas y en
+SQL contra la base local, pero no en la operacion.
+
+**3. Reimportar un respaldo a proposito.** Importar dos veces el MISMO respaldo
+de CONTPAQi o Contalink es el caso para el que se hizo el motor. Deberia frenar
+en seco y dejar la bitacora llena. **Hacerlo sobre una empresa de prueba**, no
+sobre una real.
 
 ---
 
