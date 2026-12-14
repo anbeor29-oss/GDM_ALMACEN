@@ -207,6 +207,76 @@ export function DocsContabilizar({ modo }: { modo: 'ventas' | 'compras' }) {
   // buscando la RAZÓN SOCIAL del documento en el catálogo (ignora SA de CV, S de RL…).
   // Sólo toca las filas SIN cuenta y no canceladas; la 2ª cuenta (gasto) la captura el
   // usuario. Es justo lo pedido: automatizar la cuenta del tercero para capturar sólo el gasto.
+  /**
+   * La cuenta del TERCERO (1ª columna), propuesta renglón por renglón.
+   *
+   * Es la misma regla que ya usaba el botón masivo «Sugerir cuentas por
+   * nombre», sólo que ahora también se ofrece de una en una. El botón masivo
+   * sirve cuando hay cincuenta; cuando hay tres, abrir el combo y teclear es
+   * más trabajo que un clic, y además no se ve qué habría hecho el botón.
+   *
+   * NO SE ARRASTRA NADA del renglón de arriba: si el nombre no está en el
+   * catálogo no hay propuesta, y se crea con el botón de la carpeta. Heredar la
+   * cuenta del proveedor anterior es lo que mete el gasto de uno en la cuenta
+   * de otro, y no deja rastro de que fue un descuido.
+   */
+  const porNombreCta = useMemo(() => {
+    const m = new Map<string, { codigo: string; nombre: string }>();
+    for (const o of (ventas ? ctas.cliente : ctas.proveedor)) {
+      const k = normRazon(o.nombre);
+      if (k && !m.has(k)) m.set(k, o);
+    }
+    return m;
+  }, [ctas.cliente, ctas.proveedor, ventas]);
+
+  const sugTercero = (nombre?: string | null) => {
+    const o = nombre ? porNombreCta.get(normRazon(nombre)) : undefined;
+    return o ? { codigo: o.codigo, nombre: o.nombre, veces: 0, ultima: null, distintas: 1 } : null;
+  };
+
+  /* Lo que esta empresa ya decidió para cada proveedor. Sólo en compras: en
+   * ventas la segunda cuenta no existe. */
+  const sugGastoQ = useQuery({
+    queryKey: ['sug-cuenta-gasto'],
+    queryFn: () => api.sugerenciasCuentaGasto(),
+    enabled: !ventas,
+    staleTime: 60 * 1000,
+  });
+  const sugGasto: Record<string, any> = sugGastoQ.data?.data || {};
+
+  /** Cuántos renglones pendientes tienen una propuesta esperando. */
+  const conSugerencia = ventas ? 0 : filas.filter((c) =>
+    !c.cuenta_contable_2 && sugGasto[c.contraparte_rfc || '']?.nombre &&
+    String(c.estado_sat || '').toLowerCase() !== 'cancelado').length;
+
+  /**
+   * Pone la propuesta en TODOS los que están vacíos.
+   *
+   * El trabajo lo hace el servidor y no un bucle de esta pantalla: así el
+   * «sólo si sigue vacía» lo impone el propio UPDATE, y no depende de que la
+   * lista que el navegador tiene cargada siga siendo la de la base.
+   */
+  const aplicarCuentaGasto = async () => {
+    setSugiriendo(true); setMsg('');
+    try {
+      const pend = filas
+        .filter((c) => !c.cuenta_contable_2 && String(c.estado_sat || '').toLowerCase() !== 'cancelado')
+        .map((c) => c.id);
+      const r: any = await api.aplicarCuentaGasto(pend);
+      const d = r?.data || {};
+      qc.invalidateQueries({ queryKey: claveVista });
+      qc.invalidateQueries({ queryKey: ['polizas'] });
+      setMsg(d.aplicadas
+        ? `Se pusieron ${d.aplicadas} cuenta(s) de gasto con la que ya se le había puesto a cada proveedor` +
+          (d.sinHistoria ? ` · ${d.sinHistoria} sin historia todavía (la primera se captura a mano)` : '') +
+          (d.cuentaPerdida ? ` · ${d.cuentaPerdida} apuntaban a una cuenta que ya no está en el catálogo` : '') + '.'
+        : (d.sinHistoria
+          ? `Ninguno de los ${d.sinHistoria} pendiente(s) tiene historia de la que aprender: captura la primera a mano y la siguiente ya vendrá propuesta.`
+          : 'No había ninguna cuenta de gasto vacía que rellenar.'));
+    } catch (e: any) { setMsg(e?.response?.data?.message || e?.message || 'No se pudieron poner las cuentas de gasto.'); }
+    finally { setSugiriendo(false); }
+  };
+
   const sugerirPorNombre = async () => {
     setSugiriendo(true); setMsg('');
     try {
@@ -296,6 +366,13 @@ export function DocsContabilizar({ modo }: { modo: 'ventas' | 'compras' }) {
           className="text-xs border border-violet-300 bg-violet-50 text-violet-700 px-2.5 py-1.5 rounded-lg hover:bg-violet-100 disabled:opacity-40">
           {sugiriendo ? 'Sugiriendo…' : `Sugerir cuentas por nombre`}
         </button>
+        {!ventas && conSugerencia > 0 && (
+          <button onClick={aplicarCuentaGasto} disabled={busy || sugiriendo}
+            title="Rellena la cuenta de GASTO (2ª columna) con la que esta empresa ya le puso a cada proveedor en facturas anteriores. Sólo las que están vacías: nunca pisa una capturada a mano. Las de proveedores sin historia se quedan como están."
+            className="text-xs border border-emerald-300 bg-emerald-50 text-emerald-700 px-2.5 py-1.5 rounded-lg hover:bg-emerald-100 disabled:opacity-40">
+            {sugiriendo ? 'Poniendo…' : `Usar la cuenta de gasto de siempre (${conSugerencia})`}
+          </button>
+        )}
         <button onClick={recodificar} disabled={busy}
           title="¿La factura sale «codificada» pero el ojo no muestra su póliza? Está ligada a un respaldo de otro periodo. Esto la desliga y la recodifica en el mes."
           className="text-xs border border-amber-300 bg-amber-50 text-amber-700 px-2.5 py-1.5 rounded-lg hover:bg-amber-100 disabled:opacity-40">
@@ -354,12 +431,14 @@ export function DocsContabilizar({ modo }: { modo: 'ventas' | 'compras' }) {
                   <td className={`px-3 py-2 ${ventas ? 'bg-emerald-50/70' : 'bg-sky-50/70'}`}><p className="truncate max-w-[14rem]" title={c.contraparte_nombre}>{c.contraparte_nombre || '—'}</p></td>
                   <td className="px-3 py-2">
                     <ComboCuenta id={c.id} valor={c.cuenta_contable} campo="cuenta"
-                      opciones={ventas ? ctas.cliente : ctas.proveedor} claveVista={claveVista} />
+                      opciones={ventas ? ctas.cliente : ctas.proveedor} claveVista={claveVista}
+                      sugerencia={sugTercero(c.contraparte_nombre)} />
                   </td>
                   {!ventas && (
                     <td className="px-3 py-2">
                       <ComboCuenta id={c.id} valor={c.cuenta_contable_2} campo="cuenta2"
-                        opciones={ctas.gasto} claveVista={claveVista} />
+                        opciones={ctas.gasto} claveVista={claveVista}
+                        sugerencia={sugGasto[c.contraparte_rfc || ''] || null} />
                     </td>
                   )}
                   <td className="px-3 py-2 text-right tabular-nums text-gray-700">{c.subtotal != null ? money(c.subtotal, c.moneda) : '—'}</td>
@@ -468,9 +547,11 @@ function ConceptosCfdiModal({ uuid, onClose }: { uuid: string; onClose: () => vo
 /* ── Combo de cuenta (datalist: despliega el catálogo; se escribe o se elige) ──
  * campo='cuenta' guarda la cuenta_contable (cliente/proveedor); campo='cuenta2'
  * guarda la cuenta_contable_2 (gasto/compra/activo de compras). */
-export function ComboCuenta({ id, valor, opciones, campo, claveVista }: {
+export function ComboCuenta({ id, valor, opciones, campo, claveVista, sugerencia }: {
   id: string; valor?: string | null; opciones: Array<{ codigo: string; nombre: string }>;
   campo: 'cuenta' | 'cuenta2'; claveVista: any[];
+  /** Lo que esta empresa le puso antes a este proveedor. Se PROPONE, no se pone. */
+  sugerencia?: { codigo: string; nombre: string; veces: number; ultima: string | null; distintas: number } | null;
 }) {
   const qc = useQueryClient();
   const mascara = useMascara();
@@ -490,6 +571,12 @@ export function ComboCuenta({ id, valor, opciones, campo, claveVista }: {
       qc.invalidateQueries({ queryKey: ['polizas'] });
     } finally { setGuardando(false); }
   };
+  /* La propuesta sólo se ofrece si el campo está VACÍO y la cuenta sigue en el
+   * catálogo. Una sugerencia sobre un campo ya lleno no es una ayuda, es una
+   * invitación a deshacer lo que alguien decidió; y una que apunta a una cuenta
+   * borrada guardaría un código muerto. */
+  const proponer = !texto.trim() && !!sugerencia?.codigo && !!sugerencia?.nombre;
+
   return (
     <div className="flex items-center gap-1">
       <div className="w-40">
@@ -499,6 +586,24 @@ export function ComboCuenta({ id, valor, opciones, campo, claveVista }: {
           placeholder="— asignar"
           className={`text-xs font-mono ${guardando ? 'opacity-50' : ''}`}
           onChange={(cod) => { setTexto(cod); guardar(cod); }} />
+        {proponer && (
+          <button type="button" onClick={() => { setTexto(sugerencia!.codigo); guardar(sugerencia!.codigo); }}
+            disabled={guardando}
+            title={sugerencia!.veces > 0
+              ? `Es la que esta empresa le puso a este proveedor en ${sugerencia!.veces} factura(s)` +
+                (sugerencia!.ultima ? `, la última el ${sugerencia!.ultima.split('-').reverse().join('/')}` : '') +
+                (sugerencia!.distintas > 1
+                  ? `. OJO: a este proveedor se le han puesto ${sugerencia!.distintas} cuentas distintas, ésta es sólo la más usada.`
+                  : '.')
+              : `«${sugerencia!.nombre}» del catálogo coincide con el nombre de esta contraparte. Compruébalo antes de usarla.`}
+            className="mt-0.5 w-full text-left text-[11px] text-gray-400 hover:text-emerald-700 truncate disabled:opacity-40">
+            <span className="text-emerald-600">✓ usar</span>{' '}
+            <span className="font-mono">{sugerencia!.codigo}</span>
+            {sugerencia!.veces > 0 && (
+              <span className="text-gray-400"> ({sugerencia!.veces}×{sugerencia!.distintas > 1 ? ' ⚠' : ''})</span>
+            )}
+          </button>
+        )}
       </div>
       <button type="button" onClick={() => setCrear(true)} title="Crear una cuenta nueva en el catálogo"
         className="text-gray-300 hover:text-emerald-600 shrink-0"><FolderPlus size={15} /></button>

@@ -3788,6 +3788,18 @@ class APIClient {
     return r.data;
   }
   /** Segunda cuenta (gasto/compra/activo) de la pestaña Compras, sin tocar la del proveedor. */
+  /** Que cuenta de gasto uso esta empresa antes con cada proveedor. No escribe. */
+  async sugerenciasCuentaGasto() {
+    const r = await this.client.get<APIResponse<any>>('/sat-descarga/comprobantes/sugerencias-cuenta-gasto');
+    return r.data;
+  }
+
+  /** Pone la sugerencia en los que NO tienen cuenta de gasto. No pisa las puestas a mano. */
+  async aplicarCuentaGasto(ids: string[]) {
+    const r = await this.client.post<APIResponse<any>>('/sat-descarga/comprobantes/aplicar-cuenta-gasto', { ids });
+    return r.data;
+  }
+
   async setSatCuentaContable2(id: string, cuenta2: string | null) {
     const r = await this.client.put<APIResponse<any>>(`/sat-descarga/comprobantes/${id}/cuenta2`, { cuenta2 });
     return r.data;

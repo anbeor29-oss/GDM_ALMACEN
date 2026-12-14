@@ -23,6 +23,7 @@ import * as nominaPf from './nomina-pf.service';
 import * as nominaEmitidaXml from './nomina-emitida-xml.service';
 import * as satgoConsultas from '../satgo/satgo.consultas.service';
 import { bovedaLista } from './boveda';
+import * as sugGasto from '../accounting/sugerir-cuenta-gasto.service';
 import { EfirmaInvalida } from './efirma';
 import logger from '../../middleware/logger';
 // archiver es CJS — require para evitar el namespace import (igual que /archive).
@@ -671,6 +672,22 @@ router.get(
 );
 
 /** GET /sat-descarga/comprobantes/:id — detalle: XML+pagos (emitidos) o ficha (recibidos) */
+/** GET /sat-descarga/comprobantes/sugerencias-cuenta-gasto - que cuenta de gasto
+ *  uso esta empresa antes con cada proveedor. NO escribe: solo propone, con su
+ *  evidencia (cuantas veces y desde cuando).
+ *
+ *  VA ANTES DE `/comprobantes/:id`, y no por estilo: Express casa la PRIMERA
+ *  ruta que encaje, y para `/comprobantes/:id` esta direccion es un `id` que se
+ *  llama "sugerencias-cuenta-gasto". Puesta despues, nunca se alcanzaria y la
+ *  pantalla recibiria "no se encontro el comprobante". */
+router.get(
+  '/comprobantes/sugerencias-cuenta-gasto',
+  authorize('ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await sugGasto.sugerenciasCuentaGasto(companyId(req)) });
+  })
+);
+
 router.get(
   '/comprobantes/:id',
   asyncHandler(async (req: Request, res: Response) => {
@@ -728,6 +745,17 @@ router.put(
       companyId(req), req.params.id, (req.body?.cuenta2 ?? req.body?.cuenta ?? null) as string | null);
     if (!ok) { res.status(404).json({ success: false, message: 'No se encontró el comprobante' }); return; }
     res.json({ success: true });
+  })
+);
+
+/** POST /sat-descarga/comprobantes/aplicar-cuenta-gasto — pone la sugerencia en
+ *  los documentos que NO tienen cuenta de gasto. No pisa ninguna puesta a mano. */
+router.post(
+  '/comprobantes/aplicar-cuenta-gasto',
+  authorize('ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    res.json({ success: true, data: await sugGasto.aplicarSugerenciasCuentaGasto(companyId(req), ids) });
   })
 );
 
