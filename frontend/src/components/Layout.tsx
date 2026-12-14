@@ -17,6 +17,7 @@ import {
   ArrowDownToLine, ArrowRightLeft, CircleDot, ShoppingCart,
   Link2, CreditCard, DollarSign, Gift, Lock, Clock, X,
   type LucideIcon,
+  Ruler,
 } from 'lucide-react';
 import { usuarioVe, type ModuleKey } from '@/utils/permissions';
 import { useState, useCallback, useEffect } from 'react';
@@ -831,6 +832,7 @@ export function Layout() {
               {/* Inventario de timbres de la PLATAFORMA: cuándo hay que comprarle
                   más al PAC. Si se acaban, nadie puede timbrar. */}
               <NavItem to="/admin/timbres"   icon={navIcon('🎫')} accent="amber"   label="Timbres (inventario)"  open={sidebarOpen} />
+              <NavItem to="/admin/normalizador" icon={navIcon('📏')} accent="sky" label="Normalizador del catalogo" open={sidebarOpen} />
               {/* "Promoción y cobros" (/admin/promocion) e "Importar XML" (/import-xml)
                   se retiraron del sidebar a pedido; las rutas quedan sin enlace.
                   Proveedores ya vive en el grupo Compras, que sí ve el ADMIN de la
@@ -991,6 +993,7 @@ type AccentColor = 'sky' | 'amber' | 'rose' | 'emerald' | 'fuchsia' | 'violet';
  * familia de iconos. El color lo pone el contenedor (ver ACCENT_MAP): hoy gris
  * en reposo y azul tenue en la opción activa. */
 const NAV_ICON: Record<string, LucideIcon> = {
+  '📏': Ruler,
   '🏠': LayoutDashboard, '🧮': Calculator, '🧾': Receipt, '📋': ClipboardList,
   '📉': TrendingDown, '📈': TrendingUp, '💵': Banknote, '👥': Users, '🪙': Coins,
   '⚖️': Scale, '🚚': Truck, '🚛': Truck, '📥': Download, '📍': MapPin, '🛡️': Shield,

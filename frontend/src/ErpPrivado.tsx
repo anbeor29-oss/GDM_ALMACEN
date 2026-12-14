@@ -26,6 +26,7 @@ import { CreditNotesPage } from '@/pages/CreditNotes';
 import PaymentsPage from '@/pages/Payments';
 import { AdminPackagesPage } from '@/pages/AdminPackages';
 import { AdminTimbresPage } from '@/pages/AdminTimbres';
+import AdminNormalizadorPage from '@/pages/AdminNormalizador';
 import { AdminUsersPage }    from '@/pages/AdminUsers';
 import { AdminCompaniesPage } from '@/pages/AdminCompanies';
 import { AdminFacturacionPage } from '@/pages/AdminFacturacion';
@@ -254,6 +255,7 @@ export default function ErpPrivado() {
         {/* Plataforma — SOLO SUPER_ADMIN */}
         <Route path="admin/packages"  element={<SuperAdminRoute><AdminPackagesPage /></SuperAdminRoute>} />
         <Route path="admin/timbres"   element={<SuperAdminRoute><AdminTimbresPage /></SuperAdminRoute>} />
+        <Route path="admin/normalizador" element={<SuperAdminRoute><AdminNormalizadorPage /></SuperAdminRoute>} />
         <Route path="admin/facturacion" element={<SuperAdminRoute><AdminFacturacionPage /></SuperAdminRoute>} />
         <Route path="admin/emisores" element={<SuperAdminRoute><AdminEmisoresPage /></SuperAdminRoute>} />
         <Route path="admin/despachos" element={<SuperAdminRoute><AdminDespachosPage /></SuperAdminRoute>} />

@@ -4483,6 +4483,17 @@ class APIClient {
     return r.data;
   }
 
+  /* Normalizador del catalogo (Etapa 2: solo lectura). */
+  async normalizadorBarrido() {
+    const r = await this.client.get('/admin/normalizador/barrido');
+    return r.data;
+  }
+
+  async normalizadorDiagnostico(companyId: string) {
+    const r = await this.client.get(`/admin/normalizador/${companyId}`);
+    return r.data;
+  }
+
   async adminPrepaidBalances() {
     const r = await this.client.get('/admin/prepaid/balances');
     return r.data;
