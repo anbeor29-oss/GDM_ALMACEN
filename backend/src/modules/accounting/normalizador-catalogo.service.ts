@@ -433,38 +433,89 @@ function huecosDeSeries(codigos: string[], m: MascaraDeducida): Diagnostico['hue
 }
 
 /**
- * El barrido de TODAS las empresas con catálogo: ¿la máscara configurada es la
- * que de verdad usa cada una?
+ * TODAS las empresas, en orden alfabético, con el estado de su máscara.
  *
- * Es la pregunta que la auditoría dejó pendiente y la más barata de contestar.
- * Si todas coinciden, el problema era teórico; si varias no, hay cuentas mal
- * numeradas ahora mismo.
+ * SALEN TODAS, también las que no tienen catálogo o tienen cuatro cuentas. Una
+ * lista que esconde a las que «no aplican» obliga a adivinar si la empresa que
+ * falta es que está bien o que el barrido no la miró. Cada una dice en qué
+ * estado está, y las que no se pueden diagnosticar lo dicen también.
+ *
+ * ALFABÉTICO POR NOMBRE, no por RFC: el RFC es como la busca el sistema, el
+ * nombre es como la busca una persona. Con la intercalación del español, para
+ * que la Ñ caiga donde debe y los acentos no manden la empresa al final.
  */
-export async function barridoDeMascaras() {
+export type EstadoMascara =
+  | 'COINCIDE' | 'DISCREPA' | 'SIN_CONFIGURAR' | 'NO_DEDUCIBLE'
+  | 'POCAS_CUENTAS' | 'SIN_CATALOGO';
+
+export interface EmpresaBarrido {
+  companyId: string; rfc: string; nombre: string; inicial: string;
+  cuentas: number; configurada: string | null; deducida: string | null;
+  certeza: number; confiable: boolean; separador: string | null;
+  estado: EstadoMascara; diagnosticable: boolean;
+}
+
+/** Mínimo de cuentas para que deducir signifique algo. */
+const MINIMO_CUENTAS = 5;
+
+/** La letra bajo la que se agrupa un nombre: sin acentos, mayúscula, y todo lo
+ *  que no es letra cae en «#» para que no invente una sección por cada símbolo. */
+export function inicialDe(nombre: string): string {
+  const primera = String(nombre || '').trim().toUpperCase().charAt(0);
+  /* La \u00d1 SE MIRA ANTES de quitar acentos. En espa\u00f1ol es una letra propia, no
+   * una N con algo encima, y normalizar la convertir\u00eda en N: \u00ab\u00d1AND\u00da\u00bb acabar\u00eda
+   * archivada en la N, que es justo lo que no se quiere. */
+  if (primera === '\u00d1') return '\u00d1';
+  const c = primera.normalize('NFD').replace(/[\u0300-\u036f]/g, '').charAt(0);
+  return /^[A-Z]$/.test(c) ? c : '#';
+}
+
+export async function barridoDeMascaras(): Promise<EmpresaBarrido[]> {
   const r = await query<any>(
     `SELECT c.id, c.rfc, c.business_name, c.mascara_cuenta,
-            array_agg(a.codigo ORDER BY a.codigo) AS codigos
+            COALESCE(array_agg(a.codigo ORDER BY a.codigo)
+                     FILTER (WHERE a.id IS NOT NULL), '{}') AS codigos
        FROM companies c
-       JOIN accounting_accounts a ON a.company_id=c.id AND a.activa
+       LEFT JOIN accounting_accounts a ON a.company_id=c.id AND a.activa
       GROUP BY c.id, c.rfc, c.business_name, c.mascara_cuenta
-      HAVING COUNT(a.id) >= 5
-      ORDER BY c.rfc`);
+      ORDER BY c.business_name`);
 
-  return r.rows.map((e) => {
-    const d = deducirMascara(e.codigos || []);
+  const filas: EmpresaBarrido[] = r.rows.map((e) => {
+    const codigos: string[] = e.codigos || [];
     const conf = e.mascara_cuenta ? String(e.mascara_cuenta).replace(/\s/g, '') : null;
+    const nombre = e.business_name || e.rfc;
+
+    /* Sin cuentas suficientes NO se deduce: una máscara sacada de tres códigos
+     * no es una estructura, es una coincidencia. */
+    const d = codigos.length >= MINIMO_CUENTAS
+      ? deducirMascara(codigos)
+      : null;
+
+    const estado: EstadoMascara =
+      !codigos.length ? 'SIN_CATALOGO'
+      : codigos.length < MINIMO_CUENTAS ? 'POCAS_CUENTAS'
+      : !d?.mascara ? 'NO_DEDUCIBLE'
+      : !conf ? 'SIN_CONFIGURAR'
+      : conf === d.mascara ? 'COINCIDE'
+      : 'DISCREPA';
+
     return {
-      companyId: e.id, rfc: e.rfc, nombre: e.business_name,
-      cuentas: (e.codigos || []).length,
+      companyId: e.id, rfc: e.rfc, nombre, inicial: inicialDe(nombre),
+      cuentas: codigos.length,
       configurada: conf,
-      deducida: d.mascara,
-      certeza: d.certeza,
-      confiable: d.confiable,
-      /* El estado, ya masticado, que es lo que se va a mirar en la lista. */
-      estado: !d.mascara ? 'NO_DEDUCIBLE'
-        : !conf ? 'SIN_CONFIGURAR'
-        : conf === d.mascara ? 'COINCIDE'
-        : 'DISCREPA',
+      deducida: d?.mascara || null,
+      certeza: d?.certeza || 0,
+      confiable: !!d?.confiable,
+      separador: d?.mascara ? d.separador : null,
+      estado,
+      /* Diagnosticar una empresa sin catálogo sólo enseña una pantalla vacía. */
+      diagnosticable: codigos.length >= MINIMO_CUENTAS,
     };
   });
+
+  /* El orden alfabético de verdad lo pone JS, no la base: la intercalación de
+   * Postgres depende de cómo se creó el clúster, y en Render no es la misma que
+   * aquí. Así la lista se ve igual en los dos lados. */
+  return filas.sort((x, y) =>
+    x.nombre.localeCompare(y.nombre, 'es', { sensitivity: 'base', numeric: true }));
 }

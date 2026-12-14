@@ -1,43 +1,54 @@
 /**
  * Super Admin → Herramientas de integridad contable · Normalizador del catálogo.
  *
- * ETAPA 2: DIAGNÓSTICO. Esta pantalla MIRA. No tiene un solo botón que
- * modifique el catálogo, y es a propósito: corregir exige antes simulación,
- * respaldo y autorización. Por eso el modo se anuncia arriba en vez de
- * esconderse, y por eso no hay un «Corregir todo» que invite a confiar.
+ * SE TRABAJA EMPRESA POR EMPRESA. Cada contribuyente tiene su propio catálogo y
+ * su propia estructura; no hay una corrección que valga para todos, y un botón
+ * que las tocara todas a la vez sería justo lo que no se debe construir.
  *
- * LA PREGUNTA QUE CONTESTA PRIMERO. ¿La máscara configurada de cada empresa es
- * la que de verdad usa su catálogo? Cuando no lo es, las cuentas NUEVAS se
- * numeran con una estructura que no es la del contribuyente, y nadie se entera
- * hasta que el catálogo está mezclado. Ese barrido es la pestaña de entrada
- * porque es la pregunta más barata y la más urgente.
+ * Por eso la entrada es la LISTA ALFABÉTICA de empresas, con el estado de cada
+ * una a la vista. Salen TODAS, también las que no tienen catálogo: una lista que
+ * esconde a las que «no aplican» obliga a adivinar si la empresa que falta está
+ * bien o es que no se miró.
+ *
+ * LA PREGUNTA QUE CONTESTA. ¿La máscara configurada de esta empresa es la que de
+ * verdad usa su catálogo? Cuando no lo es, las cuentas NUEVAS se numeran con una
+ * estructura que no es la del contribuyente, y nadie se entera hasta que el
+ * catálogo está mezclado.
+ *
+ * Diagnosticar no modifica nada. Cambiar el separador sí, y ese panel exige
+ * simular primero.
  */
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useQuery } from '@tanstack/react-query';
+import { useState, useMemo } from 'react';
+import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
-  Ruler, AlertTriangle, CheckCircle2, HelpCircle, Eye, Building2, ArrowRight,
-  Replace, Loader2,
+  Ruler, AlertTriangle, CheckCircle2, HelpCircle, Building2, ArrowRight,
+  Replace, Loader2, Search, X,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
 
-type Estado = 'COINCIDE' | 'DISCREPA' | 'SIN_CONFIGURAR' | 'NO_DEDUCIBLE';
+type Estado = 'COINCIDE' | 'DISCREPA' | 'SIN_CONFIGURAR' | 'NO_DEDUCIBLE'
+  | 'POCAS_CUENTAS' | 'SIN_CATALOGO';
 
 interface Fila {
-  companyId: string; rfc: string; nombre: string; cuentas: number;
-  configurada: string | null; deducida: string | null;
-  certeza: number; confiable: boolean; estado: Estado;
+  companyId: string; rfc: string; nombre: string; inicial: string;
+  cuentas: number; configurada: string | null; deducida: string | null;
+  certeza: number; confiable: boolean; separador: string | null;
+  estado: Estado; diagnosticable: boolean;
 }
 
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-const SELLO: Record<Estado, { texto: string; clase: string }> = {
-  COINCIDE:       { texto: 'Coincide',          clase: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  DISCREPA:       { texto: 'NO coincide',       clase: 'bg-red-100 text-red-800 border-red-300' },
-  SIN_CONFIGURAR: { texto: 'Sin configurar',    clase: 'bg-amber-100 text-amber-800 border-amber-300' },
-  NO_DEDUCIBLE:   { texto: 'No se pudo deducir', clase: 'bg-gray-100 text-gray-700 border-gray-300' },
+/* El sello de cada empresa. `pide` marca las que requieren una decisión: son
+ * las que se cuentan arriba, para que el número grande signifique algo. */
+const SELLO: Record<Estado, { texto: string; clase: string; pide: boolean }> = {
+  DISCREPA:       { texto: 'NO coincide',    clase: 'bg-red-100 text-red-800 border-red-300',           pide: true  },
+  SIN_CONFIGURAR: { texto: 'Sin configurar', clase: 'bg-amber-100 text-amber-800 border-amber-300',     pide: true  },
+  COINCIDE:       { texto: 'Coincide',       clase: 'bg-emerald-100 text-emerald-800 border-emerald-300', pide: false },
+  NO_DEDUCIBLE:   { texto: 'No deducible',   clase: 'bg-gray-100 text-gray-700 border-gray-300',        pide: false },
+  POCAS_CUENTAS:  { texto: 'Pocas cuentas',  clase: 'bg-gray-100 text-gray-500 border-gray-300',        pide: false },
+  SIN_CATALOGO:   { texto: 'Sin catálogo',   clase: 'bg-gray-50 text-gray-400 border-gray-200',        pide: false },
 };
 
 /** Pestañas tipo Excel: inactiva verde claro, activa azul. */
@@ -56,9 +67,34 @@ const CLASE_TEXTO: Record<string, string> = {
   NO_NUMERICO:        'No numérico',
 };
 
+/** Sin acentos y en mayúscula, para que buscar «demostracion» encuentre
+ *  «DEMOSTRACIÓN». Nadie escribe los acentos en un buscador. */
+const sinAcentos = (s: string) =>
+  String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+
+/**
+ * El mensaje que de verdad dijo el servidor. Un «no se pudo» a secas deja a
+ * quien mira sin nada que hacer ni que contar.
+ *
+ * El 404 se explica aparte porque es el caso que MÁS va a pasar y el que peor
+ * se adivina: al desplegar se sube el ZIP del frontend antes de que el backend
+ * termine, la pantalla existe y la ruta todavía no. El error crudo diría
+ * «Not Found» y parecería que no hay empresas.
+ */
+function porQueFallo(e: any): string {
+  const s = e?.response?.status;
+  if (s === 404) {
+    return 'El servidor todavía no tiene esta herramienta: la pantalla ya se actualizó y el ' +
+      'backend no. Espera a que termine de desplegarse y vuelve a intentar.';
+  }
+  if (s === 403) return 'Esta herramienta es sólo para el super administrador.';
+  return e?.response?.data?.message || e?.message || 'No se pudo leer la lista de empresas.';
+}
+
 export default function AdminNormalizador() {
   const { user } = useAuthStore();
   const [elegida, setElegida] = useState<Fila | null>(null);
+  const [busca, setBusca] = useState('');
 
   const barrido = useQuery({
     queryKey: ['normalizador-barrido'],
@@ -79,121 +115,192 @@ export default function AdminNormalizador() {
   const filas: Fila[] = barrido.data?.data || [];
   const d = diag.data?.data;
 
-  const conProblema = filas.filter((f) => f.estado === 'DISCREPA' || f.estado === 'SIN_CONFIGURAR').length;
+  /* Filtrado y agrupado por letra. Se recalcula solo cuando cambia algo. */
+  const { grupos, letras, visibles } = useMemo(() => {
+    const q = sinAcentos(busca).trim();
+    const vis = q
+      ? filas.filter((f) => sinAcentos(f.nombre).includes(q) || sinAcentos(f.rfc).includes(q))
+      : filas;
+    const g = new Map<string, Fila[]>();
+    for (const f of vis) {
+      if (!g.has(f.inicial)) g.set(f.inicial, []);
+      g.get(f.inicial)!.push(f);
+    }
+    return { grupos: g, letras: [...g.keys()], visibles: vis };
+  }, [filas, busca]);
+
+  const pendientes = filas.filter((f) => SELLO[f.estado]?.pide).length;
 
   return (
     <div className="p-6 max-w-[1200px] space-y-5">
       <div>
         <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
           <Ruler className="w-5 h-5 text-blue-600" />
-          Normalizador del catálogo
+          Normalizador del cat\u00e1logo
         </h1>
         <p className="text-sm text-gray-600 mt-1">
-          Herramientas de integridad contable. Deduce la estructura que el catálogo usa de
-          verdad y la compara con la que está configurada.
+          Herramientas de integridad contable. Se trabaja <strong>empresa por empresa</strong>:
+          cada contribuyente tiene su cat\u00e1logo y su estructura.
         </p>
       </div>
 
-      {/* El modo, dicho de frente. */}
-      <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
-        <Eye className="w-5 h-5 text-blue-700 mt-0.5 flex-shrink-0" />
-        <div className="text-sm text-blue-900">
-          <strong>Modo diagnóstico: esta pantalla no modifica nada.</strong> No hay ningún botón
-          que corrija, y no es un olvido. Cambiar la numeración de un catálogo pide antes una
-          simulación, un respaldo y una autorización; eso llega después. Aquí se mira.
-        </div>
-      </div>
-
-      {/* ── Barrido de máscaras ─────────────────────────────────────── */}
+      {/* \u2500\u2500 La lista de empresas \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */}
       <div>
         <div className="flex items-end gap-1">
-          <div className={claseOpcion(true)}>¿La máscara configurada es la real?</div>
+          <div className={claseOpcion(true)}>Empresas</div>
         </div>
         <div className="border border-blue-600 rounded-b-md rounded-tr-md bg-white p-4">
-          {barrido.isLoading && <div className="text-sm text-gray-500">Leyendo los catálogos…</div>}
-          {barrido.isError && (
-            <div className="text-sm text-red-700">No se pudo leer el barrido.</div>
-          )}
 
-          {!barrido.isLoading && !filas.length && (
-            <div className="text-sm text-gray-500">
-              Ninguna empresa tiene todavía un catálogo con suficientes cuentas para deducir su
-              estructura. Hacen falta al menos cinco.
+          {barrido.isLoading && <div className="text-sm text-gray-500">Leyendo los cat\u00e1logos\u2026</div>}
+
+          {/* El error DICE qu\u00e9 pas\u00f3, y se muestra solo (no junto al vac\u00edo). */}
+          {barrido.isError && (
+            <div className="flex items-start gap-2 text-sm rounded-md border border-red-200 bg-red-50 p-3 text-red-900">
+              <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <div>
+                <div className="font-medium">No se pudo leer la lista de empresas.</div>
+                <div className="text-xs mt-1 font-mono">{porQueFallo(barrido.error)}</div>
+                <button onClick={() => barrido.refetch()} className="text-xs underline mt-2">
+                  Reintentar
+                </button>
+              </div>
             </div>
           )}
 
-          {!!filas.length && (
+          {!barrido.isLoading && !barrido.isError && (
             <>
-              <div className={`mb-3 text-sm rounded-md p-3 border ${
-                conProblema
-                  ? 'bg-amber-50 border-amber-200 text-amber-900'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-900'}`}>
-                {conProblema ? (
-                  <>
-                    <strong>{conProblema} de {filas.length} empresa(s)</strong> están numerando sus
-                    cuentas nuevas con una estructura que no es la de su catálogo. Las cuentas que ya
-                    existen no se tocan; el problema es la <em>próxima</em> que se dé de alta.
-                  </>
-                ) : (
-                  <>Las {filas.length} empresa(s) con catálogo tienen configurada la estructura que
-                  de verdad usan.</>
-                )}
+              {/* Buscador + \u00edndice de letras */}
+              <div className="flex items-center gap-3 flex-wrap mb-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-2 top-2.5" />
+                  <input
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Buscar por nombre o RFC\u2026"
+                    className="text-sm border border-gray-300 rounded pl-8 pr-7 py-1.5 w-64 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  {busca && (
+                    <button onClick={() => setBusca('')} className="absolute right-2 top-2.5 text-gray-400 hover:text-gray-700">
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* El abecedario. Las letras sin empresa salen apagadas, para que
+                    se vea de un golpe d\u00f3nde hay y d\u00f3nde no. */}
+                <div className="flex flex-wrap gap-0.5">
+                  {'ABCDEFGHIJKLMN\u00d1OPQRSTUVWXYZ#'.split('').map((L) => {
+                    const hay = letras.includes(L);
+                    return (
+                      <button
+                        key={L}
+                        disabled={!hay}
+                        onClick={() => document.getElementById(`letra-${L}`)
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                        className={`w-6 h-6 text-xs rounded ${
+                          hay ? 'text-blue-700 hover:bg-blue-50 font-medium' : 'text-gray-300 cursor-default'}`}
+                      >
+                        {L}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs uppercase text-gray-500 border-b">
-                    <th className="py-2 pr-3">Empresa</th>
-                    <th className="py-2 pr-3 text-right">Cuentas</th>
-                    <th className="py-2 pr-3">Configurada</th>
-                    <th className="py-2 pr-3">La que usa</th>
-                    <th className="py-2 pr-3 text-right">Certeza</th>
-                    <th className="py-2 pr-3"></th>
-                    <th className="py-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filas.map((f) => (
-                    <tr key={f.companyId} className="border-b last:border-0 hover:bg-gray-50">
-                      <td className="py-2 pr-3">
-                        <div className="font-medium text-gray-900">{f.rfc}</div>
-                        <div className="text-xs text-gray-500 truncate max-w-[240px]">{f.nombre}</div>
-                      </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{f.cuentas.toLocaleString('es-MX')}</td>
-                      <td className="py-2 pr-3 font-mono text-xs">
-                        {f.configurada || <span className="text-amber-700">(ninguna)</span>}
-                      </td>
-                      <td className="py-2 pr-3 font-mono text-xs font-semibold">{f.deducida || '—'}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums text-xs">
-                        {Math.round(f.certeza * 100)}%
-                      </td>
-                      <td className="py-2 pr-3">
-                        <span className={`text-xs px-2 py-0.5 rounded border ${SELLO[f.estado].clase}`}>
+              {/* El resumen, s\u00f3lo si hay algo que decidir. */}
+              {!busca && (
+                <div className={`mb-3 text-sm rounded-md p-3 border ${
+                  pendientes
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'}`}>
+                  {pendientes ? (
+                    <>
+                      <strong>{pendientes} de {filas.length} empresa(s)</strong> est\u00e1n numerando sus
+                      cuentas nuevas con una estructura que no es la de su cat\u00e1logo. Las cuentas que
+                      ya existen no se tocan; el problema es la <em>pr\u00f3xima</em> que se d\u00e9 de alta.
+                    </>
+                  ) : (
+                    <>Ninguna empresa tiene la m\u00e1scara en conflicto con su cat\u00e1logo.</>
+                  )}
+                </div>
+              )}
+
+              {!visibles.length && (
+                <div className="text-sm text-gray-500 py-6 text-center">
+                  {busca
+                    ? <>Ninguna empresa coincide con \u00ab{busca}\u00bb.</>
+                    : <>No hay empresas registradas.</>}
+                </div>
+              )}
+
+              {/* Las empresas, por letra. */}
+              {letras.map((L) => (
+                <div key={L} id={`letra-${L}`} className="mb-4">
+                  <div className="text-xs font-bold text-gray-400 border-b border-gray-200 pb-1 mb-1">
+                    {L}
+                  </div>
+                  {grupos.get(L)!.map((f) => {
+                    const sel = elegida?.companyId === f.companyId;
+                    return (
+                      <div
+                        key={f.companyId}
+                        className={`flex items-center gap-3 py-2 px-2 rounded ${
+                          sel ? 'bg-blue-50 ring-1 ring-blue-300' : 'hover:bg-gray-50'}`}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="font-medium text-gray-900 truncate">{f.nombre}</div>
+                          <div className="text-xs text-gray-500 font-mono">{f.rfc}</div>
+                        </div>
+
+                        <div className="text-xs text-gray-500 tabular-nums w-20 text-right">
+                          {f.cuentas ? `${f.cuentas.toLocaleString('es-MX')} ctas` : '\u2014'}
+                        </div>
+
+                        <div className="text-xs font-mono w-44 text-right">
+                          {f.deducida ? (
+                            <>
+                              <span className="text-gray-400">{f.configurada || '(ninguna)'}</span>
+                              <span className="text-gray-300 mx-1">\u2192</span>
+                              <span className="font-semibold text-gray-900">{f.deducida}</span>
+                            </>
+                          ) : <span className="text-gray-300">\u2014</span>}
+                        </div>
+
+                        <span className={`text-xs px-2 py-0.5 rounded border w-28 text-center ${SELLO[f.estado].clase}`}>
                           {SELLO[f.estado].texto}
                         </span>
-                      </td>
-                      <td className="py-2 text-right">
-                        <button
-                          onClick={() => setElegida(f)}
-                          className="text-xs text-blue-700 hover:underline inline-flex items-center gap-1"
-                        >
-                          Diagnosticar <ArrowRight className="w-3 h-3" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
 
-              <p className="text-xs text-gray-500 mt-3">
-                La <strong>certeza</strong> es qué parte del catálogo encaja en la estructura deducida.
-                Por debajo del 90% no se señalan irregularidades: medirlas contra una máscara dudosa
-                sólo llenaría la pantalla de falsos hallazgos.
+                        <div className="w-28 text-right">
+                          {f.diagnosticable ? (
+                            <button
+                              onClick={() => setElegida(sel ? null : f)}
+                              className="text-xs text-blue-700 hover:underline inline-flex items-center gap-1"
+                            >
+                              {sel ? 'Cerrar' : 'Diagnosticar'}
+                              {!sel && <ArrowRight className="w-3 h-3" />}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-gray-400">
+                              {f.estado === 'SIN_CATALOGO' ? 'sin cat\u00e1logo' : 'muy pocas'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+
+              <p className="text-xs text-gray-500 mt-2">
+                La columna del medio es <strong>la m\u00e1scara configurada \u2192 la que el cat\u00e1logo usa
+                de verdad</strong>. Por debajo del 90% de certeza no se se\u00f1alan irregularidades:
+                medirlas contra una m\u00e1scara dudosa s\u00f3lo llenar\u00eda la pantalla de falsos.
               </p>
             </>
           )}
         </div>
       </div>
+
 
       {/* ── Diagnóstico de una empresa ──────────────────────────────── */}
       {elegida && (
