@@ -13,7 +13,7 @@ import { SelectorCuenta } from '@/components/SelectorCuenta';
 import { CampoFecha, aTextoMx } from '@/components/CampoFecha';
 import {
   Landmark, RefreshCw, Wand2, PlayCircle, Check, X, Upload, Settings2, Undo2, FileText, Link2, BookOpen,
-  Sparkles, Coins, Trash2, Search, BookPlus,
+  Sparkles, Coins, Trash2, Search, BookPlus, CheckCircle2,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -21,6 +21,7 @@ import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { aniosContables } from '@/utils/anios';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
 import { ComboBuscable } from '@/components/ComboBuscable';
+import { useCuentasFijas, AGRUPADOR, CuentaFija } from '@/hooks/useCuentasFijas';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -104,6 +105,115 @@ function SelCuenta({ ctas, value, onChange, placeholder = '— cuenta —' }: {
   return (
     <SelectorCuenta cuentas={ctas} value={pend || codActual} placeholder={placeholder}
       onChange={(cod) => { const c = ctas.find((x) => x.codigo === cod); if (c) onChange(c.id); else setPend(cod); }} />
+  );
+}
+
+/**
+ * LA DIFERENCIA CONTRA EL BANCO: dónde se asienta lo que las facturas no explican.
+ *
+ * Hay dos salidas, y no son equivalentes. Cuando las facturas suman MÁS que el
+ * dinero, casi siempre es que la última se pagó (o se cobró) a medias: el saldo
+ * pertenece a esa factura, en la cuenta de su propio proveedor o cliente, y la
+ * factura tiene que volver a salir por el resto. Mandarlo a una cuenta de
+ * balance lo saca del auxiliar del tercero, y entonces su saldo deja de ser lo
+ * que se le debe.
+ *
+ * Por eso ésa es la opción PREDETERMINADA cuando el signo lo permite. La cuenta
+ * de remanente sigue ahí para lo que de verdad ninguna factura explica —y es la
+ * única salida cuando del banco salió de más, porque pagar una factura por
+ * encima de su total no es un pago parcial de nada—.
+ */
+function Diferencia({ ctas, dif, monto, esCobro, ultima, ajustar, setAjustar, rem, setRem, remTxt, setRemTxt }: {
+  ctas: any; dif: number; monto: number; esCobro: boolean;
+  ultima: { id: string; nombre: string; total: number } | null;
+  ajustar: boolean; setAjustar: (v: boolean) => void;
+  rem: string; setRem: (v: string) => void;
+  remTxt: string; setRemTxt: (v: string) => void;
+}) {
+  /* Sólo cuando las facturas suman MÁS, y sólo si cabe en la última. */
+  const sePuede = !!ultima && dif > 0 && ultima.total - dif > 0;
+  const usa = sePuede && ajustar;
+  return (
+    <div className="border border-amber-300 bg-amber-50 rounded p-2 space-y-1.5">
+      <div className="text-xs text-amber-900">
+        {dif > 0
+          ? (esCobro
+            ? <>Las facturas suman <b>{money(Math.abs(dif))}</b> más que el depósito: entró menos de lo facturado.</>
+            : <>Las facturas suman <b>{money(Math.abs(dif))}</b> más que el retiro: el banco no lo pagó todo.</>)
+          : (esCobro
+            ? <>Al banco entraron <b>{money(Math.abs(dif))}</b> más que lo facturado.</>
+            : <>Del banco salieron <b>{money(Math.abs(dif))}</b> más que lo facturado.</>)}
+      </div>
+
+      {sePuede && (
+        <label className="flex items-start gap-2 text-xs text-amber-900 bg-white border border-amber-200 rounded p-2 cursor-pointer">
+          <input type="checkbox" checked={ajustar} onChange={(e) => setAjustar(e.target.checked)} className="mt-0.5" />
+          <span>
+            <b>Aplicarlo a «{ultima!.nombre}»</b>, la última que elegiste: se {esCobro ? 'cobra' : 'paga'}{' '}
+            <b>{money(ultima!.total - dif)}</b> de sus {money(ultima!.total)} y{' '}
+            <b>se le queda un saldo de {money(dif)}</b>.
+            <span className="block text-amber-800 mt-0.5">
+              Esa factura no se marca saldada y vuelve a salir en la lista por el resto.
+              {!esCobro && ' El IVA acreditable se toma en proporción a lo pagado.'}
+            </span>
+          </span>
+        </label>
+      )}
+
+      {!usa && (
+        <>
+          <div className="text-xs text-amber-900">
+            {sePuede
+              ? 'O mándalo a una cuenta:'
+              : (dif > 0
+                ? <>Ese remanente se <b>abona</b> a la cuenta que teclees (otro acreedor asumió el resto).</>
+                : <>Esa diferencia se <b>carga</b> a la cuenta que teclees (gasto no deducible, anticipo, deudor diverso).</>)}
+          </div>
+          <SelCuenta ctas={ctas} value={rem} onChange={setRem} placeholder="— cuenta del remanente —" />
+          <input value={remTxt} onChange={(e) => setRemTxt(e.target.value)} maxLength={180}
+            className="input w-full text-xs py-1"
+            placeholder={esCobro
+              ? (dif > 0 ? 'Diferencia del cobro (descuento o retención)' : 'Depósito sin factura que lo ampare')
+              : (dif > 0 ? 'Remanente a cargo de otro acreedor' : 'Diferencia del egreso sin comprobante')} />
+          <div className="text-[11px] text-amber-800">
+            Al banco se le {esCobro ? 'carga el depósito' : 'abona el retiro'} real ({money(monto)}) y la
+            diferencia queda en esa cuenta. Las facturas se marcan {esCobro ? 'cobradas' : 'pagadas'}.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * La etiqueta de un campo que ya viene RELLENO, diciendo de dónde salió.
+ *
+ * Un campo que aparece lleno sin explicar por qué invita a dos reacciones malas:
+ * desconfiar y volver a teclearlo, o aceptarlo sin mirar. Decir «de Asignación de
+ * cuentas» convierte el relleno en una afirmación comprobable: si no es la que
+ * toca, se sabe exactamente dónde se arregla para siempre.
+ */
+function DeLaAsignacion({ que, sug, elegida }: {
+  que: string; sug: CuentaFija | null; elegida: string;
+}) {
+  return (
+    <div className="text-xs text-gray-600 flex items-center gap-1.5 flex-wrap">
+      <span>{que}</span>
+      {sug && elegida === sug.id && (
+        <span className="text-emerald-700 inline-flex items-center gap-0.5">
+          <CheckCircle2 size={11} />
+          de Asignación de cuentas{sug.asignada ? '' : ' · por agrupador del SAT'}
+        </span>
+      )}
+      {sug && elegida && elegida !== sug.id && (
+        <span className="text-amber-700">cambiada a mano (la de siempre es «{sug.codigo}»)</span>
+      )}
+      {!sug && (
+        <span className="text-amber-700">
+          sin asignar — elígela aquí, o fíjala en Asignación de cuentas → Cobros y pagos
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -1299,8 +1409,26 @@ function ProveedorPasivo({ ctas, monto, busy, renglones = 1, onContabilizar }: {
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [sel, setSel] = useState<Set<string>>(new Set());
+
+  /* LAS CUENTAS DE IVA YA SE SABEN. Están en Asignación de cuentas → Cobros y
+   * pagos, y son las mismas que usa el motor de pólizas. Pedirlas otra vez en
+   * cada egreso no añade ninguna seguridad —la respuesta es siempre la misma— y
+   * sí añade dos clics por movimiento. Se rellenan solas y se pueden cambiar. */
+  const { resolver } = useCuentasFijas(ctas);
+  const sugPag = resolver(AGRUPADOR.ivaPagado);
+  const sugPp = resolver(AGRUPADOR.ivaPorPagar);
   const [ivaPag, setIvaPag] = useState('');
   const [ivaPp, setIvaPp] = useState('');
+  const [tocado, setTocado] = useState(false);
+  /* Sólo mientras nadie las haya tocado: si el usuario eligió otra cuenta a
+   * propósito, que una respuesta tardía del servidor se la pisara sería lo
+   * contrario de ayudar. */
+  useEffect(() => {
+    if (tocado) return;
+    if (sugPag && !ivaPag) setIvaPag(sugPag.id);
+    if (sugPp && !ivaPp) setIvaPp(sugPp.id);
+  }, [sugPag?.id, sugPp?.id, tocado]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   /* El remanente: la cuenta donde cae lo que las facturas no explican del retiro.
    * Se queda vacío mientras cuadre; en cuanto difiere, es lo único que falta para
    * poder contabilizar. */
@@ -1325,7 +1453,19 @@ function ProveedorPasivo({ ctas, monto, busy, renglones = 1, onContabilizar }: {
    * remanente para centavos que el backend se come en la linea del banco. */
   const tol = Math.max(0.02, 0.01 * (elegidas.length + renglones));
   const cuadra = Math.abs(dif) <= tol && sel.size > 0;
-  const listo = sel.size > 0 && !!ivaPag && !!ivaPp && (cuadra || !!rem);
+  /* «La última» es la última en PANTALLA, no la última que se marcó: es la que
+   * se ve al final de la lista elegida, y es la que el backend recibe al final
+   * del array. Cualquier otro criterio haría que la factura ajustada no fuera
+   * la que la persona está mirando. */
+  const ultima = elegidas.length
+    ? { id: elegidas[elegidas.length - 1].id,
+        nombre: elegidas[elegidas.length - 1].nombre_emisor || elegidas[elegidas.length - 1].rfc_emisor,
+        total: Number(elegidas[elegidas.length - 1].total || 0) }
+    : null;
+  const [ajustar, setAjustar] = useState(true);
+  const ajustable = !!ultima && dif > 0 && ultima.total - dif > 0;
+  const usaAjuste = ajustable && ajustar;
+  const listo = sel.size > 0 && !!ivaPag && !!ivaPp && (cuadra || usaAjuste || !!rem);
   return (
     <div className="space-y-2">
       <div className="text-xs text-gray-500">
@@ -1367,29 +1507,27 @@ function ProveedorPasivo({ ctas, monto, busy, renglones = 1, onContabilizar }: {
         {sel.size > 0 && !cuadra && <span className="text-amber-700">Difiere {money(Math.abs(dif))}</span>}
       </div>
       {sel.size > 0 && !cuadra && (
-        <div className="border border-amber-300 bg-amber-50 rounded p-2 space-y-1.5">
-          <div className="text-xs text-amber-900">
-            {dif > 0
-              ? <>Las facturas suman <b>{money(Math.abs(dif))}</b> más que el retiro: el banco no lo pagó todo. Ese remanente se <b>abona</b> a la cuenta que teclees (otro acreedor que asumió el resto).</>
-              : <>Del banco salieron <b>{money(Math.abs(dif))}</b> más que lo facturado. Esa diferencia se <b>carga</b> a la cuenta que teclees (gasto no deducible, anticipo, deudor diverso).</>}
-          </div>
-          <div className="text-xs text-amber-900">Cuenta del remanente</div>
-          <SelCuenta ctas={ctas} value={rem} onChange={setRem} placeholder="— cuenta del remanente —" />
-          <input value={remTxt} onChange={(e) => setRemTxt(e.target.value)} maxLength={180}
-            className="input w-full text-xs py-1"
-            placeholder={dif > 0 ? 'Remanente a cargo de otro acreedor' : 'Diferencia del egreso sin comprobante'} />
-          <div className="text-[11px] text-amber-800">
-            Al banco se le abona el retiro real ({money(monto)}) y la diferencia queda en esa cuenta. Las facturas se marcan pagadas.
-          </div>
-        </div>
+        <Diferencia ctas={ctas} dif={dif} monto={monto} esCobro={false} ultima={ultima}
+          ajustar={ajustar} setAjustar={setAjustar}
+          rem={rem} setRem={setRem} remTxt={remTxt} setRemTxt={setRemTxt} />
       )}
-      <div className="text-xs text-gray-600">IVA acreditable (pagado)</div>
-      <SelCuenta ctas={ctas} value={ivaPag} onChange={setIvaPag} placeholder="— IVA acreditable pagado —" />
-      <div className="text-xs text-gray-600">IVA acreditable por pagar</div>
-      <SelCuenta ctas={ctas} value={ivaPp} onChange={setIvaPp} placeholder="— IVA acreditable por pagar —" />
+      <DeLaAsignacion que="IVA acreditable (pagado)" sug={sugPag} elegida={ivaPag} />
+      <SelCuenta ctas={ctas} value={ivaPag}
+        onChange={(v) => { setTocado(true); setIvaPag(v); }}
+        placeholder="— IVA acreditable pagado —" />
+      <DeLaAsignacion que="IVA acreditable por pagar" sug={sugPp} elegida={ivaPp} />
+      <SelCuenta ctas={ctas} value={ivaPp}
+        onChange={(v) => { setTocado(true); setIvaPp(v); }}
+        placeholder="— IVA acreditable por pagar —" />
+      {/* EL ORDEN DEL ARRAY ES EL DE LA PANTALLA, no el de los clics: el backend
+          toma «la última» del final de esta lista, así que las dos tienen que
+          hablar del mismo renglón. */}
       <button onClick={() => onContabilizar({
-        facturaIds: Array.from(sel), ivaPagadoCuentaId: ivaPag, ivaPorPagarCuentaId: ivaPp,
-        remanenteCuentaId: rem || undefined, remanenteConcepto: remTxt || undefined })}
+        facturaIds: elegidas.map((f) => f.id),
+        ivaPagadoCuentaId: ivaPag, ivaPorPagarCuentaId: ivaPp,
+        ajusteFacturaId: usaAjuste ? ultima!.id : undefined,
+        remanenteCuentaId: usaAjuste ? undefined : (rem || undefined),
+        remanenteConcepto: usaAjuste ? undefined : (remTxt || undefined) })}
         disabled={busy || !listo}
         className="flex items-center gap-1 text-sm bg-sky-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
         <PlayCircle size={14} /> Contabilizar
@@ -1432,6 +1570,16 @@ function ClientePorCobrar({ ctas, monto, busy, renglones = 1, onContabilizar }: 
    * remanente para centavos que el backend se come en la linea del banco. */
   const tol = Math.max(0.02, 0.01 * (elegidas.length + renglones));
   const cuadra = Math.abs(dif) <= tol && sel.size > 0;
+  /* Igual que en proveedores: la última en PANTALLA, que es la que el backend
+   * recibe al final del array. */
+  const ultima = elegidas.length
+    ? { id: elegidas[elegidas.length - 1].id,
+        nombre: elegidas[elegidas.length - 1].nombre_receptor || elegidas[elegidas.length - 1].rfc_receptor,
+        total: Number(elegidas[elegidas.length - 1].total || 0) }
+    : null;
+  const [ajustar, setAjustar] = useState(true);
+  const ajustable = !!ultima && dif > 0 && ultima.total - dif > 0;
+  const usaAjuste = ajustable && ajustar;
   return (
     <div className="space-y-2">
       <div className="text-xs text-gray-500">Elige las facturas emitidas que cuadran con el depósito. Cargo Banco / abono al Cliente de cada una. Se marcan cobradas.</div>
@@ -1471,26 +1619,16 @@ function ClientePorCobrar({ ctas, monto, busy, renglones = 1, onContabilizar }: 
         {sel.size > 0 && !cuadra && <span className="text-amber-700">Difiere {money(Math.abs(dif))}</span>}
       </div>
       {sel.size > 0 && !cuadra && (
-        <div className="border border-amber-300 bg-amber-50 rounded p-2 space-y-1.5">
-          <div className="text-xs text-amber-900">
-            {dif > 0
-              ? <>Las facturas suman <b>{money(Math.abs(dif))}</b> más que el depósito: entró menos de lo facturado. Esa diferencia se <b>carga</b> a la cuenta que teclees (descuento, retención, comisión del cobrador).</>
-              : <>Al banco entraron <b>{money(Math.abs(dif))}</b> más que lo facturado. Ese sobrante se <b>abona</b> a la cuenta que teclees (anticipo del cliente, otro deudor).</>}
-          </div>
-          <div className="text-xs text-amber-900">Cuenta del remanente</div>
-          <SelCuenta ctas={ctas} value={rem} onChange={setRem} placeholder="— cuenta del remanente —" />
-          <input value={remTxt} onChange={(e) => setRemTxt(e.target.value)} maxLength={180}
-            className="input w-full text-xs py-1"
-            placeholder={dif > 0 ? 'Diferencia del cobro (descuento o retención)' : 'Depósito sin factura que lo ampare'} />
-          <div className="text-[11px] text-amber-800">
-            Al banco se le carga el depósito real ({money(monto)}) y la diferencia queda en esa cuenta. Las facturas se marcan cobradas.
-          </div>
-        </div>
+        <Diferencia ctas={ctas} dif={dif} monto={monto} esCobro ultima={ultima}
+          ajustar={ajustar} setAjustar={setAjustar}
+          rem={rem} setRem={setRem} remTxt={remTxt} setRemTxt={setRemTxt} />
       )}
       <button onClick={() => onContabilizar({
-        facturaIds: Array.from(sel),
-        remanenteCuentaId: rem || undefined, remanenteConcepto: remTxt || undefined })}
-        disabled={busy || !(sel.size > 0 && (cuadra || !!rem))}
+        facturaIds: elegidas.map((f) => f.id),
+        ajusteFacturaId: usaAjuste ? ultima!.id : undefined,
+        remanenteCuentaId: usaAjuste ? undefined : (rem || undefined),
+        remanenteConcepto: usaAjuste ? undefined : (remTxt || undefined) })}
+        disabled={busy || !(sel.size > 0 && (cuadra || usaAjuste || !!rem))}
         className="flex items-center gap-1 text-sm bg-sky-700 text-white rounded px-3 py-1.5 hover:opacity-90 disabled:opacity-50">
         <PlayCircle size={14} /> Contabilizar cobro
       </button>

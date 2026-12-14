@@ -806,81 +806,151 @@ export async function contabilizarFacturasLote(
   const facturaIds = Array.isArray(payload?.facturaIds) ? payload.facturaIds.map(String) : [];
   if (facturaIds.length === 0) return { error: 'selecciona al menos una factura' };
 
-  const lineas: any[] = [];
-  const facturasAMarcar: string[] = [];
-  let sumaTotal = 0, sumaIva = 0;
+  /* ── 1. LAS FACTURAS, antes de armar nada ──────────────────────────────
+   * Se leen primero y se construyen las líneas después, porque el importe de
+   * una de ellas puede depender de la diferencia contra el banco (ver el
+   * ajuste, más abajo) y eso no se sabe hasta tener la suma completa. */
+  interface Fact { id: string; uuid: string; rfc: string; nombre: string; total: number; iva: number }
+  let facts: Fact[];
+  const ivaPagId = String(payload?.ivaPagadoCuentaId || '');
+  const ivaPpId = String(payload?.ivaPorPagarCuentaId || '');
 
   if (esCobro) {
-    const facts = (await query<any>(
+    const r = (await query<any>(
       `SELECT id, uuid, rfc_receptor, nombre_receptor, total FROM cfdi_recibidos
         WHERE company_id=$1 AND id = ANY($2::uuid[]) AND pagado_mov_id IS NULL AND direccion='emitidos'`,
       [companyId, facturaIds])).rows;
-    if (facts.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se cobraron?)' };
-    if (facts.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
-    for (const f of facts) {
-      const total = round2(Number(f.total) || 0);
-      sumaTotal = round2(sumaTotal + total);
-      const cli = await resolverOCrearSubcuentaTercero(companyId, 'cliente', f.rfc_receptor, f.nombre_receptor);
-      if ('error' in cli) return { error: `cliente ${f.rfc_receptor}: ${cli.error}` };
-      lineas.push({ account_id: cli.id, abono: total, concepto: `Cobro ${f.nombre_receptor || f.rfc_receptor}`.slice(0, 180), uuid_cfdi: f.uuid, party_rfc: f.rfc_receptor });
-      facturasAMarcar.push(f.id);
-    }
+    if (r.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se cobraron?)' };
+    if (r.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
+    /* Sin IVA: el trasladado se reconoció al emitir. */
+    facts = r.map((f: any) => ({
+      id: f.id, uuid: f.uuid, rfc: f.rfc_receptor, nombre: f.nombre_receptor,
+      total: round2(Number(f.total) || 0), iva: 0,
+    }));
   } else {
-    const ivaPagId = String(payload?.ivaPagadoCuentaId || '');
-    const ivaPpId = String(payload?.ivaPorPagarCuentaId || '');
     if (!(await cuentaValida(companyId, ivaPagId))) return { error: 'elige la cuenta de IVA acreditable (pagado)' };
     if (!(await cuentaValida(companyId, ivaPpId))) return { error: 'elige la cuenta de IVA acreditable por pagar' };
-    const facts = (await query<any>(
+    const r = (await query<any>(
       `SELECT id, uuid, rfc_emisor, nombre_emisor, total, xml FROM cfdi_recibidos
         WHERE company_id=$1 AND id = ANY($2::uuid[]) AND pagado_mov_id IS NULL AND direccion='recibidos'`,
       [companyId, facturaIds])).rows;
-    if (facts.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se pagaron?)' };
-    if (facts.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
-    for (const f of facts) {
-      const total = round2(Number(f.total) || 0);
-      const iva = ivaTrasladadoDeXml(String(f.xml || ''));
-      sumaTotal = round2(sumaTotal + total);
-      sumaIva = round2(sumaIva + iva);
-      const prov = await resolverOCrearSubcuentaTercero(companyId, 'proveedor', f.rfc_emisor, f.nombre_emisor);
-      if ('error' in prov) return { error: `proveedor ${f.rfc_emisor}: ${prov.error}` };
-      lineas.push({ account_id: prov.id, cargo: total, concepto: `Pago/pasivo ${f.nombre_emisor || f.rfc_emisor}`.slice(0, 180), uuid_cfdi: f.uuid, party_rfc: f.rfc_emisor });
-      if (iva > 0) lineas.push({ account_id: ivaPagId, cargo: iva, concepto: 'IVA acreditable (pagado)', uuid_cfdi: f.uuid });
-      facturasAMarcar.push(f.id);
-    }
-    if (sumaIva > 0) lineas.push({ account_id: ivaPpId, abono: sumaIva, concepto: 'IVA acreditable por pagar (cancelado)' });
+    if (r.length === 0) return { error: 'las facturas ya no están disponibles (¿ya se pagaron?)' };
+    if (r.length !== facturaIds.length) return { error: 'algunas facturas ya no están disponibles; recarga la lista' };
+    facts = r.map((f: any) => ({
+      id: f.id, uuid: f.uuid, rfc: f.rfc_emisor, nombre: f.nombre_emisor,
+      total: round2(Number(f.total) || 0), iva: ivaTrasladadoDeXml(String(f.xml || '')),
+    }));
   }
 
-  /* ── El remanente: lo que las facturas no explican del dinero ──
-   * Cotejar contra las facturas casi nunca cuadra al peso. Si se teclea una
-   * cuenta, la diferencia se asienta ahí y el banco va por el importe REAL del
-   * estado de cuenta, que es la verdad del dinero.
+  /* EN EL ORDEN QUE MANDÓ LA PANTALLA. `= ANY(...)` devuelve lo que la base
+   * quiera, y «la última factura» tiene que ser la que la persona ve última,
+   * no la que Postgres saque primero. */
+  const posicion = new Map<string, number>(facturaIds.map((id: string, i: number) => [id, i]));
+  facts.sort((a, b) => (posicion.get(a.id) ?? 0) - (posicion.get(b.id) ?? 0));
+
+  const sumaTotal = round2(facts.reduce((a, f) => a + f.total, 0));
+
+  /* ── 2. LA DIFERENCIA CONTRA EL BANCO, y qué se hace con ella ──────────
    *
-   * El LADO lo decide el signo:
+   * Cotejar un paquete de facturas contra lo que de verdad salió del banco casi
+   * nunca cuadra al peso. Hay DOS formas de resolverlo, y no son lo mismo:
+   *
+   *   A) AJUSTAR LA ÚLTIMA FACTURA  — cuando las facturas suman MÁS que el
+   *      dinero. No es una diferencia: es que la última se pagó (o se cobró) a
+   *      medias. El saldo se queda donde pertenece —en la cuenta del propio
+   *      proveedor o cliente, en esa factura— y la factura NO se marca saldada,
+   *      así que vuelve a salir en la lista por el resto. Es lo que de verdad
+   *      pasó, y deja el auxiliar del tercero contando la historia completa.
+   *
+   *   B) UNA CUENTA DE REMANENTE — para lo que ninguna factura explica. Si del
+   *      banco salió MÁS que lo facturado no hay factura a la que aplicarlo: ese
+   *      dinero es un gasto sin comprobante, un anticipo o un deudor, y tiene
+   *      que ir a su cuenta. Por eso (A) sólo existe en un sentido.
+   *
+   * El LADO del remanente lo decide el signo, nunca el usuario:
    *   PAGO  facturas > retiro:  ABONO  (otro acreedor asumió el resto)
    *         retiro > facturas:  CARGO  (salió más dinero que lo facturado)
    *   COBRO facturas > depósito: CARGO (descuento, retención, comisión)
    *         depósito > facturas: ABONO (anticipo del cliente, otro deudor)
+   *
    * La tolerancia crece con el número de renglones: cada factura y cada
    * movimiento puede traer su propio centavo de redondeo.
    */
-  const tol = Math.max(0.02, 0.01 * (facturasAMarcar.length + movs.length));
+  const tol = Math.max(0.02, 0.01 * (facts.length + movs.length));
   const difer = round2(sumaTotal - banco);
-  const hayRemanente = Math.abs(difer) > tol;
+  const hayDiferencia = Math.abs(difer) > tol;
+
+  const ajusteId = String(payload?.ajusteFacturaId || '');
+  let parcialId = '';
+  if (hayDiferencia && ajusteId) {
+    const f = facts.find((x) => x.id === ajusteId);
+    if (!f) return { error: 'la factura elegida para el ajuste no está entre las seleccionadas' };
+    if (difer < 0) {
+      return { error: `del banco ${esCobro ? 'entraron' : 'salieron'} ${Math.abs(difer).toFixed(2)} MÁS que lo facturado: ` +
+        'eso no se puede aplicar a una factura (sería pagarla de más). Elige la cuenta del remanente.' };
+    }
+    if (round2(f.total - difer) <= 0) {
+      return { error: `la diferencia (${difer.toFixed(2)}) se come entera la factura elegida ` +
+        `(${f.total.toFixed(2)}): sobra una factura en la selección, quítala en vez de ajustar` };
+    }
+    parcialId = f.id;
+  }
+
+  const hayRemanente = hayDiferencia && !parcialId;
   const remId = String(payload?.remanenteCuentaId || '');
   if (hayRemanente) {
     if (!remId) {
-      return { error: `las facturas suman ${sumaTotal.toFixed(2)} y ${esCobro ? 'el depósito es' : 'el retiro es'} ${banco.toFixed(2)} (difieren por ${Math.abs(difer).toFixed(2)}): elige la cuenta del remanente para asentar la diferencia` };
+      return { error: `las facturas suman ${sumaTotal.toFixed(2)} y ${esCobro ? 'el depósito es' : 'el retiro es'} ${banco.toFixed(2)} (difieren por ${Math.abs(difer).toFixed(2)}): aplica la diferencia a la última factura o elige la cuenta del remanente` };
     }
     if (!(await cuentaValida(companyId, remId))) return { error: 'elige una cuenta válida para el remanente' };
   }
 
-  /* ── El banco: un renglón por movimiento ──
-   * Cuando hay remanente cada renglón lleva su importe REAL. Cuando las
-   * facturas cuadran dentro de la tolerancia, los centavos se los come el
-   * ÚLTIMO renglón del banco —como siempre— para que la póliza cierre exacta. */
+  /* ── 3. LAS LÍNEAS DE LOS TERCEROS ────────────────────────────────────── */
+  const lineas: any[] = [];
+  const facturasAMarcar: string[] = [];
+  let sumaIva = 0;
+
+  for (const f of facts) {
+    const esParcial = f.id === parcialId;
+    const importe = esParcial ? round2(f.total - difer) : f.total;
+    /* EL IVA DE UN PAGO PARCIAL VA EN PROPORCIÓN. El IVA se acredita cuando se
+     * paga de verdad (LIVA 5-III): acreditar el de la factura entera por un pago
+     * a medias sería acreditar un IVA que todavía no se ha desembolsado. */
+    const iva = esParcial && f.total > 0 ? round2(f.iva * importe / f.total) : f.iva;
+
+    if (esCobro) {
+      const cli = await resolverOCrearSubcuentaTercero(companyId, 'cliente', f.rfc, f.nombre);
+      if ('error' in cli) return { error: `cliente ${f.rfc}: ${cli.error}` };
+      lineas.push({ account_id: cli.id, abono: importe, uuid_cfdi: f.uuid, party_rfc: f.rfc,
+        concepto: `${esParcial ? 'Cobro parcial' : 'Cobro'} ${f.nombre || f.rfc}`.slice(0, 180) });
+    } else {
+      const prov = await resolverOCrearSubcuentaTercero(companyId, 'proveedor', f.rfc, f.nombre);
+      if ('error' in prov) return { error: `proveedor ${f.rfc}: ${prov.error}` };
+      lineas.push({ account_id: prov.id, cargo: importe, uuid_cfdi: f.uuid, party_rfc: f.rfc,
+        concepto: `${esParcial ? 'Pago parcial' : 'Pago/pasivo'} ${f.nombre || f.rfc}`.slice(0, 180) });
+      if (iva > 0) {
+        sumaIva = round2(sumaIva + iva);
+        lineas.push({ account_id: ivaPagId, cargo: iva, uuid_cfdi: f.uuid,
+          concepto: esParcial ? 'IVA acreditable (pagado, parcial)' : 'IVA acreditable (pagado)' });
+      }
+    }
+    /* La parcial NO se marca saldada: le queda saldo y tiene que volver a
+     * aparecer en la lista por el resto. Marcarla sería perder ese pendiente. */
+    if (!esParcial) facturasAMarcar.push(f.id);
+  }
+  if (!esCobro && sumaIva > 0) {
+    lineas.push({ account_id: ivaPpId, abono: sumaIva, concepto: 'IVA acreditable por pagar (cancelado)' });
+  }
+
+  /* ── 4. El banco: un renglón por movimiento ──
+   * Cada renglón lleva su importe REAL del estado de cuenta cuando hay
+   * remanente o cuando la última factura se ajustó: en los dos casos la
+   * diferencia ya está asentada donde toca. Sólo cuando las facturas cuadran
+   * dentro de la tolerancia se le comen los centavos al ÚLTIMO renglón del
+   * banco —como siempre— para que la póliza cierre exacta. */
   const lado = esCobro ? 'cargo' : 'abono';
   const campo = esCobro ? 'deposito' : 'retiro';
-  const ajuste = hayRemanente ? 0 : difer;
+  const ajuste = (hayRemanente || parcialId) ? 0 : difer;
   movs.forEach((m: any, i: number) => {
     const propio = round2(Number(m[campo] || 0));
     const imp = round2(i === movs.length - 1 ? propio + ajuste : propio);

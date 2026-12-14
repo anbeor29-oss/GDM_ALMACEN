@@ -371,3 +371,131 @@ describe('deshacer una póliza de grupo', () => {
     expect(sqls.some((s) => /DELETE FROM journal_entries/.test(s))).toBe(false);
   });
 });
+
+/**
+ * EL SALDO SE QUEDA EN LA FACTURA, no en una cuenta de balance.
+ *
+ * Cuando las facturas suman más que el dinero del banco, lo que pasó casi
+ * siempre es que la última se pagó a medias. Mandar esa diferencia a una cuenta
+ * de remanente la saca del auxiliar del proveedor, y entonces el saldo de ese
+ * proveedor deja de ser lo que se le debe: hay que cruzarlo con otra cuenta para
+ * saberlo. Aplicándola a la factura, el pendiente queda donde pertenece.
+ *
+ * Lo que de verdad hay que probar aquí:
+ *   1. que la factura ajustada NO se marque saldada (si no, el resto se pierde),
+ *   2. que el IVA acreditable vaya EN PROPORCIÓN a lo pagado (LIVA 5-III),
+ *   3. que el banco siga yendo por su importe real y la póliza cierre exacta,
+ *   4. que no se pueda aplicar en el sentido que no tiene sentido contable.
+ */
+describe('aplicar la diferencia a la ULTIMA factura', () => {
+  it('NO marca saldada la factura ajustada: le queda saldo', async () => {
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 900)],
+      facts: [facturaRecibida('f1', 500, 0), facturaRecibida('f2', 500, 0)],
+    });
+    const r = await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1', 'f2'], ajusteFacturaId: 'f2' });
+
+    expect(r).toMatchObject({ ok: true });
+    /* Sólo f1 se marca: f2 debe volver a salir en la lista por los 100 que faltan. */
+    expect(updateFacturas()![1][0]).toEqual(['f1']);
+    expect((r as any).facturas).toBe(1);
+  });
+
+  it('carga al proveedor SOLO lo que se le pago', async () => {
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 900)],
+      facts: [facturaRecibida('f1', 500, 0), facturaRecibida('f2', 500, 0)],
+    });
+    await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1', 'f2'], ajusteFacturaId: 'f2' });
+
+    const alProveedor = lineas().filter((l) => String(l.account_id).startsWith('cta-proveedor'));
+    expect(alProveedor.map((l) => l.cargo)).toEqual([500, 400]);
+    expect(alProveedor[1].concepto).toMatch(/parcial/i);
+    expect(suma('cargo')).toBe(suma('abono'));
+    expect(suma('abono')).toBe(900);
+  });
+
+  it('acredita el IVA EN PROPORCION a lo pagado, no el de la factura entera', async () => {
+    /* Factura de 1,160 con 160 de IVA; se pagan 580, o sea la mitad: el IVA
+     * acreditable es 80. Acreditar los 160 seria acreditar un IVA que todavia
+     * no se desembolso. */
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 580)],
+      facts: [facturaRecibida('f1', 1160, 160)],
+    });
+    await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1'], ajusteFacturaId: 'f1' });
+
+    expect(deCuenta(IVA_PAG).map((l) => l.cargo)).toEqual([80]);
+    expect(deCuenta(IVA_PP).map((l) => l.abono)).toEqual([80]);
+    expect(suma('cargo')).toBe(suma('abono'));
+  });
+
+  it('en un COBRO abona al cliente solo lo que entro', async () => {
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 0, 10755)],
+      facts: [facturaEmitida('f1', 10000), facturaEmitida('f2', 799)],
+    });
+    const r = await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { modo: 'cliente_facturas', facturaIds: ['f1', 'f2'], ajusteFacturaId: 'f2' });
+
+    expect(r).toMatchObject({ ok: true });
+    const alCliente = lineas().filter((l) => String(l.account_id).startsWith('cta-cliente'));
+    expect(alCliente.map((l) => l.abono)).toEqual([10000, 755]);
+    expect(suma('cargo')).toBe(10755);
+    expect(updateFacturas()![1][0]).toEqual(['f1']);
+  });
+
+  it('SE NIEGA cuando del banco salio MAS que lo facturado', async () => {
+    /* Ahi no hay factura a la que aplicarlo: pagarla de mas no es un pago
+     * parcial. Ese dinero es un gasto sin comprobante o un anticipo, y va a su
+     * cuenta. Por eso el ajuste existe en un solo sentido. */
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 1303.75)],
+      facts: [facturaRecibida('f1', 1261.73, 0)],
+    });
+    const r = await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1'], ajusteFacturaId: 'f1' });
+
+    expect(r).toHaveProperty('error');
+    expect((r as any).error).toMatch(/remanente/i);
+  });
+
+  it('SE NIEGA si la diferencia se come entera la factura elegida', async () => {
+    /* Eso no es un pago parcial: es que sobra una factura en la seleccion, y
+     * ajustar la taparia dejando un renglon en cero o en negativo. */
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 500)],
+      facts: [facturaRecibida('f1', 500, 0), facturaRecibida('f2', 300, 0)],
+    });
+    const r = await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1', 'f2'], ajusteFacturaId: 'f2' });
+
+    expect(r).toHaveProperty('error');
+    expect((r as any).error).toMatch(/sobra una factura/i);
+  });
+
+  it('SE NIEGA si la factura del ajuste no esta entre las elegidas', async () => {
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 900)],
+      facts: [facturaRecibida('f1', 500, 0), facturaRecibida('f2', 500, 0)],
+    });
+    const r = await contabilizarFacturasLote(
+      EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1', 'f2'], ajusteFacturaId: 'f9' });
+
+    expect(r).toHaveProperty('error');
+    expect((r as any).error).toMatch(/no esta entre las seleccionadas|no está entre las seleccionadas/i);
+  });
+
+  it('el error de siempre ahora OFRECE las dos salidas', async () => {
+    montarBase({
+      movs: [mov('m1', '2026-11-20', 900)],
+      facts: [facturaRecibida('f1', 500, 0), facturaRecibida('f2', 500, 0)],
+    });
+    const r = await contabilizarFacturasLote(EMPRESA, ['m1'], { ...PAGO, facturaIds: ['f1', 'f2'] });
+    expect((r as any).error).toMatch(/ultima factura|última factura/i);
+    expect((r as any).error).toMatch(/remanente/i);
+  });
+});

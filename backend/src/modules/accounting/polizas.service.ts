@@ -99,6 +99,28 @@ const AGR_RET = {
   compraIVA: ['216.10', '216'],                      // IVA retenido por enterar
 };
 
+/**
+ * El concepto de un renglón, con CON QUIÉN fue el movimiento.
+ *
+ * «Banco (pago)» a secas obliga a abrir la póliza para saber a quién se le pagó,
+ * y conciliar es exactamente ir renglón por renglón comparando el auxiliar con
+ * el estado de cuenta. Con el RFC y el principio del nombre, ese cruce se hace
+ * de un vistazo: el RFC es la llave corta y única —es lo que distingue a dos
+ * proveedores que se llaman parecido— y el nombre es lo que una persona
+ * reconoce sin traducir.
+ *
+ * El nombre se recorta porque la columna del auxiliar es estrecha: una razón
+ * social completa empujaría fuera al RFC, que es la parte que no se puede
+ * adivinar.
+ */
+export function conQuienDeRenglon(papel: string, rfc?: string | null, nombre?: string | null): string {
+  const r = String(rfc || '').trim().toUpperCase();
+  const n = String(nombre || '').trim().replace(/\s+/g, ' ');
+  const corto = n.length > 30 ? n.slice(0, 29).trimEnd() + '…' : n;
+  const quien = [r, corto].filter(Boolean).join(' ');
+  return quien ? `${papel} · ${quien}` : papel;
+}
+
 async function cuentaPorAgrupador(companyId: string, agrupador: string) {
   /* Override CONFIGURABLE: si el usuario asignó a mano una cuenta para este rol
    * (agrupador) en Asignación → Cobros y pagos, se usa ESA aunque el catálogo del
@@ -410,7 +432,7 @@ export async function generarVentasDelMes(
       }
 
       const lineas: LineaPoliza[] = [
-        { account_id: cli.id, cargo: total, concepto: 'Clientes', uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
+        { account_id: cli.id, cargo: total, concepto: conQuienDeRenglon('Clientes', c.rfc_receptor, c.nombre_receptor), uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
       ];
       // Lo que el cliente nos retiene es un impuesto A FAVOR (activo, cargo).
       if (ret.isr > 0) {
@@ -631,7 +653,7 @@ export async function generarComprasDelMes(
         lineas.push({ account_id: ctaIva.id, cargo: iva, concepto: 'IVA acreditable por pagar', uuid_cfdi: c.uuid });
       }
       // El proveedor recibe el NETO de la retención; lo retenido es un pasivo POR ENTERAR (abono).
-      lineas.push({ account_id: prov.id, abono: total, concepto: 'Proveedores', uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor });
+      lineas.push({ account_id: prov.id, abono: total, concepto: conQuienDeRenglon('Proveedores', c.rfc_emisor, c.nombre_emisor), uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor });
       if (ret.isr > 0) {
         const cta = await cuentaPorAgrupadores(companyId, AGR_RET.compraISR);
         if (!cta) { omitidas.push({ folio: folioTxt, motivo: `le retienes ISR pero no hay cuenta por enterar (agrupador ${AGR_RET.compraISR.join('/')})` }); continue; }
@@ -855,8 +877,8 @@ export async function generarCobrosPagosDelMes(
       if ('error' in cli) { omitidas.push({ folio: folioTxt, motivo: `clientes: ${cli.error}` }); continue; }
 
       const lineas: LineaPoliza[] = [
-        { account_id: banco.id, cargo: monto, concepto: 'Banco (cobro)', uuid_cfdi: c.uuid },
-        { account_id: cli.id, abono: monto, concepto: 'Clientes', uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
+        { account_id: banco.id, cargo: monto, concepto: conQuienDeRenglon('Banco (cobro)', c.rfc_receptor, c.nombre_receptor), uuid_cfdi: c.uuid },
+        { account_id: cli.id, abono: monto, concepto: conQuienDeRenglon('Clientes', c.rfc_receptor, c.nombre_receptor), uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
       ];
       if (iva > 0) {
         const c209 = await cuentaPorAgrupador(companyId, '209.01');
@@ -892,8 +914,8 @@ export async function generarCobrosPagosDelMes(
       if ('error' in prov) { omitidas.push({ folio: folioTxt, motivo: `proveedores: ${prov.error}` }); continue; }
 
       const lineas: LineaPoliza[] = [
-        { account_id: prov.id, cargo: monto, concepto: 'Proveedores', uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor },
-        { account_id: banco.id, abono: monto, concepto: 'Banco (pago)', uuid_cfdi: c.uuid },
+        { account_id: prov.id, cargo: monto, concepto: conQuienDeRenglon('Proveedores', c.rfc_emisor, c.nombre_emisor), uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor },
+        { account_id: banco.id, abono: monto, concepto: conQuienDeRenglon('Banco (pago)', c.rfc_emisor, c.nombre_emisor), uuid_cfdi: c.uuid },
       ];
       if (iva > 0) {
         const c118 = await cuentaPorAgrupador(companyId, '118.01');
