@@ -39,6 +39,10 @@ interface Notif {
   leido?: boolean; texto?: string; folio?: string;
   /** 'comunicado' | 'aviso' — cada uno se lee con su propio endpoint. */
   tipo?: string;
+  /** 'requerimiento' | 'notificacion' — en qué pestaña va. No cambia cómo se lee. */
+  clase?: string;
+  /** Comunicado que avisa de una omisión: no obliga, pero conviene atenderlo. */
+  porOmision?: boolean;
   /** Todo lo que mandó el SAT de ese renglón (rótulo → valor). */
   datos?: Record<string, string>;
 }
@@ -54,6 +58,11 @@ function ItemNotif({ n, onOpen }: { n: Notif; onOpen: (n: Notif) => void }) {
           : <Mail size={18} className="text-rose-500 mt-0.5 shrink-0" />}
         <div className="min-w-0 flex-1">
           <p className={`text-sm truncate ${leido ? 'text-gray-600' : 'text-gray-900 font-medium'}`}>{n.asunto || n.titulo || 'Sin asunto'}</p>
+          {n.porOmision && (
+            <span className="inline-block text-[10px] bg-amber-100 text-amber-800 border border-amber-200 rounded px-1 py-px mt-0.5">
+              avisa de una omisión
+            </span>
+          )}
           {n.fecha && <p className="text-[11px] text-gray-400">{n.fecha}</p>}
           {n.texto && <p className="text-xs text-gray-500 line-clamp-2">{n.texto}</p>}
         </div>
@@ -62,15 +71,27 @@ function ItemNotif({ n, onOpen }: { n: Notif; onOpen: (n: Notif) => void }) {
   );
 }
 
-function ColumnaNotif({ titulo, items, onOpen }: { titulo: string; items: Notif[]; onOpen: (n: Notif) => void }) {
+function ColumnaNotif({ titulo, items, onOpen, tono, vacio }: {
+  titulo: string; items: Notif[]; onOpen: (n: Notif) => void;
+  tono?: 'rojo'; vacio?: string;
+}) {
   // Descendente: primero la más reciente. Se ordena por la clave ISO (fechaOrden),
   // NO por la fecha visible (DD/MM/AAAA), que ordenaría por día en vez de por año.
   const orden = [...items].sort((a, b) => String(b.fechaOrden || b.fecha || '').localeCompare(String(a.fechaOrden || a.fecha || '')));
+  const sinLeer = orden.filter((n) => !n.leido).length;
   return (
-    <div className="bg-white rounded-lg shadow p-4">
-      <h4 className="text-sm font-semibold text-gray-800 mb-1">{titulo}</h4>
+    <div className={`rounded-lg shadow p-4 ${tono === 'rojo' && orden.length ? 'bg-rose-50 border border-rose-200' : 'bg-white'}`}>
+      <h4 className="text-sm font-semibold text-gray-800 mb-1 flex items-center justify-between gap-2">
+        <span>{titulo}</span>
+        {orden.length > 0 && (
+          <span className={`text-[11px] font-normal px-1.5 py-0.5 rounded ${
+            sinLeer > 0 ? 'bg-rose-600 text-white' : 'bg-gray-100 text-gray-500'}`}>
+            {sinLeer > 0 ? `${sinLeer} sin abrir` : `${orden.length}`}
+          </span>
+        )}
+      </h4>
       {orden.length === 0
-        ? <p className="text-sm text-gray-400 italic py-8 text-center">Sin {titulo.toLowerCase()} por ahora.</p>
+        ? <p className="text-sm text-gray-400 italic py-8 text-center">{vacio || `Sin ${titulo.toLowerCase()} por ahora.`}</p>
         : <ul className="divide-y">{orden.map((n, i) => <ItemNotif key={n.id || i} n={n} onOpen={onOpen} />)}</ul>}
     </div>
   );
@@ -127,7 +148,10 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      {/* ANCHO. Un comunicado del SAT es una carta entera —pasos para aclarar,
+          fundamento legal, teléfonos— y en 512 px salía en una columna
+          intransitable. Con 56rem se lee de corrido. */}
+      <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 px-5 py-3 border-b">
           <div className="min-w-0">
             <h3 className="font-bold text-gray-900">{item.asunto || item.titulo || (esAviso ? 'Notificación' : 'Comunicado')}</h3>
@@ -147,7 +171,11 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                   <FileText size={16} /> {a.nombre} (PDF)
                 </button>
               ))}
-              {texto && <p className="text-gray-700 whitespace-pre-wrap">{texto}</p>}
+              {texto && (
+                <div className="text-gray-700 whitespace-pre-wrap leading-relaxed border rounded-lg bg-gray-50 p-4 max-h-[55vh] overflow-y-auto">
+                  {texto}
+                </div>
+              )}
 
               {/* TODOS los campos del trámite: medio y fecha de notificación,
                   estatus, vencimiento, número de documento… El listado sólo
@@ -183,17 +211,35 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
 }
 
 export function PanelNotificaciones() {
-  // Comunicados y Avisos del buzón, en orden descendente (el más reciente arriba).
-  // Sobre rojo (cerrado) = sin leer; sobre verde (abierto) = leído. El canal del
-  // buzón por el proveedor fiscal aún no está conectado: por ahora llega vacío, pero
-  // el botón «Actualizar» y la vista ya están listos (además se refresca en el barrido
-  // semanal de cumplimiento).
-  const q = useQuery({ queryKey: ['buzon-notif'], queryFn: () => api.getBuzonNotificaciones() });
+  /* EL BUZÓN, EN TRES.
+   *
+   * Antes eran dos columnas: «Comunicados» y «Avisos», y en la segunda caía
+   * todo lo notificado junto. Un REQUERIMIENTO —que corre plazo y acaba en
+   * multa si se deja pasar— se veía igual que un aviso informativo, perdido
+   * entre veinte renglones.
+   *
+   * Ahora van separados por lo que OBLIGAN:
+   *   Requerimientos — exigen algo y corre el reloj. Primero y en rojo.
+   *   Notificaciones — actos notificados legalmente.
+   *   Comunicados    — informativos; el SAT mismo dice que no obligan.
+   *
+   * Sobre rojo (cerrado) = sin leer; sobre verde (abierto) = leído. */
+  const [meses, setMeses] = useState(6);
+  const q = useQuery({
+    queryKey: ['buzon-notif', meses],
+    queryFn: () => api.getBuzonNotificaciones(meses),
+  });
   const d: any = (q.data as any)?.data || {};
   const comunicados: Notif[] = d.comunicados || [];
-  const avisos: Notif[] = d.avisos || [];
+  /* Si el backend es viejo y sólo manda `avisos`, se reparten aquí en vez de
+   * dejar dos pestañas vacías. */
+  const notificaciones: Notif[] = d.notificaciones || (d.avisos || []).filter((n: any) => n.clase !== 'requerimiento');
+  const requerimientos: Notif[] = d.requerimientos || (d.avisos || []).filter((n: any) => n.clase === 'requerimiento');
   const conectado = !!d.conectado;
   const [abierto, setAbierto] = useState<Notif | null>(null);
+
+  const sinLeer = (xs: Notif[]) => xs.filter((n) => !n.leido).length;
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -201,15 +247,42 @@ export function PanelNotificaciones() {
           <Mail size={13} className="text-rose-500" /> Sin leer &nbsp;·&nbsp; <MailOpen size={13} className="text-emerald-500" /> Leído
           &nbsp;— el más reciente arriba.{!conectado && ' Sin e.firma vigente no se puede consultar el buzón.'}
         </p>
-        <button onClick={() => q.refetch()} disabled={q.isFetching}
-          title="Trae los comunicados y avisos más recientes del buzón"
-          className="flex items-center gap-1.5 border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm text-gray-600 disabled:opacity-50 shrink-0">
-          {q.isFetching ? <PuntosCargando /> : <RefreshCw size={14} />} Actualizar
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Cuánto se mira hacia atrás. El portal del SAT se vuelve lento con
+              periodos largos, por eso arranca en 6 meses y se amplía a mano. */}
+          <label className="text-xs text-gray-500">Últimos</label>
+          <select value={meses} onChange={(e) => setMeses(Number(e.target.value))}
+            className="border rounded-lg px-2 py-1.5 text-sm text-gray-700">
+            <option value={3}>3 meses</option>
+            <option value={6}>6 meses</option>
+            <option value={12}>12 meses</option>
+            <option value={24}>24 meses</option>
+          </select>
+          <button onClick={() => q.refetch()} disabled={q.isFetching}
+            title="Vuelve a preguntarle al SAT"
+            className="flex items-center gap-1.5 border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm text-gray-600 disabled:opacity-50">
+            {q.isFetching ? <PuntosCargando /> : <RefreshCw size={14} />} Actualizar
+          </button>
+        </div>
       </div>
-      <div className="grid md:grid-cols-2 gap-4">
+
+      {/* Los requerimientos primero y a lo ancho: son los que tienen plazo. */}
+      {requerimientos.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-900 rounded-lg px-3 py-2 text-sm flex items-center gap-2">
+          <AlertTriangle size={15} className="shrink-0" />
+          <span>
+            <b>{requerimientos.length} requerimiento(s)</b> del SAT
+            {sinLeer(requerimientos) > 0 && <> — {sinLeer(requerimientos)} sin abrir</>}.
+            Corren plazo: atiéndelos antes que lo demás.
+          </span>
+        </div>
+      )}
+
+      <div className="grid md:grid-cols-3 gap-4">
+        <ColumnaNotif titulo="Requerimientos" items={requerimientos} onOpen={setAbierto} tono="rojo"
+          vacio="Sin requerimientos. Es la buena noticia del día." />
+        <ColumnaNotif titulo="Notificaciones" items={notificaciones} onOpen={setAbierto} />
         <ColumnaNotif titulo="Comunicados" items={comunicados} onOpen={setAbierto} />
-        <ColumnaNotif titulo="Avisos" items={avisos} onOpen={setAbierto} />
       </div>
       {abierto && <ModalComunicado item={abierto} onClose={() => setAbierto(null)} />}
     </div>

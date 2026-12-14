@@ -1647,8 +1647,9 @@ class APIClient {
   }
   /** Buzón del SAT: comunicados y notificaciones (por SatGo con e.firma; el portal
    *  puede tardar, por eso el timeout largo). */
-  async getBuzonNotificaciones() {
-    const r = await this.client.get<APIResponse<any>>('/satgo/consultas/buzon', { timeout: 180000 });
+  async getBuzonNotificaciones(meses?: number) {
+    const r = await this.client.get<APIResponse<any>>('/satgo/consultas/buzon',
+      { timeout: 180000, params: meses ? { meses } : {} });
     return r.data;
   }
   /** Contenido de un comunicado del buzón (PDF y/o texto) para leerlo. */
@@ -4449,6 +4450,29 @@ class APIClient {
 
   /* Inventario de timbres de la PLATAFORMA (super admin). Distinto de
    * getMisTimbres(), que es lo que consume UNA empresa. */
+  /* ────── Antiduplicados de pólizas ────── */
+
+  /** ¿Esta operación ya está contabilizada? Se pregunta ANTES de guardar. */
+  async antidupRevisar(cand: any) {
+    const r = await this.client.post('/accounting/antiduplicados/revisar', cand);
+    return r.data;
+  }
+
+  async antidupBitacora(f: { desde?: string; hasta?: string; soloBloqueados?: boolean } = {}) {
+    const r = await this.client.get('/accounting/antiduplicados/bitacora', { params: f });
+    return r.data;
+  }
+
+  async antidupHistoricos(anio?: number) {
+    const r = await this.client.get('/accounting/antiduplicados/historicos', { params: anio ? { anio } : {} });
+    return r.data;
+  }
+
+  async antidupRegistro(f: { uuid?: string; rfc?: string; desde?: string; hasta?: string } = {}) {
+    const r = await this.client.get('/accounting/antiduplicados/registro', { params: f });
+    return r.data;
+  }
+
   async adminTimbres() {
     const r = await this.client.get('/admin/timbres');
     return r.data;

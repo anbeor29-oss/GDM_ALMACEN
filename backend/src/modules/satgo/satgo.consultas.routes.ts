@@ -51,9 +51,11 @@ router.get('/declaraciones/resumen', asyncHandler(async (req: Request, res: Resp
   res.json({ success: true, data: await consultas.declaracionesResumen(companyId(req)) });
 }));
 
-// Buzón: comunicados y avisos (mensajes) del SAT.
+// Buzón del SAT, en tres: comunicados, notificaciones y requerimientos.
+// `?meses=N` mira más atrás (6 por omisión, tope 24; el servicio lo acota).
 router.get('/buzon', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await consultas.buzonNotificaciones(companyId(req)) });
+  const meses = Number(req.query.meses) || undefined;
+  res.json({ success: true, data: await consultas.buzonNotificaciones(companyId(req), meses) });
 }));
 
 // Contenido de un comunicado (para leerlo): PDF y/o texto.

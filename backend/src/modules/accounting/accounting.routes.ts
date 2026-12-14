@@ -15,6 +15,7 @@ import { Router, Request, Response } from 'express';
 import { authenticateToken, requireCapability, authorize } from '../../middleware/authentication';
 import { asyncHandler, ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import * as catalogo from './catalogo.service';
+import * as antidup from './antiduplicados.service';
 import * as balanza from './balanza-lector.service';
 import * as mapeador from './mapeador-sat.service';
 import * as motorNif from './nif-motor.service';
@@ -2418,6 +2419,73 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const r = await polizas.crearPolizaManual(companyId(req), req.body || {}, req.user?.userId);
     res.json({ success: true, data: { poliza: r } });
+  })
+);
+
+/* ═══════════════ ANTIDUPLICADOS ═══════════════
+   Consultar ANTES de capturar, y revisar DESPUÉS lo que ya pasó. El bloqueo
+   del nivel 1 no vive aquí: vive en `crearPoliza`, por donde pasa todo. */
+
+/** POST /accounting/antiduplicados/revisar — ¿esto ya está contabilizado?
+ *  Para la pantalla de captura y los importadores: avisa ANTES de guardar.
+ *  No escribe nada salvo la constancia del intento. */
+router.post(
+  '/antiduplicados/revisar',
+  requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const b = req.body || {};
+    if (!b.fecha) throw new ValidationError('Falta la fecha de la operación.');
+    const r = await antidup.revisarYRegistrar(companyId(req), {
+      evento: b.evento || 'MANUAL',
+      uuid: b.uuid || null, origenUuid: b.origenUuid || null,
+      fecha: String(b.fecha).slice(0, 10),
+      total: b.total ?? null,
+      rfcEmisor: b.rfcEmisor || null, rfcReceptor: b.rfcReceptor || null,
+      serie: b.serie || null, folio: b.folio || null,
+      moneda: b.moneda || null, tipoComprobante: b.tipoComprobante || null,
+      origen: b.origen || 'MANUAL',
+    }, { userId: req.user?.userId, email: (req.user as any)?.email });
+    res.json({ success: true, data: r });
+  })
+);
+
+/** GET /accounting/antiduplicados/registro — qué está contabilizado y con qué
+ *  póliza. El registro central que puede consultar cualquier módulo. */
+router.get(
+  '/antiduplicados/registro',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = req.query;
+    res.json({ success: true, data: await antidup.registroDeContabilizados(companyId(req), {
+      desde: q.desde ? String(q.desde) : undefined,
+      hasta: q.hasta ? String(q.hasta) : undefined,
+      uuid: q.uuid ? String(q.uuid) : undefined,
+      rfc: q.rfc ? String(q.rfc) : undefined,
+      limite: q.limite ? Number(q.limite) : undefined,
+    }) });
+  })
+);
+
+/** GET /accounting/antiduplicados/bitacora — los intentos que hubo. */
+router.get(
+  '/antiduplicados/bitacora',
+  asyncHandler(async (req: Request, res: Response) => {
+    const q = req.query;
+    res.json({ success: true, data: await antidup.bitacora(companyId(req), {
+      desde: q.desde ? String(q.desde) : undefined,
+      hasta: q.hasta ? String(q.hasta) : undefined,
+      soloBloqueados: q.soloBloqueados === 'true',
+      limite: q.limite ? Number(q.limite) : undefined,
+    }) });
+  })
+);
+
+/** GET /accounting/antiduplicados/historicos?anio — duplicados YA asentados.
+ *  Sólo los REPORTA: corregirlos es decisión del contador, con su reversa. */
+router.get(
+  '/antiduplicados/historicos',
+  asyncHandler(async (req: Request, res: Response) => {
+    const anio = req.query.anio ? Number(req.query.anio) : undefined;
+    res.json({ success: true, data: await antidup.duplicadosHistoricos(companyId(req), anio) });
   })
 );
 

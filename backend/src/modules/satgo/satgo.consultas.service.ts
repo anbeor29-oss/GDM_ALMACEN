@@ -292,11 +292,45 @@ function parseFechaSat(f?: string): { display: string; iso: string; date: Date |
 }
 
 /** ¿la fecha cae en los últimos 6 meses? (si no se puede parsear, se conserva). */
-function dentro6Meses(f?: string): boolean {
+function dentroDe(f: string | undefined, meses: number): boolean {
   const { date } = parseFechaSat(f);
   if (!date) return true;
-  const corte = new Date(); corte.setMonth(corte.getMonth() - 6);
+  const corte = new Date(); corte.setMonth(corte.getMonth() - meses);
   return date >= corte;
+}
+function dentro6Meses(f?: string): boolean { return dentroDe(f, 6); }
+
+/* ─────────── CÓMO SE SEPARAN LOS TRES BUZONES ───────────
+ *
+ * El SAT manda al buzón cosas de peso MUY distinto y el proveedor las entrega
+ * en dos bolsas nada más (comunicados y notificaciones). Verlas revueltas hace
+ * que un requerimiento con plazo se pierda entre avisos informativos.
+ *
+ *   COMUNICADO    — informativo. Lo dice él mismo: «no establece obligaciones
+ *                   ni crea derechos». Viene de `comunicadosfiel`.
+ *   NOTIFICACIÓN  — acto notificado legalmente. Viene de `notificacionesfiel`.
+ *   REQUERIMIENTO — una notificación que EXIGE algo y corre un plazo. Si se
+ *                   deja pasar, lo que sigue es multa o crédito fiscal.
+ *
+ * El proveedor no marca cuál es cuál: hay que mirar el ACTO, que es texto del
+ * propio SAT. Se reconoce por las palabras con las que el SAT los nombra.
+ *
+ * ANTE LA DUDA SE QUEDA EN «NOTIFICACIONES», nunca al revés: meter de más en
+ * requerimientos convierte la pestaña en ruido y deja de mirarse, que es
+ * exactamente lo que se quiere evitar. */
+const RX_REQUERIMIENTO =
+  /REQUERIMIENT|REQUERIR|\bREQ\b|APREMIO|OBLIGACION(ES)?\s+OMITID|DECLARACION(ES)?\s+OMITID|OMISION(ES)?\s+DE\s+(DECLARACION|OBLIGACION)|EXIGIBLE|MANDAMIENTO\s+DE\s+EJECUCION|EMBARGO/i;
+
+export function esRequerimiento(acto?: string, asunto?: string): boolean {
+  return RX_REQUERIMIENTO.test(`${acto || ''} ${asunto || ''}`);
+}
+
+/* Un COMUNICADO sobre obligaciones omitidas no es un requerimiento —no obliga a
+ * nada— pero tampoco es un aviso cualquiera: es la advertencia que llega ANTES
+ * del requerimiento. Se queda en su pestaña y se marca, para que se atienda a
+ * tiempo sin alarmar de más. */
+export function avisaOmision(titulo?: string): boolean {
+  return /OMISION|OMITID|NO\s+IDENTIFICAMOS|ACLARACION/i.test(String(titulo || ''));
 }
 
 /* Los campos que traen el DOCUMENTO (base64) no se enseñan como dato: pesan y
@@ -330,10 +364,20 @@ function datosPlanos(r: any): Record<string, string> {
  * (no leídas = nuevas) y **notificadas** (ya leídas = historial), para distinguir lo
  * nuevo de lo viejo. Sólo metadata (sin bajar los PDF). Sin e.firma → `conectado:false`.
  */
-export async function buzonNotificaciones(companyId: string) {
+export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
+  /* Cuánto se mira hacia atrás. Seis meses por omisión porque es lo que tarda
+   * el portal sin volverse lento; se puede pedir más desde la pantalla cuando
+   * hace falta revisar un ejercicio completo. Se acota a 24 para no dejar que
+   * una petición pida la historia entera y el portal corte la sesión. */
+  const meses = Math.min(24, Math.max(1, Number(mesesAtras) || 6));
   let cred: any;
   try { cred = await credencialUsable(companyId); }
-  catch (e: any) { return { conectado: false, comunicados: [], avisos: [], motivo: e?.message || 'Sin e.firma vigente' }; }
+  catch (e: any) {
+    return {
+      conectado: false, comunicados: [], notificaciones: [], requerimientos: [],
+      avisos: [], meses, motivo: e?.message || 'Sin e.firma vigente',
+    };
+  }
 
   // Las 3 consultas al portal en PARALELO (cada una lleva su propia e.firma; no
   // comparten sesión en la primera página), para no sumar sus tiempos.
@@ -344,27 +388,50 @@ export async function buzonNotificaciones(companyId: string) {
   ]);
 
   const comunicados = (comRes.comunicados || [])
-    .filter((c: any) => dentro6Meses(c.fechaComunicado))
+    .filter((c: any) => dentroDe(c.fechaComunicado, meses))
     .map((c: any) => {
       const f = parseFechaSat(c.fechaComunicado);
-      return { tipo: 'comunicado', id: c.id, asunto: c.titulo, fecha: f.display, fechaOrden: f.iso, leido: !!c.esLeido, datos: datosPlanos(c) };
+      return {
+        tipo: 'comunicado', id: c.id, asunto: c.titulo,
+        fecha: f.display, fechaOrden: f.iso, leido: !!c.esLeido,
+        /* Marca el comunicado que avisa de una omisión: no obliga, pero es el
+         * que conviene atender antes de que llegue el requerimiento. */
+        porOmision: avisaOmision(c.titulo),
+        datos: datosPlanos(c),
+      };
     });
 
   const mapNotif = (arr: any[] | undefined, leido: boolean) => (arr || [])
-    .filter((r: any) => dentro6Meses(r.fecha))
+    .filter((r: any) => dentroDe(r.fecha, meses))
     .map((r: any) => {
       const f = parseFechaSat(r.fecha);
+      const req = esRequerimiento(r.acto, r.asunto);
       return {
+        /* `tipo` dice con qué endpoint se lee el contenido, y los dos se leen
+         * con el de notificaciones: por eso un requerimiento sigue siendo
+         * 'aviso' aquí. La pestaña en que se muestra la decide `clase`. */
         tipo: 'aviso',
+        clase: req ? 'requerimiento' : 'notificacion',
         id: r.rowKey || r.folio, asunto: r.acto || r.asunto || 'Notificación',
         fecha: f.display, fechaOrden: f.iso, texto: r.autoridad, folio: r.folio, leido,
         datos: datosPlanos(r),
       };
     });
 
-  const avisos = [...mapNotif(pendRes.notificaciones, false), ...mapNotif(notifRes.notificaciones, true)];
+  /* Pendientes = todavía no notificadas (el plazo NO ha corrido); notificadas =
+   * ya surtieron efecto. Se marcan como no leídas/leídas respectivamente. */
+  const todas = [...mapNotif(pendRes.notificaciones, false), ...mapNotif(notifRes.notificaciones, true)];
+  const requerimientos = todas.filter((n: any) => n.clase === 'requerimiento');
+  const notificaciones = todas.filter((n: any) => n.clase !== 'requerimiento');
 
-  return { conectado: true, comunicados, avisos };
+  return {
+    conectado: true, meses,
+    comunicados, notificaciones, requerimientos,
+    /* `avisos` se conserva —son las dos bolsas juntas— porque el contador del
+     * Panel fiscal lo venía sumando. Quitarlo pondría el contador en cero sin
+     * que nada avisara. */
+    avisos: todas,
+  };
 }
 
 /**

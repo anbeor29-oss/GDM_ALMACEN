@@ -687,6 +687,11 @@ export function Layout() {
                          por eso se quitó el item aparte y queda visible para todos (el cierre en sí
                          lo protege el backend). Acorta el submenú de Contabilidad. */
                       { to: '/contabilidad/cierre',        icon: emoji3D('🔒'), label: 'Cierre del ejercicio' },
+                      /* Antiduplicados: la bitácora de lo que el motor frenó, los
+                         duplicados que ya venían asentados y «¿dónde quedó esta
+                         factura?». Va pegado a «Importar respaldo» porque importar
+                         dos veces es como más se duplica. */
+                      { to: '/contabilidad/antiduplicados', icon: emoji3D('🧿'), label: 'Antiduplicados' },
                       { to: '/contabilidad/importar-contpaqi', icon: emoji3D('📦'), label: 'Importar respaldo' },
                       { to: '/contabilidad/cfdi',              icon: emoji3D('🧾'), label: 'CFDI (XML del SAT)' },
                       {

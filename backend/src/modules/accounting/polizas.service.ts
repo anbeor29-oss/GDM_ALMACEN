@@ -21,6 +21,8 @@ import { resolverOCrearSubcuentaTercero } from './catalogo-terceros.service';
 import { conceptosDeXml, complementoDeXml, docsRelacionadosDeXml, mapaProductoCuenta } from './ventas-cuentas.service';
 import { mapaProductoCuentaCompra } from './compras-cuentas.service';
 import { cfdiSinPoliza, cfdiYaContabilizado, polizaDeCfdi } from './cfdi-contabilizado';
+import * as antidup from './antiduplicados.service';
+import { ConflictError } from '../../middleware/errorHandler';
 import { cargarContexto as cargarContextoCodificacion, cuentaEfectiva } from './codificacion-rfc.service';
 
 export interface LineaPoliza {
@@ -200,9 +202,52 @@ async function existeDuplicadoProbable(
   return (hit.rowCount || 0) > 0;
 }
 
-/** Crea una póliza (encabezado + partidas). El cuadre lo valida la base al COMMIT. */
-export async function crearPoliza(companyId: string, p: NuevaPoliza, userId?: string) {
+/**
+ * Crea una póliza (encabezado + partidas). El cuadre lo valida la base al COMMIT.
+ *
+ * ESTE ES EL EMBUDO. Todo asiento de NEXO pasa por aquí —el motor desde el XML,
+ * la captura manual, los respaldos de CONTPAQi y Contalink, la reconstrucción de
+ * ejercicios—, así que la revisión antiduplicados vive aquí y no en cada
+ * llamador. Un camino que se olvide de revisar no puede existir si la revisión
+ * está en el único lugar por el que todos pasan.
+ *
+ * Se revisa el NIVEL 1 —mismo evento, mismo comprobante—, que es el único
+ * concluyente y el único que bloquea. Los niveles 2 y 3 son de aviso y van en
+ * las pantallas de captura e importación: correrlos aquí, por cada renglon de
+ * una generación masiva, costaría dos consultas más por póliza para producir
+ * avisos que nadie va a leer en un proceso automático.
+ *
+ * La revisión corre DENTRO de la transacción, así que ve lo que esa misma
+ * transacción ya escribió. Y si aun así dos usuarios se cruzan, el índice
+ * único de la base lo impide y su error se traduce abajo a algo legible.
+ */
+export async function crearPoliza(
+  companyId: string, p: NuevaPoliza, userId?: string,
+  opciones: { revisarDuplicados?: boolean; evento?: antidup.EventoContable; email?: string } = {},
+) {
   return transaction(async (client) => {
+    /* Por omisión SÍ se revisa. Un llamador puede apagarlo sólo cuando YA
+     * revisó él —los generadores masivos filtran antes con `cfdiSinPoliza`—,
+     * nunca para «que pase». */
+    if (opciones.revisarDuplicados !== false && p.origen_uuid) {
+      const r = await antidup.revisar(companyId, {
+        evento: opciones.evento || antidup.eventoDeLlave(p.origen_uuid),
+        origenUuid: p.origen_uuid,
+        uuid: p.cfdis?.[0]?.uuid || null,
+        fecha: p.fecha,
+        origen: p.origen || null,
+      }, client);
+      const bloqueo = r.hallazgos.find((h) => h.bloquea);
+      if (bloqueo) {
+        void antidup.registrar(companyId, {
+          evento: opciones.evento || antidup.eventoDeLlave(p.origen_uuid),
+          origenUuid: p.origen_uuid, uuid: p.cfdis?.[0]?.uuid || null,
+          fecha: p.fecha, origen: p.origen || null,
+        }, bloqueo, { userId, email: opciones.email });
+        throw new ConflictError(bloqueo.motivo);
+      }
+    }
+
     // Folio que REINICIA en 1 cada MES y por TIPO (Ingreso/Egreso/Diario), como el
     // Anexo 24 — para no arrastrar consecutivos gigantes (#7000) año con año.
     const f = await client.query(
@@ -239,6 +284,19 @@ export async function crearPoliza(companyId: string, p: NuevaPoliza, userId?: st
          c.documento ? String(c.documento).slice(0, 60) : null]);
     }
     return { id: entryId, folio: e.rows[0].folio };
+  }).catch((err: any) => {
+    /* EL ÍNDICE ÚNICO HABLÓ. Pasa cuando dos procesos guardan la misma operación
+     * a la vez: la revisión de arriba no vio nada porque el otro todavía no había
+     * confirmado. La base sí lo impide —para eso está—, pero su mensaje
+     * («duplicate key value violates unique constraint») no le dice nada a quien
+     * está capturando. Se traduce, sin tragarse ningún otro error. */
+    if (err?.code === '23505' && String(err?.constraint || '').includes('origen_uuid')) {
+      throw new ConflictError(
+        'Esta operación ya quedó contabilizada hace un momento (alguien más la guardó ' +
+        'al mismo tiempo). Búscala en las pólizas del periodo antes de volver a intentarlo.'
+      );
+    }
+    throw err;
   });
 }
 

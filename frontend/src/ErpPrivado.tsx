@@ -95,6 +95,7 @@ import { PolizasHubPage } from '@/pages/contabilidad/PolizasHub';
 import { ActivoFijoPage } from '@/pages/contabilidad/ActivoFijo';
 import { ImportarContpaqiPage } from '@/pages/contabilidad/ImportarContpaqi';
 import { CfdiContabilidadPage } from '@/pages/contabilidad/CfdiContabilidad';
+import { AntiduplicadosPage } from '@/pages/contabilidad/Antiduplicados';
 import { AutofacturacionPage } from '@/pages/contabilidad/Autofacturacion';
 import { CotizacionesPage } from '@/pages/Cotizaciones';
 import { CatalogoWebAdminPage } from '@/pages/catalogo/CatalogoWebAdmin';
@@ -235,6 +236,7 @@ export default function ErpPrivado() {
         <Route path="contabilidad/reportes-fiscales"  element={<ModuleRoute module="contabilidad"><ReportesFiscalesPage /></ModuleRoute>} />
         <Route path="contabilidad/periodos"           element={<ModuleRoute module="contabilidad"><PeriodosPage /></ModuleRoute>} />
         <Route path="contabilidad/cierre"             element={<ModuleRoute module="contabilidad"><CierreCuadrePage /></ModuleRoute>} />
+        <Route path="contabilidad/antiduplicados" element={<ModuleRoute module="contabilidad"><AntiduplicadosPage /></ModuleRoute>} />
         <Route path="contabilidad/nif"                element={<ModuleRoute module="contabilidad"><NifReportesPage /></ModuleRoute>} />
         <Route path="contabilidad/estados-financieros" element={<ModuleRoute module="contabilidad"><EstadosFinancierosPage /></ModuleRoute>} />
         <Route path="contabilidad/indicadores"        element={<ModuleRoute module="contabilidad"><IndicadoresPage /></ModuleRoute>} />
