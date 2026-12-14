@@ -50,7 +50,23 @@ function anchosDeMascara(m?: string | null): number[] | null {
  * `usados` trae TODOS los códigos de la empresa (para no chocar); el llamador le
  * agrega el nuevo tras usarlo.
  */
-function codigoSiguienteTercero(control: any, mascara: string | null, usados: Set<string>): string {
+/**
+ * El separador que usa UN CÓDIGO ya escrito: '105.01' → '.', '1-10-25-000' → '-'.
+ * Sin separador a la vista (p. ej. '11025000') devuelve el que diga la máscara,
+ * y si tampoco hay, el guión de siempre. Se mira el código ANTES que la máscara
+ * porque el catálogo es el hecho y la máscara es la configuración: cuando no
+ * coinciden, manda lo que ya está escrito.
+ */
+function separadorDeCodigo(codigo: string, mascara?: string | null): string {
+  const m = String(codigo || '').match(/[^0-9A-Za-z]/);
+  if (m) return m[0];
+  const s = String(mascara || '').replace(/#/g, '').trim();
+  return s ? s[0] : '-';
+}
+
+/* Exportada para poder PROBARLA de verdad. Una prueba que copia la
+ * implementacion no prueba nada: sigue en verde aunque el original cambie. */
+export function codigoSiguienteTercero(control: any, mascara: string | null, usados: Set<string>): string {
   const code = String(control.codigo);
   const anchos = anchosDeMascara(mascara);
   const total = anchos ? anchos.reduce((a, b) => a + b, 0) : 0;
@@ -67,16 +83,37 @@ function codigoSiguienteTercero(control: any, mascara: string | null, usados: Se
     // RELLENA HUECOS: el PRIMER número libre de la secuencia (001, 002, 003…), no el
     // siguiente al mayor. Así una alta nueva ocupa el hueco que dejó un tercero dado
     // de baja y sólo crece al final cuando ya no hay huecos. (Pedido del usuario.)
+    /* Y el resultado se escribe COMO ESTÁ ESCRITO EL CONTROL. El cálculo se hace
+     * en dígitos pelados —es lo que permite que el control valga `1-10-25-000`,
+     * `11025000` o el mal formado `11025001-076` y siempre salga el mismo
+     * prefijo— pero devolver los dígitos pelados metería `11025001` en un
+     * catálogo escrito `1-10-25-000`. Si el control no trae separador, tampoco
+     * lo lleva el hijo: cada catálogo sigue siendo consistente consigo mismo. */
+    const sep = String(control.codigo).match(/[^0-9A-Za-z]/) ? separadorDeCodigo(String(control.codigo), mascara) : '';
+    const vestir = (d: string) => {
+      if (!sep) return d;
+      let i = 0;
+      return anchos.map((w) => d.slice(i, i += w)).join(sep);
+    };
     for (let n = 1; n <= maxN; n++) {
-      const cod = pref + String(n).padStart(W, '0');
+      const cod = vestir(pref + String(n).padStart(W, '0'));
       if (!usados.has(cod)) return cod;
     }
   }
-  // Fallback SÓLO sin máscara numérica utilizable: <control con guiones>-NNN. También
-  // rellena el primer sufijo libre.
-  const base = code.replace(/\./g, '-');
+  /* Fallback SÓLO sin máscara numérica utilizable: <control><sep>NNN, rellenando
+   * el primer sufijo libre.
+   *
+   * EL SEPARADOR SALE DEL CONTROL, NO SE INVENTA. Antes se forzaba el guión
+   * (`code.replace(/\./g, '-')`), y en un catálogo escrito con PUNTOS —que es
+   * como viene el del SAT: 101, 105.01, 105.02— el cliente nuevo salía
+   * `105-01-001` entre 684 cuentas con punto. La jerarquía quedaba bien y el
+   * catálogo, revuelto. Pasaba incluso con la máscara de puntos bien puesta,
+   * porque este camino nunca la miraba.
+   *
+   * Continuar la estructura que ya existe es la regla: el hijo de `105.01` es
+   * `105.01.001`, y el de `1-10-25-000` lleva guión. */
   for (let n = 1; ; n++) {
-    const cod = `${base}-${String(n).padStart(3, '0')}`;
+    const cod = `${code}${separadorDeCodigo(code)}${String(n).padStart(3, '0')}`;
     if (!usados.has(cod)) return cod;
   }
 }
