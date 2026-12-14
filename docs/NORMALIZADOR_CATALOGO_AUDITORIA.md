@@ -50,9 +50,28 @@ delicada —`105-40-001` → `105-01-003`— es, en NEXO:
 UPDATE accounting_accounts SET codigo = '105-01-003' WHERE id = ...;
 ```
 
-**Una fila. Cero partidas movidas. Cero UUID rotos. Cero saldos alterados.** Las
-pólizas, sus fechas, sus importes, sus relaciones con CFDI y sus folios ni se
-enteran, porque nunca apuntaron al código.
+**Cero partidas movidas. Cero UUID rotos. Cero saldos alterados.** Las pólizas,
+sus fechas, sus importes, sus relaciones con CFDI y sus folios ni se enteran,
+porque nunca apuntaron al código.
+
+> **CORRECCIÓN (14/12/2026, al implementar la etapa 4).** Esta sección decía
+> antes **«una fila»**, y eso era falso. Es cierto para la HISTORIA —las
+> partidas apuntan por UUID y no se mueven— pero no para la CONFIGURACIÓN: hay
+> **11 columnas en 10 tablas** que guardan el código como TEXTO, no como enlace
+> (`accounting_cuentas_fijas`, las cuentas de nómina, las de bancos, las de
+> activo fijo, las de productos…). Renumerar sin actualizarlas deja la
+> configuración apuntando a un código que ya no existe: la póliza siguiente se
+> arma contra una cuenta que no está, y el síntoma aparece días después y lejos
+> de la causa.
+>
+> La lista vive en `renumerar-separador.service.REFERENCIAS` y se aplica **en la
+> misma transacción** que el cambio del código. Está exportada a propósito, para
+> que no haya dos listas que se desincronicen: cualquier corrección que renumere
+> importa ésa en vez de escribir la suya.
+>
+> El error no fue el análisis del UUID —ése sigue siendo correcto y es lo que
+> hace esta operación barata— sino dar por hecho que un enlace por UUID era el
+> ÚNICO camino del código a los demás módulos. No lo era.
 
 Y ya está implementado: `catalogo.service.actualizarCuenta` acepta cambiar el
 código y además **espeja el nuevo código en el expediente del tercero** si la

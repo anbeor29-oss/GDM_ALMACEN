@@ -5403,3 +5403,57 @@ falsifica al menos una vez, y en la bitacora se anota cuantas fallaron. Si el
 sabotaje no tumba nada, la prueba esta mal.
 
 ---
+
+## 132. Escapes \uXXXX dentro del JSX: la flecha salia literal
+
+**Sintoma.** En la lista del Normalizador del catalogo, la columna del medio
+mostraba `#.##.##.### \u2192 #.#.##.##.###` con la secuencia a la vista en vez
+de la flecha.
+
+**Causa.** El archivo tenia los acentos y simbolos escritos como escapes de
+JavaScript (`\u00e1`, `\u2192`, `\u2026`) tambien en sitios donde **JSX no los
+interpreta**: el texto suelto entre etiquetas y los valores de atributo. Un
+`\uXXXX` solo se traduce dentro de un string o un template literal de JS.
+
+    <span>\u2192</span>                        -> sale "\u2192"
+    <span>{'\u2192'}</span>                    -> sale la flecha
+    placeholder="Buscar\u2026"                 -> sale "Buscar\u2026"
+    placeholder={'Buscar\u2026'}               -> sale "Buscar..."
+
+Lo traicionero es que en el MISMO archivo convivian los dos casos: los escapes
+dentro de `'...'` (el abecedario, los textos de los ternarios) funcionaban bien,
+asi que mirando el codigo parecia que todos funcionaban.
+
+**Solucion.** Escribir los caracteres de verdad. El repositorio es UTF-8 y el
+resto del codigo lleva acentos directamente; no hay ninguna razon para escapar.
+
+**Como no repetirlo.** Si un texto se ve raro en pantalla pero bien en el
+editor, buscar `\u` en el .tsx antes que nada. Y al generar codigo con un
+script, no dejar que el escape del script se cuele en el archivo final.
+
+---
+
+## 133. Un sabotaje que no compila no prueba nada
+
+**Sintoma.** Al falsificar una guardia para comprobar que su prueba la cazaba,
+jest devolvio `Tests: 0 total` en vez de un fallo.
+
+**Causa.** El sabotaje era `if (round2(f.total - difer) <= 0) {` ->
+`if (false) {`. Con eso la variable `f` se quedaba sin usar dentro del bloque y
+TypeScript rechazaba el archivo: la suite no llego a correr.
+
+**Por que importa.** Un `Tests: 0 total` se parece lo bastante a un fallo como
+para darlo por bueno de un vistazo, y no lo es: no demuestra que la PRUEBA cace
+la regla, solo que el compilador caza un codigo muerto. El dia que la guardia se
+quite de una forma que si compile, nadie se entera.
+
+**Solucion.** Sabotear con una condicion que siga usando lo mismo y siga
+compilando: `<= 0` -> `<= -99999`. Con eso cayo 1 prueba, que era el punto.
+Lo mismo paso con un `if (!s) {` -> se arreglo cambiandolo por
+`sug[rfc] || Object.values(sug)[0]`, que es ademas el error real que se teme
+(arrastrar la cuenta de otro proveedor).
+
+**Regla.** Un sabotaje valido COMPILA y cambia el comportamiento. Si la salida
+dice `0 total` o "NO COMPILO", el sabotaje no vale: hay que rehacerlo.
+
+---

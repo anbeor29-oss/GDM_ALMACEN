@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-14 (HSBC sin fecha · inventario de timbres · buzón del SAT en tres · motor antiduplicados). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-14 tarde (normalizador que corrige · IVA autorrellenado · saldo en la última factura · leyendas del auxiliar · cuenta de gasto predictiva). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,24 +26,18 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY DIEZ COMMITS SIN EMPUJAR (14/12/2026).** `gdmalmacen/main` sigue en
-`8041bff`. Local va diez commits adelante:
+**2. HAY DOS COMMITS SIN EMPUJAR (14/12/2026, tarde).** Los diez de antes YA
+ESTAN ARRIBA: `gdmalmacen/main` esta en `a892fa2`, asi que el normalizador y su
+migracion (`2026-12-15_normalizador_mascara.sql`) ya salieron. Local va dos
+commits adelante:
 
-    (nuevo)  docs: auditoria del normalizador y el separador del catalogo
-    eb5c0b6  contabilidad: el codigo de un tercero sigue el separador del catalogo
-    c508594  docs: motor antiduplicados, buzon en tres y errores #130-#131
-    852f2df  contabilidad: motor antiduplicados; buzon del SAT en tres
-    b4c403c  tesoreria: HSBC sin fecha; timbres en el super admin
-    e6e9873  docs: guia de la cuenta demo y errores #127-#129
-    e3b0789  nomina: envio en bloque de recuperados; filtros por mes en conciliacion
-    31ec1de  contabilidad: la descripcion larga ya no bloquea la asignacion
-    3498473  nomina: recuperados con visor, filtros y envio; contador de timbres
-    323a0bc  docs: cotejo con el cliente Java, error #121 y la lista de manana
+    d39519e  compras: la cuenta de gasto se propone sola, aprendiendo del historico
+    1c3c6db  conciliacion: el IVA ya se sabe, el saldo se queda en la factura
 
-**UNO LLEVA MIGRACION** (`852f2df`): crea la tabla `poliza_duplicados_log`.
-Render la corre sola al desplegar. El orden es: **primero el backend** (que
-aplica la migracion) y **despues el ZIP del frontend**; al reves, la pantalla
-de Antiduplicados pediria una tabla que todavia no existe.
+**NINGUNO LLEVA MIGRACION**, asi que el orden da igual. Pero los dos tocan
+pantallas (`DocsContabilizar`, `ConciliacionContable`), asi que **hace falta
+reconstruir el ZIP del frontend**; sin eso, el backend trae las rutas nuevas y
+la pantalla desplegada sigue sin los botones.
 
 El empuje lo haces tu, en tu PowerShell:
 
@@ -158,11 +152,15 @@ Copia durable en `E:\Obsidian\PAGINA A SUBIR\_subir-2026-12-09\`.
 > —y, mejor, dentro de un repositorio— para que esto no se repita.
 
 **5. El ZIP del hosting ESTÁ REGENERADO — sólo falta subirlo.**
-`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del **09/12/2026**.
-Trae **todo** lo de ayer y lo de hoy: el botón de OCR, el modo de traspaso, el lote de
-prueba del SUA, la pantalla de claves del SAT, el **campo de contraseña del PDF** y la
-pestaña **«Varias cuentas»** de la conciliación. Sube la carpeta `erp/` de adentro a
-`public_html/erp` y recarga con **Ctrl+F5**. Si vuelves a tocar pantalla, se regenera con:
+`E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del
+**14/12/2026 por la tarde** (8,284 KB). Trae todo lo anterior **más lo de hoy**:
+las correcciones del normalizador del catálogo, el autorrelleno de las cuentas
+de IVA en la conciliación, el saldo que se queda en la última factura, las
+leyendas `Banco (cobro) · RFC NOMBRE` del auxiliar y la sugerencia de cuenta de
+gasto en Compras.
+
+Sube la carpeta `erp/` de adentro a `public_html/erp` y recarga con **Ctrl+F5**.
+Si vuelves a tocar pantalla, se regenera con:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
 

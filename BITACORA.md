@@ -11,6 +11,140 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-14 (contabilidad) — Compras: la cuenta de gasto se propone sola
+
+**Lo que se pidio.** «En las cuentas de gasto o costo, sugiere una cuenta solo
+para aceptar o cambiar, ya que tenemos muchos datos; se predictivo, pon una
+recomendacion y aprendes de ella». Y antes: «cuando no hay cuenta, no arrastres
+una del primer espacio de proveedor; solo danos la opcion de confirmar o
+agregar».
+
+**Lo que se hizo.** En «Documentos por contabilizar» cada factura necesita DOS
+cuentas: la del proveedor y la del gasto. Ahora cada renglon vacio ofrece la
+suya de un clic, debajo del combo: `usar 6-10-10-004 (7x)`.
+
+De donde sale: de lo que esta empresa ya decidio. Para cada RFC se mira que
+cuenta de gasto se le puso en sus facturas anteriores y se propone la MAS USADA;
+a igualdad de veces, la MAS RECIENTE, porque un cambio de criterio es mas nuevo
+que el criterio viejo. Eso es todo el aprendizaje, y es a proposito que no sea
+mas: cada asignacion alimenta la siguiente factura de ese proveedor, sin modelo
+que entrenar ni nada que se desincronice.
+
+**Lo que NO hace, que es la parte que importa.**
+
+- **No arrastra la cuenta del renglon de arriba.** Es la tentacion obvia cuando
+  una factura no tiene historia, y es justo lo que mete el gasto de un proveedor
+  en la cuenta de otro sin dejar rastro de que fue un descuido. Sin historia no
+  hay propuesta, y se dice: «captura la primera a mano y la siguiente ya vendra
+  propuesta».
+- **No pisa una cuenta puesta a mano.** Doble candado: el SELECT solo trae las
+  vacias y el UPDATE lo vuelve a exigir. El caso en que una persona se aparta
+  del historico es justamente el que hay que respetar.
+- **No asigna sola.** Propone con su evidencia —cuantas veces, desde cuando— y
+  quien mira decide. Una cuenta de gasto puesta en silencio acaba en la
+  declaracion: el dia que el proveedor cambia de giro, la sugerencia sigue
+  siendo la de antes y nadie se entera. Si al proveedor se le han puesto cuentas
+  distintas, lo avisa: la propuesta es la mas usada, no una unanimidad.
+- **No propone una cuenta borrada del catalogo**; la cuenta aparte, porque el
+  clic de «usar» guardaria un codigo muerto.
+
+**Un detalle de Express que casi cuesta caro.** La ruta GET de las sugerencias
+tenia que ir ANTES de `/comprobantes/:id`: Express casa la primera que encaje, y
+para esa ruta la direccion `sugerencias-cuenta-gasto` es un `id` que se llama
+asi. Puesta despues, nunca se alcanzaria y la pantalla recibiria «no se encontro
+el comprobante» sin que nada apuntara al porque. Hay una prueba que lo comprueba
+sobre el TEXTO del archivo, porque no hay ninguna firma que lo exprese.
+
+**Verificado.** 10 pruebas nuevas. Seis sabotajes, seis caidas (uno no compilaba
+y se rehizo: ver ERRORES #133). SQL con EXPLAIN contra `gdmnexo_dev`: Index Scan
+acotado por `company_id` en las dos tablas. Suite: 81 suites, 1274 pruebas.
+
+Commit `d39519e`.
+
+---
+
+## 2026-12-14 (contabilidad / tesoreria) — El IVA ya se sabe, y el saldo se queda en la factura
+
+**Lo que se pidio.** Cuatro cosas, de cuatro capturas de la conciliacion.
+
+**1. Las cuentas de IVA ya no se preguntan dos veces.** Al conciliar un pago o
+un cobro, la pantalla pedia confirmar las cuentas de IVA que YA estan en
+Contabilidad → Asignacion de cuentas. Ahora se rellenan solas desde ahi, con una
+etiqueta que dice de donde salieron. La regla del frontend (`useCuentasFijas`)
+replica la del backend: primero la asignacion manual, luego el agrupador del
+SAT. Se pueden cambiar: rellenar no es decidir.
+
+**2. El remanente se queda en la ultima factura, no en una cuenta de saldos.**
+Al pagar varias facturas de golpe, la diferencia iba a una cuenta de remanente,
+que es un cajon donde el descuadre se esconde en vez de resolverse. Ahora, por
+omision, se aplica a la ULTIMA factura elegida: queda pagada parcialmente, con
+su IVA en proporcion —LIVA Art. 5-III: el IVA es acreditable cuando
+efectivamente se paga—, y la cuenta de remanente solo aparece si se desmarca.
+Con una guardia: no se puede si la diferencia se comiera la factura entera.
+
+**3. El orden de la pantalla es el orden que manda.** El backend ya no reordena
+las facturas: respeta el orden en que llegaron, porque «la ultima que elegiste»
+solo significa algo si las dos partes cuentan igual.
+
+**4. Las leyendas del auxiliar dicen con quien.** Como el auxiliar del banco se
+arma del XML, cada renglon ahora lleva `Banco (cobro) · RFC NOMBRE`: el RFC y
+los primeros 30 caracteres del nombre. Conciliar contra el estado de cuenta deja
+de exigir abrir la poliza para saber de quien era el movimiento. En seis sitios:
+ventas, compras, cobro (banco y cliente) y pago (banco y proveedor).
+
+**Verificado.** 13 pruebas nuevas. Dos tandas de sabotaje: concepto 2 reglas / 2
+caidas; pago parcial 6 reglas / 6 caidas. Suite: 80 suites, 1264 pruebas.
+
+Commit `1c3c6db`.
+
+---
+
+## 2026-12-14 (contabilidad) — El normalizador ahora corrige, no solo diagnostica
+
+**Lo que se pidio.** «Hace bien la simulacion, ahora corre las correcciones, con
+el mismo boton que aparece despues de la simulacion».
+
+**Lo que se hizo.** La etapa 4: dos correcciones, cada una con su simular →
+ejecutar, y ninguna se ejecuta sin que antes se haya visto la simulacion.
+
+- **Adoptar la mascara deducida.** El caso de la captura: 179 cuentas que usan
+  `#.#.##.##.###` y una configuracion que dice `#.##.##.###`, asi que las
+  cuentas nuevas nacen con una numeracion que no es la del catalogo. Se adopta
+  la deducida. Cuatro guardias: no sin mascara deducida, no si la certeza es
+  baja, no si ya coinciden, y **no si el cambio empeora** —si con la mascara
+  nueva dejan de caber mas cuentas de las que ya no caben, no se toca.
+- **Normalizar los codigos sueltos.** Solo los hallazgos con certeza ALTA; el
+  resto va a una lista de «a mano», que es donde debe estar la cuenta
+  `2.10.05.001` de la captura. Detecta tres tipos de choque antes de escribir:
+  dos cuentas al mismo destino, destino ocupado por una que no se mueve, y
+  cadenas destino=origen.
+
+**Lo que se corrigio de camino.** La captura mostraba `#.##.##.### \u2192 ...`
+con la secuencia literal a la vista: los escapes `\uXXXX` no se interpretan en
+el texto suelto del JSX. Ver ERRORES #132. La pantalla se reescribio entera con
+los caracteres de verdad.
+
+**El hallazgo de la auditoria que estaba incompleto.** El documento decia que
+renumerar es «una fila, cero partidas movidas»: cierto para la HISTORIA
+—`journal_lines` apunta por UUID— pero **falso para la CONFIGURACION**, que
+guarda el codigo como TEXTO en 11 columnas de 10 tablas. Esas se actualizan en
+la misma transaccion (la lista `REFERENCIAS`, ahora exportada para que no haya
+dos listas desincronizadas).
+
+**Verificado contra la base, no solo con mocks.** Simulacion de las tres
+empresas de `gdmnexo_dev` (solo lectura) y una ejecucion real **con su
+deshacer**: se adopto `###.##`, se comprobo el rastro, se verifico que repetirlo
+se niega, y al revertir la base quedo identica a como estaba. 16 pruebas nuevas;
+seis sabotajes, seis caidas —dos de ellas solo despues de descubrir que las
+pruebas estaban mal medidas y arreglarlas—. Suite: 79 suites, 1251 pruebas.
+
+Migracion `2026-12-15_normalizador_mascara.sql` (el rastro de una mascara no
+tiene `account_id`). **Al desplegar: backend primero.**
+
+Commit `a892fa2`.
+
+---
+
 ## 2026-12-14 (contabilidad) — Auditoria del normalizador, y el guion que no era
 
 **Lo que se pidio.** El §17 del documento del normalizador del catalogo dice
