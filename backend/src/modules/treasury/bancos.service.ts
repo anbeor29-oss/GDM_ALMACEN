@@ -26,6 +26,7 @@ import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
 import { extraerMovimientos, ResultadoExtraccion } from './extractor-movimientos.service';
+import { rfcContraparteDeConcepto } from './rfc-en-concepto';
 import { fechaMx } from '../../utils/fecha-mx';
 import { BANKS_MX } from '../suppliers/banks-mx';
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
@@ -558,17 +559,25 @@ export async function cargarEstadoDeCuenta(
     );
     const estadoId = est.rows[0].id;
 
+    /* El RFC de la empresa, para no quedarnos con el nuestro: en un SPEI el
+     * banco suele escribir los dos lados del movimiento. */
+    const rfcPropio = (await transactionQuery<any>(
+      client, 'SELECT rfc FROM companies WHERE id=$1', [companyId])).rows[0]?.rfc || null;
+
     for (const m of extraccion.movimientos) {
+      /* Si el banco escribio un RFC en el concepto, se guarda como DATO. Si no,
+       * queda NULL: no se infiere ninguno (especificacion V1.2, §3.2). */
+      const rfc = rfcContraparteDeConcepto(m.concepto, rfcPropio);
       await transactionQuery(
         client,
         `INSERT INTO bancos_movimientos
            (company_id, cuenta_id, estado_id, fecha, concepto, referencia,
             retiro, deposito, saldo, saldo_calculado, advertencia, inferido,
-            orden, linea_origen)
-         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            orden, linea_origen, rfc_contraparte)
+         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
         [companyId, d.cuentaId, estadoId, m.fecha, m.concepto, m.referencia,
          m.retiro, m.deposito, m.saldo, m.saldoCalculado,
-         m.advertencia || null, m.inferido, m.orden, m.lineaOrigen || null]
+         m.advertencia || null, m.inferido, m.orden, m.lineaOrigen || null, rfc]
       );
     }
 

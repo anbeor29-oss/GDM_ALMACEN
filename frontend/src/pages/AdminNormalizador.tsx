@@ -31,7 +31,7 @@ import { useState, useMemo, ReactNode } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
   Ruler, AlertTriangle, CheckCircle2, HelpCircle, Building2, ArrowRight,
-  Replace, Loader2, Search, X, ListChecks,
+  Replace, Loader2, Search, X, ListChecks, ListOrdered,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
@@ -448,6 +448,7 @@ export default function AdminNormalizador() {
                       propuesta={d.mascaraDeducida.mascara}
                     />
                     <PanelCodigos companyId={d.empresa.id} />
+                    <PanelSerie companyId={d.empresa.id} />
                     {d.mascaraDeducida.confiable && (
                       <PanelSeparador
                         companyId={d.empresa.id}
@@ -798,6 +799,145 @@ function PanelCodigos({ companyId }: { companyId: string }) {
 /* ═══════════════════ 3. El separador ═══════════════════ */
 
 /** Cambiar el separador del catálogo: `105.01` → `105-01`. */
+/**
+ * RENUMERAR UNA FAMILIA ENTERA.
+ *
+ * Es la corrección más fuerte de las cuatro y por eso pide los datos a mano: no
+ * adivina qué familia hay que ordenar ni dónde debe aterrizar. El caso que la
+ * pidió: unos proveedores repartidos entre `2-10-00-100` y `2-10-09-900` que
+ * deben quedar en `2-10-05-001`, `002`, `003`…
+ */
+function PanelSerie({ companyId }: { companyId: string }) {
+  const refrescar = useRefrescar();
+  const [prefijo, setPrefijo] = useState('');
+  const [base, setBase] = useState('');
+  const [desde, setDesde] = useState('1');
+  const [agrupador, setAgrupador] = useState('');
+  const [plan, setPlan] = useState<any>(null);
+  const [hecho, setHecho] = useState<any>(null);
+
+  const op = () => ({ prefijo: prefijo.trim(), base: base.trim(), desde: Number(desde) || 1, agrupador: agrupador.trim() });
+
+  const sim = useMutation({
+    mutationFn: () => api.normalizadorSimularSerie(companyId, op()),
+    onSuccess: (r) => { setPlan(r.data); setHecho(null); },
+  });
+  const eje = useMutation({
+    mutationFn: () => api.normalizadorRenumerarSerie(companyId, op(), plan.huella),
+    onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
+  });
+
+  const campo = (etiqueta: string, valor: string, set: (v: string) => void, ejemplo: string, ayuda: string) => (
+    <label className="block">
+      <span className="text-[11px] text-gray-600">{etiqueta}</span>
+      <input value={valor} onChange={(e) => { set(e.target.value); setPlan(null); }}
+        placeholder={ejemplo} title={ayuda}
+        className="w-full mt-0.5 px-2 py-1 text-sm font-mono border border-gray-300 rounded" />
+    </label>
+  );
+
+  return (
+    <Caja
+      icono={<ListOrdered className="w-4 h-4 text-gray-600" />}
+      titulo="Ordenar una familia de cuentas (proveedores, clientes...)"
+      descripcion={<>
+        Toma las cuentas de movimiento que cuelgan de un prefijo y las deja
+        consecutivas bajo una subcuenta: <span className="font-mono">001</span>,{' '}
+        <span className="font-mono">002</span>, <span className="font-mono">003</span>…
+        de una en una. <strong>No mueve ninguna partida</strong>: las pólizas apuntan a
+        la cuenta por su identificador interno, así que importes, fechas, UUID y saldos
+        quedan igual. Lo que cambia es la etiqueta, y con ella la configuración que la
+        guarda como texto.
+      </>}
+      onSimular={() => sim.mutate()}
+      simulando={sim.isPending}
+      errorSim={sim.isError ? sim.error : undefined}
+    >
+      <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2">
+        {campo('Cuentas que cuelgan de', prefijo, setPrefijo, '2-10',
+          'Entran las cuentas de MOVIMIENTO que empiezan asi. Las concentradoras y la madre se quedan.')}
+        {campo('Aterrizan bajo', base, setBase, '2-10-05',
+          'La subcuenta destino. Debe ser un nivel entero de la mascara, con sitio para un segmento mas.')}
+        {campo('Desde el numero', desde, setDesde, '1', 'El primero de la secuencia. Normalmente 1.')}
+        {campo('Agrupador SAT', agrupador, setAgrupador, '201.01',
+          'Se pone SOLO a las que no tienen ninguno. Si una ya tiene otro distinto, se avisa y NO se cambia.')}
+      </div>
+
+      {plan && (
+        <div className="mt-3 border-t border-gray-300 pt-3 space-y-2">
+          <div className="text-sm text-gray-900">
+            <strong>{plan.cambios.length}</strong> cuenta(s) se renumerarian
+            {plan.intactas.length > 0 && <> · <strong>{plan.intactas.length}</strong> se quedan como estan</>}
+          </div>
+
+          <p className="text-[11px] text-gray-500">
+            <strong>El orden:</strong> {plan.criterio}
+          </p>
+
+          {plan.cambios.length > 0 && (
+            <div className="max-h-56 overflow-auto rounded border border-gray-200 bg-white">
+              <table className="w-full text-xs">
+                <thead className="bg-gray-50 border-b text-gray-600">
+                  <tr><th className="px-2 py-1 text-left">Hoy</th><th className="px-2 py-1" />
+                    <th className="px-2 py-1 text-left">Queda</th>
+                    <th className="px-2 py-1 text-left">Cuenta</th>
+                    <th className="px-2 py-1 text-right">Partidas</th></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {plan.cambios.map((c: any) => (
+                    <tr key={c.id}>
+                      <td className="px-2 py-1 font-mono text-gray-500">{c.de}</td>
+                      <td className="px-2 py-1 text-gray-400"><ArrowRight className="w-3 h-3" /></td>
+                      <td className="px-2 py-1 font-mono font-semibold text-gray-900">{c.a}</td>
+                      <td className="px-2 py-1 text-gray-700 truncate max-w-[16rem]">{c.nombre}</td>
+                      <td className="px-2 py-1 text-right tabular-nums text-gray-500">{c.movimientos || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {plan.choques.length > 0 && (
+            <div className="text-xs text-red-700">
+              <strong>{plan.choques.length} destino(s) ocupados.</strong> Por ejemplo{' '}
+              <span className="font-mono">{plan.choques[0].a}</span>, que ya usa {plan.choques[0].ocupadoPor}.
+            </div>
+          )}
+
+          {plan.agrupadorDistinto?.length > 0 && (
+            <div className="text-xs text-amber-700">
+              <strong>{plan.agrupadorDistinto.length} cuenta(s)</strong> ya tienen otro agrupador
+              (p. ej. <span className="font-mono">{plan.agrupadorDistinto[0].codigo}</span> tiene{' '}
+              <span className="font-mono">{plan.agrupadorDistinto[0].tiene}</span>). No se les toca.
+            </div>
+          )}
+
+          <Avisos de={plan.avisos} />
+
+          {plan.ejecutable && (
+            <BotonEjecutar
+              texto={`Renumerar ${plan.cambios.length} cuenta(s) ahora`}
+              onClick={() => eje.mutate()}
+              ocupado={eje.isPending}
+              nota="En una sola transaccion: el catalogo, la configuracion que guarda el codigo como texto y el rastro de cada cambio. Si algo falla, no se aplica nada."
+              error={eje.isError ? eje.error : undefined}
+            />
+          )}
+        </div>
+      )}
+
+      {hecho && (
+        <Listo>
+          Se renumeraron <strong>{hecho.renumeradas}</strong> cuenta(s)
+          {hecho.agrupadorPuesto > 0 && <> · agrupador puesto a <strong>{hecho.agrupadorPuesto}</strong></>}
+          {hecho.referencias > 0 && <> · <strong>{hecho.referencias}</strong> referencia(s) actualizadas</>}.
+        </Listo>
+      )}
+    </Caja>
+  );
+}
+
 function PanelSeparador({ companyId, de, a }: { companyId: string; de: string; a: string }) {
   const refrescar = useRefrescar();
   const [plan, setPlan] = useState<any>(null);

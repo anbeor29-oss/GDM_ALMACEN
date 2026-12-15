@@ -29,6 +29,7 @@ import { requireSuperAdmin } from './admin.middleware';
 import * as norm from '../accounting/normalizador-catalogo.service';
 import * as renum from '../accounting/renumerar-separador.service';
 import * as corr from '../accounting/corregir-catalogo.service';
+import * as serie from '../accounting/renumerar-serie.service';
 
 /**
  * La bandera que separa mirar de escribir.
@@ -107,5 +108,30 @@ router.post('/:companyId/renumerar-separador', asyncHandler(async (req: Request,
     data: await renum.ejecutar(req.params.companyId, de, a, quien(req)),
   });
 }));
+
+/** POST .../simular-serie - que pasaria si se renumera una familia de cuentas. */
+router.post(
+  '/:companyId/simular-serie',
+  asyncHandler(async (req: Request, res: Response) => {
+    const b = req.body || {};
+    res.json({ success: true, data: await serie.simularSerie(req.params.companyId, {
+      prefijo: String(b.prefijo || ''), base: String(b.base || ''),
+      desde: Number(b.desde) || 1, agrupador: String(b.agrupador || ''),
+    }) });
+  })
+);
+
+/** POST .../renumerar-serie - la aplica. Exige confirmacion y la huella revisada. */
+router.post(
+  '/:companyId/renumerar-serie',
+  asyncHandler(async (req: Request, res: Response) => {
+    if (faltaConfirmar(req, res, 'renumerar la serie')) return;
+    const b = req.body || {};
+    res.json({ success: true, data: await serie.ejecutarSerie(req.params.companyId, {
+      prefijo: String(b.prefijo || ''), base: String(b.base || ''),
+      desde: Number(b.desde) || 1, agrupador: String(b.agrupador || ''),
+    }, quien(req)) });
+  })
+);
 
 export default router;

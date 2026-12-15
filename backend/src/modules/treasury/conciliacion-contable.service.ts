@@ -165,7 +165,7 @@ export async function listarMovimientos(companyId: string, estadoId: string) {
   return (await query<any>(
     `SELECT bm.id, bm.fecha, bm.concepto, bm.retiro, bm.deposito, bm.saldo,
             bm.clasificacion, bm.cfdi_uuid, bm.concil_estado, bm.concil_diff,
-            bm.poliza_id, bm.contra_cuenta_id,
+            bm.poliza_id, bm.contra_cuenta_id, bm.rfc_contraparte,
             cf.rfc_emisor, cf.nombre_emisor, cf.rfc_receptor, cf.nombre_receptor,
             cf.total AS cfdi_total, cf.fecha_emision::date AS cfdi_fecha,
             je.folio AS poliza_folio, ca.codigo AS contra_codigo, ca.nombre AS contra_nombre

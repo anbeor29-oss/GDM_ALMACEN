@@ -7,13 +7,13 @@
  * Cada movimiento genera una póliza banco↔contraparte. La contabilidad se cuadra
  * contra el documento del banco, que es la fuente de la verdad del dinero.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SelectorCuenta } from '@/components/SelectorCuenta';
 import { CampoFecha, aTextoMx } from '@/components/CampoFecha';
 import {
   Landmark, RefreshCw, Wand2, PlayCircle, Check, X, Upload, Settings2, Undo2, FileText, Link2, BookOpen,
-  Sparkles, Coins, Trash2, Search, BookPlus, CheckCircle2,
+  Sparkles, Coins, Trash2, Search, BookPlus, CheckCircle2, Scale, AlertTriangle,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -224,6 +224,62 @@ function DeLaAsignacion({ que, sug, elegida }: {
  * devuelve el backend por movimiento; así el egreso muestra su cuenta y su liga sin
  * tener que abrir el detalle.
  */
+/**
+ * EL RFC DE LA CONTRAPARTE, visible y capturable.
+ *
+ * Es el dato que decide el cotejo automatico: cuando el banco y el libro traen
+ * RFC y no es el mismo, no se emparejan por mucho que el importe cuadre. Antes
+ * no se veia en ningun sitio, asi que no habia forma de saber por que dos
+ * renglones que "obviamente" eran el mismo no casaban.
+ *
+ * Se captura con un clic porque casi ningun banco mexicano lo manda: lo que se
+ * lee del concepto es un regalo, no la norma.
+ */
+function RfcMov({ m, eid }: { m: any; eid: string }) {
+  const qc = useQueryClient();
+  const [editando, setEditando] = useState(false);
+  const [txt, setTxt] = useState(m.rfc_contraparte || '');
+  const [error, setError] = useState('');
+
+  const guardar = async (valor: string) => {
+    try {
+      await api.setRfcMovimiento(m.id, valor.trim() || null);
+      setEditando(false); setError('');
+      qc.invalidateQueries({ queryKey: ['concil', eid] });
+    } catch (e: any) {
+      setError(e?.response?.data?.message || e?.message || 'No se pudo guardar.');
+    }
+  };
+
+  if (editando) {
+    return (
+      <div onClick={(e) => e.stopPropagation()} className="mt-0.5">
+        <input autoFocus value={txt} onChange={(e) => setTxt(e.target.value.toUpperCase())}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') guardar(txt);
+            if (e.key === 'Escape') { setEditando(false); setTxt(m.rfc_contraparte || ''); setError(''); }
+          }}
+          onBlur={() => guardar(txt)}
+          placeholder="RFC de la contraparte"
+          className="w-40 px-1 py-0.5 text-[11px] font-mono border border-sky-400 rounded" />
+        {error && <div className="text-[10px] text-rose-600">{error}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <button type="button"
+      onClick={(e) => { e.stopPropagation(); setEditando(true); }}
+      title={m.rfc_contraparte
+        ? 'RFC de la contraparte. Si el libro tiene otro distinto, no se concilian solos.'
+        : 'El banco no mando RFC en este movimiento. Puedes capturarlo.'}
+      className={`mt-0.5 text-[11px] font-mono ${m.rfc_contraparte
+        ? 'text-sky-700 hover:underline' : 'text-gray-300 hover:text-sky-600'}`}>
+      {m.rfc_contraparte || '+ RFC'}
+    </button>
+  );
+}
+
 function ContraDoc({ m, mascara }: { m: any; mascara: string }) {
   const partes: string[] = [];
   const tit: string[] = [];
@@ -354,6 +410,35 @@ export function ConciliacionContablePage() {
   const contabilizarTodo = () => correr(() => api.contabilizarEstado(eid), (r) => {
     const d = r?.data || {}; setMsg(`${d.contabilizadas} contabilizada(s).${d.errores?.length ? ` ${d.errores.length} con detalle pendiente.` : ''}`);
   });
+  /* Relee los conceptos de un estado YA CARGADO. Los nuevos lo hacen al
+   * importarse; esto es para los meses que ya estaban en la base. */
+  const detectarRfc = () => correr(() => api.detectarRfcEstado(eid), (r) => {
+    const d = r?.data || {};
+    setMsg(d.encontrados
+      ? `${d.encontrados} RFC encontrado(s) en el texto del banco, de ${d.revisados} movimiento(s).`
+      : `Ninguno de los ${d.revisados} movimiento(s) trae un RFC escrito en el concepto. ` +
+        'Puedes capturarlos a mano con «+ RFC» en cada renglon.');
+  });
+
+  /* ── Los totales de cada panel y la diferencia ────────────────────────────
+   * Es lo primero que se mira al conciliar («¿cuadra o no cuadra?») y hasta
+   * ahora había que sumarlo a mano o bajar al PDF. */
+  const tot = useMemo(() => {
+    const sum = (xs: any[], campo: string) =>
+      xs.reduce((a: number, x: any) => a + (Number(x[campo]) || 0), 0);
+    const depositos = sum(movs, 'deposito');
+    const retiros = sum(movs, 'retiro');
+    const cargos = sum(libro, 'cargo');
+    const abonos = sum(libro, 'abono');
+    /* En una cuenta de banco (activo) el depósito CARGA la 102. En una tarjeta
+     * (pasivo) el lado se invierte, igual que en el cotejo. */
+    const ladoBanco = esTarjeta ? abonos : cargos;
+    return {
+      depositos, retiros, cargos, abonos,
+      diferencia: Math.round((depositos - ladoBanco) * 100) / 100,
+    };
+  }, [movs, libro, esTarjeta]);
+
   const cotejar = () => correr(() => api.cotejarConLibro(eid), (r) => {
     const d = r?.data || {}; setMsg(d.error ? d.error
       : `${d.conciliados} movimiento(s) empatados con la contabilidad. ${d.enLibroSinBanco} en el libro sin banco (en tránsito).`);
@@ -715,6 +800,11 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
             className="flex items-center gap-1 border border-amber-300 text-amber-700 rounded px-2 py-1 hover:bg-amber-50 disabled:opacity-50">
             <Wand2 size={12} /> Sugerir
           </button>
+          <button onClick={detectarRfc} disabled={busy}
+            className="flex items-center gap-1 border border-sky-300 text-sky-700 rounded px-2 py-1 hover:bg-sky-50 disabled:opacity-50"
+            title="Relee el texto de cada movimiento y guarda el RFC que el banco haya escrito. Nunca inventa uno: si no esta escrito, se queda vacio.">
+            <Search size={12} /> Detectar RFC
+          </button>
           <button onClick={contabilizarTodo} disabled={busy}
             className="flex items-center gap-1 border border-emerald-300 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-50 disabled:opacity-50">
             <PlayCircle size={12} /> Contabilizar
@@ -814,6 +904,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* Izquierda: movimientos del banco */}
         <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
+          <div className="px-3 py-2 bg-slate-800 text-white flex items-center gap-2">
+            <Landmark size={16} className="text-sky-300" />
+            <span className="font-semibold text-sm">Estado de Cuenta Bancario</span>
+            <span className="ml-auto text-[11px] text-slate-300 tabular-nums">
+              {movs.length} movimiento(s)
+            </span>
+          </div>
           <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2 flex-wrap min-h-[34px]">
             <span>
               <b className="text-gray-700">Estado de cuenta</b> ·{' '}
@@ -887,6 +984,7 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                       <td className="px-2 py-1.5 text-xs max-w-[220px]">
                         <div className="truncate" title={m.concepto}>{m.concepto}</div>
                         <ContraDoc m={m} mascara={mascara} />
+                        <RfcMov m={m} eid={eid} />
                       </td>
                       <td className={`px-2 py-1.5 text-right text-xs ${esTarjeta ? 'text-rose-700' : 'text-emerald-700'}`}>{Number(m.deposito) > 0 ? money(m.deposito) : ''}</td>
                       <td className={`px-2 py-1.5 text-right text-xs ${esTarjeta ? 'text-emerald-700' : 'text-rose-700'}`}>{Number(m.retiro) > 0 ? money(m.retiro) : ''}</td>
@@ -900,6 +998,16 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
               </tbody>
             </table>
           </div>
+          {movs.length > 0 && (
+            <div className="px-3 py-2 bg-slate-50 border-t flex items-center justify-between text-xs">
+              <span className="text-gray-600">
+                Total de depósitos: <b className="tabular-nums text-emerald-700">{money(tot.depositos)}</b>
+              </span>
+              <span className="text-gray-600">
+                Total de retiros: <b className="tabular-nums text-rose-700">{money(tot.retiros)}</b>
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Derecha: la CONTABILIDAD de la 102 (cargos/abonos) para cotejar; arriba,
@@ -952,6 +1060,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           )}
 
           <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
+            <div className="px-3 py-2 bg-slate-800 text-white flex items-center gap-2">
+              <BookOpen size={16} className="text-violet-300" />
+              <span className="font-semibold text-sm">Auxiliar de Cuentas Bancarias</span>
+              <span className="ml-auto text-[11px] text-slate-300 tabular-nums">
+                {libro.length} movimiento(s)
+              </span>
+            </div>
             <div className="px-3 py-2 border-b text-xs text-gray-500 flex items-center gap-2 flex-wrap min-h-[34px]">
               <BookOpen size={13} /> Auxiliar de la 102 ·{' '}
               {buscaLibro.trim() ? `${libroVis.length} de ${libro.length}` : `${libro.length}`} mov ·
@@ -1025,9 +1140,74 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                 </tbody>
               </table>
             </div>
+            {libro.length > 0 && (
+              <div className="px-3 py-2 bg-slate-50 border-t flex items-center justify-between text-xs">
+                <span className="text-gray-600">
+                  Total de cargos: <b className="tabular-nums text-emerald-700">{money(tot.cargos)}</b>
+                </span>
+                <span className="text-gray-600">
+                  Total de abonos: <b className="tabular-nums text-rose-700">{money(tot.abonos)}</b>
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {/* ── RESULTADO DE LA CONCILIACION ───────────────────────────────────
+          Las tres cifras que se miran al final —cuanto cuadro, cuanto falta de
+          cada lado— y la diferencia neta. Estaban repartidas por la pantalla:
+          una en el contador de arriba, otra en cada cabecera, y la diferencia
+          en ningun sitio. */}
+      {eid && movs.length > 0 && (
+        <div className="bg-white rounded-lg border shadow-sm overflow-hidden">
+          <div className="px-3 py-2 bg-slate-800 text-white flex items-center gap-2">
+            <Scale size={16} className="text-amber-300" />
+            <span className="font-semibold text-sm">Resultado de la Conciliación</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x">
+            <div className="p-4 flex items-center gap-3">
+              <CheckCircle2 size={28} className="text-emerald-600 shrink-0" />
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-gray-900">{bancoConcil}</div>
+                <div className="text-[11px] text-gray-500 leading-tight">Conciliados<br />del estado de cuenta</div>
+              </div>
+            </div>
+            <div className="p-4 flex items-center gap-3">
+              <AlertTriangle size={28} className="text-amber-500 shrink-0" />
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-gray-900">{pendientes}</div>
+                <div className="text-[11px] text-gray-500 leading-tight">Por conciliar<br />en el banco</div>
+              </div>
+            </div>
+            <div className="p-4 flex items-center gap-3">
+              <BookOpen size={28} className="text-violet-500 shrink-0" />
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-gray-900">
+                  {libro.filter((l: any) => !l.empatado_con).length}
+                </div>
+                <div className="text-[11px] text-gray-500 leading-tight">En el libro<br />sin banco (en tránsito)</div>
+              </div>
+            </div>
+            <div className="p-4 bg-slate-50">
+              <div className="text-[11px] text-gray-500 mb-1">Resumen</div>
+              <div className="flex justify-between text-xs text-gray-600">
+                <span>Depósitos (banco)</span>
+                <b className="tabular-nums">{money(tot.depositos)}</b>
+              </div>
+              <div className="flex justify-between text-xs text-gray-600">
+                <span>{esTarjeta ? 'Abonos' : 'Cargos'} (auxiliar)</span>
+                <b className="tabular-nums">{money(esTarjeta ? tot.abonos : tot.cargos)}</b>
+              </div>
+              <div className={`flex justify-between text-sm mt-1 pt-1 border-t font-semibold ${
+                Math.abs(tot.diferencia) < 0.01 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                <span>Diferencia</span>
+                <span className="tabular-nums">{money(tot.diferencia)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previa && (
         <PreviaCotejo

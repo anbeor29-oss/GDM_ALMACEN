@@ -11,6 +11,78 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-15 (contabilidad / tesoreria) — El RFC ya sirve de algo, y las series se ordenan
+
+**De donde viene.** El usuario pregunto, con razon, «realmente que hacen?, ya que
+no veo cambios». La respuesta honesta era que casi nada: la regla de seguridad
+del RFC estaba INERTE —nadie llenaba `bancos_movimientos.rfc_contraparte`, asi
+que la condicion «si ambos lados traen RFC» no se cumplia nunca— y la huella de
+simulacion solo se nota en un caso raro. Cerradura puesta, llave no.
+
+**1. EL RFC, DE PRINCIPIO A FIN (los tres puntos).**
+
+- **Se lee del concepto.** Muchos SPEI traen el RFC escrito en el texto del
+  movimiento. `rfc-en-concepto.ts` lo saca con su formato oficial completo: 3 o
+  4 letras, seis digitos que tienen que ser una FECHA de verdad, y tres de
+  homoclave. No infiere nada; si no esta escrito, se queda vacio. Descarta el
+  RFC de la propia empresa (en un SPEI el banco escribe los dos lados), los
+  genericos XAXX/XEXX, y los casos con dos contrapartes distintas, donde no se
+  puede saber cual es.
+- **Se ve y se captura.** Debajo del concepto de cada movimiento, en azul si lo
+  hay y como «+ RFC» si no. Un clic y se escribe. Casi ningun banco mexicano lo
+  manda, asi que lo que se lee del texto es un regalo, no la norma.
+- **Boton «Detectar RFC»** para los estados YA cargados: los nuevos lo guardan
+  al importarse, pero los meses que ya estaban en la base se habrian quedado sin
+  el justo donde mas se usa.
+
+Con eso la regla del §4.2 empieza a actuar de verdad: dos proveedores cobrando
+lo mismo el mismo dia dejan de emparejarse al azar.
+
+**2. RENUMERAR UNA SERIE (`renumerar-serie.service.ts`).** Es lo que pedia el
+piloto y no existia. Las correcciones anteriores arreglan como se ESCRIBE un
+codigo; esta lo REASIGNA: toma las cuentas de movimiento que cuelgan de un
+prefijo y las deja consecutivas bajo una subcuenta. El caso real: proveedores
+repartidos entre `2-10-00-100` y `2-10-09-900` que deben quedar en
+`2-10-05-001`, `002`, `003` con agrupador `201.01`.
+
+Dos decisiones de diseno que valen la pena:
+
+- **El orden se DECLARA.** Quien se queda con el `001` sale de la fecha de alta,
+  y a igualdad de fecha del codigo actual. La pantalla lo dice con todas sus
+  letras para que se apruebe o se rechace, en vez de que salga un orden del que
+  nadie se hace responsable.
+- **Dos pasadas sobre el catalogo.** Una serie se renumera sobre si misma: la
+  que esta en el `003` puede tener que irse al `001` mientras otra llega al
+  `003`. A una sola pasada el indice unico revienta a media lista contra un
+  codigo que iba a quedar libre dos renglones despues. Primero todas salen a un
+  temporal, despues aterrizan, y las dos pasadas van en la misma transaccion.
+
+Se niega a: trabajar con mascara de punto, inventar capacidad cuando no caben,
+pisar un destino ocupado, tocar concentradoras o la madre, pisar un agrupador
+que ya tiene valor, y aplicar una simulacion que ya no corresponde.
+
+**3. LA PANTALLA DE CONCILIACION, con la identidad del diseno.** Encabezados
+azul marino con su icono, totales al pie de cada panel y un panel **Resultado de
+la Conciliacion** con las tres cifras que se miran al final —conciliados, por
+conciliar, en transito— y la **diferencia neta**, que hasta ahora no estaba en
+ningun sitio: habia que sumarlo a mano o bajar al PDF.
+
+**UN AVISO SOBRE EL PILOTO QUE HAY QUE LEER.** El diagnostico dice que el
+catalogo usa `#-#-##-##-###` (5 segmentos) y la configurada es `#-##-##-###`
+(4). Pero `2-10-05-001` tiene CUATRO segmentos: encaja en la **configurada**. O
+sea, la configurada es la buena y es la DEDUCCION la que esta contaminada por
+las cuentas mal numeradas. **No hay que usar «Usar la mascara deducida» en esta
+empresa**: propondria justo lo contrario de lo que se busca. Es un limite real
+del diagnostico: cuando mas de medio catalogo esta mal, lo que el catalogo «usa»
+no es lo que «deberia usar», y el motor deduce lo primero. Queda escrito en
+`docs/PILOTO_BEOA_COMO_CORRERLO.md`, con el paso a paso de la ejecucion.
+
+**Verificado.** 34 pruebas nuevas (16 del RFC, 18 de la serie). **Diez
+sabotajes, diez caidas.** tsc limpio y build de Vite completo. Suite: 85 suites,
+1329 pruebas.
+
+---
+
 ## 2026-12-15 (contabilidad / tesoreria) — Dos especificaciones nuevas: lo que ya estaba y los dos huecos que no
 
 **Lo que llego.** Dos documentos: la especificacion de **conciliacion bancaria

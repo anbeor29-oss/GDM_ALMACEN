@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-15 (cotejo de las dos especificaciones nuevas · RFC en el auxiliar del banco · huella de la simulación). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-15 tarde (RFC de punta a punta · renumerar series · identidad visual de la conciliación). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,15 +26,13 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY COMMITS SIN EMPUJAR (15/12/2026).** Lo del 14 esta todo arriba
-(`568c4ae`) y su ZIP subido. Lo nuevo del 15 no:
+**2. HAY UN COMMIT SIN EMPUJAR (15/12/2026 tarde).** Lo anterior ya esta arriba
+y su ZIP subido. Lo nuevo no:
 
-    (este)   contabilidad/tesoreria: el RFC manda en el cotejo; la simulacion se amarra
-    95704cd  docs: replanteo del reacomodo del catalogo de cuentas
+    (este)  conciliacion/catalogo: el RFC de punta a punta; renumerar series
 
-**UNO LLEVA MIGRACION** (`2026-12-16_rfc_conciliacion.sql`: la columna
-`rfc_contraparte` del estado de cuenta). Render la corre sola al desplegar, asi
-que el orden es **primero el backend** y despues el ZIP del frontend.
+**NO LLEVA MIGRACION NUEVA** (la de `rfc_contraparte` salio en el commit
+anterior). Toca pantallas, asi que **hace falta subir el ZIP** otra vez.
 
 Para la proxima vez, el empuje lo haces tu, en tu PowerShell:
 
@@ -101,11 +99,25 @@ aplica) y qué falta. Dos avisos que no se pueden pasar por alto:
 - **El catálogo de esa empresa usa PUNTOS y el documento exige GUIONES.** La
   primera corrección que hay que correr allá es el renumerador de separador.
 
-**Lo que falta y es trabajo nuevo:** la secuencia de proveedores `2-10-05-001`,
-`002`, `003`… La herramienta corrige cómo se ESCRIBE un código, no lo REASIGNA
-dentro de una serie. Y de la conciliación: el filtro de comisiones con su
-ventana asistida, el alta de cuenta bancaria desde la pantalla y guardar la
-versión del algoritmo en cada conciliación.
+**2-quater. EL PILOTO YA SE PUEDE CORRER — leer
+`docs/PILOTO_BEOA_COMO_CORRERLO.md`.** La secuencia de proveedores
+(`2-10-05-001`, `002`, `003`… con agrupador `201.01`) ya existe: panel «Ordenar
+una familia de cuentas» en el normalizador. **Todavia no se ha corrido contra el
+catalogo real.** Dos avisos de ese documento:
+
+- **NO uses «Usar la mascara deducida» en BEOA730829LJ0.** La deducida tiene 5
+  segmentos y la configurada 4; `2-10-05-001` encaja en la CONFIGURADA, asi que
+  la deducción es la que está contaminada. Adoptarla haría lo contrario de lo
+  que se busca.
+- **Separar nacionales de extranjeros** es manual: el filtro es un prefijo. Si
+  están mezclados bajo `2-10` sin nada que los distinga, hay que separarlos
+  antes. El motor no adivina la clasificación de un proveedor.
+
+**Lo que sigue faltando de la conciliación:** el filtro de comisiones con su
+ventana asistida (§5), el alta de cuenta bancaria desde la propia pantalla (§6)
+y guardar la versión del algoritmo en cada conciliación (§8). Del diseño quedan
+fuera la barra de 4 pasos y el botón de importar XML del auxiliar: el auxiliar
+sale de las pólizas, no de un archivo.
 
 **3. EL EJERCICIO 2027 ESTÁ A MEDIAS, A PROPÓSITO.** Ya tiene el salario mínimo nuevo
 ($348.12 general y $462.91 frontera, CONASAMI desde el 01/01/2027), pero le faltan tres

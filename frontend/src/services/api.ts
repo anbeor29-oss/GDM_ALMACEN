@@ -4513,6 +4513,31 @@ class APIClient {
     return r.data;
   }
 
+  /** Simula renumerar una familia de cuentas (los proveedores a 2-10-05-001, 002...). */
+  async normalizadorSimularSerie(companyId: string, op: { prefijo: string; base: string; desde?: number; agrupador?: string }) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/simular-serie`, op);
+    return r.data;
+  }
+
+  /** Aplica la serie. `huella`: la del plan que se reviso. */
+  async normalizadorRenumerarSerie(companyId: string, op: { prefijo: string; base: string; desde?: number; agrupador?: string }, huella: string) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/renumerar-serie`,
+      { ...op, confirmar: true, huella });
+    return r.data;
+  }
+
+  /** Relee los conceptos del estado de cuenta y llena los RFC que el banco escribio. */
+  async detectarRfcEstado(estadoId: string) {
+    const r = await this.client.post(`/treasury/bancos/estados/${estadoId}/detectar-rfc`, {});
+    return r.data;
+  }
+
+  /** Captura (o borra) a mano el RFC de un movimiento bancario. */
+  async setRfcMovimiento(movimientoId: string, rfc: string | null) {
+    const r = await this.client.put(`/treasury/bancos/movimientos/${movimientoId}/rfc`, { rfc });
+    return r.data;
+  }
+
   /** `huella`: la del plan que se reviso. El servidor se niega si el catalogo cambio. */
   async normalizadorAdoptarMascara(companyId: string, huella: string) {
     const r = await this.client.post(`/admin/normalizador/${companyId}/adoptar-mascara`,

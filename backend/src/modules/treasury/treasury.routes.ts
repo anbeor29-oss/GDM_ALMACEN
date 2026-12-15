@@ -15,6 +15,7 @@ import { generarPdfRemesa } from './pdf-remesa.service';
 import multer from 'multer';
 import * as bancos from './bancos.service';
 import * as concil from './conciliacion-contable.service';
+import * as rfcConcepto from './rfc-en-concepto';
 import { BANKS_MX } from '../suppliers/banks-mx';
 import { textoDePdf } from './extractor-movimientos.service';
 import { plantillaEstadoCuentaExcel, movimientosDeExcel } from './estado-cuenta-excel.service';
@@ -464,6 +465,26 @@ router.post(
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ success: true, data: await concil.sugerir(companyId(req), req.params.id) });
+  })
+);
+
+/** Relee los conceptos del estado y llena los RFC que el banco escribio. */
+router.post(
+  '/bancos/estados/:id/detectar-rfc',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await rfcConcepto.detectarRfcDeEstado(companyId(req), req.params.id) });
+  })
+);
+
+/** Captura (o borra) a mano el RFC de un movimiento, para los bancos que no lo mandan. */
+router.put(
+  '/bancos/movimientos/:id/rfc',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const rfc = await rfcConcepto.ponerRfcManual(
+      companyId(req), req.params.id, (req.body?.rfc ?? null) as string | null);
+    res.json({ success: true, data: { rfc } });
   })
 );
 
