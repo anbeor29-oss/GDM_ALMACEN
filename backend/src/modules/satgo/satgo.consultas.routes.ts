@@ -11,6 +11,7 @@
 import { Router, Request, Response } from 'express';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as consultas from './satgo.consultas.service';
+import * as buzon from './buzon-sync.service';
 
 const router = Router();
 
@@ -52,22 +53,53 @@ router.get('/declaraciones/resumen', asyncHandler(async (req: Request, res: Resp
 }));
 
 // Buzón del SAT, en tres: comunicados, notificaciones y requerimientos.
-// `?meses=N` mira más atrás (6 por omisión, tope 24; el servicio lo acota).
+//
+// SE LEE DEL ARCHIVO, no del portal. El SAT retira del buzón lo que pasa de unos
+// meses, y mientras esto se consultaba en vivo, eso se perdía. Ahora se guarda y
+// se conserva dos años: la pantalla abre al instante y sigue enseñando lo que
+// había aunque el portal esté caído. Para traer lo nuevo está «Actualizar».
 router.get('/buzon', asyncHandler(async (req: Request, res: Response) => {
+  const meses = Number(req.query.meses) || undefined;
+  res.json({ success: true, data: await buzon.buzonDesdeArchivo(companyId(req), {
+    meses,
+    /* La primera vez de una empresa se pregunta una vez: un buzón vacío parece
+     * decir «no tienes nada del SAT», que no es lo mismo que «no se ha mirado». */
+    sincronizarSiVacio: true,
+  }) });
+}));
+
+// «Actualizar»: pregunta al portal, guarda lo que traiga y purga lo de más de
+// dos años. Se pide TODO lo que el proveedor da (24 meses), no seis: lo que se
+// descarte hoy por viejo no vuelve a estar disponible mañana.
+router.post('/buzon/sincronizar', asyncHandler(async (req: Request, res: Response) => {
+  const meses = Number(req.body?.meses) || undefined;
+  res.json({ success: true, data: await buzon.sincronizar(companyId(req), { meses }) });
+}));
+
+// El buzón EN VIVO, sin pasar por el archivo. Para comprobar la conexión cuando
+// algo no cuadra: dice lo que el portal contesta ahora mismo.
+router.get('/buzon/en-vivo', asyncHandler(async (req: Request, res: Response) => {
   const meses = Number(req.query.meses) || undefined;
   res.json({ success: true, data: await consultas.buzonNotificaciones(companyId(req), meses) });
 }));
 
-// Contenido de un comunicado (para leerlo): PDF y/o texto.
+// Contenido de un comunicado (para leerlo): PDF y/o texto. Si ya se bajó una
+// vez, sale del archivo sin molestar al portal. `?forzar=true` reintenta, que es
+// lo que hace falta cuando el proveedor contestó `descargaExitosa:false`.
 router.get('/buzon/comunicado/:id', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await consultas.comunicadoContenido(companyId(req), String(req.params.id)) });
+  const forzar = String(req.query.forzar || '') === 'true';
+  res.json({ success: true, data: await buzon.documentoDeEntrada(
+    companyId(req), 'comunicado', String(req.params.id), { forzar }) });
 }));
 
-// Contenido de una NOTIFICACIÓN (aviso): documento notificado, acuse y todos los
-// campos del trámite. Es otra consulta distinta a la de comunicados — pedirle a
-// `comunicadosfiel` un aviso no devuelve nada, que es lo que pasaba.
+// Contenido de una NOTIFICACIÓN o un REQUERIMIENTO: documento notificado, acuse y
+// todos los campos del trámite. Es otra consulta distinta a la de comunicados —
+// pedirle a `comunicadosfiel` un aviso no devuelve nada, que es lo que pasaba.
 router.get('/buzon/notificacion/:id', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await consultas.notificacionContenido(companyId(req), String(req.params.id)) });
+  const forzar = String(req.query.forzar || '') === 'true';
+  const clase = String(req.query.clase || '') === 'requerimiento' ? 'requerimiento' : 'notificacion';
+  res.json({ success: true, data: await buzon.documentoDeEntrada(
+    companyId(req), clase as any, String(req.params.id), { forzar }) });
 }));
 
 router.get('/validar-cfdi', asyncHandler(async (req: Request, res: Response) => {

@@ -1645,22 +1645,38 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>('/satgo/consultas/declaraciones/resumen');
     return r.data;
   }
-  /** Buzón del SAT: comunicados y notificaciones (por SatGo con e.firma; el portal
-   *  puede tardar, por eso el timeout largo). */
+  /** Buzón del SAT GUARDADO: comunicados, notificaciones y requerimientos. Sale
+   *  del archivo, no del portal, así que abre al instante y sigue enseñando lo
+   *  que había aunque el SAT no conteste. */
   async getBuzonNotificaciones(meses?: number) {
     const r = await this.client.get<APIResponse<any>>('/satgo/consultas/buzon',
       { timeout: 180000, params: meses ? { meses } : {} });
     return r.data;
   }
-  /** Contenido de un comunicado del buzón (PDF y/o texto) para leerlo. */
-  async getComunicadoContenido(id: string) {
-    const r = await this.client.get<APIResponse<any>>(`/satgo/consultas/buzon/comunicado/${encodeURIComponent(id)}`, { timeout: 120000 });
+  /** «Actualizar»: pregunta al portal, guarda lo nuevo y purga lo de más de dos
+   *  años. Tarda: son tres consultas con e.firma. */
+  async sincronizarBuzon(meses?: number) {
+    const r = await this.client.post<APIResponse<any>>('/satgo/consultas/buzon/sincronizar',
+      meses ? { meses } : {}, { timeout: 240000 });
     return r.data;
   }
-  /** Contenido de una NOTIFICACIÓN del buzón: documento, acuse y todos sus campos.
-   *  Es otro endpoint: el de comunicados no encuentra los avisos. */
-  async getNotificacionContenido(id: string) {
-    const r = await this.client.get<APIResponse<any>>(`/satgo/consultas/buzon/notificacion/${encodeURIComponent(id)}`, { timeout: 120000 });
+  /** Contenido de un comunicado del buzón (PDF y/o texto) para leerlo. Si ya se
+   *  bajó, sale del archivo. `forzar` reintenta cuando el proveedor falló. */
+  async getComunicadoContenido(id: string, forzar = false) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/satgo/consultas/buzon/comunicado/${encodeURIComponent(id)}`,
+      { timeout: 120000, params: forzar ? { forzar: true } : {} });
+    return r.data;
+  }
+  /** Contenido de una NOTIFICACIÓN o REQUERIMIENTO: documento, acuse y todos sus
+   *  campos. Es otro endpoint: el de comunicados no encuentra los avisos. */
+  async getNotificacionContenido(id: string, opciones: { forzar?: boolean; clase?: string } = {}) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/satgo/consultas/buzon/notificacion/${encodeURIComponent(id)}`,
+      { timeout: 120000, params: {
+        ...(opciones.forzar ? { forzar: true } : {}),
+        ...(opciones.clase ? { clase: opciones.clase } : {}),
+      } });
     return r.data;
   }
   // ── PLD / antilavado (LFPIORPI) ──
@@ -4516,6 +4532,12 @@ class APIClient {
   /** Simula renumerar una familia de cuentas (los proveedores a 2-10-05-001, 002...). */
   async normalizadorSimularSerie(companyId: string, op: { prefijo: string; base: string; desde?: number; agrupador?: string }) {
     const r = await this.client.post(`/admin/normalizador/${companyId}/simular-serie`, op);
+    return r.data;
+  }
+
+  /** Vigencias de e.firma y sello de todos los clientes, el que caduca antes primero. */
+  async adminVigencias(soloActivas = true) {
+    const r = await this.client.get('/admin/vigencias', { params: { soloActivas } });
     return r.data;
   }
 

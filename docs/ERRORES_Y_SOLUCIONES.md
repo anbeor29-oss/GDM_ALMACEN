@@ -5722,3 +5722,110 @@ siempre): una caida cada uno.
 inutil. Cuando los errores se cuentan por decenas, casi nunca hay decenas de
 problemas: hay uno, y esta un nivel mas arriba. Merece la pena gastar una
 comprobacion extra en nombrarlo.
+
+---
+
+## 140. «Descarga Exitosa: false» y la pantalla decia «el SAT no mando el PDF»
+
+**Sintoma.** Al abrir un comunicado del buzon —«Te invitamos a cumplir con la
+presentacion de tus declaraciones», 11/12/2026— el modal mostraba todos los
+campos del SAT y, al pie, en gris claro:
+
+> Sin documento adjunto: el SAT mando los datos pero no el PDF de este comunicado.
+
+Pero en la tabla de campos, tres renglones mas arriba, el propio SAT decia:
+
+> Descarga Exitosa: false
+
+**Lo que estaba pasando.** `comunicadoContenido` pedia el contenido con
+`descargar: true`, buscaba el PDF en los nombres de campo usuales, no lo
+encontraba, y devolvia `base64: null`. La pantalla, al ver un null, concluia por
+su cuenta que el SAT no habia mandado el documento.
+
+Esa conclusion era la equivocada. **`descargaExitosa` llegaba en la respuesta y
+nadie lo miraba**: entraba en `datosPlanos(c)`, se pintaba en la tabla de abajo
+como un campo mas, y el codigo no lo leia nunca. Cuando viene en `false`, el que
+no pudo bajar el documento del SAT es **el proveedor**, no el SAT el que no lo
+mando. Y eso cambia lo que hay que hacer: reintentar suele funcionar.
+
+Dicho de otra forma: el dato que explicaba el problema estaba en la pantalla,
+visible, y el codigo que escribia el mensaje de al lado no lo consultaba.
+
+**Intentos fallidos.** Ninguno: no se habia intentado arreglar porque no se veia
+como un fallo. El mensaje era suave («sin documento adjunto»), estaba en gris
+claro, y sonaba razonable. Un error que suena razonable no se reporta.
+
+**La solucion.**
+
+1. `notaDeDescarga()` lee `descargaExitosa` —en sus tres grafias: camelCase,
+   PascalCase y con guion bajo, y aceptando `false`, `'false'` y `0`— y dice lo
+   que de verdad paso, repitiendo el mensaje del proveedor si lo mando.
+2. El modal pinta esa nota en ambar, con un boton **«Reintentar la descarga»**
+   que vuelve a pedirlo con `?forzar=true`.
+3. De paso, a `comunicadoContenido` le faltaba el **filtro de longitud** que
+   `notificacionContenido` ya tenia: una cadena corta en `c.archivo` es el
+   nombre del archivo, no el documento, y aceptarla producia un PDF de nueve
+   bytes que el visor abria en blanco.
+
+**La leccion.** Cuando el sistema explica por que algo falto, la explicacion
+tiene que salir de un dato, no de una deduccion sobre un null. Un null dice
+«no hay», nunca dice «por que no hay», y la diferencia entre «el SAT no lo
+mando» y «el proveedor no pudo bajarlo» es la diferencia entre resignarse y
+volver a intentarlo.
+
+---
+
+## 141. El comparador con dos ramas simetricas que se tapaban entre si
+
+**Sintoma.** Al sabotear el orden de la lista de vigencias —cambiar
+`if (a.diasMinimo === null) return 1;` por `return -1;`, que es exactamente
+«pon al principio lo que no tiene fecha»— **las 16 pruebas seguian pasando**.
+La prueba que vigilaba justo eso (`'las que no tienen ninguna fecha van al
+final'`) daba verde con el comparador roto.
+
+**Lo que estaba pasando.** El comparador tenia cuatro ramas:
+
+```ts
+if (a.diasMinimo === null && b.diasMinimo === null) return a.nombre.localeCompare(b.nombre);
+if (a.diasMinimo === null) return 1;
+if (b.diasMinimo === null) return -1;
+```
+
+Las dos del medio son **la misma regla escrita dos veces**, una por cada lado de
+la comparacion. `Array.prototype.sort` no garantiza con que orden pasa los
+elementos al comparador: segun el tamano del array y el algoritmo (V8 usa
+TimSort, con insercion binaria para tramos cortos), puede llamar `compare(a, b)`
+o `compare(b, a)` para el mismo par. Si la rama saboteada no es la que el sort
+elige, **la otra tapa el fallo**.
+
+Con dos elementos era peor todavia: una sola comparacion, una sola rama
+ejecutada, y la otra nunca se tocaba.
+
+**Intentos fallidos.**
+
+1. *Reforzar la prueba con cinco elementos y los nulos repartidos por la
+   entrada.* Mejoro: el sabotaje de la segunda rama empezo a tumbarla. Pero
+   el de la **primera** seguia pasando — con esos datos, V8 nunca ejecutaba esa
+   rama.
+2. *Sabotear las dos ramas a la vez.* Habria dado verde en rojo, pero es hacer
+   trampa: un sabotaje que hay que duplicar para que duela significa que el
+   codigo tiene una guardia duplicada, y eso es el problema de verdad
+   (ERRORES #135 dice justo esto).
+
+**La solucion.** Quitar las ramas. Una sola clave de orden:
+
+```ts
+const clave = (f: FilaVigencia) =>
+  f.diasMinimo === null ? Number.POSITIVE_INFINITY : f.diasMinimo;
+out.sort((a, b) => clave(a) - clave(b) || a.nombre.localeCompare(b.nombre));
+```
+
+«Sin fecha = infinito» pone esas filas al final sin caso especial y sin
+asimetria. Con eso, el mismo sabotaje (cambiar a `NEGATIVE_INFINITY`) tumba la
+prueba a la primera.
+
+**La leccion.** Si un sabotaje valido no tumba nada, lo primero que hay que
+mirar no es la prueba: es si el codigo dice la misma cosa dos veces. Una regla
+escrita por duplicado no se puede falsificar por mitades, y arreglar la prueba
+para que cubra las dos mitades deja el duplicado en pie. **Mejor borrar la
+mitad que anadir la prueba.**

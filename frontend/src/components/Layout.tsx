@@ -823,6 +823,9 @@ export function Layout() {
               <NavItem to="/admin/despachos" icon={navIcon('🏛️')} accent="violet" label="Despachos contables"  open={sidebarOpen} />
               <NavItem to="/admin/demos" icon={navIcon('🖥️')} accent="sky" label="Onboarding (firmas y demos)"  open={sidebarOpen} />
               <NavItem to="/admin/satgo" icon={navIcon('☁️')} accent="sky" label="Conector fiscal"  open={sidebarOpen} />
+              {/* Cuándo caduca el certificado de cada cliente. Dentro de cada
+                  empresa ya se avisa, pero eso lo ve el cliente, no nosotros. */}
+              <NavItem to="/admin/vigencias" icon={navIcon('🔐')} accent="rose" label="Vigencias (e.firma y sellos)"  open={sidebarOpen} />
               <NavItem to="/admin/users"     icon={navIcon('🛡️')} accent="emerald" label="Usuarios"              open={sidebarOpen} />
               <NavItem to="/admin/rendimiento" icon={navIcon('📈')} accent="rose" label="Rendimiento (Render)"  open={sidebarOpen} />
               {/* "Accesos por empresa" se retiró del sidebar: cada cliente da

@@ -136,6 +136,16 @@ async function bootstrap() {
       logger.warn(`No se pudo registrar compliance-cron: ${e.message}`);
     }
 
+    // Buzón tributario: guarda comunicados, notificaciones y requerimientos para
+    // que no se pierdan cuando el SAT los retira del portal, y borra lo de más
+    // de dos años (solo si ENABLE_BUZON_CRON=true — usa la e.firma guardada)
+    try {
+      const { registerBuzonCron } = await import('./jobs/buzon-cron');
+      registerBuzonCron();
+    } catch (e: any) {
+      logger.warn(`No se pudo registrar buzon-cron: ${e.message}`);
+    }
+
     // Conector fiscal (SatGo): si SATGO_PORTAL_TOKEN está puesto y aún no hay API
     // key, se canjea el token del portal por la key permanente al arrancar (así
     // producción se configura solo, sin pegar nada en la UI).

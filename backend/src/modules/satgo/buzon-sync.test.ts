@@ -1,0 +1,360 @@
+/**
+ * LA CONEXIÓN ENTRE EL SAT Y EL ARCHIVO.
+ *
+ * Tres cosas que, si se rompen, no dan error: se pierde información en
+ * silencio.
+ *
+ *  1. **Se pide todo lo que el proveedor da**, no seis meses. Lo que se
+ *     descarta hoy por «viejo» no vuelve a estar disponible mañana.
+ *  2. **Un fallo del portal no vacía la pantalla.** Sin e.firma o con el SAT
+ *     caído, lo guardado sigue ahí.
+ *  3. **`descargaExitosa:false` no es «no hay PDF».** Es el proveedor diciendo
+ *     que él no pudo bajarlo; confundirlos hacía que nadie reintentara.
+ */
+jest.mock('./satgo.consultas.service', () => ({
+  buzonNotificaciones: jest.fn(),
+  comunicadoContenido: jest.fn(),
+  notificacionContenido: jest.fn(),
+}));
+jest.mock('./buzon-archivo.service', () => ({
+  guardarEntradas: jest.fn(),
+  guardarDocumento: jest.fn(),
+  documentoGuardado: jest.fn(),
+  listarGuardado: jest.fn(),
+  resumenGuardado: jest.fn(),
+  purgarAntiguos: jest.fn(),
+  marcarLeido: jest.fn(),
+  RETENCION_MESES: 24,
+}));
+
+import * as vivo from './satgo.consultas.service';
+import * as arch from './buzon-archivo.service';
+import {
+  sincronizar, buzonDesdeArchivo, documentoDeEntrada, notaDeDescarga, MESES_MAXIMO,
+} from './buzon-sync.service';
+
+const m = {
+  buzon: vivo.buzonNotificaciones as unknown as jest.Mock,
+  comunicado: vivo.comunicadoContenido as unknown as jest.Mock,
+  notif: vivo.notificacionContenido as unknown as jest.Mock,
+  guardar: arch.guardarEntradas as unknown as jest.Mock,
+  guardarDoc: arch.guardarDocumento as unknown as jest.Mock,
+  docGuardado: arch.documentoGuardado as unknown as jest.Mock,
+  listar: arch.listarGuardado as unknown as jest.Mock,
+  resumen: arch.resumenGuardado as unknown as jest.Mock,
+  purgar: arch.purgarAntiguos as unknown as jest.Mock,
+  leido: arch.marcarLeido as unknown as jest.Mock,
+};
+
+const VACIO = {
+  comunicado: { total: 0, sinLeer: 0, conDocumento: 0, masAntiguo: null, masReciente: null },
+  notificacion: { total: 0, sinLeer: 0, conDocumento: 0, masAntiguo: null, masReciente: null },
+  requerimiento: { total: 0, sinLeer: 0, conDocumento: 0, masAntiguo: null, masReciente: null },
+};
+
+beforeEach(() => {
+  for (const f of Object.values(m)) f.mockReset();
+  m.guardar.mockResolvedValue({ nuevos: 0, actualizados: 0, total: 0 });
+  m.purgar.mockResolvedValue(0);
+  m.listar.mockResolvedValue([]);
+  m.resumen.mockResolvedValue(VACIO);
+  m.docGuardado.mockResolvedValue(null);
+  m.guardarDoc.mockResolvedValue(undefined);
+  m.leido.mockResolvedValue(undefined);
+});
+
+const respuesta = (extra: any = {}) => ({
+  conectado: true, meses: 24, comunicados: [], notificaciones: [],
+  requerimientos: [], avisos: [], ...extra,
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SE PIDE TODO
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('se pide todo lo que el proveedor da', () => {
+  it('por omision, los 24 meses del tope, no los 6 de antes', async () => {
+    m.buzon.mockResolvedValue(respuesta());
+    await sincronizar('c1');
+
+    expect(MESES_MAXIMO).toBe(24);
+    expect(m.buzon).toHaveBeenCalledWith('c1', 24);
+  });
+
+  it('no deja pedir mas del tope: el portal corta la sesion', async () => {
+    m.buzon.mockResolvedValue(respuesta());
+    await sincronizar('c1', { meses: 120 });
+
+    expect(m.buzon).toHaveBeenCalledWith('c1', 24);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * LO QUE SE GUARDA
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('lo que trae el SAT se guarda', () => {
+  it('las tres clases, cada una en la suya', async () => {
+    m.buzon.mockResolvedValue(respuesta({
+      comunicados: [{ id: 'C-1', asunto: 'Te invitamos a cumplir', fechaOrden: '2026-12-11', porOmision: true }],
+      requerimientos: [{ clase: 'requerimiento', id: 'R-1', asunto: 'Requerimiento', fechaOrden: '2026-11-01', folio: 'F-1' }],
+      notificaciones: [{ clase: 'notificacion', id: 'N-1', asunto: 'Acto', fechaOrden: '2026-10-01' }],
+    }));
+    await sincronizar('c1');
+
+    const entradas = m.guardar.mock.calls[0][1];
+    expect(entradas.map((e: any) => [e.clase, e.idSat])).toEqual([
+      ['comunicado', 'C-1'], ['requerimiento', 'R-1'], ['notificacion', 'N-1'],
+    ]);
+  });
+
+  it('respeta la clase que ya decidio la consulta en vivo', async () => {
+    /* La regla de que un acto es requerimiento vive en un solo sitio. Si aqui
+     * se volviera a decidir, dos reglas acabarian discrepando. */
+    m.buzon.mockResolvedValue(respuesta({
+      requerimientos: [{ clase: 'requerimiento', id: 'R-1', asunto: 'Cualquier cosa' }],
+    }));
+    await sincronizar('c1');
+
+    expect(m.guardar.mock.calls[0][1][0].clase).toBe('requerimiento');
+  });
+
+  it('se guarda «por omision», que es el que conviene atender antes', async () => {
+    m.buzon.mockResolvedValue(respuesta({
+      comunicados: [{ id: 'C-1', porOmision: true }],
+    }));
+    await sincronizar('c1');
+
+    expect(m.guardar.mock.calls[0][1][0].porOmision).toBe(true);
+  });
+
+  it('se guarda la fecha ORDENABLE, no la de pantalla', async () => {
+    /* `fecha` viene como DD/MM/AAAA para la pantalla; `fechaOrden` es la ISO.
+     * Guardar la de pantalla metería el día en el mes. */
+    m.buzon.mockResolvedValue(respuesta({
+      comunicados: [{ id: 'C-1', fecha: '11/12/2026', fechaOrden: '2026-12-11' }],
+    }));
+    await sincronizar('c1');
+
+    expect(m.guardar.mock.calls[0][1][0].fecha).toBe('2026-12-11');
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CUANDO EL PORTAL FALLA
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('un fallo del portal no destruye lo guardado', () => {
+  it('sin e.firma no se guarda NI SE PURGA nada', async () => {
+    m.buzon.mockResolvedValue({ conectado: false, motivo: 'Sin e.firma vigente', meses: 24 });
+    const r = await sincronizar('c1');
+
+    expect(r.conectado).toBe(false);
+    expect(r.motivo).toBe('Sin e.firma vigente');
+    expect(m.guardar).not.toHaveBeenCalled();
+    expect(m.purgar).not.toHaveBeenCalled();
+  });
+
+  it('la pantalla sigue leyendo del archivo aunque el SAT no conteste', async () => {
+    m.resumen.mockResolvedValue({ ...VACIO, requerimiento: { ...VACIO.requerimiento, total: 3 } });
+    m.listar.mockResolvedValue([
+      { clase: 'requerimiento', id_sat: 'R-1', asunto: 'Requerimiento', fecha: '2026-11-01' },
+    ]);
+    const r = await buzonDesdeArchivo('c1');
+
+    expect(r.requerimientos).toHaveLength(1);
+    expect(m.buzon).not.toHaveBeenCalled();   // ni se le pregunta
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * LA PURGA
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('la purga', () => {
+  it('va DESPUES de guardar: al reves tiraria lo que acaba de llegar', async () => {
+    const orden: string[] = [];
+    m.guardar.mockImplementation(async () => { orden.push('guardar'); return { nuevos: 1, actualizados: 0, total: 1 }; });
+    m.purgar.mockImplementation(async () => { orden.push('purgar'); return 0; });
+    m.buzon.mockResolvedValue(respuesta({ comunicados: [{ id: 'C-1' }] }));
+
+    await sincronizar('c1');
+    expect(orden).toEqual(['guardar', 'purgar']);
+  });
+
+  it('solo de esta empresa: las demas no son asunto de quien abrio la pantalla', async () => {
+    m.buzon.mockResolvedValue(respuesta());
+    await sincronizar('c1');
+
+    expect(m.purgar).toHaveBeenCalledWith({ companyId: 'c1', meses: 24 });
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * EL DOCUMENTO — LO DE LA CAPTURA
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('el documento', () => {
+  it('si ya se bajo, no se vuelve a molestar al portal', async () => {
+    m.docGuardado.mockResolvedValue({ base64: 'data:application/pdf;base64,AAA', nombre: 'Comunicado' });
+    const r = await documentoDeEntrada('c1', 'comunicado', 'C-1');
+
+    expect(r.desdeArchivo).toBe(true);
+    expect(m.comunicado).not.toHaveBeenCalled();
+  });
+
+  it('con «forzar» se reintenta aunque haya copia', async () => {
+    m.docGuardado.mockResolvedValue({ base64: 'data:...AAA', nombre: 'x' });
+    m.comunicado.mockResolvedValue({ id: 'C-1', base64: 'data:...BBB', datos: {} });
+
+    await documentoDeEntrada('c1', 'comunicado', 'C-1', { forzar: true });
+    expect(m.comunicado).toHaveBeenCalled();
+  });
+
+  it('lo que se baja se guarda, para no volver a pedirlo', async () => {
+    m.comunicado.mockResolvedValue({
+      id: 'C-1', base64: 'data:application/pdf;base64,AAA',
+      archivos: [{ nombre: 'Comunicado', base64: 'data:...' }], datos: {},
+    });
+    await documentoDeEntrada('c1', 'comunicado', 'C-1');
+
+    expect(m.guardarDoc).toHaveBeenCalledWith('c1', 'comunicado', 'C-1',
+      expect.objectContaining({ base64: 'data:application/pdf;base64,AAA' }));
+  });
+
+  it('un intento FALLIDO tambien se apunta, con lo que dijo el proveedor', async () => {
+    /* Si no se apuntara, no habria forma de saber que ya se intentó tres veces
+     * ni por qué falló. */
+    m.comunicado.mockResolvedValue({ id: 'C-1', base64: null, datos: { descargaExitosa: 'false' } });
+    await documentoDeEntrada('c1', 'comunicado', 'C-1');
+
+    const arg = m.guardarDoc.mock.calls[0][3];
+    expect(arg.base64).toBeNull();
+    expect(arg.nota).toMatch(/no pudo bajar/i);
+  });
+
+  it('un requerimiento se lee por el endpoint de notificaciones', async () => {
+    m.notif.mockResolvedValue({ id: 'R-1', base64: null, datos: {} });
+    await documentoDeEntrada('c1', 'requerimiento', 'R-1');
+
+    expect(m.notif).toHaveBeenCalledWith('c1', 'R-1');
+    expect(m.comunicado).not.toHaveBeenCalled();
+  });
+
+  it('abrirlo con exito lo marca leido; fallar NO', async () => {
+    m.comunicado.mockResolvedValue({ id: 'C-1', base64: 'data:...AAA', datos: {} });
+    await documentoDeEntrada('c1', 'comunicado', 'C-1');
+    expect(m.leido).toHaveBeenCalledWith('c1', 'comunicado', 'C-1');
+
+    m.leido.mockClear();
+    m.comunicado.mockResolvedValue({ id: 'C-2', base64: null, datos: { descargaExitosa: false } });
+    await documentoDeEntrada('c1', 'comunicado', 'C-2');
+    expect(m.leido).not.toHaveBeenCalled();
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * EL MENSAJE — LO QUE SE VEIA MAL EN LA CAPTURA
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('que se dice cuando no vino el documento', () => {
+  it('«descargaExitosa:false» se dice como lo que es: fallo el PROVEEDOR', async () => {
+    /* La pantalla decia «el SAT mandó los datos pero no el PDF». Eso es una
+     * conclusión, y era la equivocada: el campo venia en los datos crudos y
+     * nadie lo miraba. Cuando es false, reintentar suele funcionar. */
+    const n = notaDeDescarga({ base64: null, datos: { descargaExitosa: false } });
+
+    expect(n).toMatch(/proveedor no pudo bajar/i);
+    expect(n).toMatch(/reintentar/i);
+  });
+
+  it('lo lee tambien en mayuscula y como texto, que es como lo manda el proveedor', () => {
+    for (const d of [{ DescargaExitosa: false }, { descargaExitosa: 'false' }, { descarga_exitosa: 0 }]) {
+      expect(notaDeDescarga({ base64: null, datos: d })).toMatch(/proveedor no pudo bajar/i);
+    }
+  });
+
+  it('cuando la descarga SI fue bien y aun asi no hay PDF, no culpa al proveedor', async () => {
+    const n = notaDeDescarga({ base64: null, texto: 'Texto del comunicado', datos: { descargaExitosa: true } });
+    expect(n).toMatch(/sin PDF adjunto/i);
+    expect(n).not.toMatch(/proveedor/i);
+  });
+
+  it('con documento no hay nada que explicar', () => {
+    expect(notaDeDescarga({ base64: 'data:...AAA', datos: {} })).toBeNull();
+  });
+
+  it('si el proveedor manda un mensaje de error, se repite tal cual', () => {
+    const n = notaDeDescarga({ base64: null, datos: { descargaExitosa: false, mensaje: 'Servicio no disponible' } });
+    expect(n).toContain('Servicio no disponible');
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * LA PANTALLA
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('lo que ve la pantalla', () => {
+  it('la fecha sale en DD/MM/AAAA, y la ordenable aparte', async () => {
+    m.listar.mockResolvedValue([{ clase: 'comunicado', id_sat: 'C-1', fecha: '2026-12-11' }]);
+    const r = await buzonDesdeArchivo('c1');
+
+    expect(r.comunicados[0].fecha).toBe('11/12/2026');
+    expect(r.comunicados[0].fechaOrden).toBe('2026-12-11');
+  });
+
+  it('una fecha que llega como Date del driver no pierde el dia', async () => {
+    /* El driver de Postgres devuelve Date para las columnas date. Pasarlo por
+     * toISOString en una zona al oeste restaria un dia. */
+    m.listar.mockResolvedValue([
+      { clase: 'comunicado', id_sat: 'C-1', fecha: new Date(Date.UTC(2026, 11, 11)) },
+    ]);
+    const r = await buzonDesdeArchivo('c1');
+
+    expect(r.comunicados[0].fecha).toBe('11/12/2026');
+  });
+
+  it('dice desde cuando lo tenemos, que es la prueba de que estaba', async () => {
+    m.listar.mockResolvedValue([
+      { clase: 'comunicado', id_sat: 'C-1', visto_primera: new Date(Date.UTC(2026, 11, 15)) },
+    ]);
+    const r = await buzonDesdeArchivo('c1');
+
+    expect(r.comunicados[0].vistoDesde).toBe('15/12/2026');
+  });
+
+  it('la primera vez de una empresa se sincroniza, para no enseñar un buzon vacio', async () => {
+    m.buzon.mockResolvedValue(respuesta());
+    await buzonDesdeArchivo('c1', { sincronizarSiVacio: true });
+
+    expect(m.buzon).toHaveBeenCalled();
+  });
+
+  it('con algo guardado NO se sincroniza sola: eso lo pide el boton', async () => {
+    m.resumen.mockResolvedValue({ ...VACIO, comunicado: { ...VACIO.comunicado, total: 1 } });
+    await buzonDesdeArchivo('c1', { sincronizarSiVacio: true });
+
+    expect(m.buzon).not.toHaveBeenCalled();
+  });
+
+  it('dice cuanto se conserva, para que la pantalla no lo invente', async () => {
+    expect((await buzonDesdeArchivo('c1')).retencionMeses).toBe(24);
+  });
+});
+
+describe('no se rompe lo que el Panel fiscal ya consumia', () => {
+  it('siguen estando «conectado» y «avisos»', async () => {
+    /* El contador de arriba suma `avisos`. Quitarlo lo pondria en cero sin que
+     * nada avisara: ni un error, ni una prueba roja. */
+    m.listar.mockResolvedValue([
+      { clase: 'requerimiento', id_sat: 'R-1' },
+      { clase: 'notificacion', id_sat: 'N-1' },
+    ]);
+    const r: any = await buzonDesdeArchivo('c1');
+
+    expect(r.conectado).toBe(true);
+    expect(r.avisos).toHaveLength(2);
+    expect(r.avisos.map((a: any) => a.id)).toEqual(['R-1', 'N-1']);
+  });
+
+  it('«avisos» son requerimientos Y notificaciones, no una de las dos', async () => {
+    m.listar.mockResolvedValue([{ clase: 'notificacion', id_sat: 'N-1' }]);
+    const r: any = await buzonDesdeArchivo('c1');
+
+    expect(r.avisos).toHaveLength(1);
+    expect(r.requerimientos).toHaveLength(0);
+  });
+});

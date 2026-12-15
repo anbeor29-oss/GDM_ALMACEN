@@ -118,6 +118,10 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
   const [det, setDet] = useState<any>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+  /* Cada «Reintentar» sube este contador y vuelve a pedirlo FORZANDO la
+     descarga, que es lo que hace falta cuando el proveedor contestó
+     `descargaExitosa:false`: no es que no haya PDF, es que él no pudo bajarlo. */
+  const [intento, setIntento] = useState(0);
   const esAviso = item.tipo === 'aviso';
   useEffect(() => {
     let vivo = true;
@@ -127,16 +131,17 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
         if (item.id) {
           /* Cada cosa por su endpoint: un AVISO no está en «comunicados», y
              pedirlo ahí devolvía el encabezado y nada más. */
+          const forzar = intento > 0;
           const r: any = esAviso
-            ? await api.getNotificacionContenido(item.id)
-            : await api.getComunicadoContenido(item.id);
+            ? await api.getNotificacionContenido(item.id, { forzar, clase: (item as any).clase })
+            : await api.getComunicadoContenido(item.id, forzar);
           if (vivo) setDet(r?.data || {});
         } else if (vivo) setDet({});
       } catch (e: any) { if (vivo) setError(e?.response?.data?.message || 'No se pudo traer el contenido del SAT.'); }
       finally { if (vivo) setCargando(false); }
     })();
     return () => { vivo = false; };
-  }, [item.id, esAviso]);
+  }, [item.id, esAviso, intento]);
 
   const texto = det?.texto || item.texto;
   /* Los archivos del detalle; si el proveedor sólo mandó uno suelto, ése. */
@@ -145,6 +150,8 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
   /* Todos los campos: los del detalle mandan sobre los del listado. */
   const datos: Record<string, string> = { ...(item.datos || {}), ...(det?.datos || {}) };
   const campos = Object.entries(datos).filter(([k, v]) => !EN_ENCABEZADO.has(k) && String(v).trim() !== '');
+  /* Lo dice el backend leyendo `descargaExitosa`, que es el único que lo sabe. */
+  const falloProveedor = !archivos.length && /proveedor no pudo bajar/i.test(String(det?.descargaNota || ''));
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
@@ -191,15 +198,33 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                 </dl>
               )}
 
-              {!archivos.length && !texto && campos.length === 0 && (
-                <p className="text-gray-500 italic">
-                  El SAT no devolvió el contenido de este {esAviso ? 'aviso' : 'comunicado'} (sólo el encabezado).
-                  Ábrelo en el buzón tributario del SAT si necesitas el detalle.
-                </p>
+              {/* QUÉ SE DICE CUANDO NO VINO EL PDF.
+                  Antes siempre decía «el SAT mandó los datos pero no el PDF», y
+                  eso era una conclusión nuestra, no un dato. SatGo manda
+                  `descargaExitosa` y nadie lo miraba: cuando viene en false, el
+                  que no pudo bajarlo es el PROVEEDOR, y reintentar suele
+                  funcionar. Ahora lo dice el backend y aquí sólo se repite. */}
+              {!archivos.length && (
+                <div className={`rounded-lg px-3 py-2 text-xs ${
+                  falloProveedor ? 'bg-amber-50 border border-amber-200 text-amber-800'
+                                 : 'bg-gray-50 border text-gray-500'}`}>
+                  <p>
+                    {det?.descargaNota
+                      || (texto || campos.length > 0
+                        ? `Sin documento adjunto en este ${esAviso ? 'aviso' : 'comunicado'}.`
+                        : `El SAT no devolvió el contenido de este ${esAviso ? 'aviso' : 'comunicado'} (sólo el encabezado). Ábrelo en el buzón tributario del SAT si necesitas el detalle.`)}
+                  </p>
+                  {falloProveedor && (
+                    <button onClick={() => setIntento((n) => n + 1)} disabled={cargando}
+                      className="mt-2 inline-flex items-center gap-1.5 border border-amber-300 bg-white px-3 py-1 rounded hover:bg-amber-100 disabled:opacity-50">
+                      <RefreshCw size={12} /> Reintentar la descarga
+                    </button>
+                  )}
+                </div>
               )}
-              {!archivos.length && (texto || campos.length > 0) && (
+              {det?.desdeArchivo && archivos.length > 0 && (
                 <p className="text-[11px] text-gray-400">
-                  Sin documento adjunto: el SAT mandó los datos pero no el PDF de este {esAviso ? 'aviso' : 'comunicado'}.
+                  Este documento ya estaba guardado; no se volvió a pedir al SAT.
                 </p>
               )}
             </>
@@ -225,17 +250,43 @@ export function PanelNotificaciones() {
    *
    * Sobre rojo (cerrado) = sin leer; sobre verde (abierto) = leído. */
   const [meses, setMeses] = useState(6);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [ultimaSync, setUltimaSync] = useState<string>('');
   const q = useQuery({
     queryKey: ['buzon-notif', meses],
     queryFn: () => api.getBuzonNotificaciones(meses),
   });
+
+  /* «Actualizar» ya no es recargar la pantalla: pregunta al PORTAL, guarda lo
+     nuevo y purga lo de más de dos años. Tarda —son tres consultas con
+     e.firma—, por eso se avisa en el botón y se dice qué trajo. */
+  const actualizar = async () => {
+    setSincronizando(true); setUltimaSync('');
+    try {
+      const r: any = await api.sincronizarBuzon();
+      const d = r?.data || {};
+      setUltimaSync(!d.conectado
+        ? (d.motivo || 'Sin e.firma vigente: no se pudo preguntar al SAT.')
+        : d.nuevos
+          ? `${d.nuevos} nuevo(s) del SAT.`
+          : 'Nada nuevo en el SAT.');
+      await q.refetch();
+    } catch (e: any) {
+      setUltimaSync(e?.response?.data?.message || 'No se pudo preguntar al SAT.');
+    } finally { setSincronizando(false); }
+  };
   const d: any = (q.data as any)?.data || {};
   const comunicados: Notif[] = d.comunicados || [];
   /* Si el backend es viejo y sólo manda `avisos`, se reparten aquí en vez de
    * dejar dos pestañas vacías. */
   const notificaciones: Notif[] = d.notificaciones || (d.avisos || []).filter((n: any) => n.clase !== 'requerimiento');
   const requerimientos: Notif[] = d.requerimientos || (d.avisos || []).filter((n: any) => n.clase === 'requerimiento');
-  const conectado = !!d.conectado;
+  /* Ya no se pregunta «¿conecta?»: la pantalla lee del archivo y ése responde
+     siempre. Lo que puede fallar es TRAER LO NUEVO, y eso lo dice
+     `sincronizacion` cuando la primera consulta de una empresa no pudo hacerse
+     —casi siempre, por e.firma vencida—. */
+  const noPudoTraer: string = d.sincronizacion && !d.sincronizacion.conectado
+    ? (d.sincronizacion.motivo || 'Sin e.firma vigente') : '';
   const [abierto, setAbierto] = useState<Notif | null>(null);
 
   const sinLeer = (xs: Notif[]) => xs.filter((n) => !n.leido).length;
@@ -245,7 +296,11 @@ export function PanelNotificaciones() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-gray-500 bg-gray-50 border rounded px-3 py-1.5 flex items-center gap-2 flex-1 min-w-[16rem]">
           <Mail size={13} className="text-rose-500" /> Sin leer &nbsp;·&nbsp; <MailOpen size={13} className="text-emerald-500" /> Leído
-          &nbsp;— el más reciente arriba.{!conectado && ' Sin e.firma vigente no se puede consultar el buzón.'}
+          &nbsp;— el más reciente arriba. Se conserva {Math.round((d.retencionMeses || 24) / 12)} años
+          aunque el SAT lo retire del portal.
+          {(ultimaSync || noPudoTraer) && (
+            <span className="ml-1 font-semibold text-gray-700">{ultimaSync || `No se pudo traer lo nuevo: ${noPudoTraer}.`}</span>
+          )}
         </p>
         <div className="flex items-center gap-2 shrink-0">
           {/* Cuánto se mira hacia atrás. El portal del SAT se vuelve lento con
@@ -258,10 +313,10 @@ export function PanelNotificaciones() {
             <option value={12}>12 meses</option>
             <option value={24}>24 meses</option>
           </select>
-          <button onClick={() => q.refetch()} disabled={q.isFetching}
-            title="Vuelve a preguntarle al SAT"
+          <button onClick={actualizar} disabled={sincronizando || q.isFetching}
+            title="Le pregunta al SAT y guarda lo nuevo. Tarda: son tres consultas con e.firma."
             className="flex items-center gap-1.5 border px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm text-gray-600 disabled:opacity-50">
-            {q.isFetching ? <PuntosCargando /> : <RefreshCw size={14} />} Actualizar
+            {sincronizando || q.isFetching ? <PuntosCargando /> : <RefreshCw size={14} />} Actualizar
           </button>
         </div>
       </div>

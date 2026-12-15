@@ -446,7 +446,13 @@ export async function comunicadoContenido(companyId: string, id: string) {
   const res = await postFiel('/api/v2/Consultar/comunicadosfiel', cred.rfc, cred, { descargar: true, id });
   const lista: any[] = res.comunicados || res.Comunicados || [];
   const c = lista.find((x: any) => String(x.id ?? x.Id ?? '') === String(id)) || lista[0] || res || {};
-  const crudo = c.archivo || c.contenido || c.pdf || c.documento || c.base64 || c.Archivo || res.archivo || res.contenido || null;
+  /* Un base64 de verdad PESA. Una cadena corta en estos campos es el nombre
+   * del archivo o una clave, no el documento: aceptarla producía un PDF de
+   * nueve bytes que el visor abría en blanco, y nadie sabía por qué. Es el
+   * mismo filtro que ya usaba `notificacionContenido`; aquí faltaba. */
+  const candidatos = [c.archivo, c.contenido, c.pdf, c.documento, c.base64,
+    c.Archivo, c.Contenido, c.documentoComunicado, res.archivo, res.contenido];
+  const crudo = candidatos.find((v: any) => typeof v === 'string' && v.length >= 100) || null;
   const base64 = crudo
     ? (String(crudo).startsWith('data:') ? String(crudo) : `data:application/pdf;base64,${String(crudo).replace(/^data:[^,]*,/, '')}`)
     : null;

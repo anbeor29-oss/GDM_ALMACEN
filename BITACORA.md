@@ -10,7 +10,70 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 > documenta aquí, de la fase de ERP unificado en adelante, es NEXO.
 
 ---
+
 
+## 15/12/2026 — El buzon del SAT se guarda, y las vigencias en una sola lista
+
+**Contexto.** Dos cosas que no se avisaban solas.
+
+La primera: el Panel fiscal consultaba el buzon tributario EN VIVO cada vez que
+alguien abria la pantalla. Tres llamadas con e.firma, lentas, para volver a
+traer lo mismo. Y lo que el SAT retira del portal —pasados unos meses— se
+perdia: un requerimiento que llego en marzo y que nadie abrio podia no estar en
+noviembre. Para perder un acto bastaba con no entrar a esa empresa a tiempo, y a
+las empresas sin movimiento no entra nadie.
+
+La segunda: la e.firma y el sello de cada cliente caducan, y cuando caducan no
+se rompe una pantalla — ese cliente deja de facturar, o se queda sin descargas
+del SAT. Dentro de cada empresa ya se avisaba a 30 y 15 dias y se bloqueaba a 5,
+pero eso solo lo ve quien entra a ESA empresa, que normalmente es el cliente, y
+se entera el dia que ya no timbra.
+
+**Decision.**
+
+*El buzon se guarda.* Tabla `sat_buzon` con las tres clases (comunicado,
+notificacion, requerimiento), lo que mando el SAT sin recortar en `datos`
+(JSONB), y el documento cuando se consigue. **Se conserva dos anos y despues se
+borra solo** — es una copia de trabajo, no un archivo historico; un buzon de
+diez anos acabaria pesando mas que la contabilidad.
+
+La pantalla lee del ARCHIVO, no del portal: abre al instante y sigue ensenando
+lo que habia aunque el SAT este caido. «Actualizar» es lo que pregunta, y pide
+**todo lo que el proveedor da (24 meses, su tope)**, no seis: lo que se descarte
+hoy por viejo no vuelve a estar disponible manana. Un repaso semanal —lunes
+06:00 CDMX, media hora despues del barrido de cumplimiento para no pedirle dos
+cosas a la vez con la misma e.firma— lo mantiene al dia sin que nadie abra nada.
+
+Dos reglas que no se pueden romper, y por eso tienen prueba y sabotaje: **lo
+leido no se desmarca** (la bolsa de «pendientes» del SAT trae todo como no
+leido; pisarlo resucitaria cada manana lo ya atendido) y **un documento bajado
+no se borra con un null** (el listado viene sin PDF a proposito).
+
+*Las vigencias, en una lista.* `/admin/vigencias`, solo super admin: cliente,
+e.firma, sello, dias que faltan, **el que caduca antes arriba**. Mismos cortes
+que los avisos de cada empresa —30 avisa, 5 bloquea— para que arriba y abajo no
+digan cosas distintas del mismo certificado. De la e.firma se toma la que mas
+tarde vence de las no borradas: si alguien subio la nueva antes de que caducara
+la vieja, ensenar la vieja seria una alarma falsa.
+
+**Consecuencia.** 5 rutas nuevas (verificadas: 401 con sesion ausente, y 404 una
+inventada, que es el contraste que prueba que estan montadas). 89 suites y 1432
+pruebas verdes (eran 86/1364). Ensayo contra Postgres real: guardar, no
+duplicar, no desmarcar lo leido, no borrar el PDF con un reintento fallido,
+contar los intentos, leer los tipos del driver sin perder un dia, y la purga
+llevandose lo de hace tres anos y dejando los tres recientes.
+
+Falta: **ENABLE_BUZON_CRON=true en Render** para que el repaso semanal corra. Sin
+esa variable el archivo solo crece cuando alguien abre la pantalla o pulsa
+«Actualizar», que es justo lo que no pasa en las empresas sin movimiento.
+
+**De paso se arreglo el «Descarga Exitosa: false»** que se veia sin explicacion
+(ERRORES #140): el campo llegaba del proveedor y nadie lo miraba, asi que la
+pantalla deducia «el SAT no mando el PDF» cuando lo cierto era «el proveedor no
+pudo bajarlo» — que es una situacion con arreglo: reintentar. Ahora lo dice y
+hay boton.
+
+---
 ## 2026-12-15 (contabilidad) — APLICADO EN PRODUCCION, y queda como el procedimiento
 
 **Se corrio el renumerado del catalogo de BEOA730829LJ0 en produccion y
