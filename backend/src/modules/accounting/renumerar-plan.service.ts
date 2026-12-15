@@ -196,6 +196,40 @@ export async function simularLista(
     cambios.push({ id: c.id, de: p.de, a: p.a, nombre: c.nombre, movimientos: c.movimientos });
   }
 
+  /* ── ¿ES SIQUIERA LA HOJA QUE TOCA? ─────────────────────────────────────
+   *
+   * Cuando casi ningún renglón aplica, el problema no es de los renglones: es
+   * del archivo. Y el caso más fácil de cometer es subir la hoja de VUELTA
+   * ATRÁS —la misma con las columnas al revés— que sólo sirve después de haber
+   * renumerado. Se detecta probando la inversión: si al leerla del revés
+   * encajarían muchos más renglones, está del revés y punto.
+   *
+   * Sin esto, lo que se ve es una lista de noventa y dos «no encaja en la
+   * máscara», que es cierto pero no dice lo único que hace falta saber. */
+  const malos = rechazados.length + noEncontradas.length;
+  if (malos > op.pares.length / 2) {
+    const alReves = op.pares.filter((p) => {
+      const de = sinEspacios(p.a), a = sinEspacios(p.de);
+      return de && a && de !== a && encaja(a, mascara) && porCodigo.has(de);
+    }).length;
+    const bien = cambios.length + fusiones.length;
+
+    if (alReves > bien * 2 && alReves > op.pares.length / 2) {
+      avisos.unshift(
+        `Esta hoja parece estar AL REVÉS: leída del otro lado encajarían ` +
+        `${alReves} renglones, y tal como viene sólo ${bien}. Lo más probable es que ` +
+        'sea la hoja de vuelta atrás, que sólo sirve DESPUÉS de haber renumerado. ' +
+        'Sube la hoja del catálogo, con el código de hoy en la columna CÓDIGO y el ' +
+        'que debe quedar en la columna añadida.');
+    } else {
+      avisos.unshift(
+        `De los ${op.pares.length} renglones de la hoja, ${malos} no aplican a este ` +
+        'catálogo. Comprueba que la hoja sea de esta empresa, que esté al día, y que ' +
+        'no se haya aplicado ya: una vez renumerado, los códigos de la columna CÓDIGO ' +
+        'ya no existen.');
+    }
+  }
+
   /* ── Lo que hay que decir antes de que nadie pulse nada ────────────────── */
   if (noEncontradas.length) {
     avisos.push(

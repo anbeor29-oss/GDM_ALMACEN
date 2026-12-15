@@ -5670,3 +5670,55 @@ Con ella, S4-bis tumba una.
 probar el caso donde lo pedido es lo UNICO que hay: ahi suele haber otra guardia
 tapando el agujero. Hay que probarlo **mezclado con trabajo que si esta
 autorizado**, que es como llegan los casos reales.
+
+---
+
+## 139. 92 renglones «no encajan en la mascara»: era la hoja de vuelta atras
+
+**Sintoma.** Primera vez que se usa el panel de renumerar por lista en
+produccion, el resultado fue:
+
+```
+0 se renumeran · 1 no estan en el catalogo · 92 no se pueden leer
+
+No estan en el catalogo: 2-10-05-053.
+Fila 8: «2-0-00-00-001» no encaja en la mascara «#-##-##-###» de esta empresa.
+Fila 9: «2-0-00-00-002» no encaja en la mascara «#-##-##-###» de esta empresa.
+...y 87 mas
+```
+
+**Causa.** Se subio `Catalogo_vuelta_atras.xlsx` en vez de
+`Catalogo_de_cuentas.xlsx`. La hoja de vuelta atras es la misma con las dos
+columnas invertidas —el codigo NUEVO en la A y el viejo en la anadida— y solo
+sirve DESPUES de haber renumerado. Leida antes:
+
+- los destinos son los codigos viejos, de cinco segmentos, que no encajan en la
+  mascara de cuatro: 92 rechazados;
+- y el unico origen que ya existe hoy, `2-10-05-001`, apunta a `2-10-05-053`,
+  que todavia no existe: 1 no encontrado.
+
+**El motor no se equivoco.** Rechazo todo, no escribio nada, y cada mensaje era
+literalmente cierto. El problema es que noventa y dos veces «no encaja en la
+mascara» no dice lo unico que hacia falta saber: **el archivo esta al reves**.
+
+**Solucion.** Cuando mas de la mitad de los renglones no aplican, el motor deja
+de mirar los renglones y mira el archivo. Prueba a leerlo del otro lado: si asi
+encajarian muchos mas, lo dice por su nombre, como PRIMER aviso:
+
+> Esta hoja parece estar AL REVÉS: leída del otro lado encajarían 91 renglones,
+> y tal como viene sólo 0. Lo más probable es que sea la hoja de vuelta atrás,
+> que sólo sirve DESPUÉS de haber renumerado.
+
+Y si no es una inversion, el aviso es el otro: la hoja es de otra empresa, esta
+desfasada, o **ya se aplico** —que es el mismo sintoma, porque despues de
+renumerar los codigos de la columna CODIGO ya no existen—.
+
+Cuatro pruebas, incluida una que comprueba que **unas pocas erratas NO disparan
+el aviso**: es para «el archivo esta mal», no para «hay dos renglones sueltos
+mal escritos». Sabotajes S8 (dejar de detectar la inversion) y S9 (avisar
+siempre): una caida cada uno.
+
+**La leccion.** Un mensaje de error cierto y preciso puede seguir siendo
+inutil. Cuando los errores se cuentan por decenas, casi nunca hay decenas de
+problemas: hay uno, y esta un nivel mas arriba. Merece la pena gastar una
+comprobacion extra en nombrarlo.

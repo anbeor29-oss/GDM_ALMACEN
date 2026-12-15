@@ -437,3 +437,61 @@ describe('la huella y las referencias', () => {
     expect(plan.avisos.join(' ')).toMatch(/la balanza no cambia/);
   });
 });
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * ¿ES SIQUIERA LA HOJA QUE TOCA?
+ *
+ * Pasó de verdad: se subió la hoja de VUELTA ATRÁS —la misma con las columnas
+ * invertidas, que sólo sirve después de renumerar— y lo que se vio fue una
+ * lista de noventa y dos «no encaja en la máscara». Cierto, pero no dice lo
+ * único que hacía falta saber.
+ * ════════════════════════════════════════════════════════════════════════ */
+describe('la hoja equivocada se dice por su nombre', () => {
+  it('la hoja AL REVES se detecta y se dice que lo esta', async () => {
+    conBase(catalogoReal());
+    /* Los mismos pares de la hoja buena, con las columnas cambiadas. */
+    const alReves = PARES_REALES.map((p) => ({ de: p.a, a: p.de, fila: p.fila }));
+    const plan = await simularLista('c1', { pares: alReves });
+
+    expect(plan.cambios).toHaveLength(0);
+    expect(plan.avisos[0]).toMatch(/AL REVÉS/);
+    expect(plan.avisos[0]).toMatch(/vuelta atrás/);
+    expect(plan.ejecutable).toBe(false);
+  });
+
+  it('una hoja de OTRA empresa se dice de otra forma, no «al reves»', async () => {
+    conBase(catalogoReal());
+    /* Códigos que encajan en la máscara pero no existen en este catálogo: no es
+     * una inversión, es otra empresa o una hoja ya aplicada. */
+    const plan = await simularLista('c1', {
+      pares: [
+        { de: '5-11-11-111', a: '2-10-05-001', fila: 8 },
+        { de: '5-22-22-222', a: '2-10-05-002', fila: 9 },
+        { de: '5-33-33-333', a: '2-10-05-003', fila: 10 },
+      ],
+    });
+
+    expect(plan.avisos[0]).toMatch(/no aplican a este catálogo/);
+    expect(plan.avisos[0]).not.toMatch(/AL REVÉS/);
+    expect(plan.avisos[0]).toMatch(/no se haya aplicado ya/);
+  });
+
+  it('la hoja BUENA no dispara ningun aviso de esos', async () => {
+    conBase(catalogoReal());
+    const plan = await simularLista('c1', { pares: PARES_REALES });
+
+    expect(plan.avisos.join(' ')).not.toMatch(/AL REVÉS|no aplican a este catálogo/);
+    expect(plan.ejecutable).toBe(true);
+  });
+
+  it('unos pocos renglones malos NO disparan el aviso: no es la hoja, son ellos', async () => {
+    /* El aviso es para «el archivo esta mal», no para «hay dos erratas». */
+    conBase(catalogoReal());
+    const plan = await simularLista('c1', {
+      pares: [...PARES_REALES, { de: '9-99-99-999', a: '2-10-05-077', fila: 94 }],
+    });
+
+    expect(plan.avisos.join(' ')).not.toMatch(/AL REVÉS|no aplican a este catálogo/);
+    expect(plan.noEncontradas).toHaveLength(1);
+  });
+});
