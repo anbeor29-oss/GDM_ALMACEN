@@ -877,7 +877,7 @@ export async function generarCobrosPagosDelMes(
       if ('error' in cli) { omitidas.push({ folio: folioTxt, motivo: `clientes: ${cli.error}` }); continue; }
 
       const lineas: LineaPoliza[] = [
-        { account_id: banco.id, cargo: monto, concepto: conQuienDeRenglon('Banco (cobro)', c.rfc_receptor, c.nombre_receptor), uuid_cfdi: c.uuid },
+        { account_id: banco.id, cargo: monto, concepto: conQuienDeRenglon('Banco (cobro)', c.rfc_receptor, c.nombre_receptor), uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
         { account_id: cli.id, abono: monto, concepto: conQuienDeRenglon('Clientes', c.rfc_receptor, c.nombre_receptor), uuid_cfdi: c.uuid, party_rfc: c.rfc_receptor },
       ];
       if (iva > 0) {
@@ -915,7 +915,7 @@ export async function generarCobrosPagosDelMes(
 
       const lineas: LineaPoliza[] = [
         { account_id: prov.id, cargo: monto, concepto: conQuienDeRenglon('Proveedores', c.rfc_emisor, c.nombre_emisor), uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor },
-        { account_id: banco.id, abono: monto, concepto: conQuienDeRenglon('Banco (pago)', c.rfc_emisor, c.nombre_emisor), uuid_cfdi: c.uuid },
+        { account_id: banco.id, abono: monto, concepto: conQuienDeRenglon('Banco (pago)', c.rfc_emisor, c.nombre_emisor), uuid_cfdi: c.uuid, party_rfc: c.rfc_emisor },
       ];
       if (iva > 0) {
         const c118 = await cuentaPorAgrupador(companyId, '118.01');

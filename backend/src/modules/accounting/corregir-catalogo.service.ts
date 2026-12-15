@@ -34,6 +34,7 @@
  * UUID, no por su código. Lo que sí se mueve son las referencias por TEXTO, y
  * por eso van dentro de la misma transacción.
  */
+import { createHash } from 'crypto';
 import { query, transaction } from '../../config/database';
 import { PoolClient } from 'pg';
 import { deducirMascara, revisarCodigo, MascaraDeducida, Hallazgo } from './normalizador-catalogo.service';
@@ -45,8 +46,35 @@ interface Empresa { id: string; rfc: string; nombre: string }
 interface Cuenta { id: string; codigo: string; nombre: string }
 
 /** La empresa y su catálogo activo, que es de donde sale todo lo demás. */
+/**
+ * HUELLA DEL ESTADO ANALIZADO.
+ *
+ * La especificación del piloto lo pide con todas sus letras: «si cambió el
+ * catálogo, las pólizas o los movimientos, invalidar la simulación y exigir una
+ * nueva», y «verificar que el estado de los datos siga siendo el mismo que se
+ * simuló».
+ *
+ * Sin esto, el flujo tenía un agujero silencioso: ejecutar vuelve a simular por
+ * dentro —lo cual está bien— pero aplicaba lo que saliera ENTONCES, que no
+ * tiene por qué ser lo que la persona revisó. Alguien da de alta tres cuentas
+ * mientras el administrador lee la simulación, y se aplica un plan que nadie
+ * vio. No es un fallo visible: es peor, porque el reporte final coincide
+ * consigo mismo.
+ *
+ * Es el id de la cuenta y su código, en orden, más la máscara configurada: lo
+ * único de lo que dependen las dos correcciones. Si cambia cualquiera de esos
+ * datos, la huella cambia y la simulación caduca.
+ */
+export function huellaDeEstado(configurada: string | null, cuentas: Cuenta[]): string {
+  const h = createHash('sha256');
+  h.update(`mascara:${configurada || ''}`);
+  for (const c of cuentas) h.update(`|${c.id}=${c.codigo}`);
+  return h.digest('hex').slice(0, 16);
+}
+
 async function leer(companyId: string): Promise<{
   e: Empresa; configurada: string | null; cuentas: Cuenta[]; deducida: MascaraDeducida;
+  huella: string;
 }> {
   const emp = await query<any>(
     'SELECT id, rfc, business_name, mascara_cuenta FROM companies WHERE id=$1', [companyId]);
@@ -57,9 +85,11 @@ async function leer(companyId: string): Promise<{
     `SELECT id, codigo, nombre FROM accounting_accounts
       WHERE company_id=$1 AND activa ORDER BY codigo`, [companyId]);
 
+  const configurada = r.mascara_cuenta ? String(r.mascara_cuenta).replace(/\s/g, '') : null;
   return {
     e: { id: r.id, rfc: r.rfc, nombre: r.business_name },
-    configurada: r.mascara_cuenta ? String(r.mascara_cuenta).replace(/\s/g, '') : null,
+    configurada,
+    huella: huellaDeEstado(configurada, ctas.rows),
     cuentas: ctas.rows,
     deducida: deducirMascara(ctas.rows.map((c: any) => c.codigo)),
   };
@@ -87,10 +117,12 @@ export interface PlanMascara {
   noCabenDespues: number;
   avisos: string[];
   ejecutable: boolean;
+  /** Del estado que se analizó. Hay que devolverla al aplicar (ver `huellaDeEstado`). */
+  huella: string;
 }
 
 export async function simularMascara(companyId: string): Promise<PlanMascara> {
-  const { e, configurada, cuentas, deducida } = await leer(companyId);
+  const { e, configurada, cuentas, deducida, huella } = await leer(companyId);
   const avisos: string[] = [];
 
   /* CONTRA LA GENÉRICA cuando la empresa no tiene máscara, que es lo que el
@@ -149,7 +181,7 @@ export async function simularMascara(companyId: string): Promise<PlanMascara> {
     confiable: deducida.confiable,
     cuentas: cuentas.length,
     noCabenAhora, noCabenDespues,
-    avisos, ejecutable,
+    avisos, ejecutable, huella,
   };
 }
 
@@ -158,7 +190,7 @@ export interface ResultadoMascara {
 }
 
 export async function ejecutarMascara(
-  companyId: string, opciones: { userId?: string; email?: string } = {},
+  companyId: string, opciones: { userId?: string; email?: string; huella?: string } = {},
 ): Promise<ResultadoMascara> {
   /* Se vuelve a simular DENTRO: entre que alguien miró la pantalla y apretó el
    * botón, el catálogo pudo crecer y la deducción cambiar. */
@@ -170,6 +202,19 @@ export async function ejecutarMascara(
    * `plan.propuesta` vuelve a ser `string | null` y el día que alguien mueva la
    * guardia de sitio, esto no compila en vez de escribir un NULL en la máscara. */
   const nueva: string = plan.propuesta;
+
+  /* LA SIMULACIÓN QUE SE REVISÓ, Y NO OTRA. Si el catálogo cambió entre la
+   * simulación y el botón, se para: aplicar un plan que nadie vio es peor que
+   * no aplicar nada, porque el reporte final cuadra consigo mismo y nada apunta
+   * a que se aplicó otra cosa. */
+  if (!opciones.huella) {
+    throw new Error('Hay que simular antes de aplicar: falta la huella de la simulación revisada.');
+  }
+  if (opciones.huella !== plan.huella) {
+    throw new Error(
+      'El catálogo cambió desde que simulaste, así que esta simulación ya no vale. ' +
+      'Vuelve a simular y revisa el plan nuevo antes de aplicarlo.');
+  }
 
   return transaction(async (client: PoolClient) => {
     await client.query('UPDATE companies SET mascara_cuenta=$2 WHERE id=$1',
@@ -210,16 +255,18 @@ export interface PlanCodigos {
   referencias: Array<{ tabla: string; columna: string; filas: number }>;
   avisos: string[];
   ejecutable: boolean;
+  /** Del estado que se analizó. Hay que devolverla al aplicar (ver `huellaDeEstado`). */
+  huella: string;
 }
 
 export async function simularCodigos(companyId: string): Promise<PlanCodigos> {
-  const { e, cuentas, deducida } = await leer(companyId);
+  const { e, cuentas, deducida, huella } = await leer(companyId);
   const avisos: string[] = [];
   const vacio = (motivo: string): PlanCodigos => {
     avisos.push(motivo);
     return {
       empresa: e, mascara: deducida.mascara, cambios: [], aMano: [],
-      choques: [], referencias: [], avisos, ejecutable: false,
+      choques: [], referencias: [], avisos, ejecutable: false, huella,
     };
   };
 
@@ -327,7 +374,7 @@ export async function simularCodigos(companyId: string): Promise<PlanCodigos> {
   }
 
   return {
-    empresa: e, mascara: deducida.mascara, cambios, aMano, choques, referencias, avisos,
+    empresa: e, mascara: deducida.mascara, cambios, aMano, choques, referencias, avisos, huella,
     ejecutable: cambios.length > 0 && choques.length === 0,
   };
 }
@@ -338,7 +385,7 @@ export interface ResultadoCodigos {
 }
 
 export async function ejecutarCodigos(
-  companyId: string, opciones: { userId?: string; email?: string } = {},
+  companyId: string, opciones: { userId?: string; email?: string; huella?: string } = {},
 ): Promise<ResultadoCodigos> {
   const plan = await simularCodigos(companyId);
   if (!plan.ejecutable) {
@@ -347,6 +394,19 @@ export async function ejecutarCodigos(
         ? `No se puede ejecutar: ${plan.choques.length} código(s) de destino están ocupados ` +
           `(por ejemplo «${plan.choques[0].a}»: ${plan.choques[0].ocupadoPor}).`
         : 'No hay ningún código que se pueda corregir sin adivinar.');
+  }
+
+  /* LA SIMULACIÓN QUE SE REVISÓ, Y NO OTRA. Si el catálogo cambió entre la
+   * simulación y el botón, se para: aplicar un plan que nadie vio es peor que
+   * no aplicar nada, porque el reporte final cuadra consigo mismo y nada apunta
+   * a que se aplicó otra cosa. */
+  if (!opciones.huella) {
+    throw new Error('Hay que simular antes de aplicar: falta la huella de la simulación revisada.');
+  }
+  if (opciones.huella !== plan.huella) {
+    throw new Error(
+      'El catálogo cambió desde que simulaste, así que esta simulación ya no vale. ' +
+      'Vuelve a simular y revisa el plan nuevo antes de aplicarlo.');
   }
 
   return transaction(async (client: PoolClient) => {

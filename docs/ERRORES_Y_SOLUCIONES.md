@@ -5457,3 +5457,59 @@ Lo mismo paso con un `if (!s) {` -> se arreglo cambiandolo por
 dice `0 total` o "NO COMPILO", el sabotaje no vale: hay que rehacerlo.
 
 ---
+
+## 134. El mock devuelve la columna aunque el SELECT deje de pedirla
+
+**Sintoma.** Al falsificar la regla del RFC en el cotejo bancario, se quito
+`l.party_rfc` del SELECT del auxiliar. **Las siete pruebas siguieron en verde.**
+
+**Causa.** Las pruebas van contra un mock de `query()` que responde por la FORMA
+del SQL y devuelve filas armadas a mano:
+
+    if (/FROM journal_lines/.test(s)) return { rows: lines };
+
+Esas filas traen `party_rfc` haga lo que haga el SELECT. O sea: el mock no sabe
+leer SQL, asi que **ninguna prueba sobre datos puede cazar que una consulta deje
+de pedir una columna**. En produccion el campo llegaria `undefined` y la regla
+del RFC se apagaria sola, en silencio y sin que nada fallara.
+
+**Solucion.** Una prueba que mire el TEXTO del SQL que salio:
+
+    const aux = q.mock.calls.map(c => String(c[0])).find(x => /FROM journal_lines/.test(x));
+    expect(aux).toMatch(/l\.party_rfc/);
+
+Con eso, los dos sabotajes (quitar la columna del auxiliar y la del banco)
+tumbaron 1 prueba cada uno.
+
+**Regla que deja.** Cuando una regla de negocio depende de que una consulta PIDA
+cierta columna, hace falta una prueba sobre el texto del SQL. Es la misma clase
+de prueba que la del orden de las rutas de Express (#133 y su vecina): no hay
+ninguna firma de funcion que lo exprese, asi que el unico sitio donde se puede
+comprobar es el texto.
+
+**Y el corolario:** cuando un sabotaje no tumba nada, antes de dar la prueba por
+buena hay que preguntarse si el mock se lo esta comiendo.
+
+---
+
+## 135. Una guardia duplicada necesita un sabotaje duplicado
+
+**Sintoma.** Dos sabotajes de la huella de simulacion no se aplicaron: el script
+aborto con «aparece 2 veces: NO se aplico».
+
+**Causa.** La guardia es identica en `ejecutarMascara` y en `ejecutarCodigos`, y
+el script exigia que el texto apareciera UNA sola vez antes de tocarlo (esa
+comprobacion existe justamente para no sabotear algo distinto de lo que se cree).
+
+**Por que no es un detalle.** Si se sabotea solo una de las dos, la suite se
+pone roja igual y uno da el sabotaje por bueno **sin haber probado la otra
+guardia**. La copia sin probar es la que se rompe el dia que alguien la toque.
+
+**Solucion.** Declarar cuantas ocurrencias se esperan y reemplazarlas TODAS:
+
+    ('S6 ...', FICHERO, PRUEBA, viejo, nuevo, 2)   # <- las dos
+
+Con las dos saboteadas cayeron 2 pruebas (una por cada correccion), que es lo
+que tenia que pasar.
+
+---

@@ -102,6 +102,21 @@ function capturarEscrituras() {
 
 /* ═══════════════════ 1. La máscara ═══════════════════ */
 
+/**
+ * Aplicar COMO LO HACE LA PANTALLA: simular, quedarse con la huella de ese plan
+ * y mandarla al ejecutar. Sin la huella el servicio se niega, asi que llamar a
+ * `ejecutar*` a pelo probaria la guardia de la huella en vez de lo que cada
+ * prueba dice estar probando.
+ */
+const aplicarMascara = async (opts: any = {}) => {
+  const plan = await corr.simularMascara('c1');
+  return corr.ejecutarMascara('c1', { ...opts, huella: plan.huella });
+};
+const aplicarCodigos = async (opts: any = {}) => {
+  const plan = await corr.simularCodigos('c1');
+  return corr.ejecutarCodigos('c1', { ...opts, huella: plan.huella });
+};
+
 describe('adoptar la máscara del catálogo', () => {
   it('propone la que de verdad usa el catálogo, no la configurada', async () => {
     conBase({ cuentas: catalogoLimpio() });
@@ -116,7 +131,7 @@ describe('adoptar la máscara del catálogo', () => {
     conBase({ cuentas: catalogoLimpio(), mascara: '###.##' });
     const p = await corr.simularMascara('c1');
     expect(p.ejecutable).toBe(false);
-    await expect(corr.ejecutarMascara('c1')).rejects.toThrow();
+    await expect(aplicarMascara()).rejects.toThrow();
   });
 
   it('SE NIEGA cuando la deducción no llega al umbral de certeza', async () => {
@@ -130,7 +145,7 @@ describe('adoptar la máscara del catálogo', () => {
      * saltara, quitar ésta no rompería nada y la prueba no valdría. */
     expect(p.noCabenDespues).toBeLessThanOrEqual(p.noCabenAhora);
     expect(p.ejecutable).toBe(false);
-    await expect(corr.ejecutarMascara('c1')).rejects.toThrow();
+    await expect(aplicarMascara()).rejects.toThrow();
   });
 
   it('SE NIEGA si la propuesta dejara fuera a MÁS cuentas que la configurada', async () => {
@@ -148,7 +163,7 @@ describe('adoptar la máscara del catálogo', () => {
   it('NO toca ninguna cuenta: sólo el campo de la empresa', async () => {
     conBase({ cuentas: catalogoLimpio() });
     const esc = capturarEscrituras();
-    await corr.ejecutarMascara('c1', { userId: 'u1', email: 'a@b.c' });
+    await aplicarMascara({ userId: 'u1', email: 'a@b.c' });
 
     const updates = esc.filter((e) => /UPDATE/i.test(e.sql));
     expect(updates).toHaveLength(1);
@@ -159,7 +174,7 @@ describe('adoptar la máscara del catálogo', () => {
   it('deja rastro de la máscara anterior, sin cuenta', async () => {
     conBase({ cuentas: catalogoLimpio() });
     const esc = capturarEscrituras();
-    await corr.ejecutarMascara('c1');
+    await aplicarMascara();
 
     const rastro = esc.find((e) => /accounting_renumeraciones/.test(e.sql));
     expect(rastro).toBeDefined();
@@ -200,7 +215,7 @@ describe('corregir los códigos irregulares', () => {
     const p = await corr.simularCodigos('c1');
     expect(p.choques.length).toBeGreaterThan(0);
     expect(p.ejecutable).toBe(false);
-    await expect(corr.ejecutarCodigos('c1')).rejects.toThrow(/ocupados/i);
+    await expect(aplicarCodigos()).rejects.toThrow(/ocupados/i);
   });
 
   it('SE NIEGA si el destino ya lo usa una cuenta que no cambia', async () => {
@@ -228,7 +243,7 @@ describe('corregir los códigos irregulares', () => {
     const p = await corr.simularCodigos('c1');
     expect(p.cambios).toHaveLength(0);
     expect(p.ejecutable).toBe(false);
-    await expect(corr.ejecutarCodigos('c1')).rejects.toThrow();
+    await expect(aplicarCodigos()).rejects.toThrow();
   });
 
   it('REESCRIBE las referencias por texto en la misma transacción', async () => {
@@ -239,7 +254,7 @@ describe('corregir los códigos irregulares', () => {
       referencias: 2,
     });
     const esc = capturarEscrituras();
-    const r = await corr.ejecutarCodigos('c1');
+    const r = await aplicarCodigos();
 
     const refs = esc.filter((e) => /SET\s+\w+\s*=\s*m\.nuevo/.test(e.sql));
     expect(refs.length).toBeGreaterThan(0);
@@ -252,7 +267,7 @@ describe('corregir los códigos irregulares', () => {
       referencias: 1,
     });
     const esc = capturarEscrituras();
-    await corr.ejecutarCodigos('c1');
+    await aplicarCodigos();
 
     const ref = esc.find((e) => /SET\s+\w+\s*=\s*m\.nuevo/.test(e.sql));
     expect(ref).toBeDefined();
@@ -266,25 +281,76 @@ describe('corregir los códigos irregulares', () => {
      * contabilidad electrónica, que es lo contrario de lo que esto busca. */
     conBase({ cuentas: [...catalogoLimpio(), { id: 'p', codigo: '20104', nombre: 'Pegada' }] });
     const esc = capturarEscrituras();
-    await corr.ejecutarCodigos('c1');
+    await aplicarCodigos();
     expect(esc.some((e) => /codigo_agrupador/.test(e.sql))).toBe(false);
   });
 
   it('NUNCA toca las equivalencias con catálogos externos', async () => {
     conBase({ cuentas: [...catalogoLimpio(), { id: 'p', codigo: '20104', nombre: 'Pegada' }] });
     const esc = capturarEscrituras();
-    await corr.ejecutarCodigos('c1');
+    await aplicarCodigos();
     expect(esc.some((e) => /accounting_account_equivalences/.test(e.sql))).toBe(false);
   });
 
   it('deja rastro del código anterior de cada cuenta', async () => {
     conBase({ cuentas: [...catalogoLimpio(), { id: 'p', codigo: '20104', nombre: 'Pegada' }] });
     const esc = capturarEscrituras();
-    await corr.ejecutarCodigos('c1');
+    await aplicarCodigos();
 
     const rastro = esc.find((e) => /accounting_renumeraciones/.test(e.sql));
     expect(rastro).toBeDefined();
     expect(rastro!.sql).toMatch(/'CODIGO'/);
     expect(rastro!.params[2]).toEqual(['20104']);
+  });
+});
+
+/**
+ * LA SIMULACION QUE SE REVISO, Y NO OTRA (especificacion del piloto).
+ *
+ * «Verificar que el estado de los datos siga siendo el mismo que se simulo» y
+ * «si cambio el catalogo, invalidar la simulacion y exigir una nueva».
+ */
+describe('la huella guarda la puerta', () => {
+  it('sin huella NO aplica, aunque el plan sea perfecto', async () => {
+    conBase({ cuentas: catalogoLimpio(), mascara: null });
+    capturarEscrituras();
+    /* Llamada a pelo, como la haria un script o una version vieja de la
+     * pantalla: el plan es ejecutable y aun asi se niega. */
+    await expect(corr.ejecutarMascara('c1')).rejects.toThrow(/simular antes/i);
+  });
+
+  it('con una huella que NO es la del estado de ahora, se niega', async () => {
+    conBase({ cuentas: catalogoLimpio(), mascara: null });
+    capturarEscrituras();
+    await expect(corr.ejecutarMascara('c1', { huella: 'cafecafecafecafe' }))
+      .rejects.toThrow(/cambi/i);
+  });
+
+  it('si el catalogo CRECIO entre simular y aplicar, se niega', async () => {
+    /* El caso real: alguien da de alta una cuenta mientras se revisa el plan. */
+    conBase({ cuentas: catalogoLimpio(), mascara: null });
+    const plan = await corr.simularMascara('c1');
+
+    const masGrande = catalogoLimpio();
+    masGrande.push({ id: 'nueva', codigo: '999.99', nombre: 'Alta de mientras' });
+    conBase({ cuentas: masGrande, mascara: null });
+    capturarEscrituras();
+
+    await expect(corr.ejecutarMascara('c1', { huella: plan.huella })).rejects.toThrow(/cambi/i);
+  });
+
+  it('lo mismo en los codigos', async () => {
+    conBase({ cuentas: catalogoMezclado(), mascara: '#.#' });
+    capturarEscrituras();
+    await expect(corr.ejecutarCodigos('c1', { huella: 'noesla' })).rejects.toThrow();
+  });
+
+  it('cuando NO cambio nada, aplica', async () => {
+    /* La contraparte: la guardia no puede ser tan estricta que no deje pasar el
+     * caso bueno, que es el 99% de las veces. */
+    conBase({ cuentas: catalogoLimpio(), mascara: null });
+    capturarEscrituras();
+    const r = await aplicarMascara();
+    expect(r.despues).toBeTruthy();
   });
 });

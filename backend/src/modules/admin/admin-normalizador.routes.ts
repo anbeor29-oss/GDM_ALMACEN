@@ -48,7 +48,10 @@ function faltaConfirmar(req: Request, res: Response, que: string): boolean {
 /** Quién lo hizo, para el rastro. */
 const quien = (req: Request) => {
   const u = (req as any).user || {};
-  return { userId: u.id, email: u.email };
+  /* La huella de la simulacion revisada viaja con quien aprieta el boton: el
+   * servicio la compara con la del estado de AHORA y se niega si cambio. Asi
+   * no se aplica nunca un plan distinto del que se reviso. */
+  return { userId: u.id, email: u.email, huella: String((req.body || {}).huella || '') };
 };
 
 const router = Router();

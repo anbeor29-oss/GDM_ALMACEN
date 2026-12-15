@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-14 tarde (normalizador que corrige · IVA autorrellenado · saldo en la última factura · leyendas del auxiliar · cuenta de gasto predictiva). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-15 (cotejo de las dos especificaciones nuevas · RFC en el auxiliar del banco · huella de la simulación). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,12 +26,15 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. NO HAY NADA SIN EMPUJAR (14/12/2026, tarde).** `gdmalmacen/main` esta en
-`568c4ae` y el local no va por delante: comprobado con `git fetch` + `git log
-gdmalmacen/main..HEAD`, que no devuelve nada. **El ZIP del hosting tambien esta
-subido.** Asi que lo de hoy esta todo arriba: el normalizador que corrige, el
-autorrelleno del IVA, el saldo en la ultima factura, las leyendas del auxiliar y
-la cuenta de gasto predictiva.
+**2. HAY COMMITS SIN EMPUJAR (15/12/2026).** Lo del 14 esta todo arriba
+(`568c4ae`) y su ZIP subido. Lo nuevo del 15 no:
+
+    (este)   contabilidad/tesoreria: el RFC manda en el cotejo; la simulacion se amarra
+    95704cd  docs: replanteo del reacomodo del catalogo de cuentas
+
+**UNO LLEVA MIGRACION** (`2026-12-16_rfc_conciliacion.sql`: la columna
+`rfc_contraparte` del estado de cuenta). Render la corre sola al desplegar, asi
+que el orden es **primero el backend** y despues el ZIP del frontend.
 
 Para la proxima vez, el empuje lo haces tu, en tu PowerShell:
 
@@ -85,6 +88,24 @@ documento:
 **Pendiente concreto antes de tocar producción:** correr el diagnóstico **allá**
 para BEOA730829LJ0 (179 cuentas, máscara que discrepa, 8 periodos cerrados). En
 local las 11 columnas de texto estaban vacías; en producción no lo estarán.
+
+**2-ter. LAS DOS ESPECIFICACIONES DEL 15/12 — leer
+`docs/COTEJO_ESPECIFICACIONES_2026-12-15.md`.** Conciliación bancaria V1.2 y el
+piloto de proveedores. El cotejo dice qué de cada una ya existía (casi todo), qué
+se implementó ese día (el RFC como dato en el auxiliar del banco + la regla de
+seguridad del RFC en el cotejo; la huella que amarra la simulación con lo que se
+aplica) y qué falta. Dos avisos que no se pueden pasar por alto:
+
+- **El RFC del piloto está mal escrito en el documento:** dice `BEAO730829LJ0`,
+  el real es **`BEOA730829LJ0`**.
+- **El catálogo de esa empresa usa PUNTOS y el documento exige GUIONES.** La
+  primera corrección que hay que correr allá es el renumerador de separador.
+
+**Lo que falta y es trabajo nuevo:** la secuencia de proveedores `2-10-05-001`,
+`002`, `003`… La herramienta corrige cómo se ESCRIBE un código, no lo REASIGNA
+dentro de una serie. Y de la conciliación: el filtro de comisiones con su
+ventana asistida, el alta de cuenta bancaria desde la pantalla y guardar la
+versión del algoritmo en cada conciliación.
 
 **3. EL EJERCICIO 2027 ESTÁ A MEDIAS, A PROPÓSITO.** Ya tiene el salario mínimo nuevo
 ($348.12 general y $462.91 frontera, CONASAMI desde el 01/01/2027), pero le faltan tres

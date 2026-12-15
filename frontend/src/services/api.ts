@@ -4513,9 +4513,10 @@ class APIClient {
     return r.data;
   }
 
-  async normalizadorAdoptarMascara(companyId: string) {
+  /** `huella`: la del plan que se reviso. El servidor se niega si el catalogo cambio. */
+  async normalizadorAdoptarMascara(companyId: string, huella: string) {
     const r = await this.client.post(`/admin/normalizador/${companyId}/adoptar-mascara`,
-      { confirmar: true });
+      { confirmar: true, huella });
     return r.data;
   }
 
@@ -4524,9 +4525,10 @@ class APIClient {
     return r.data;
   }
 
-  async normalizadorNormalizarCodigos(companyId: string) {
+  /** `huella`: la del plan que se reviso. El servidor se niega si el catalogo cambio. */
+  async normalizadorNormalizarCodigos(companyId: string, huella: string) {
     const r = await this.client.post(`/admin/normalizador/${companyId}/normalizar-codigos`,
-      { confirmar: true });
+      { confirmar: true, huella });
     return r.data;
   }
 

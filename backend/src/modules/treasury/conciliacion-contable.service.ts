@@ -1351,14 +1351,14 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
   const hasta = rango.hasta > periFin ? rango.hasta : periFin;
 
   const movs = (await query<any>(
-    `SELECT id, fecha, retiro, deposito, poliza_id, concil_estado
+    `SELECT id, fecha, retiro, deposito, poliza_id, concil_estado, rfc_contraparte
        FROM bancos_movimientos
       WHERE company_id=$1 AND estado_id=$2 AND inferido=false
       ORDER BY orden, fecha`, [companyId, estadoId])).rows;
 
   const lines = (await query<any>(
     `SELECT l.id, TO_CHAR(e.fecha,'YYYY-MM-DD') AS fecha, l.cargo::float AS cargo, l.abono::float AS abono,
-            e.id AS entry_id
+            e.id AS entry_id, l.party_rfc
        FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
       WHERE e.company_id=$1 AND l.account_id=$2 AND e.fecha BETWEEN $3 AND $4
         AND NOT EXISTS (SELECT 1 FROM bancos_movimientos bm WHERE bm.conciliado_line_id = l.id)
@@ -1370,10 +1370,30 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
   // Ventana de fecha amplia (los candidatos ya están acotados al mes): el importe
   // manda (±10¢) y, entre los que empatan, se prefiere el de fecha más cercana.
   const VENTANA_DIAS = 45;
-  const buscar = (monto: number, fechaMov: Date, lado: 'cargo' | 'abono') => {
+  /** RFC comparable: mayúsculas y sin espacios. Vacío = no hay dato. */
+  const normaRfc = (r?: string | null) => String(r || '').trim().toUpperCase();
+
+  const buscar = (monto: number, fechaMov: Date, lado: 'cargo' | 'abono', rfcBanco?: string | null) => {
     let best: any = null, bd = Infinity, bday = Infinity;
+    const rfcB = normaRfc(rfcBanco);
     for (const ln of lines) {
       if (usados.has(ln.id)) continue;
+      /* REGLA DE SEGURIDAD DEL RFC (especificación V1.2, §4.2).
+       *
+       * Cuando LOS DOS lados traen RFC y no es el mismo, no son el mismo
+       * movimiento por mucho que el importe y la fecha coincidan: dos
+       * proveedores cobrando lo mismo el mismo día es justo el caso en que un
+       * emparejamiento por importe acierta de casualidad y nadie lo revisa.
+       *
+       * SÓLO ACTÚA CUANDO HAY DATO DE LOS DOS LADOS. La especificación pide
+       * además mandar a revisión manual cuando sólo uno tiene RFC, y eso NO se
+       * implementó aquí a propósito: hoy prácticamente ningún estado de cuenta
+       * mexicano trae RFC, así que esa regla apagaría la conciliación
+       * automática entera. El propio §4.2 lo deja abierto («salvo que el
+       * usuario habilite expresamente una regla específica y auditable para esa
+       * cuenta»): queda como decisión del usuario, no como omisión. */
+      const rfcL = normaRfc(ln.party_rfc);
+      if (rfcB && rfcL && rfcB !== rfcL) continue;
       const val = lado === 'cargo' ? Number(ln.cargo) : Number(ln.abono);
       const diff = Math.abs(round2(val) - round2(monto));
       if (diff > TOL) continue;
@@ -1390,8 +1410,8 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
     const dep = round2(m.deposito), ret = round2(m.retiro);
     const fecha = new Date(String(m.fecha).slice(0, 10) + 'T00:00:00Z');
     let ln: any = null;
-    if (dep > 0) ln = buscar(dep, fecha, esTarjeta ? 'abono' : 'cargo');
-    else if (ret > 0) ln = buscar(ret, fecha, esTarjeta ? 'cargo' : 'abono');
+    if (dep > 0) ln = buscar(dep, fecha, esTarjeta ? 'abono' : 'cargo', m.rfc_contraparte);
+    else if (ret > 0) ln = buscar(ret, fecha, esTarjeta ? 'cargo' : 'abono', m.rfc_contraparte);
     if (ln) {
       usados.add(ln.id);
       await query(

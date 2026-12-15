@@ -627,7 +627,7 @@ function PanelMascara({ companyId, actual, propuesta }: {
     onSuccess: (r) => { setPlan(r.data); setHecho(null); },
   });
   const eje = useMutation({
-    mutationFn: () => api.normalizadorAdoptarMascara(companyId),
+    mutationFn: () => api.normalizadorAdoptarMascara(companyId, plan.huella),
     onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
   });
 
@@ -707,7 +707,7 @@ function PanelCodigos({ companyId }: { companyId: string }) {
     onSuccess: (r) => { setPlan(r.data); setHecho(null); },
   });
   const eje = useMutation({
-    mutationFn: () => api.normalizadorNormalizarCodigos(companyId),
+    mutationFn: () => api.normalizadorNormalizarCodigos(companyId, plan.huella),
     onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
   });
 

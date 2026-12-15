@@ -11,6 +11,83 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-15 (contabilidad / tesoreria) — Dos especificaciones nuevas: lo que ya estaba y los dos huecos que no
+
+**Lo que llego.** Dos documentos: la especificacion de **conciliacion bancaria
+V1.2** y el **piloto de normalizacion de proveedores**. Los dos ordenan lo mismo
+antes de programar: revisar lo que ya existe, reutilizar y no duplicar. Ese
+cotejo es `docs/COTEJO_ESPECIFICACIONES_2026-12-15.md`; las dos
+especificaciones entran al repositorio tal cual llegaron.
+
+**El resultado del cotejo: casi todo estaba.** De la conciliacion, la pantalla
+50/50, la carga de estados de cuenta (PDF de varios bancos, OCR, PDF con clave),
+el auxiliar desde las polizas, el cotejo por importe y fecha, la relacion unica,
+los conciliados fuera de pendientes, las aplicaciones parciales y multiples. Del
+piloto, las etapas 1 a 4 completas, la separacion del agrupador SAT, el guion
+como separador y la identidad permanente, que resulto ser el UUID de siempre.
+
+**Dos huecos reales, los dos silenciosos.**
+
+**1. El RFC no era un dato en el auxiliar del banco.** `party_rfc` existe y se
+llena en catorce sitios, pero NO en los renglones de la cuenta 102: ahi el RFC
+vivia solo dentro del texto del concepto. Para leerlo servia; para que un motor
+lo compare, no. Ahora los renglones de banco (cobro y pago) lo llevan como campo.
+
+Con eso se pudo poner **la regla de seguridad del RFC** (§4.2): cuando los dos
+lados traen RFC y no es el mismo, el candidato se descarta. Antes el cotejo
+emparejaba solo por importe (±10 centavos) y fecha mas cercana, asi que dos
+proveedores cobrando lo mismo el mismo dia se emparejaban al azar, el movimiento
+quedaba en verde y salia de pendientes: nadie lo volvia a mirar.
+
+Lo que NO se implemento, a proposito: mandar a revision manual cuando solo UNO de
+los dos tiene RFC. Eso apagaria la conciliacion automatica entera, porque hoy casi
+ningun estado de cuenta mexicano trae RFC. El propio §4.2 lo deja abierto; queda
+como decision del usuario, con dos pruebas que fijan el comportamiento para que
+cambiarlo sea deliberado.
+
+**2. La simulacion no estaba amarrada a lo que se aplicaba.** `ejecutar*` volvia
+a simular por dentro —bien— pero aplicaba lo que saliera ENTONCES. Si alguien
+daba de alta tres cuentas mientras el administrador leia la simulacion, se
+aplicaba un plan que nadie habia visto, y el reporte final cuadraba consigo
+mismo. Es justo lo que el piloto prohibe: «verificar que el estado de los datos
+siga siendo el mismo que se simulo».
+
+Ahora cada plan trae una **huella** del estado analizado —la mascara configurada
+mas el id y el codigo de cada cuenta— y aplicar sin ella, o con una que ya no
+corresponde, se niega. El id entra a proposito: si solo mirara los codigos,
+intercambiar dos cuentas daria la misma huella cuando en realidad cada partida
+historica quedo colgando de otra cuenta.
+
+**Dos cosas que hay que saber del piloto.**
+
+- **El RFC del documento esta mal escrito.** Dice `BEAO730829LJ0` cuatro veces;
+  el real es **`BEOA730829LJ0`** (BE-rnal O-rnelas A-ntonio). Apuntado a BEAO, la
+  herramienta responderia «no existe esa empresa» sin que nada apunte a una
+  errata de dos letras.
+- **El catalogo de esa empresa usa PUNTOS y el documento exige GUIONES.** No es
+  contradiccion: es el trabajo. El documento describe el destino (`2-10-05-001`)
+  y el catalogo esta en el origen (`2.10.05.001`). La pieza que los une ya existe
+  —el renumerador de separador, con sus once columnas de referencias— y es la
+  primera correccion que hay que correr alla.
+
+**Lo que falta, y es trabajo nuevo de verdad:** la secuencia de proveedores
+`2-10-05-001`, `002`, `003`… La herramienta corrige como se ESCRIBE un codigo, no
+lo REASIGNA dentro de una serie. Y antes exige confirmar en el catalogo real que
+`2-10-05` es la subcuenta correcta y que `201.01` le corresponde, que es lo que el
+propio documento llama «validacion previa indispensable».
+
+**Verificado.** 16 pruebas nuevas; ocho sabotajes, ocho caidas. Dos no cayeron a
+la primera y dejaron los errores #134 (el mock devuelve la columna aunque el
+SELECT deje de pedirla) y #135 (una guardia duplicada necesita un sabotaje
+duplicado). Las 16 pruebas viejas del normalizador se adaptaron para pasar por la
+huella: llamar a `ejecutar*` a pelo ahora falla, y habrian seguido «en verde»
+probando otra cosa de la que dicen. Suite: 83 suites, 1295 pruebas.
+
+Migracion `2026-12-16_rfc_conciliacion.sql` (`bancos_movimientos.rfc_contraparte`,
+nace NULL y nunca se infiere). **Al desplegar: backend primero.**
+
+---
+
 ## 2026-12-14 (contabilidad) — Replanteo del reacomodo del catalogo: lo que se descubrio construyendolo
 
 **Por que.** Lo de hoy quedo desplegado (`568c4ae`, ZIP subido), y el usuario
