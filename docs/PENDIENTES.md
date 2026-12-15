@@ -30,23 +30,29 @@ A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 `catalogo: renumerar segun la hoja de calculo revisada a mano`. Toca pantallas,
 asi que **hace falta subir el ZIP**.
 
-**2-pre. LO QUE FALTA DEL CATALOGO DE BEOA730829LJ0 — leer
-`docs/RENUMERAR_POR_LISTA.md`.** La herramienta esta y ensayada con los 93 pares
-reales (91 renumeradas, balanza identica), pero **no se ha corrido contra
-produccion**. Antes hay que decidir tres cosas, y son del usuario:
+**2-pre. EL CATALOGO DE BEOA730829LJ0 YA SE CORRIGIO (15/12/2026).** 91 cuentas
+renumeradas en produccion, de `2-10-05-001` a `2-10-05-093`. Lo que queda de ese
+caso, sin prisa:
 
-- **`2-1-00-00 PROVEEDORES` → `2-10-05-005`**: es la concentradora de las otras
-  sesenta, y la hoja la manda como un proveedor mas. Probablemente deberia ser
-  `2-10-05` o quedarse. La herramienta la aparta.
-- **`2-1-00-50 FARMACIAS DE SIMILARES`**: marcada como que no admite
-  movimientos, lo que parece error de captura. Tambien apartada.
-- **Los duplicados**: TEJADA MARTINEZ y ESTACION CUSTODIA tienen dos cuentas cada
-  uno. Fusionarlos ANTES de renumerar gasta un numero en vez de dos.
+- **Unificar los dos proveedores duplicados** —TEJADA MARTINEZ y ESTACION
+  CUSTODIA, con dos cuentas cada uno— con la pestana «Por nombre» del
+  normalizador, que suma las aperturas. Se dejaron a proposito.
+- **`2-1-00-00 PROVEEDORES` y `2-1-00-50 FARMACIAS DE SIMILARES`** siguen con su
+  codigo viejo: la primera agrupa a las otras sesenta, la segunda esta marcada
+  como que no admite movimientos, lo que parece error de captura. Por eso la
+  serie tiene los huecos `005` y `052`.
+- **El agrupador**: 33 cuentas en `201` y 60 en `201.01`. La herramienta de la
+  lista no lo toca; el panel de la serie si lo pone, y solo a las que no tienen
+  ninguno.
+- **Revisar que todos sean proveedores**: entre los 93 hay BBVA, HSBC,
+  Santander, Banorte, CFE, el IMPI y la Secretaria de Finanzas. Un banco suele
+  ir a acreedores diversos (`205`), no a `201.01`. El agrupador es lo que se le
+  declara al SAT.
+- **El `NumCta` del Anexo 24**: si el catalogo de esta empresa ya se envio por el
+  Buzon, renumerar obliga a reenviarlo. NEXO no sabe que se envio.
 
-Y dos cosas que la herramienta **no** toca y conviene mirar: el agrupador esta
-repartido entre `201` (33 cuentas) y `201.01` (60); y hay bancos y dependencias
-—BBVA, HSBC, Santander, Banorte, CFE, IMPI, Secretaria de Finanzas— colgando de
-«Proveedores», donde contablemente varios no van.
+**ASI SE CORRIGEN LOS CATALOGOS DE AHORA EN ADELANTE** — exportar a Excel,
+anadir la columna, subir. La receta esta en `docs/RENUMERAR_POR_LISTA.md`.
 
 **2-viejo. COMMIT ANTERIOR (15/12/2026 tarde).** Lo anterior ya esta arriba
 y su ZIP subido. Lo nuevo no:

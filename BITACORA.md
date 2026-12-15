@@ -11,6 +11,46 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-15 (contabilidad) — APLICADO EN PRODUCCION, y queda como el procedimiento
+
+**Se corrio el renumerado del catalogo de BEOA730829LJ0 en produccion y
+funciono.** 91 cuentas renumeradas, de `2-10-05-001` a `2-10-05-093`. Los
+proveedores duplicados —TEJADA MARTINEZ y ESTACION CUSTODIA— se quedan con dos
+cuentas cada uno, como se pidio; se unifican despues con la pestana «Por
+nombre». Las dos que agrupan a otras (`2-1-00-00 PROVEEDORES` y `2-1-00-50
+FARMACIAS DE SIMILARES`) quedaron fuera, y por eso la serie tiene los huecos
+`005` y `052`.
+
+**DECISION: este es el procedimiento estandar para corregir un catalogo.** No
+una correccion automatica. Cada cliente tiene su catalogo —del SAT o propio— y
+se analiza empresa por empresa; que cuenta va con cual lo sabe quien lleva la
+contabilidad. Lo que puede hacer el programa es aplicar esa decision sin romper
+nada y sin que se le escape una referencia.
+
+**Y EL EXCEL QUE EXPORTA NEXO ES LA PLANTILLA.** No hay otro formato ni hay nada
+que preparar: se exporta el catalogo, se anade UNA columna con el codigo que
+debe quedar, y se sube. La columna puede ir en cualquier sitio a la derecha —la
+herramienta busca la que mas codigos tenga—, los renglones que no se tocan se
+dejan en blanco, y el amarillo es para la persona: el programa no mira colores.
+La receta completa, con los cuatro numeros que hay que mirar antes de aplicar,
+esta en `docs/RENUMERAR_POR_LISTA.md`.
+
+**EL TROPIEZO DEL PRIMER INTENTO, que ya esta corregido.** La primera vez se
+subio la hoja de VUELTA ATRAS —la misma con las columnas invertidas, que solo
+sirve DESPUES de renumerar— y salieron noventa y dos «no encaja en la mascara».
+El motor no se equivoco: rechazo todo y no escribio nada. Pero noventa y dos
+mensajes ciertos no decian lo unico que hacia falta saber. Ahora, cuando mas de
+la mitad de los renglones no aplican, el motor deja de mirar los renglones y
+mira el archivo: prueba a leerlo del otro lado y, si asi encajarian muchos mas,
+lo dice por su nombre (ERRORES 139).
+
+**Tambien se vio** que el panel no aparecia porque faltaba subir el ZIP al
+hosting: el backend ya tenia el codigo —la ruta respondia 401, no 404— pero el
+navegador servia el frontend anterior. Merece recordarlo: **un cambio de
+pantalla necesita el ZIP, no solo el push**.
+
+---
+
 ## 2026-12-15 (contabilidad) — La herramienta que aplica la hoja de calculo
 
 **De donde viene.** El usuario mando el catalogo real de BEOA730829LJ0 en Excel:

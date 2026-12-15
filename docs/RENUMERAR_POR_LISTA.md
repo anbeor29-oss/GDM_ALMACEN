@@ -1,9 +1,36 @@
 # Renumerar según una lista — la herramienta de la hoja de cálculo
 
-> **15/12/2026.** Nace del catálogo real de BEOA730829LJ0: 93 proveedores
-> repartidos entre `2-0-00-00-001`, `2-1-00-37` y `2-10-05-001`, con la columna
-> del código correcto puesta a mano en el Excel. Ensayada contra Postgres con
-> esos 93 pares. **Todavía no se ha corrido contra el catálogo de producción.**
+> **ESTE ES EL PROCEDIMIENTO ESTÁNDAR PARA CORREGIR UN CATÁLOGO DE CUENTAS.**
+> Decidido el 15/12/2026, después de aplicarlo en producción sobre el catálogo
+> de BEOA730829LJ0: 91 cuentas renumeradas, balanza idéntica. De aquí en
+> adelante, cuando un cliente tenga el catálogo desordenado, el camino es éste —
+> exportar a Excel, revisar a mano, subir — y no una corrección automática.
+>
+> **Por qué a mano y no por regla.** Cada cliente tiene su catálogo, del SAT o
+> propio, y se analiza empresa por empresa. Qué cuenta va con cuál lo sabe quien
+> lleva la contabilidad; lo que un programa puede hacer es aplicar esa decisión
+> sin romper nada y sin que se le escape una referencia.
+
+---
+
+## La plantilla
+
+**El Excel que exporta NEXO es la plantilla.** No hay otro formato ni hay que
+preparar nada: Contabilidad → exportar el catálogo, y sale con las cabeceras en
+la fila 7 y el código en la columna A. Se le añade **una columna a la derecha**
+con el código que debe quedar en cada renglón, y se sube.
+
+Lo que conviene saber de esa hoja:
+
+- **La columna del destino puede ir en cualquier sitio** a la derecha de los
+  datos. La herramienta busca la que más códigos tenga; no da por sentada la I.
+- **Los renglones que no se tocan se dejan en blanco.** Sólo bajan los que
+  tienen destino.
+- **El resaltado en amarillo es para la persona**, no para el programa: la
+  herramienta no mira colores. Marca lo que quieras revisar; lo que decide es la
+  columna.
+- **Un renglón donde origen y destino son iguales se ignora** sin llamarlo error.
+
 
 ---
 
@@ -65,7 +92,11 @@ Dos casillas, las dos apagadas de salida:
 
 ---
 
-## Lo que el ensayo con los 93 pares reales dio
+## Lo que dio (15/12/2026)
+
+**Se aplicó en producción y funcionó.** Las cifras de abajo son las del **ensayo
+contra Postgres** con los mismos 93 pares, que es la corrida de la que se guardó
+la salida completa; la de producción se confirmó en pantalla.
 
 ```
 93 pares leídos de la hoja
@@ -83,6 +114,7 @@ y el 001 se lo queda: 2-0-00-00-001 HDI SEGUROS
 
 LA BALANZA   antes 418,611.83 / 418,611.83   después 418,611.83 / 418,611.83
              IDÉNTICA — no se movió ni un centavo
+             (importes del ensayo; en producción son los reales de la empresa)
 
 la serie: 91 cuentas, de 2-10-05-001 a 2-10-05-093
 huecos: 5 y 52 (los reservan las dos apartadas)
@@ -91,7 +123,10 @@ rastro: 91 apuntes
 
 ---
 
-## Las dos decisiones que quedan pendientes, y son tuyas
+## Las tres decisiones de este caso, y cómo se resolvieron
+
+> Se dejan escritas porque **vuelven a salir en cada cliente**: son las tres
+> preguntas que hay que contestar antes de subir cualquier hoja.
 
 ### 1. `2-1-00-00 PROVEEDORES` → `2-10-05-005`
 
@@ -116,6 +151,17 @@ anterior.
 
 Mientras las dos queden fuera, la serie tiene **dos huecos: el 005 y el 052**. No
 es un fallo: son los números que la hoja les reserva.
+
+### 3. Los proveedores duplicados → se quedan con dos cuentas
+
+TEJADA MARTINEZ y ESTACION CUSTODIA tienen dos cuentas cada uno. **Decisión
+tomada: no se fusionan ahora**; se renumeran por separado y se unifican después,
+con la pestaña «Por nombre» del normalizador, que suma las aperturas.
+
+Por eso se aplicó con la casilla de fusiones **apagada**. Conviene saber el
+coste: cada duplicado gasta dos números de la serie en vez de uno. Si en el
+próximo cliente se prefiere al revés, fusionar **antes** de renumerar deja la
+serie más corta.
 
 ---
 
@@ -168,6 +214,26 @@ porque el agrupador es lo que se le declara al SAT.
   cuenta antes se llamaba de otra forma, ¿cuál?».
 - **Aplicar una simulación que ya no corresponde.** La huella cubre el catálogo
   **y la lista**: revisar un plan y aplicar otro distinto se rechaza.
+
+---
+
+## La receta, para el próximo cliente
+
+1. **Exporta el catálogo a Excel** desde Contabilidad.
+2. **Revisa y añade la columna** con el código que debe quedar. Deja en blanco
+   lo que no se toca.
+3. **Guarda una copia del Excel sin tocar**: es la foto de cómo estaba, y sirve
+   para armar la hoja de vuelta atrás (la misma con las columnas invertidas).
+4. **Simular** en el panel. No escribe nada. Mira cuatro números:
+   - `se renumeran` — los que esperabas;
+   - `SE FUSIONAN` — **debe ser 0** salvo que lo hayas decidido a propósito;
+   - `no están` — debe ser 0; si no, la hoja no es de esa empresa o ya se aplicó;
+   - `agrupan a otras` — las concentradoras que quedan fuera, repásalas.
+5. **Aplicar.** Comprueba la balanza del mismo periodo antes y después: tiene que
+   dar lo mismo al centavo.
+
+Si la hoja está equivocada, la herramienta lo dice por su nombre — incluido el
+caso de haber subido la de vuelta atrás, que detecta y nombra.
 
 ---
 
