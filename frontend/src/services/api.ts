@@ -4519,6 +4519,35 @@ class APIClient {
     return r.data;
   }
 
+  /**
+   * Sube la hoja del catalogo con la columna del codigo nuevo y devuelve el
+   * plan: que se renombra, que se fusiona y que no se puede leer.
+   */
+  async normalizadorSimularLista(
+    companyId: string, archivo: File,
+    op: { incluirConcentradoras?: boolean; permitirFusiones?: boolean } = {},
+  ) {
+    const fd = new FormData();
+    fd.append('archivo', archivo);
+    if (op.incluirConcentradoras) fd.append('incluirConcentradoras', 'true');
+    if (op.permitirFusiones) fd.append('permitirFusiones', 'true');
+    const r = await this.client.post(`/admin/normalizador/${companyId}/simular-lista`, fd,
+      { headers: { 'Content-Type': 'multipart/form-data' } });
+    return r.data;
+  }
+
+  /** Aplica la lista. Los pares vuelven del plan: el archivo no se sube dos veces. */
+  async normalizadorRenumerarLista(
+    companyId: string,
+    pares: Array<{ de: string; a: string; fila?: number }>,
+    huella: string,
+    op: { incluirConcentradoras?: boolean; permitirFusiones?: boolean } = {},
+  ) {
+    const r = await this.client.post(`/admin/normalizador/${companyId}/renumerar-lista`,
+      { pares, confirmar: true, huella, ...op });
+    return r.data;
+  }
+
   /** Aplica la serie. `huella`: la del plan que se reviso. */
   async normalizadorRenumerarSerie(companyId: string, op: { prefijo: string; base: string; desde?: number; agrupador?: string }, huella: string) {
     const r = await this.client.post(`/admin/normalizador/${companyId}/renumerar-serie`,

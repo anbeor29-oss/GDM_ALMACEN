@@ -11,6 +11,66 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-15 (contabilidad) — La herramienta que aplica la hoja de calculo
+
+**De donde viene.** El usuario mando el catalogo real de BEOA730829LJ0 en Excel:
+93 proveedores en amarillo, y en una columna anadida a mano el codigo que debe
+quedar. Pidio tres cosas: cambiar la numeracion, y mover los cargos y abonos
+«para no descuadrar».
+
+**LO PRIMERO, porque cambia lo que hay que hacer.** El tercer paso casi nunca
+hace falta, y en los 93 renglones de esa hoja no hace falta en ninguno. Cuando
+una cuenta cambia de codigo sigue siendo la MISMA fila: las polizas guardan el
+identificador interno, no el codigo. Los importes ya estan donde tienen que
+estar. Medido en el ensayo: cargos 418,611.83 y abonos 418,611.83 antes y
+despues de renumerar las 91.
+
+Mover importes solo hace falta cuando el codigo nuevo YA lo usa otra cuenta que
+no se mueve. Eso no es renumerar: es FUSIONAR, y no se deshace. La herramienta
+distingue los dos casos sola.
+
+**EL CASO INTERMEDIO, que es el que confunde y la hoja tiene.** `2-10-05-001`
+existe hoy (TEJADA MARTINEZ) y la hoja manda ahi a HDI SEGUROS. No es un choque:
+TEJADA se va al `053` en el renglon 60, asi que el `001` queda libre. Es una
+CADENA, y por eso el catalogo se aplica en DOS PASADAS. A una sola, el indice
+unico revienta a media lista contra un codigo que iba a quedar libre dos
+renglones despues.
+
+**LA HERRAMIENTA** (`renumerar-plan.service.ts`): sube la hoja, saca los pares
+buscando la columna que mas codigos tenga —no da por sentada la I—, y dice
+renglon por renglon que pasaria. Se niega a: mascara de punto, destino fuera de
+mascara, dos cuentas con el mismo destino, inventar una cuenta que no esta,
+mover una concentradora sin pedirlo, fusionar sin pedirlo, borrar la cuenta que
+se vacia (la desactiva), y aplicar una simulacion que ya no corresponde —la
+huella cubre el catalogo Y la lista—. Al fusionar SUMA los saldos ya calculados
+de cada periodo: si no, la balanza de los cerrados se queda corta justo por el
+importe de la cuenta que desaparece.
+
+**ENSAYO CON LOS 93 PARES REALES, contra Postgres.** 91 renumeradas, 2 apartadas,
+0 fusiones, 0 ilegibles, 0 que no esten. Balanza identica. Serie de
+2-10-05-001 a 2-10-05-093 con dos huecos (5 y 52) que son los numeros que la
+hoja reserva a las apartadas. 91 apuntes de rastro. La base quedo como estaba.
+
+**DOS DECISIONES QUE QUEDAN Y SON DEL USUARIO.** `2-1-00-00 PROVEEDORES` es la
+concentradora de las otras sesenta y la hoja la manda al `2-10-05-005` como un
+proveedor mas: casi seguro es arrastre de haber marcado la columna entera.
+`2-1-00-50 FARMACIAS DE SIMILARES` esta marcada como que no admite movimientos,
+lo que parece un error de captura. Las dos se apartan y se dice por que.
+
+**DE PASO, lo que el archivo destapo:** dos proveedores duplicados (TEJADA y
+ESTACION CUSTODIA, con dos cuentas cada uno), el agrupador repartido entre 201
+(33 cuentas) y 201.01 (60), y bancos y dependencias —BBVA, HSBC, Santander,
+Banorte, CFE, IMPI, Secretaria de Finanzas— colgando de «Proveedores», donde
+contablemente varios no van. Nada de eso lo decide un programa; esta escrito en
+`docs/RENUMERAR_POR_LISTA.md`.
+
+**Verificado.** 25 pruebas nuevas. **Siete sabotajes, siete caidas** — pero uno
+no tumbo nada a la primera y destapo una prueba mal planteada (ERROR 138: la
+fusion solo se probaba en el plan que SOLO tiene fusiones, donde otra guardia
+tapaba el agujero; hacia falta el plan MIXTO). Suite: 86 suites, 1360 pruebas.
+
+---
+
 ## 2026-12-15 (contabilidad / tesoreria) — El RFC ya sirve de algo, y las series se ordenan
 
 **De donde viene.** El usuario pregunto, con razon, «realmente que hacen?, ya que

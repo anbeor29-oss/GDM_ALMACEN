@@ -1,6 +1,6 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-15 tarde (RFC de punta a punta · renumerar series · identidad visual de la conciliación). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 2026-12-15 noche (renumerar por lista desde la hoja de cálculo, ensayado con los 93 pares reales). Lo hecho se documenta en `BITACORA.md`.
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 
@@ -26,7 +26,29 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY UN COMMIT SIN EMPUJAR (15/12/2026 tarde).** Lo anterior ya esta arriba
+**2. HAY COMMITS SIN EMPUJAR (15/12/2026 noche).** El ultimo:
+`catalogo: renumerar segun la hoja de calculo revisada a mano`. Toca pantallas,
+asi que **hace falta subir el ZIP**.
+
+**2-pre. LO QUE FALTA DEL CATALOGO DE BEOA730829LJ0 — leer
+`docs/RENUMERAR_POR_LISTA.md`.** La herramienta esta y ensayada con los 93 pares
+reales (91 renumeradas, balanza identica), pero **no se ha corrido contra
+produccion**. Antes hay que decidir tres cosas, y son del usuario:
+
+- **`2-1-00-00 PROVEEDORES` → `2-10-05-005`**: es la concentradora de las otras
+  sesenta, y la hoja la manda como un proveedor mas. Probablemente deberia ser
+  `2-10-05` o quedarse. La herramienta la aparta.
+- **`2-1-00-50 FARMACIAS DE SIMILARES`**: marcada como que no admite
+  movimientos, lo que parece error de captura. Tambien apartada.
+- **Los duplicados**: TEJADA MARTINEZ y ESTACION CUSTODIA tienen dos cuentas cada
+  uno. Fusionarlos ANTES de renumerar gasta un numero en vez de dos.
+
+Y dos cosas que la herramienta **no** toca y conviene mirar: el agrupador esta
+repartido entre `201` (33 cuentas) y `201.01` (60); y hay bancos y dependencias
+—BBVA, HSBC, Santander, Banorte, CFE, IMPI, Secretaria de Finanzas— colgando de
+«Proveedores», donde contablemente varios no van.
+
+**2-viejo. COMMIT ANTERIOR (15/12/2026 tarde).** Lo anterior ya esta arriba
 y su ZIP subido. Lo nuevo no:
 
     (este)  conciliacion/catalogo: el RFC de punta a punta; renumerar series

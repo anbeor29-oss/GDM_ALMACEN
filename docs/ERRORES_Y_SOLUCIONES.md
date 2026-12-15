@@ -5629,3 +5629,44 @@ Cuatro pruebas; sabotaje S11 (ignorar `agrupadorDesconocido` al calcular
 correcto, y la separacion nacionales/extranjeros que el documento exigia **tiene
 su propio agrupador**, asi que son dos pasadas del renumerador con bases y
 agrupadores distintos, no una.
+
+---
+
+## 138. Un sabotaje que no tumba nada: la puerta estaba cerrada, pero solo en el caso facil
+
+**Sintoma.** El renumerador por lista separa dos operaciones: renombrar (no mueve
+importes) y FUSIONAR (si los mueve, e es irreversible). La fusion solo debe pasar
+si alguien la pide. Habia tres pruebas vigilandolo y las 24 en verde.
+
+Sabotaje S4 —quitar el filtro, o sea fusionar sin que nadie lo pida—:
+
+```
+Tests: 24 passed, 24 total
+```
+
+**Nada cayo.** Por ERRORES #131, eso significa que las pruebas estaban mal.
+
+**Causa.** Las tres pruebas miraban un plan que **solo** tiene fusiones. En ese
+caso `ejecutable` queda en `false` —no hay nada aplicable— y `ejecutarLista` se
+niega antes de escribir una sola linea. La puerta parecia cerrada, pero lo que la
+cerraba no era el filtro: era que nunca se llegaba a ella.
+
+Un plan de verdad trae **las dos cosas**: en la hoja real son 91 renombrados y 2
+apartadas, y con otra distribucion serian 91 renombrados y 2 fusiones.
+`ejecutable` es `true` por los renombrados, la ejecucion llega hasta el final, y
+ahi el filtro es lo unico que impide mover partidas que nadie autorizo.
+
+**Solucion.** Una prueba del plan MIXTO: una cuenta que se renombra limpio y otra
+que cae sobre una que se queda, sin `permitirFusiones`. Comprueba que
+
+- no se ejecuta **ni un** `UPDATE journal_lines SET account_id`,
+- ninguna cuenta se desactiva,
+- `fusionadas` y `partidasMovidas` vuelven en cero,
+- y el renombrado **si** se hizo.
+
+Con ella, S4-bis tumba una.
+
+**La leccion.** Cuando una regla es «esto solo pasa si se pide», no basta con
+probar el caso donde lo pedido es lo UNICO que hay: ahi suele haber otra guardia
+tapando el agujero. Hay que probarlo **mezclado con trabajo que si esta
+autorizado**, que es como llegan los casos reales.

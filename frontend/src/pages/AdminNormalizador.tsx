@@ -31,7 +31,7 @@ import { useState, useMemo, ReactNode } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import {
   Ruler, AlertTriangle, CheckCircle2, HelpCircle, Building2, ArrowRight,
-  Replace, Loader2, Search, X, ListChecks, ListOrdered,
+  Replace, Loader2, Search, X, ListChecks, ListOrdered, Upload, Merge,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
@@ -449,6 +449,7 @@ export default function AdminNormalizador() {
                     />
                     <PanelCodigos companyId={d.empresa.id} />
                     <PanelSerie companyId={d.empresa.id} />
+                    <PanelLista companyId={d.empresa.id} />
                     {d.mascaraDeducida.confiable && (
                       <PanelSeparador
                         companyId={d.empresa.id}
@@ -807,6 +808,191 @@ function PanelCodigos({ companyId }: { companyId: string }) {
  * pidió: unos proveedores repartidos entre `2-10-00-100` y `2-10-09-900` que
  * deben quedar en `2-10-05-001`, `002`, `003`…
  */
+/**
+ * RENUMERAR SEGÚN UNA LISTA REVISADA A MANO.
+ *
+ * El panel de la serie CALCULA el destino. Este lo recibe: se exporta el
+ * catálogo a Excel, se añade una columna con el código que debe quedar, y se
+ * sube. Para un catálogo que creció a lo largo de los años —proveedores en
+ * `2-0-00-00-001`, otros en `2-1-00-37`, alguno ya en `2-10-05-001`— cuál va con
+ * cuál lo sabe quien lleva la contabilidad, no una regla.
+ */
+function PanelLista({ companyId }: { companyId: string }) {
+  const refrescar = useRefrescar();
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [concentradoras, setConcentradoras] = useState(false);
+  const [fusiones, setFusiones] = useState(false);
+  const [plan, setPlan] = useState<any>(null);
+  const [hecho, setHecho] = useState<any>(null);
+
+  const op = () => ({ incluirConcentradoras: concentradoras, permitirFusiones: fusiones });
+
+  const sim = useMutation({
+    mutationFn: () => api.normalizadorSimularLista(companyId, archivo as File, op()),
+    onSuccess: (r) => { setPlan(r.data); setHecho(null); },
+  });
+  const eje = useMutation({
+    mutationFn: () => api.normalizadorRenumerarLista(companyId, plan.pares, plan.huella, op()),
+    onSuccess: (r) => { setHecho(r.data); setPlan(null); refrescar(); },
+  });
+
+  const casilla = (puesta: boolean, set: (v: boolean) => void, texto: string, ayuda: string) => (
+    <label className="flex items-start gap-1.5 text-[11px] text-gray-700" title={ayuda}>
+      <input type="checkbox" checked={puesta} className="mt-0.5"
+        onChange={(e) => { set(e.target.checked); setPlan(null); }} />
+      <span>{texto}</span>
+    </label>
+  );
+
+  return (
+    <Caja
+      icono={<Upload className="w-4 h-4 text-gray-600" />}
+      titulo="Renumerar según una lista (hoja de cálculo)"
+      descripcion={<>
+        Exporta el catálogo a Excel, añade una columna con el código que debe
+        quedar en cada renglón, y súbelo aquí. <strong>Nada se calcula</strong>: se
+        aplica lo que diga la hoja, después de comprobar renglón por renglón que
+        se puede. Lo que sólo cambia de código <strong>no mueve ni un importe</strong> —
+        la póliza apunta a la cuenta por su identificador interno—; lo que cae
+        sobre una cuenta que ya existe es otra cosa y se avisa aparte.
+      </>}
+      onSimular={() => archivo && sim.mutate()}
+      simulando={sim.isPending}
+      errorSim={sim.isError ? sim.error : undefined}
+    >
+      <div className="mt-3 space-y-2">
+        <input type="file" accept=".xlsx,.xls,.csv"
+          onChange={(e) => { setArchivo(e.target.files?.[0] || null); setPlan(null); setHecho(null); }}
+          className="block w-full text-xs text-gray-700 file:mr-2 file:py-1 file:px-2
+                     file:rounded file:border file:border-gray-400 file:bg-white file:text-xs
+                     file:cursor-pointer hover:file:bg-gray-100" />
+        {!archivo && <p className="text-[11px] text-gray-400">Elige la hoja para poder simular.</p>}
+        <div className="flex flex-col gap-1">
+          {casilla(concentradoras, setConcentradoras,
+            'Mover también las cuentas que agrupan a otras',
+            'Por omisión se quedan fuera: moverlas deja a sus hijas colgando de un codigo que ya no existe.')}
+          {casilla(fusiones, setFusiones,
+            'Permitir fusionar cuando el código nuevo ya lo usa otra cuenta',
+            'Lleva los cargos y abonos de una cuenta a la otra y desactiva la que se vacia. No se deshace.')}
+        </div>
+      </div>
+
+      {plan && (
+        <div className="mt-3 border-t border-gray-300 pt-3 space-y-2">
+          <div className="text-sm text-gray-900 flex flex-wrap gap-x-3 gap-y-1">
+            <span><strong>{plan.cambios.length}</strong> se renumeran</span>
+            {plan.fusiones.length > 0 && (
+              <span className={fusiones ? 'text-amber-700' : 'text-gray-400'}>
+                · <strong>{plan.fusiones.length}</strong> se fusionarían
+              </span>
+            )}
+            {plan.concentradoras.length > 0 && (
+              <span className="text-gray-500">· {plan.concentradoras.length} agrupan a otras</span>
+            )}
+            {plan.noEncontradas.length > 0 && (
+              <span className="text-rose-700">· {plan.noEncontradas.length} no están en el catálogo</span>
+            )}
+            {plan.rechazados.length > 0 && (
+              <span className="text-rose-700">· {plan.rechazados.length} no se pueden leer</span>
+            )}
+          </div>
+
+          {plan.cambios.length > 0 && (
+            <div className="max-h-64 overflow-auto rounded border border-gray-200 bg-white">
+              <table className="w-full text-xs">
+                <thead className="bg-gray-50 border-b text-gray-600 sticky top-0">
+                  <tr><th className="px-2 py-1 text-left">Hoy</th><th className="px-2 py-1" />
+                    <th className="px-2 py-1 text-left">Queda</th>
+                    <th className="px-2 py-1 text-left">Cuenta</th>
+                    <th className="px-2 py-1 text-right">Partidas</th></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {plan.cambios.map((c: any) => (
+                    <tr key={c.id}>
+                      <td className="px-2 py-1 font-mono text-gray-500">{c.de}</td>
+                      <td className="px-2 py-1 text-gray-400"><ArrowRight className="w-3 h-3" /></td>
+                      <td className="px-2 py-1 font-mono font-semibold text-gray-900">{c.a}</td>
+                      <td className="px-2 py-1 text-gray-700 truncate max-w-[16rem]">{c.nombre}</td>
+                      <td className="px-2 py-1 text-right tabular-nums text-gray-500">{c.movimientos || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {plan.fusiones.length > 0 && (
+            <div className="rounded border border-amber-300 bg-amber-50 p-2">
+              <div className="text-xs font-medium text-amber-900 flex items-center gap-1">
+                <Merge className="w-3.5 h-3.5" />
+                {plan.fusiones.length} cuenta(s) caen sobre una que ya existe
+              </div>
+              <table className="w-full text-[11px] mt-1">
+                <tbody>
+                  {plan.fusiones.map((f: any) => (
+                    <tr key={f.id}>
+                      <td className="pr-2 font-mono text-gray-600">{f.de}</td>
+                      <td className="pr-1 text-gray-700 truncate max-w-[10rem]">{f.nombre}</td>
+                      <td className="px-1 text-amber-700">→</td>
+                      <td className="pr-2 font-mono text-gray-900">{f.a}</td>
+                      <td className="text-gray-700 truncate max-w-[10rem]">{f.nombreDestino}</td>
+                      <td className="text-right tabular-nums text-gray-500">{f.movimientos || 0} part.</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-[11px] text-amber-800 mt-1">
+                {fusiones
+                  ? 'Se van a llevar los cargos y los abonos a la cuenta que queda, y la de origen se desactiva. La balanza sigue cuadrando, pero esto no se deshace.'
+                  : 'No se van a tocar: marca la casilla de arriba si de verdad hay que fusionarlas.'}
+              </p>
+            </div>
+          )}
+
+          {plan.noEncontradas.length > 0 && (
+            <div className="text-[11px] text-rose-700">
+              <strong>No están en el catálogo:</strong>{' '}
+              {plan.noEncontradas.slice(0, 6).map((n: any) => n.de).join(', ')}
+              {plan.noEncontradas.length > 6 && ` y ${plan.noEncontradas.length - 6} más`}.
+            </div>
+          )}
+
+          {plan.rechazados.length > 0 && (
+            <div className="text-[11px] text-rose-700 space-y-0.5">
+              {plan.rechazados.slice(0, 5).map((r: any, i: number) => (
+                <div key={i}>Fila {r.fila}: {r.motivo}</div>
+              ))}
+              {plan.rechazados.length > 5 && <div>y {plan.rechazados.length - 5} más…</div>}
+            </div>
+          )}
+
+          <Avisos de={plan.avisos} />
+
+          {plan.ejecutable && (
+            <BotonEjecutar
+              texto={`Aplicar: ${plan.cambios.length} renumeradas` +
+                (fusiones && plan.fusiones.length ? ` y ${plan.fusiones.length} fusionadas` : '')}
+              onClick={() => eje.mutate()}
+              ocupado={eje.isPending}
+              nota="En una sola transaccion: el catalogo, la configuracion que guarda el codigo como texto y el rastro de cada cambio. Si algo falla, no se aplica nada."
+              error={eje.isError ? eje.error : undefined}
+            />
+          )}
+        </div>
+      )}
+
+      {hecho && (
+        <Listo>
+          Se renumeraron <strong>{hecho.renumeradas}</strong> cuenta(s)
+          {hecho.fusionadas > 0 && <> · <strong>{hecho.fusionadas}</strong> fusionada(s)
+            con <strong>{hecho.partidasMovidas}</strong> partida(s) trasladada(s)</>}
+          {hecho.referencias > 0 && <> · <strong>{hecho.referencias}</strong> referencia(s) actualizadas</>}.
+        </Listo>
+      )}
+    </Caja>
+  );
+}
+
 function PanelSerie({ companyId }: { companyId: string }) {
   const refrescar = useRefrescar();
   const [prefijo, setPrefijo] = useState('');
