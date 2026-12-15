@@ -63,6 +63,13 @@ async function main() {
   };
   await limpiar();
 
+  if (process.env.LIMPIAR === '1') {
+    await query(`DELETE FROM accounting_accounts WHERE company_id=$1`, [cid]);
+    await query(`UPDATE companies SET mascara_cuenta='' WHERE id=$1`, [cid]);
+    console.log('=== LIMPIADO\n');
+    return;
+  }
+
   const ctas0 = Number((await uno('SELECT count(*) n FROM accounting_accounts WHERE company_id=$1', [cid])).n);
   if (ctas0) throw new Error(`La empresa tiene ${ctas0} cuenta(s) que no son del ensayo. Abortando.`);
   console.log(`=== EMPRESA: ${emp.business_name} (${emp.rfc}) — vacia, se puede montar el ensayo`);
@@ -103,6 +110,14 @@ async function main() {
     partidas += 2; folio++;
   }
   console.log(`    ${folio - 1} polizas, ${partidas} partidas`);
+
+  /* Para probar OTRO ejecutor contra este mismo catalogo —el script de la
+   * consola de produccion, por ejemplo— hace falta dejarlo montado y SIN
+   * renumerar. */
+  if (process.env.SOLO_MONTAR === '1') {
+    console.log('\n=== MONTADO Y SIN RENUMERAR (SOLO_MONTAR=1). Limpia con LIMPIAR=1.\n');
+    return;
+  }
 
   /* ─── 2. EL ANTES ──────────────────────────────────────────────────────── */
   const totales = async () => (await uno(
