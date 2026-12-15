@@ -71,6 +71,19 @@ export interface TablaIsrAnio {
   anual: RenglonIsr[];                        // tarifa del ejercicio (Art. 152 / Anexo 8)
   meses: Record<number, RenglonIsr[]>;        // 1..12, acumuladas para pagos provisionales
   periodicas: Record<Periodicidad, RenglonIsr[]>;
+  /**
+   * La tabla está puesta por probabilidad, no porque esté publicada.
+   *
+   * Pasa cada cambio de año: el Anexo 8 sale a finales de diciembre. Hasta
+   * entonces, o no hay tabla que enseñar, o se enseña la más probable —repetir
+   * la del año anterior, que es lo que manda el Art. 152 LISR mientras la
+   * inflación acumulada no pase del 10%; 2023, 2024 y 2025 comparten tabla por
+   * eso mismo—.
+   *
+   * Si se enseña, la pantalla TIENE que decirlo: un contador que coteja contra
+   * una tabla presunta creyéndola oficial da por bueno lo que no lo es.
+   */
+  presunta?: boolean;
 }
 
 /** Nombres de mes, para la pantalla. */
@@ -960,6 +973,31 @@ const QUINCENAL_2023 = R([
 ]);
 
 export const TABLAS_ISR: Record<number, TablaIsrAnio> = {
+  2027: {
+    fuente:
+      'PRESUNTA — copia de las tablas de 2026 (Anexo 8 de la RMF 2026, DOF 28/12/2025). ' +
+      'El Anexo 8 de la RMF 2027 todavía no se publica. Se repiten porque el Art. 152 ' +
+      'último párrafo de la LISR sólo manda actualizar las tarifas cuando la inflación ' +
+      'acumulada desde la última actualización pasa del 10%, y por eso 2023, 2024 y 2025 ' +
+      'comparten tabla. COTEJAR contra el DOF en cuanto se publique: hasta entonces, lo ' +
+      'retenido con ellas puede tener que recalcularse.',
+    capturado: '2026-12-15',
+    presunta: true,
+    /* Apunta a los MISMOS objetos de 2026, no a una copia. Dos listas de once
+     * renglones mantenidas en paralelo acaban difiriendo en un centavo, y ese
+     * centavo no lo encuentra nadie. Es lo mismo que ya se hace con 2025, que
+     * apunta a 2023. */
+    anual: MESES_2026[12],
+    meses: MESES_2026,
+    periodicas: {
+      DIARIA: DIARIA_2026,
+      SEMANAL: SEMANAL_2026,
+      DECENAL: DECENAL_2026,
+      QUINCENAL: QUINCENAL_2026,
+      MENSUAL: MESES_2026[1],
+      BIMESTRAL: MESES_2026[2],
+    },
+  },
   2026: {
     fuente:
       'Anexo 8 de la Resolución Miscelánea Fiscal 2026 (DOF 28/12/2025), ' +

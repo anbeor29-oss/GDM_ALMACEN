@@ -58,14 +58,14 @@ export async function cargar(anio: number, alDia?: string | null): Promise<Ejerc
 
   const [tarifa, subsidio] = await Promise.all([
     query<any>(
-      `SELECT limite_inferior, limite_superior, cuota_fija, porcentaje
+      `SELECT limite_inferior, limite_superior, cuota_fija, porcentaje, presunta
          FROM nomina_tarifa_isr
         WHERE anio = $1 AND periodicidad = 'MENSUAL'
         ORDER BY renglon`,
       [a]
     ),
     query<any>(
-      `SELECT limite_inferior, limite_superior, subsidio, porcentaje_uma,
+      `SELECT limite_inferior, limite_superior, subsidio, porcentaje_uma, presunta,
               TO_CHAR(vigente_desde, 'YYYY-MM-DD') AS vigente_desde,
               TO_CHAR(vigente_hasta, 'YYYY-MM-DD') AS vigente_hasta
          FROM nomina_subsidio
@@ -102,6 +102,10 @@ export async function cargar(anio: number, alDia?: string | null): Promise<Ejerc
       vigente_desde: s.vigente_desde ?? null,
       vigente_hasta: s.vigente_hasta ?? null,
     })),
+    /* Basta UN renglón presunto para que la tarifa entera lo sea: media tabla
+     * cotejada y media inventada no es una tarifa fiable, es una peor. */
+    tarifaPresunta: tarifa.rows.some((t: any) => t.presunta === true),
+    subsidioPresunto: subsidio.rows.some((s: any) => s.presunta === true),
   };
 }
 
@@ -142,6 +146,7 @@ export function revisar(e: Ejercicio): string[] {
 
   if (!e.tarifaIsr.length) avisos.push('No hay tarifa del Art. 96 cargada.');
   if (!e.subsidio.length) avisos.push('No hay tabla de subsidio al empleo cargada.');
+
 
   const revisarEscalones = (
     filas: Array<{ limite_inferior: number; limite_superior: number | null }>,
@@ -214,6 +219,30 @@ export function revisar(e: Ejercicio): string[] {
   if (e.smgFrontera < e.smgGeneral) {
     avisos.push('El salario mínimo de frontera es menor que el general: revisa si están invertidos.');
   }
+  /* LA TARIFA PRESUNTA VA AL PRINCIPIO, Y POR ESO SE AÑADE AL FINAL.
+   *
+   * Es el único aviso de esta lista que no habla de un hueco de un centavo
+   * sino de que los números pueden no ser los del año: si se calcula la nómina
+   * con una tarifa presunta y el DOF publica otra, hay que RECALCULAR lo ya
+   * timbrado. Enterrado detrás de tres avisos de escalones se pierde, así que
+   * se mete con `unshift` después de todos los demás — que es lo que garantiza
+   * que quede delante aunque mañana se añadan más arriba. */
+  if (e.tarifaPresunta) {
+    avisos.unshift(
+      `La tarifa del Art. 96 de ${e.anio} está SEMBRADA POR PROBABILIDAD (copiada del ` +
+      'año anterior), no cotejada contra el DOF. Lo más probable es que sea la correcta ' +
+      '—el Art. 152 LISR sólo manda actualizarla cuando la inflación acumulada pasa del ' +
+      '10%—, pero mientras no se coteje contra el Anexo 8 de la RMF, lo que se retenga ' +
+      'puede tener que recalcularse.'
+    );
+  }
+  if (e.subsidioPresunto) {
+    avisos.push(
+      `El subsidio al empleo de ${e.anio} también está sembrado por probabilidad: ` +
+      'pendiente del decreto, que puede mover el porcentaje de la UMA y el tope de ingresos.'
+    );
+  }
+
   return avisos;
 }
 

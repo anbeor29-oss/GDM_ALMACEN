@@ -2,6 +2,34 @@
 
 > Lista viva de lo que falta. Actualizada 2026-12-15 noche (buzón del SAT guardado con purga a 2 años; lista de vigencias en super admin). Lo hecho se documenta en `BITACORA.md`.
 
+## 🔴 COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF
+
+Las tarifas del Art. 96 para 2027 están **sembradas por probabilidad** (copia de
+2026), no publicadas. El Anexo 8 de la RMF 2027 sale a finales de diciembre.
+
+Mientras tanto el sistema avisa en Nómina → Parámetros, y el aviso va el primero
+de la lista. **Cuando salga:**
+
+1. Cotejar contra el DOF.
+2. Si coincide —lo más probable—, apagar la marca:
+   `UPDATE nomina_tarifa_isr SET presunta = false, fuente = '…' WHERE anio = 2027;`
+3. Si NO coincide: corregir **y revisar qué nóminas se calcularon ya** con la
+   tarifa vieja. Eso es lo que el aviso venía anunciando.
+4. Capturar la UMA 2027 (INEGI, enero, vigente desde el 01/02) y el subsidio
+   desde febrero.
+5. Confirmar el ejercicio sólo cuando las cuatro cosas estén cotejadas.
+
+Los **salarios mínimos 2027 sí son oficiales** y están cotejados contra el
+documento de la CONASAMI: $348.12 general (+10.5%) y $462.91 frontera (+5.0%).
+
+Detalle completo en `docs/ISR_2027.md`.
+
+**En producción falta aplicar** `2026-12-15_tarifas_2027_presuntas.sql`. Sin
+ella, el 1 de enero ninguna nómina de 2027 se puede calcular: el motor se niega
+a usar la tarifa del año anterior a propósito.
+
+---
+
 ## 🔴 UNA VARIABLE EN RENDER (15/12/2026) — sin esto el buzón no se guarda solo
 
 El repaso semanal del buzón está escrito, probado y registrado, pero **nace

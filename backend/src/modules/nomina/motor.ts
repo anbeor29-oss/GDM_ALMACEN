@@ -67,6 +67,19 @@ export interface Ejercicio {
   smgFrontera: number;
   tarifaIsr: RenglonTarifa[];
   subsidio: RenglonSubsidio[];
+  /* La tarifa está sembrada por probabilidad y NO cotejada contra el DOF.
+   *
+   * Pasa cada cambio de año: el Anexo 8 de la RMF sale a finales de diciembre,
+   * y hasta entonces o no se puede calcular ninguna nómina, o se calcula con lo
+   * más probable —que casi siempre es repetir el año anterior, porque el Art.
+   * 152 LISR sólo manda actualizar cuando la inflación acumulada pasa del 10%—.
+   *
+   * Se elige calcular, pero entonces el sistema TIENE que decirlo: una tarifa
+   * presunta que no se distingue de una cotejada retiene de más o de menos a
+   * toda la plantilla durante un año, en silencio, porque nadie vuelve a mirar
+   * una tabla que «ya estaba». Opcional: los ejercicios cotejados no la traen. */
+  tarifaPresunta?: boolean;
+  subsidioPresunto?: boolean;
 }
 
 export type Periodicidad = 'SEMANAL' | 'QUINCENAL' | 'MENSUAL';

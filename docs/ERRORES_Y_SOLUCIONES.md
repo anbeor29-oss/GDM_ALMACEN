@@ -5903,3 +5903,63 @@ leyo — y lo que produce no es un fallo, es un silencio.
 Corolario incomodo: el error #140 arreglo lo que se VEIA (un mensaje que
 mentia) y dejo intacto lo que estaba ROTO. Que la explicacion mejore no quiere
 decir que el problema se haya tocado.
+
+---
+
+## 143. Siete sabotajes, cero caidas: la suite nunca llego a compilar
+
+**Sintoma.** Al falsificar las reglas del ejercicio 2027, los siete sabotajes
+pasaron: `npx jest isr-2027` seguia diciendo **«Tests: 26 passed»** con el
+codigo roto a proposito.
+
+**Lo que estaba pasando.** La suite nueva, `isr-2027.test.ts`, **no compilaba**.
+Habia asumido la firma de `calcularIsr(base, ejercicio)` cuando la real es
+`calcularIsr(base, periodicidad, ejercicio, opts?)` y devuelve un objeto
+`{ isr, subsidio, baseMensual, renglon }`, no un numero.
+
+Y `npx jest isr-2027` **tambien casaba con otra suite**: `lisr-2027.test.ts`, de
+contabilidad, que tiene 26 pruebas y pasa. Jest informaba
+`Test Suites: 1 failed, 1 passed` y `Tests: 26 passed`, pero yo solo miraba el
+renglon de `Tests:` — que contaba las de la OTRA suite.
+
+Dos coincidencias desafortunadas a la vez: un patron de nombre demasiado
+laxo, y un contador que sumaba lo que no era. El resultado es el peor posible:
+**una suite que no existe informando que todo esta bien**.
+
+`npx tsc --noEmit` no lo atrapo porque el tsconfig del backend no compila los
+archivos de prueba.
+
+**Intentos fallidos.**
+
+1. *Repetir los sabotajes con mas cuidado.* Mismo resultado, claro.
+2. *Comprobar que el sabotaje llego al disco* (ERRORES #131). Habia llegado:
+   `grep` lo confirmaba. La comprobacion era correcta y no bastaba, porque el
+   problema no estaba del lado del sabotaje sino del lado de la prueba.
+
+Lo que destapo el fallo fue mirar la salida **completa** de jest en vez del
+renglon de `Tests:`: ahi estaba el `1 failed` y el error de TypeScript.
+
+**La solucion.**
+
+1. Corregir la firma.
+2. **Correr los sabotajes contra la RUTA EXACTA**, `npx jest
+   src/modules/nomina/isr-2027.test.ts`, no contra un patron.
+3. Y antes de empezar a sabotear, comprobar que la suite dice
+   `Test Suites: 1 passed, 1 total` — **una**, no dos.
+
+Despues de eso, de siete sabotajes cayeron cinco. Los dos que no:
+
+   · **S2** (`unshift` → `push`) no era un sabotaje valido: el bloque estaba
+     antes que todos los demas avisos, asi que las dos formas dejaban el aviso
+     primero. Se movio el bloque al final, que es donde el `unshift` significa
+     algo, y entonces el sabotaje tumba.
+   · **S4** (perder la marca en `cargar()`) no lo cubria nada: las pruebas
+     construyen el `Ejercicio` a mano y nunca pasan por `cargar()`. Se anadio un
+     ensayo contra Postgres, y ahi si cae (ERRORES #136 otra vez).
+
+**La leccion.** `Tests: N passed` no dice que **tus** pruebas pasaron: dice que
+pasaron N pruebas de las suites que casaron con el patron. Antes de confiar en
+una suite nueva hay que verla fallar al menos una vez — y confirmar que lo que
+corre es una sola suite, la tuya. Un sabotaje que no tumba nada tiene tres
+explicaciones, y «la prueba esta mal» es solo la segunda: la primera es **«la
+prueba no se ejecuto»**.

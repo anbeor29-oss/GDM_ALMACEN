@@ -12,7 +12,57 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 ---
 
 
+
 
+## 15/12/2026 (noche) — Ejercicio 2027: minimos oficiales, ISR presunto
+
+**Contexto.** El usuario trajo el documento de la CONASAMI con los salarios
+minimos de 2027 y dijo: «todo parece indicar que las tablas de ISR seran las
+mismas para 2026 y 2027, asi que actualizalas».
+
+**Los salarios minimos ya estaban** —capturados el 08/12/2026— y el documento
+los CONFIRMA peso por peso: general $348.12 (MIR $11.83 + fijacion 6.5% =
++10.5%) y Zona Libre de la Frontera Norte $462.91 (+5.0%). Lo que falta de
+verdad, y lo dice la propia nota del ejercicio, es la tarifa del Art. 96.
+
+**Decision.** Sembrar las tarifas de 2027 iguales a las de 2026, **marcadas como
+PRESUNTAS**.
+
+La presuncion es razonable: el Art. 152 ultimo parrafo de la LISR solo manda
+actualizar cuando la inflacion acumulada pasa del 10%, y 2023, 2024 y 2025 ya
+compartieron tabla por eso. Pero **probable no es publicado**: el Anexo 8 de la
+RMF 2027 sale a finales de diciembre.
+
+Las dos alternativas eran malas —no sembrar nada deja sin calcular ninguna
+nomina el 1 de enero; sembrar sin marcar retiene de mas o de menos a toda la
+plantilla todo el ano y en silencio, porque nadie vuelve a mirar una tabla que
+«ya estaba»—. Se siembra, y el sistema lo dice en voz alta: columnas `presunta`
+y `fuente` en `nomina_tarifa_isr` y `nomina_subsidio`, y un aviso que sale **el
+primero** de la lista y dice que **lo retenido puede tener que recalcularse**.
+La marca no cambia el calculo: si lo cambiara, nadie se atreveria a sembrar.
+
+**Lo que NO se invento.** La UMA de 2027 (la publica el INEGI en enero; en
+ENERO rige la de 2026, que es la que ya esta) y el subsidio a partir de febrero
+(sin decreto no se conoce el tope, y un subsidio con tope inventado se lo
+aplica a quien no le toca). Solo se sembro el subsidio de enero, que es
+derivable sin adivinar. El ejercicio SIGUE sin confirmar, y debe seguir asi.
+
+**Consecuencia.** 91 suites, 1482 pruebas verdes (eran 90/1461). 10 sabotajes,
+10 caidas —tras arreglar la suite, ver abajo—. Ensayo contra Postgres: 33 filas
+identicas a 2026 al centavo, la marca llega a quien la lee, el aviso sale
+primero, y con las mismas tarifas se retiene lo mismo en los dos anos.
+
+**ERRORES #143, el tropiezo del dia:** los primeros siete sabotajes pasaron
+todos. La suite nueva no compilaba —asumi la firma de `calcularIsr`— y
+`npx jest isr-2027` casaba tambien con `lisr-2027.test.ts`, de contabilidad. El
+renglon «Tests: 26 passed» contaba las de la OTRA suite. Una suite que no existe
+informando que todo esta bien. Desde ahora los sabotajes van contra la ruta
+exacta, y antes de sabotear se comprueba «Test Suites: 1 passed, 1 total».
+
+**Pendiente, en docs/ISR_2027.md:** cuando salga el DOF, cotejar y apagar la
+marca —o corregir Y revisar que nominas se calcularon con la tarifa vieja—.
+
+---
 ## 15/12/2026 (tarde) — El PDF del buzon no bajaba: los nombres eran inventados
 
 **Contexto.** Por la manana se arreglo el MENSAJE del buzon: donde decia «el SAT
