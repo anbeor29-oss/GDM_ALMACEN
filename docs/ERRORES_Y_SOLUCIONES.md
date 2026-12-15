@@ -5829,3 +5829,77 @@ mirar no es la prueba: es si el codigo dice la misma cosa dos veces. Una regla
 escrita por duplicado no se puede falsificar por mitades, y arreglar la prueba
 para que cubra las dos mitades deja el duplicado en pie. **Mejor borrar la
 mitad que anadir la prueba.**
+
+---
+
+## 142. El PDF del buzon no bajaba NUNCA: los nombres de los campos eran inventados
+
+**Sintoma.** Un comunicado del buzon se abria, mostraba todos los campos del
+SAT, y al pie decia que no habia documento. Se arreglo el mensaje (#140) para
+que dijera que el fallo era del proveedor y se anadio un boton «Reintentar». El
+usuario reintento. **Siguio sin bajar.** Con razon dijo: «ponte las pilas
+porque nomas no funciona».
+
+**Lo que estaba pasando.** El mensaje era mejor, pero el diagnostico seguia
+siendo el equivocado. El problema no era del proveedor.
+
+El codigo buscaba el PDF asi:
+
+```ts
+const candidatos = [c.archivo, c.contenido, c.pdf, c.documento, c.base64,
+  c.Archivo, c.Contenido, c.documentoComunicado, res.archivo, res.contenido];
+```
+
+Diez nombres. **Ninguno existe.** Segun el esquema publicado del proveedor
+(`api.sat-go.com/swagger/v2/swagger.json`), el campo se llama **`fileContent`**:
+
+```
+ComunicadoFile   id, titulo, fechaComunicado, enlace, fileContent, fileName,
+                 fechaDescarga, descargaExitosa, errorDescarga, esLeido
+```
+
+Lo mismo en las notificaciones: se buscaba en `documento`, `acuse`,
+`constancia`… y los de verdad son `pdfContent`, `actoAdministrativoRow.
+pdfContent` y `acuseRow.pdfContent`. **Tres documentos, y los tres importan**:
+la notificacion, el ACTO —que dice que te requieren y de cuanto— y el acuse
+—que prueba desde cuando corre el plazo—. Se perdian los tres.
+
+Y habia un tercero: `errorDescarga` / `errorDescargaPdf` traen el motivo real
+del fallo, y tampoco se leian.
+
+Nadie habia leido el contrato. Se habian **adivinado los nombres**, y adivinar
+nombres falla en el peor modo posible: sin error, devolviendo un `null` que
+parece una respuesta legitima. Por eso sobrevivio tanto: no habia nada roto que
+mirar.
+
+De paso se descubrio que `comunicadosfiel` **no acepta filtrar por id** —el
+esquema solo admite `descargar`—, asi que el `id` que se le mandaba se ignoraba
+en silencio y cada apertura bajaba el lote entero para tirar todo menos uno.
+
+**Intentos fallidos.**
+
+1. *Anadir mas alias a la lista* (#140 anadio `c.Contenido` y
+   `c.documentoComunicado`). Mas nombres inventados sobre una lista de nombres
+   inventados. No podia funcionar.
+2. *Mejorar el mensaje y anadir «Reintentar».* Util —el mensaje seguia siendo
+   falso— pero no toca la causa: reintentar una lectura que mira el campo
+   equivocado da el mismo resultado, mas despacio.
+
+**La solucion.** Un modulo, `satgo-campos.ts`, con los nombres **copiados del
+esquema publicado** y un comentario que dice de donde salen y cuando se leyo.
+Una prueba comprueba que un objeto con los nombres viejos (`archivo`,
+`documento`, `contenido`) **no** produce documento: si alguien vuelve a
+adivinar, se entera.
+
+Y el enlace al portal (`enlace`, que tambien venia y no se usaba) se pinta como
+salida: reintentar a veces funciona, el enlace del SAT siempre lleva al
+documento.
+
+**La leccion.** Cuando se integra una API ajena, los nombres de los campos no
+se deducen: se leen del contrato, y se deja escrito **donde esta ese contrato y
+cuando se leyo**. Una lista de alias plausibles es la senal de que nadie lo
+leyo — y lo que produce no es un fallo, es un silencio.
+
+Corolario incomodo: el error #140 arreglo lo que se VEIA (un mensaje que
+mentia) y dejo intacto lo que estaba ROTO. Que la explicacion mejore no quiere
+decir que el problema se haya tocado.

@@ -1653,6 +1653,13 @@ class APIClient {
       { timeout: 180000, params: meses ? { meses } : {} });
     return r.data;
   }
+  /** Solicitudes de cancelación pendientes de aprobar. Corren 72 horas y
+   *  pasado el plazo la factura se cancela sola. */
+  async getCancelacionesPendientes() {
+    const r = await this.client.get<APIResponse<any>>('/satgo/consultas/cancelaciones-pendientes',
+      { timeout: 90000 });
+    return r.data;
+  }
   /** «Actualizar»: pregunta al portal, guarda lo nuevo y purga lo de más de dos
    *  años. Tarda: son tres consultas con e.firma. */
   async sincronizarBuzon(meses?: number) {

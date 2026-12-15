@@ -6,7 +6,7 @@
  */
 import { useState, useEffect, Fragment, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileSearch, BadgeCheck, AlertTriangle, Loader2, FileText, Mail, MailOpen, RefreshCw, Upload, X } from 'lucide-react';
+import { FileSearch, BadgeCheck, AlertTriangle, Loader2, FileText, Mail, MailOpen, RefreshCw, Upload, X, ExternalLink, Ban } from 'lucide-react';
 import api from '@/services/api';
 import { PuntosCargando } from '@/components/PuntosCargando';
 import { aTextoMx } from '@/components/CampoFecha';
@@ -151,7 +151,11 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
   const datos: Record<string, string> = { ...(item.datos || {}), ...(det?.datos || {}) };
   const campos = Object.entries(datos).filter(([k, v]) => !EN_ENCABEZADO.has(k) && String(v).trim() !== '');
   /* Lo dice el backend leyendo `descargaExitosa`, que es el único que lo sabe. */
-  const falloProveedor = !archivos.length && /proveedor no pudo bajar/i.test(String(det?.descargaNota || ''));
+  const nota: string = String(det?.descargaNota || det?.motivo || '');
+  /* Reintentar sólo tiene sentido cuando el fallo fue del proveedor. Si el SAT
+     dijo que no hay documento, el botón sería una promesa falsa. */
+  const falloProveedor = !archivos.length && /proveedor no pudo bajar|sesi[oó]n|intenta|timeout|tiempo/i.test(nota);
+  const enlace: string | null = det?.enlace || null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
@@ -209,17 +213,29 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                   falloProveedor ? 'bg-amber-50 border border-amber-200 text-amber-800'
                                  : 'bg-gray-50 border text-gray-500'}`}>
                   <p>
-                    {det?.descargaNota
+                    {nota
                       || (texto || campos.length > 0
                         ? `Sin documento adjunto en este ${esAviso ? 'aviso' : 'comunicado'}.`
                         : `El SAT no devolvió el contenido de este ${esAviso ? 'aviso' : 'comunicado'} (sólo el encabezado). Ábrelo en el buzón tributario del SAT si necesitas el detalle.`)}
                   </p>
-                  {falloProveedor && (
-                    <button onClick={() => setIntento((n) => n + 1)} disabled={cargando}
-                      className="mt-2 inline-flex items-center gap-1.5 border border-amber-300 bg-white px-3 py-1 rounded hover:bg-amber-100 disabled:opacity-50">
-                      <RefreshCw size={12} /> Reintentar la descarga
-                    </button>
-                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {falloProveedor && (
+                      <button onClick={() => setIntento((n) => n + 1)} disabled={cargando}
+                        className="inline-flex items-center gap-1.5 border border-amber-300 bg-white px-3 py-1 rounded hover:bg-amber-100 disabled:opacity-50">
+                        <RefreshCw size={12} /> Reintentar la descarga
+                      </button>
+                    )}
+                    {/* LA SALIDA DE VERDAD cuando el PDF no baja. Reintentar a
+                        veces funciona y a veces no; el enlace del SAT siempre
+                        lleva al documento. Dejar sólo el botón era dejar al
+                        usuario sin camino cuando el reintento fallaba. */}
+                    {enlace && (
+                      <a href={enlace} target="_blank" rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 border border-gray-300 bg-white px-3 py-1 rounded hover:bg-gray-100">
+                        <ExternalLink size={12} /> Abrirlo en el buzón del SAT
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
               {det?.desdeArchivo && archivos.length > 0 && (
@@ -231,6 +247,72 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * SOLICITUDES DE CANCELACIÓN PENDIENTES.
+ *
+ * Cuando un proveedor cancela una factura que requiere tu aceptación, el SAT te
+ * pone la petición y **corren 72 horas**: pasado el plazo se cancela sola por
+ * silencio. Una factura de la que ya dedujiste el IVA puede quedar cancelada
+ * sin que nadie haya dicho que sí, sólo porque nadie entró al portal.
+ *
+ * Por eso va ARRIBA del buzón y en rojo, aunque técnicamente no sea un
+ * requerimiento: es lo único de esta pantalla con un reloj de 72 horas.
+ *
+ * Aceptar o rechazar se hace en el portal del SAT. Aquí se AVISA, que es lo que
+ * faltaba — no se decide por nadie.
+ */
+function AvisoCancelaciones() {
+  const q = useQuery({
+    queryKey: ['cancelaciones-pendientes'],
+    queryFn: () => api.getCancelacionesPendientes(),
+    /* Si el proveedor no contesta, esto no puede tumbar el buzón entero. */
+    retry: false,
+  });
+
+  const d: any = (q.data as any)?.data || {};
+  const pend: any[] = (d.peticiones || []).filter((p: any) => !p.yaCancelada);
+  if (q.isLoading || !pend.length) return null;
+
+  const pesos = (n: number | null, m: string | null) =>
+    n == null ? '' : `${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${m || 'MXN'}`;
+
+  return (
+    <div className="bg-rose-50 border-2 border-rose-300 rounded-lg px-4 py-3 space-y-2">
+      <div className="flex items-start gap-2 text-rose-900">
+        <Ban size={17} className="shrink-0 mt-0.5" />
+        <div className="text-sm">
+          <b>{pend.length} solicitud(es) de cancelación</b> esperando tu respuesta.
+          {' '}<b>Corren 72 horas</b>: si nadie contesta, la factura <b>se cancela sola</b>.
+          {' '}Si ya dedujiste su IVA, eso te deja sin el comprobante.
+        </div>
+      </div>
+      <ul className="text-xs text-rose-900 space-y-1 pl-6">
+        {pend.map((p) => (
+          <li key={p.uuid} className="flex flex-wrap gap-x-2 items-baseline">
+            {p.conocida ? (
+              <>
+                <span className="font-semibold">{p.emisorNombre || p.emisorRfc}</span>
+                <span className="font-mono text-[10px] text-rose-700">{p.emisorRfc}</span>
+                {p.total != null && <span className="tabular-nums">{pesos(p.total, p.moneda)}</span>}
+                {(p.serie || p.folio) && <span className="text-rose-700">{[p.serie, p.folio].filter(Boolean).join('-')}</span>}
+              </>
+            ) : (
+              /* Puede ser una factura que todavía no se ha bajado del SAT. Se
+                 enseña igual —el plazo corre igual— diciendo que no la tenemos,
+                 en vez de esconderla porque no la reconocemos. */
+              <span className="italic">Factura que aún no está en la bóveda</span>
+            )}
+            <span className="font-mono text-[10px] text-rose-600 break-all">{p.uuid}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-[11px] text-rose-800 pl-6">
+        Aceptar o rechazar se hace en el <b>buzón tributario del SAT</b>; aquí sólo se avisa.
+      </p>
     </div>
   );
 }
@@ -320,6 +402,8 @@ export function PanelNotificaciones() {
           </button>
         </div>
       </div>
+
+      <AvisoCancelaciones />
 
       {/* Los requerimientos primero y a lo ancho: son los que tienen plazo. */}
       {requerimientos.length > 0 && (

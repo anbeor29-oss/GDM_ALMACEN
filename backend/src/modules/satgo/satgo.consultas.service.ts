@@ -16,6 +16,9 @@ import { extraerBinarios, ZipSospechoso } from '../sat-descarga/zip-seguro';
 import { credencialUsable } from '../sat-descarga/descarga.service';
 import * as satgo from './satgo.service';
 
+import {
+  documentosDeComunicado, documentosDeNotificacion, motivoSinDocumento, enlaceDelSat,
+} from './satgo-campos';
 /** Mes (1-12) por nombre en español; 0 = no identificado / anual. */
 const MES_NUM: Record<string, number> = {
   enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7,
@@ -443,30 +446,61 @@ export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
  */
 export async function comunicadoContenido(companyId: string, id: string) {
   const cred = await credencialUsable(companyId);
-  const res = await postFiel('/api/v2/Consultar/comunicadosfiel', cred.rfc, cred, { descargar: true, id });
+  /* OJO: `comunicadosfiel` NO acepta filtrar por id —el esquema publicado sólo
+   * admite `descargar`—, así que pedir «este comunicado» trae TODOS con su PDF.
+   * Antes se mandaba un `id` que el proveedor ignoraba en silencio; se quita
+   * para no sugerir que filtra algo. Como la llamada es cara, `comunicadosCon
+   * Documento` la aprovecha entera en vez de tirar los demás. */
+  const res = await postFiel('/api/v2/Consultar/comunicadosfiel', cred.rfc, cred, { descargar: true });
   const lista: any[] = res.comunicados || res.Comunicados || [];
   const c = lista.find((x: any) => String(x.id ?? x.Id ?? '') === String(id)) || lista[0] || res || {};
-  /* Un base64 de verdad PESA. Una cadena corta en estos campos es el nombre
-   * del archivo o una clave, no el documento: aceptarla producía un PDF de
-   * nueve bytes que el visor abría en blanco, y nadie sabía por qué. Es el
-   * mismo filtro que ya usaba `notificacionContenido`; aquí faltaba. */
-  const candidatos = [c.archivo, c.contenido, c.pdf, c.documento, c.base64,
-    c.Archivo, c.Contenido, c.documentoComunicado, res.archivo, res.contenido];
-  const crudo = candidatos.find((v: any) => typeof v === 'string' && v.length >= 100) || null;
-  const base64 = crudo
-    ? (String(crudo).startsWith('data:') ? String(crudo) : `data:application/pdf;base64,${String(crudo).replace(/^data:[^,]*,/, '')}`)
-    : null;
+
+  /* Los nombres salen del esquema del proveedor, no de adivinar: ver
+   * `satgo-campos.ts`. El PDF de un comunicado es `fileContent`. */
+  const archivos = documentosDeComunicado(c);
+  const base64 = archivos.length ? archivos[0].base64 : null;
   const texto = c.texto || c.cuerpo || c.mensaje || c.descripcion || c.Texto || null;
+
   return {
     id,
     tipo: 'comunicado',
     asunto: c.titulo || c.Titulo || null,
     fecha: String(c.fechaComunicado || c.fecha || '').slice(0, 10) || null,
     base64,
-    archivos: base64 ? [{ nombre: 'Comunicado', base64 }] : [],
+    archivos,
     texto,
+    /* Lo que dijo el proveedor cuando no vino el PDF, y el enlace al portal
+     * para abrirlo a mano si aun asi no se consigue. */
+    motivo: motivoSinDocumento(c, archivos.length > 0),
+    enlace: enlaceDelSat(c),
     datos: datosPlanos(c),
   };
+}
+
+/**
+ * TODOS los comunicados con su PDF, en una sola llamada.
+ *
+ * `comunicadosfiel` no sabe filtrar por id: pedir uno con `descargar:true` baja
+ * el lote entero igual. Antes se tiraba todo menos uno y a la siguiente se
+ * repetía la llamada —cara y lenta— para bajar otra vez lo mismo. Esto la
+ * aprovecha: se guardan todos los que vinieron.
+ */
+export async function comunicadosConDocumento(companyId: string) {
+  const cred = await credencialUsable(companyId);
+  const res = await postFiel('/api/v2/Consultar/comunicadosfiel', cred.rfc, cred, { descargar: true });
+  const lista: any[] = res.comunicados || res.Comunicados || [];
+
+  return lista.map((c: any) => {
+    const archivos = documentosDeComunicado(c);
+    return {
+      id: String(c.id ?? c.Id ?? ''),
+      asunto: c.titulo || c.Titulo || null,
+      archivos,
+      base64: archivos.length ? archivos[0].base64 : null,
+      motivo: motivoSinDocumento(c, archivos.length > 0),
+      enlace: enlaceDelSat(c),
+    };
+  }).filter((x) => x.id);
 }
 /**
  * El contenido COMPLETO de UNA notificación del buzón.
@@ -495,27 +529,14 @@ export async function notificacionContenido(companyId: string, id: string) {
   const todas: any[] = [...(pend.notificaciones || pend.Notificaciones || []), ...(notif.notificaciones || notif.Notificaciones || [])];
   const r = todas.find((x: any) => String(x.rowKey ?? x.folio ?? '') === String(id)) || todas[0] || {};
 
-  /* El proveedor nombra el documento de varias formas según el acto; se recogen
-   * TODAS las que traigan algo, cada una con su etiqueta, en vez de apostar a un
-   * solo nombre y quedarse sin nada. */
-  const ALIAS: Array<[string, string[]]> = [
-    ['Documento notificado', ['documento', 'documentoNotificado', 'archivo', 'pdf', 'Documento']],
-    ['Acuse de notificación', ['acuse', 'acuseNotificacion', 'Acuse']],
-    ['Constancia', ['constancia', 'constanciaNotificacion']],
-  ];
-  const archivos: Array<{ nombre: string; base64: string }> = [];
-  for (const [nombre, llaves] of ALIAS) {
-    for (const k of llaves) {
-      const v = (r as any)[k];
-      // Un base64 de verdad pesa; una cadena corta es un nombre de archivo o una clave.
-      if (typeof v !== 'string' || v.length < 100) continue;
-      archivos.push({
-        nombre,
-        base64: v.startsWith('data:') ? v : `data:application/pdf;base64,${v.replace(/^data:[^,]*,/, '')}`,
-      });
-      break;
-    }
-  }
+  /* LOS NOMBRES SALEN DEL ESQUEMA DEL PROVEEDOR, no de adivinar.
+   *
+   * Aquí había una lista de alias inventados —`documento`, `acuse`,
+   * `constancia`…— y ninguno existe. Los de verdad son `pdfContent`, y dentro
+   * de `actoAdministrativoRow` y `acuseRow` otros dos. Son TRES documentos y
+   * los tres importan: la notificación, **el acto** (que dice qué te
+   * requieren) y el acuse (que prueba desde cuándo corre el plazo). */
+  const archivos = documentosDeNotificacion(r);
 
   const f = parseFechaSat(r.fecha);
   return {
@@ -527,6 +548,8 @@ export async function notificacionContenido(companyId: string, id: string) {
     archivos,
     /** El primero, para la pantalla que sólo sabe de un documento. */
     base64: archivos.length ? archivos[0].base64 : null,
+    /** Lo que dijo el proveedor cuando no vino el PDF (`errorDescargaPdf`). */
+    motivo: motivoSinDocumento(r, archivos.length > 0),
     /** TODO lo demás que mandó el SAT. */
     datos: datosPlanos(r),
   };
@@ -578,4 +601,84 @@ export async function validarCfdi(companyId: string, d: { re?: string; rr?: stri
   }
   const rfc = await rfcDe(companyId);
   return satgo.consultaCfdi(rfc, { re, rr, tt: d.tt, id, fe: d.fe });
+}
+
+/**
+ * SOLICITUDES DE CANCELACIÓN PENDIENTES DE APROBAR.
+ *
+ * Cuando un proveedor cancela una factura que ya te timbró, y esa factura
+ * requiere tu aceptación (regla del 29-A: si el receptor no acepta, no se
+ * cancela), el SAT te pone la petición en el buzón **y corren 72 horas**.
+ * Pasado ese plazo **se cancela sola** por silencio.
+ *
+ * Esa es la parte cara: una factura de la que ya dedujiste el IVA puede quedar
+ * cancelada sin que nadie en la empresa haya dicho que sí, simplemente porque
+ * nadie entró al portal esa semana.
+ *
+ * El proveedor lo expone en `SatWebService/peticiones-pendientes` (GET, por el
+ * **RFC receptor**, sin e.firma). Devuelve sólo los UUID, así que aquí se
+ * cruzan con los CFDI que ya tenemos guardados para poder decir **de quién es
+ * y de cuánto** — un UUID suelto no le dice nada a nadie.
+ */
+export async function cancelacionesPendientes(companyId: string) {
+  const rfc = await rfcDe(companyId);
+  const jwt = await satgo.accessToken();
+
+  const r = await axios.get(`${SATGO_BASE}/api/v2/SatWebService/peticiones-pendientes`, {
+    headers: { Authorization: `Bearer ${jwt}`, Rfc: rfc },
+    timeout: 60_000, validateStatus: () => true,
+  });
+
+  if (r.status < 200 || r.status >= 300) {
+    return { conectado: false, motivo: `HTTP ${r.status}`, rfc, peticiones: [] as any[] };
+  }
+
+  const d = r.data || {};
+  const crudas: any[] = d.peticiones || d.Peticiones || [];
+  const uuids = crudas
+    .map((x: any) => String(x?.uuid ?? x?.Uuid ?? x ?? '').trim().toUpperCase())
+    .filter((u) => u.length >= 36);
+
+  if (!uuids.length) {
+    return {
+      conectado: d.success !== false, motivo: d.errorMessage || d.mensaje || null,
+      rfc, peticiones: [],
+    };
+  }
+
+  /* El UUID solo no sirve para decidir. Lo que hace falta para aceptar o
+   * rechazar es de quién es la factura, de cuánto y de cuándo — y eso ya está
+   * en la bóveda, sin volver a preguntarle a nadie. */
+  const datos = (await query<any>(
+    `SELECT uuid, rfc_emisor, nombre_emisor, total, moneda, fecha_emision, serie, folio, fecha_cancelacion
+       FROM cfdi_recibidos
+      WHERE company_id = $1 AND upper(uuid) = ANY($2::text[])`,
+    [companyId, uuids])).rows;
+
+  const porUuid = new Map(datos.map((x: any) => [String(x.uuid).toUpperCase(), x]));
+
+  return {
+    conectado: true, motivo: null, rfc,
+    peticiones: uuids.map((u) => {
+      const c = porUuid.get(u);
+      return {
+        uuid: u,
+        /* `conocida:false` no es un error: puede ser una factura que todavía no
+         * se ha bajado del SAT. Se enseña igual —el plazo corre igual— y se
+         * dice que no la tenemos, en vez de esconderla. */
+        conocida: !!c,
+        emisorRfc: c?.rfc_emisor || null,
+        emisorNombre: c?.nombre_emisor || null,
+        total: c?.total != null ? Number(c.total) : null,
+        moneda: c?.moneda || null,
+        fechaEmision: c?.fecha_emision || null,
+        serie: c?.serie || null,
+        folio: c?.folio || null,
+        /* Si ya consta cancelada en la boveda, la peticion esta resuelta —o la
+         * resolvio el silencio—. Decirlo evita que alguien «acepte» algo que
+         * ya paso. */
+        yaCancelada: !!c?.fecha_cancelacion,
+      };
+    }),
+  };
 }

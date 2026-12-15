@@ -15,6 +15,7 @@ jest.mock('./satgo.consultas.service', () => ({
   buzonNotificaciones: jest.fn(),
   comunicadoContenido: jest.fn(),
   notificacionContenido: jest.fn(),
+  comunicadosConDocumento: jest.fn(),
 }));
 jest.mock('./buzon-archivo.service', () => ({
   guardarEntradas: jest.fn(),
@@ -54,6 +55,8 @@ const VACIO = {
 
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
+  (vivo as any).comunicadosConDocumento.mockReset();
+  (vivo as any).comunicadosConDocumento.mockResolvedValue([]);
   m.guardar.mockResolvedValue({ nuevos: 0, actualizados: 0, total: 0 });
   m.purgar.mockResolvedValue(0);
   m.listar.mockResolvedValue([]);
@@ -356,5 +359,53 @@ describe('no se rompe lo que el Panel fiscal ya consumia', () => {
 
     expect(r.avisos).toHaveLength(1);
     expect(r.requerimientos).toHaveLength(0);
+  });
+});
+
+describe('el motivo lo dice el PROVEEDOR, no lo deduce la pantalla', () => {
+  it('cuando viene «motivo» del campo errorDescarga, ese manda', async () => {
+    /* `satgo-campos` lee `errorDescarga`/`errorDescargaPdf`, que es el unico
+     * que sabe por que fallo. Lo de aqui es solo repetirlo. */
+    const n = notaDeDescarga({ base64: null, motivo: 'El SAT respondió: Sesion expirada', datos: {} });
+    expect(n).toBe('El SAT respondió: Sesion expirada');
+  });
+
+  it('sin «motivo» se cae al respaldo de descargaExitosa', async () => {
+    const n = notaDeDescarga({ base64: null, datos: { descargaExitosa: false } });
+    expect(n).toMatch(/proveedor no pudo bajar/i);
+  });
+
+  it('con documento no hay motivo, venga lo que venga', async () => {
+    expect(notaDeDescarga({ base64: 'data:...AAA', motivo: 'algo' })).toBeNull();
+  });
+});
+
+describe('la llamada cara se aprovecha entera', () => {
+  it('al abrir un comunicado se guardan tambien los otros que vinieron', async () => {
+    /* `comunicadosfiel` no sabe filtrar por id: pedir uno baja TODOS. Antes se
+     * tiraban y a la siguiente se repetia la llamada para bajar lo mismo. */
+    const otros = vivo as any;
+    otros.comunicadosConDocumento.mockResolvedValue([
+      { id: 'C-1', base64: 'data:...AAA', archivos: [{ nombre: 'Comunicado' }] },
+      { id: 'C-2', base64: 'data:...BBB', archivos: [{ nombre: 'Comunicado' }] },
+      { id: 'C-3', base64: null, archivos: [] },
+    ]);
+    m.comunicado.mockResolvedValue({ id: 'C-1', base64: 'data:...AAA', archivos: [], datos: {} });
+
+    await documentoDeEntrada('c1', 'comunicado', 'C-1');
+    await new Promise((r) => setImmediate(r));   // el guardado del resto va en segundo plano
+
+    const ids = m.guardarDoc.mock.calls.map((c: any[]) => c[2]);
+    expect(ids).toContain('C-2');          // el otro que si traia PDF
+    expect(ids.filter((x: string) => x === 'C-1')).toHaveLength(1);  // el pedido, una sola vez
+    expect(ids).not.toContain('C-3');      // sin PDF no hay nada que guardar
+  });
+
+  it('con una NOTIFICACION no se toca el lote de comunicados', async () => {
+    m.notif.mockResolvedValue({ id: 'R-1', base64: null, datos: {} });
+    await documentoDeEntrada('c1', 'requerimiento', 'R-1');
+    await new Promise((r) => setImmediate(r));
+
+    expect((vivo as any).comunicadosConDocumento).not.toHaveBeenCalled();
   });
 });

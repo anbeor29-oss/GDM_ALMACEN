@@ -102,6 +102,19 @@ router.get('/buzon/notificacion/:id', asyncHandler(async (req: Request, res: Res
     companyId(req), clase as any, String(req.params.id), { forzar }) });
 }));
 
+// SOLICITUDES DE CANCELACIÓN pendientes de aprobar.
+//
+// Cuando un proveedor cancela una factura que requiere tu aceptación, el SAT te
+// pone la petición y corren 72 horas: pasado el plazo SE CANCELA SOLA. Una
+// factura de la que ya dedujiste el IVA puede quedar cancelada sin que nadie
+// haya dicho que sí, sólo porque nadie entró al portal esa semana.
+//
+// El proveedor devuelve sólo los UUID; aquí se cruzan con la bóveda para decir
+// de quién es y de cuánto. No requiere e.firma.
+router.get('/cancelaciones-pendientes', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await consultas.cancelacionesPendientes(companyId(req)) });
+}));
+
 router.get('/validar-cfdi', asyncHandler(async (req: Request, res: Response) => {
   const data = await consultas.validarCfdi(companyId(req), {
     re: req.query.re as string, rr: req.query.rr as string,

@@ -113,6 +113,62 @@ de verdad, es otra cosa y no se purga.
 
 ---
 
+## Los nombres de los campos salen del contrato, no de adivinar
+
+**Esto es lo primero que hay que saber antes de tocar la integración.**
+
+Durante meses el PDF de los comunicados no se bajó nunca, y el sistema decía
+«sin documento adjunto» tan tranquilo. La causa no era el proveedor: el código
+buscaba el documento en `archivo`, `contenido`, `pdf`, `documento`, `base64`…
+—diez nombres plausibles, todos inventados— y el de verdad se llama
+**`fileContent`**.
+
+Adivinar nombres falla en el peor modo: **sin error**, devolviendo un `null`
+que parece una respuesta legítima.
+
+Los nombres viven en un solo sitio, `satgo-campos.ts`, copiados del esquema
+publicado en `https://api.sat-go.com/swagger/v2/swagger.json` (leído el
+15/12/2026):
+
+| Objeto | El documento | El nombre | El motivo del fallo |
+|---|---|---|---|
+| `ComunicadoFile` | `fileContent` | `fileName` | `errorDescarga` |
+| `NotificacionRow` | `pdfContent` | `pdfFileName` | `errorDescargaPdf` |
+| `ActoADministrativoRow` | `pdfContent` | `pdfFileName` | — |
+| `AcuseRow` | `pdfContent` | `pdfFileName` | — |
+
+**Una notificación trae TRES documentos**, y los tres importan: la notificación,
+**el acto** (que dice qué te requieren y de cuánto) y el acuse (que prueba desde
+cuándo corre el plazo). Quedarse con el primero dejaba los otros dos fuera, y un
+requerimiento sin su acto no se puede atender.
+
+Hay una prueba que comprueba que un objeto con los nombres viejos **no** produce
+documento: si alguien vuelve a adivinar, se entera.
+
+### `comunicadosfiel` no sabe filtrar por id
+
+El esquema sólo admite `descargar`. El `id` que se le mandaba se ignoraba en
+silencio, y cada apertura bajaba el lote entero para tirar todo menos uno. Ahora
+se aprovecha: al abrir uno, se guardan todos los que vinieron con PDF.
+
+---
+
+## Solicitudes de cancelación
+
+`GET /api/v2/SatWebService/peticiones-pendientes` (por RFC receptor, **sin
+e.firma**). Devuelve sólo los UUID, así que se cruzan con la bóveda para decir
+de quién es la factura y de cuánto — un UUID suelto no le dice nada a nadie.
+
+**Van arriba del buzón y en rojo** aunque no sean requerimientos: son lo único de
+esta pantalla con un reloj de 72 horas. Si nadie contesta, la factura **se
+cancela sola** por silencio, y si ya dedujiste su IVA eso te deja sin el
+comprobante.
+
+Aceptar o rechazar se hace en el portal del SAT. Aquí se avisa, que es lo que
+faltaba — no se decide por nadie.
+
+---
+
 ## «Descarga Exitosa: false»
 
 Lo que se veía antes, al pie de un comunicado, en gris claro:
@@ -155,10 +211,10 @@ Ver ERRORES #140.
 ## Antes de tocarlo
 
 ```powershell
-cd E:\Obsidian\GDM_NEXO\backend; npx jest buzon
+cd E:\Obsidian\GDM_NEXO\backend; npx jest buzon satgo-campos
 ```
 
-70 pruebas entre `buzon-archivo`, `buzon-sync` y `buzon-clasificacion`. Y el
+93 pruebas entre `satgo-campos`, `buzon-archivo`, `buzon-sync` y `buzon-clasificacion`. Y el
 ensayo contra Postgres, que es el que prueba los tipos del driver —las fixtures
 escritas a mano no lo hacen (ERRORES #136):
 

@@ -11,7 +11,57 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+
 
+## 15/12/2026 (tarde) — El PDF del buzon no bajaba: los nombres eran inventados
+
+**Contexto.** Por la manana se arreglo el MENSAJE del buzon: donde decia «el SAT
+mando los datos pero no el PDF» pasaba a decir que habia fallado el proveedor, y
+se anadio un boton «Reintentar». El usuario reintento. Siguio sin bajar.
+
+**Lo que pasaba.** El mensaje era mejor y el diagnostico seguia equivocado. El
+codigo buscaba el PDF en `archivo`, `contenido`, `pdf`, `documento`, `base64`…
+—diez nombres plausibles— y **ninguno existe**. El campo se llama
+`fileContent`. Nadie habia leido el contrato del proveedor: se habian adivinado
+los nombres, y adivinar nombres falla sin error, devolviendo un `null` que
+parece una respuesta.
+
+Lo mismo en las notificaciones: los de verdad son `pdfContent`,
+`actoAdministrativoRow.pdfContent` y `acuseRow.pdfContent`. **Tres documentos, y
+los tres importan**: la notificacion, el ACTO —que dice que te requieren y de
+cuanto— y el acuse —que prueba desde cuando corre el plazo—. Se perdian los
+tres. Y `errorDescarga`, que trae el motivo real, tampoco se leia.
+
+**Decision.** Los nombres viven ahora en `satgo-campos.ts`, **copiados del
+esquema publicado** (`api.sat-go.com/swagger/v2/swagger.json`), con la fecha en
+que se leyo. Una prueba comprueba que los nombres viejos NO producen documento:
+si alguien vuelve a adivinar, se entera. Y el `enlace` al portal —que tambien
+venia y no se usaba— se pinta como salida: reintentar a veces funciona, el
+enlace del SAT siempre lleva al documento.
+
+De paso se vio que `comunicadosfiel` **no sabe filtrar por id**: el `id` que se
+le mandaba se ignoraba y cada apertura bajaba el lote entero para tirar todo
+menos uno. Ahora se aprovecha.
+
+**SOLICITUDES DE CANCELACION.** Preguntado por el usuario y confirmado: SatGo si
+las expone, en `SatWebService/peticiones-pendientes` (por RFC receptor, sin
+e.firma). Van **arriba del buzon y en rojo** aunque no sean requerimientos: son
+lo unico de esa pantalla con un reloj de **72 horas**, y si nadie contesta la
+factura se cancela sola por silencio —con el IVA ya deducido—. El proveedor da
+solo los UUID, asi que se cruzan con la boveda para decir de quien es y de
+cuanto. Aceptar o rechazar sigue siendo del portal del SAT: aqui se avisa.
+
+**Consecuencia.** 90 suites, 1461 pruebas verdes (eran 89/1438). 10 sabotajes
+nuevos, 10 caidas —el primero reproduce el fallo original (buscar el PDF en
+`archivo`) y lo tumban 4 pruebas—. Endpoints comprobados contra la API real:
+`peticiones-pendientes` da 401 (existe), `comunicadosfiel` 405 (existe, es
+POST), y una ruta inventada 404, que es el contraste.
+
+**La leccion, en ERRORES #142:** el error de la manana arreglo lo que se VEIA y
+dejo intacto lo que estaba ROTO. Que la explicacion mejore no quiere decir que
+el problema se haya tocado.
+
+---
 ## 15/12/2026 — El buzon del SAT se guarda, y las vigencias en una sola lista
 
 **Contexto.** Dos cosas que no se avisaban solas.

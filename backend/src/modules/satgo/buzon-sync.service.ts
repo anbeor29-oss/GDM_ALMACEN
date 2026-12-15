@@ -21,7 +21,7 @@ import {
   type Clase, type EntradaBuzon,
 } from './buzon-archivo.service';
 import {
-  buzonNotificaciones, comunicadoContenido, notificacionContenido,
+  buzonNotificaciones, comunicadoContenido, notificacionContenido, comunicadosConDocumento,
 } from './satgo.consultas.service';
 
 /** El tope del proveedor. Se pide siempre todo: lo que no se guarde, se pierde. */
@@ -197,6 +197,13 @@ export async function documentoDeEntrada(
     nota,
   });
 
+  /* `comunicadosfiel` no sabe filtrar por id: la llamada que acaba de hacerse
+   * bajó el lote entero. Se guardan los demás también, que ya están pagados.
+   * Si falla, no se toca el resultado: era una mejora, no el encargo. */
+  if (clase === 'comunicado') {
+    guardarElResto(companyId, idSat).catch(() => {});
+  }
+
   /* Si vino el documento, se da por leído: ya se abrió. */
   if ((r as any).base64) await marcarLeido(companyId, clase, idSat);
 
@@ -214,6 +221,12 @@ export async function documentoDeEntrada(
  */
 export function notaDeDescarga(r: any): string | null {
   if (r?.base64) return null;
+
+  /* Lo que dijo el proveedor, leyendo sus campos de verdad (`errorDescarga` /
+   * `errorDescargaPdf`). Ver `satgo-campos.ts`: esto lo calcula quien tiene el
+   * objeto crudo delante, y aquí sólo se repite. Lo de abajo es el respaldo
+   * para respuestas viejas o inesperadas. */
+  if (typeof r?.motivo === 'string' && r.motivo.trim()) return r.motivo.trim();
 
   const d = r?.datos || {};
   const exitosa = primeraClave(d, ['descargaExitosa', 'DescargaExitosa', 'descarga_exitosa']);
@@ -241,4 +254,26 @@ function esVerdadero(v: any): boolean {
 /** Lo purga todo, de todas las empresas. Lo llama el repaso semanal. */
 export async function purgarTodo(): Promise<number> {
   return purgarAntiguos({ meses: RETENCION_MESES });
+}
+
+/**
+ * Los demás comunicados que vinieron en la misma llamada.
+ *
+ * Pedirle al proveedor UN comunicado con su PDF baja TODOS igual —no sabe
+ * filtrar por id—. Antes se tiraban y a la siguiente se repetía la llamada,
+ * cara y lenta, para bajar otra vez lo mismo. Esto los guarda.
+ *
+ * Se excluye el que ya se guardó arriba para no contar dos veces el intento.
+ */
+async function guardarElResto(companyId: string, menosEste: string): Promise<void> {
+  const todos = await comunicadosConDocumento(companyId);
+  for (const c of todos) {
+    if (c.id === menosEste) continue;
+    if (!c.base64) continue;      // sin PDF no hay nada que guardar ni que apuntar
+    await guardarDocumento(companyId, 'comunicado', c.id, {
+      base64: c.base64,
+      nombre: c.archivos[0]?.nombre || 'Comunicado',
+      nota: null,
+    });
+  }
 }
