@@ -1,5 +1,12 @@
 # Normalizador inteligente del catálogo — Etapa 1: auditoría técnica
 
+> **LEE ESTO PRIMERO (14/12/2026).** Este documento es la auditoría *previa* a
+> programar, y ya **no describe lo que existe**: construirlo cambió tres de sus
+> suposiciones y destapó una cuarta que no está aquí (el SAT publica el código
+> de la cuenta como `NumCta`). El estado real, y las decisiones que faltan, están
+> en **`REACOMODO_CATALOGO_REPLANTEO.md`**. Esto se conserva como el análisis que
+> fue, no como la referencia de lo que hay.
+
 > Lo que pide el §17 del documento: **auditar la arquitectura existente y
 > presentar un plan técnico antes de programar**. Esto es eso. No se modificó
 > ningún dato, ni productivo ni local, para escribirlo.

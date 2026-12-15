@@ -26,20 +26,14 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY DOS COMMITS SIN EMPUJAR (14/12/2026, tarde).** Los diez de antes YA
-ESTAN ARRIBA: `gdmalmacen/main` esta en `a892fa2`, asi que el normalizador y su
-migracion (`2026-12-15_normalizador_mascara.sql`) ya salieron. Local va dos
-commits adelante:
+**2. NO HAY NADA SIN EMPUJAR (14/12/2026, tarde).** `gdmalmacen/main` esta en
+`568c4ae` y el local no va por delante: comprobado con `git fetch` + `git log
+gdmalmacen/main..HEAD`, que no devuelve nada. **El ZIP del hosting tambien esta
+subido.** Asi que lo de hoy esta todo arriba: el normalizador que corrige, el
+autorrelleno del IVA, el saldo en la ultima factura, las leyendas del auxiliar y
+la cuenta de gasto predictiva.
 
-    d39519e  compras: la cuenta de gasto se propone sola, aprendiendo del historico
-    1c3c6db  conciliacion: el IVA ya se sabe, el saldo se queda en la factura
-
-**NINGUNO LLEVA MIGRACION**, asi que el orden da igual. Pero los dos tocan
-pantallas (`DocsContabilizar`, `ConciliacionContable`), asi que **hace falta
-reconstruir el ZIP del frontend**; sin eso, el backend trae las rutas nuevas y
-la pantalla desplegada sigue sin los botones.
-
-El empuje lo haces tu, en tu PowerShell:
+Para la proxima vez, el empuje lo haces tu, en tu PowerShell:
 
     cd E:\Obsidian\GDM_NEXO
     git push gdmalmacen erp-unificado:main
@@ -70,6 +64,27 @@ y si hay algo:
 Las migraciones que entren **se aplican solas** al desplegar; a mano en el Web Shell sólo si
 el deploy queda en rojo. Después, **Ctrl+F5** — el favicon es de los archivos que el
 navegador más se guarda en caché.
+
+**2-bis. REPLANTEAR EL REACOMODO DEL CATÁLOGO — leer
+`docs/REACOMODO_CATALOGO_REPLANTEO.md`.** La herramienta ya diagnostica y ya
+corrige (máscara y códigos de certeza ALTA, cada uno con simular → ejecutar), y
+está desplegada. Lo que falta no es código, son **seis decisiones**, con mi
+recomendación en cada una. Dos cosas que conviene saber antes de abrir ese
+documento:
+
+- **Lo que nadie había mirado:** el Anexo 24 publica el código de la cuenta como
+  `NumCta`. Renumerar después de haber enviado el catálogo al SAT obliga a
+  **reenviarlo**. Y NEXO **no sabe qué se envió** —sólo genera el XML; el buzón
+  lo opera el usuario—, así que no puede avisar solo. Ése es el primer trabajo:
+  medio texto de advertencia antes de normalizar.
+- **Lo que resultó un falso riesgo:** los periodos cerrados. Los saldos guardados
+  apuntan por UUID (`accounting_period_balances.account_id`, verificado contra la
+  base), igual que las partidas, así que renumerar no los toca. El diagnóstico
+  los lista sin explicar que no importan, que es peor que no listarlos.
+
+**Pendiente concreto antes de tocar producción:** correr el diagnóstico **allá**
+para BEOA730829LJ0 (179 cuentas, máscara que discrepa, 8 periodos cerrados). En
+local las 11 columnas de texto estaban vacías; en producción no lo estarán.
 
 **3. EL EJERCICIO 2027 ESTÁ A MEDIAS, A PROPÓSITO.** Ya tiene el salario mínimo nuevo
 ($348.12 general y $462.91 frontera, CONASAMI desde el 01/01/2027), pero le faltan tres
@@ -151,7 +166,7 @@ Copia durable en `E:\Obsidian\PAGINA A SUBIR\_subir-2026-12-09\`.
 > pierde en el siguiente. Dime si quieres que deje `PAGINA A SUBIR` igual a lo publicado
 > —y, mejor, dentro de un repositorio— para que esto no se repita.
 
-**5. El ZIP del hosting ESTÁ REGENERADO — sólo falta subirlo.**
+**5. El ZIP del hosting ESTÁ REGENERADO Y SUBIDO (14/12/2026 tarde).**
 `E:\Obsidian\GDM_NEXO\frontend\dist-hosting\nexo-erp-hosting.zip`, del
 **14/12/2026 por la tarde** (8,284 KB). Trae todo lo anterior **más lo de hoy**:
 las correcciones del normalizador del catálogo, el autorrelleno de las cuentas
@@ -159,8 +174,9 @@ de IVA en la conciliación, el saldo que se queda en la última factura, las
 leyendas `Banco (cobro) · RFC NOMBRE` del auxiliar y la sugerencia de cuenta de
 gasto en Compras.
 
-Sube la carpeta `erp/` de adentro a `public_html/erp` y recarga con **Ctrl+F5**.
-Si vuelves a tocar pantalla, se regenera con:
+**Ya lo subiste**, así que no hay nada que hacer. Si vuelves a tocar pantalla,
+se regenera con el comando de abajo y se sube otra vez la carpeta `erp/` de
+adentro a `public_html/erp`, recargando con **Ctrl+F5**:
 
     cd E:\Obsidian\GDM_NEXO\frontend; npm run build:hosting
 

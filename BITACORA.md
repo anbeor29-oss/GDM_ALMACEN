@@ -11,6 +11,50 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 2026-12-14 (contabilidad) — Replanteo del reacomodo del catalogo: lo que se descubrio construyendolo
+
+**Por que.** Lo de hoy quedo desplegado (`568c4ae`, ZIP subido), y el usuario
+pidio documentarlo todo «para replantear lo de la herramienta del reacomodo de
+los catalogos de cuenta». El documento que habia —la auditoria del §17— es el
+analisis PREVIO a programar, y ya no describe lo que existe: construirlo cambio
+tres de sus suposiciones y destapo una cuarta que no estaba.
+
+**Lo que se escribio.** `docs/REACOMODO_CATALOGO_REPLANTEO.md`: inventario de
+las piezas, lo que la construccion corrigio del plan, lo que la herramienta NO
+hace (con el porque), el caso real de la captura paso a paso, y **seis
+decisiones** con una recomendacion en cada una. La auditoria vieja lleva ahora un
+aviso arriba que apunta aqui y se conserva como el analisis que fue.
+
+**Los dos hallazgos que de verdad cambian el planteamiento.**
+
+**1. El SAT publica el codigo de la cuenta, y nadie lo habia mirado.** El Anexo
+24 escribe `NumCta="<codigo>"` en el catalogo y en cada renglon de la balanza.
+Renumerar despues de haber enviado el catalogo obliga a **reenviarlo**: los
+importes y el `CodAgrup` no cambian, el `NumCta` si. Y peor: **NEXO no sabe que
+se envio** —solo genera el XML; el buzon lo opera el usuario con su e.firma— asi
+que no puede avisar solo. En la base no hay ninguna tabla de envios, y no es un
+olvido: NEXO nunca estuvo en ese lado. Queda como el primer trabajo del
+replanteo, y es barato: una advertencia honesta antes de normalizar.
+
+**2. Los periodos cerrados eran un falso riesgo, y conviene decirlo.** La
+auditoria marco R-1 como el riesgo mas serio. Verificado contra la base:
+`accounting_period_balances.account_id` es **UUID con FK**, igual que
+`journal_lines.account_id`. Los saldos guardados no apuntan por codigo, asi que
+renumerar no los toca **ni siquiera en un mes cerrado**. Por eso las correcciones
+no comprueban periodos cerrados: era una decision implicita, ahora esta escrita y
+verificada. R-1 sigue valiendo entero para MOVER partidas (fusionar cuentas,
+§9), que es otra cosa.
+
+Hoy el diagnostico lista los periodos cerrados sin explicar que no importan, que
+es peor que no listarlos: parece una advertencia sin consecuencia.
+
+**Lo que NO se toco.** Ni una linea de codigo del reacomodo. El replanteo es
+elegir entre caminos, y esas seis decisiones son del usuario, no mias.
+
+Commit `(este)`.
+
+---
+
 ## 2026-12-14 (contabilidad) — Compras: la cuenta de gasto se propone sola
 
 **Lo que se pidio.** «En las cuentas de gasto o costo, sugiere una cuenta solo
