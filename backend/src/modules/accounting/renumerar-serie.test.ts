@@ -47,10 +47,16 @@ function catalogoProveedores(): Cta[] {
   ];
 }
 
-function conBase(cuentas: Cta[], mascara: string | null = '#-##-##-###', refs = 0) {
+function conBase(
+  cuentas: Cta[], mascara: string | null = '#-##-##-###', refs = 0,
+  agrupadoresSat: string[] = ['201', '201.01', '201.02'],
+) {
   q.mockReset();
-  q.mockImplementation((sql: string) => {
+  q.mockImplementation((sql: string, ps: any[] = []) => {
     const s = String(sql);
+    if (/FROM sat_codigos_agrupadores/.test(s)) {
+      return Promise.resolve({ rows: agrupadoresSat.includes(String(ps[0])) ? [{ '?column?': 1 }] : [] });
+    }
     if (/FROM companies/.test(s)) {
       return Promise.resolve({ rows: [{
         id: 'c1', rfc: 'BEOA730829LJ0', business_name: 'ANTONIO BERNAL ORNELAS',
@@ -276,5 +282,102 @@ describe('el agrupador del SAT', () => {
     const r = await aplicar({ ...OP, agrupador: '' });
     expect(esc.some((e) => /codigo_agrupador=\$3/.test(e.sql))).toBe(false);
     expect(r.agrupadorPuesto).toBe(0);
+  });
+});
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * EL AGRUPADOR TIENE QUE EXISTIR EN EL CATALOGO DEL SAT
+ *
+ * La columna lleva llave foránea contra `sat_codigos_agrupadores`, así que un
+ * agrupador inventado no se guarda igualmente. Lo que esta regla evita es que
+ * el error llegue a mitad de la transacción, en el idioma de Postgres y sin
+ * decir cuál de los cuatro campos está mal. «201.1» en vez de «201.01» es un
+ * dedazo de un carácter.
+ * ────────────────────────────────────────────────────────────────────────── */
+describe('el agrupador se comprueba contra el catalogo del SAT', () => {
+  it('con un agrupador que no existe, la simulacion NO es ejecutable', async () => {
+    conBase(catalogoProveedores());
+    const plan = await simularSerie('c1', { ...OP, agrupador: '201.1' });
+
+    expect(plan.agrupadorDesconocido).toBe(true);
+    expect(plan.ejecutable).toBe(false);
+    expect(plan.avisos.join(' ')).toMatch(/no está en el catálogo del SAT/);
+    /* Y dice cuáles son los buenos, que es lo que hace falta para corregirlo. */
+    expect(plan.avisos.join(' ')).toMatch(/201\.01/);
+  });
+
+  it('aplicar con un agrupador inventado se niega, y lo dice por su nombre', async () => {
+    conBase(catalogoProveedores());
+    const plan = await simularSerie('c1', { ...OP, agrupador: '201.1' });
+    const esc = capturarEscrituras();
+
+    await expect(
+      ejecutarSerie('c1', { ...OP, agrupador: '201.1' }, { huella: plan.huella }),
+    ).rejects.toThrow(/«201\.1».*catálogo del SAT/s);
+
+    expect(esc).toHaveLength(0);
+  });
+
+  it('con el agrupador bueno del piloto, sigue adelante', async () => {
+    conBase(catalogoProveedores());
+    const plan = await simularSerie('c1', { ...OP, agrupador: '201.01' });
+
+    expect(plan.agrupadorDesconocido).toBe(false);
+    expect(plan.ejecutable).toBe(true);
+  });
+
+  it('sin agrupador no se consulta el catalogo: es opcional', async () => {
+    conBase(catalogoProveedores());
+    const plan = await simularSerie('c1', { prefijo: '2-10', base: '2-10-05', desde: 1 });
+
+    expect(plan.agrupadorDesconocido).toBe(false);
+    expect(plan.ejecutable).toBe(true);
+    const consultas = q.mock.calls.map((c: any[]) => String(c[0])).join(' ');
+    expect(consultas).not.toMatch(/sat_codigos_agrupadores/);
+  });
+});
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * LA FECHA LLEGA COMO Date, NO COMO CADENA
+ *
+ * Lo encontró el ensayo contra Postgres, no esta suite: las fixtures de arriba
+ * escriben '2021-03-01' y el orden alfabético de una cadena ISO coincide con el
+ * cronológico, así que el fallo era invisible aquí. El driver devuelve un Date
+ * para una columna `timestamp`, y `String(new Date())` da «Thu Feb 19 2026
+ * 09:52:35 GMT-0600»: comparado como texto, eso ordena por DIA DE LA SEMANA.
+ * ────────────────────────────────────────────────────────────────────────── */
+describe('el orden con fechas como las devuelve la base', () => {
+  /** Tres jueves/lunes/viernes elegidos para que el texto mienta: alfabéticamente
+   *  «Fri» < «Mon» < «Thu», pero cronológicamente van al revés. */
+  const catalogoConDates = () => [
+    cta('m210', '2-10', 'PROVEEDORES', { permite_movimientos: false }),
+    cta('base', '2-10-05', 'PROVEEDORES NACIONALES', { permite_movimientos: false }),
+    cta('viejo', '2-10-09-900', 'EL MAS ANTIGUO',
+      { created_at: new Date('2021-01-07T10:00:00Z') as any }),   // jueves
+    cta('medio', '2-10-00-100', 'EL DE ENMEDIO',
+      { created_at: new Date('2022-01-10T10:00:00Z') as any }),   // lunes
+    cta('nuevo', '2-10-03-500', 'EL MAS NUEVO',
+      { created_at: new Date('2023-01-06T10:00:00Z') as any }),   // viernes
+  ];
+
+  it('el 001 es la mas antigua de verdad, no la que gana alfabeticamente', async () => {
+    conBase(catalogoConDates() as any);
+    const plan = await simularSerie('c1', OP);
+
+    const porDestino = Object.fromEntries(plan.cambios.map((c) => [c.a, c.nombre]));
+    expect(porDestino['2-10-05-001']).toBe('EL MAS ANTIGUO');
+    expect(porDestino['2-10-05-002']).toBe('EL DE ENMEDIO');
+    expect(porDestino['2-10-05-003']).toBe('EL MAS NUEVO');
+  });
+
+  it('una cuenta sin fecha de alta se va al final, no al primer numero', async () => {
+    const ctas = catalogoConDates() as any[];
+    ctas.push(cta('sinfecha', '2-10-01-000', 'SIN FECHA', { created_at: null as any }));
+    conBase(ctas);
+    const plan = await simularSerie('c1', OP);
+
+    const ultimo = plan.cambios[plan.cambios.length - 1];
+    expect(ultimo.nombre).toBe('SIN FECHA');
+    expect(ultimo.a).toBe('2-10-05-004');
   });
 });

@@ -76,6 +76,8 @@ export interface PlanSerie {
   agrupadorDistinto: Array<{ codigo: string; nombre: string; tiene: string; esperado: string }>;
   /** A cuántas se les pondría el agrupador porque no tienen ninguno. */
   agrupadorAPoner: number;
+  /** El agrupador pedido no existe en el catálogo del SAT: no se puede guardar. */
+  agrupadorDesconocido: boolean;
   referencias: Array<{ tabla: string; columna: string; filas: number }>;
   avisos: string[];
   ejecutable: boolean;
@@ -95,6 +97,25 @@ export interface OpcionesSerie {
 }
 
 const norm = (s: string) => String(s || '').trim();
+
+/**
+ * La fecha de alta, como número de milisegundos.
+ *
+ * NO se compara como texto. El driver devuelve un Date para una columna
+ * `timestamp`, y `String(new Date())` da «Thu Feb 19 2026 09:52:35 GMT-0600»:
+ * ordenar eso alfabéticamente agrupa por DIA DE LA SEMANA, así que la serie
+ * sale en orden arbitrario. Con fixtures escritas a mano —cadenas ISO como
+ * '2021-03-01'— el orden alfabético sí coincide con el cronológico, de modo que
+ * el fallo no se ve hasta que hay una base de verdad detrás.
+ *
+ * Una cuenta sin fecha se va al final: no se le puede dar el primer número a
+ * algo cuya antigüedad no consta.
+ */
+function alMomento(v: any): number {
+  if (v instanceof Date) return v.getTime();
+  const ms = Date.parse(String(v ?? ''));
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+}
 
 /** El número final, con los dígitos que le quepan al último segmento. */
 function codigoDeSerie(base: string, n: number, anchoFinal: number, sep: string): string {
@@ -145,7 +166,7 @@ export async function simularSerie(companyId: string, op: OpcionesSerie): Promis
     avisos.push(motivo);
     return {
       empresa: e, mascara, criterio, prefijo, base, desde, cambios: [], intactas: [],
-      choques: [], agrupadorDistinto: [], agrupadorAPoner: 0, referencias: [],
+      choques: [], agrupadorDistinto: [], agrupadorAPoner: 0, agrupadorDesconocido: false, referencias: [],
       avisos, ejecutable: false, huella,
     };
   };
@@ -213,7 +234,7 @@ export async function simularSerie(companyId: string, op: OpcionesSerie): Promis
 
   /* ── El orden, que es la decisión de fondo ────────────────────────────── */
   dentro.sort((a, b) => {
-    const fa = String(a.created_at || ''), fb = String(b.created_at || '');
+    const fa = alMomento(a.created_at), fb = alMomento(b.created_at);
     if (fa !== fb) return fa < fb ? -1 : 1;
     return a.codigo < b.codigo ? -1 : 1;
   });
@@ -258,7 +279,25 @@ export async function simularSerie(companyId: string, op: OpcionesSerie): Promis
   /* ── El agrupador del SAT: se valida, no se impone ─────────────────────── */
   const agrupadorDistinto: PlanSerie['agrupadorDistinto'] = [];
   let agrupadorAPoner = 0;
+  let agrupadorDesconocido = false;
   if (agrupador) {
+    /* Primero: que exista en el catálogo del SAT. La columna tiene llave
+     * foránea contra él, así que un agrupador inventado no se guarda — pero sin
+     * esta comprobación el error llegaría a mitad de la transacción, en el
+     * idioma de Postgres y sin decir cuál de los cuatro campos está mal.
+     * Teclear «201.1» en vez de «201.01» es un error de un dedo. */
+    try {
+      const hay = (await query<any>(
+        'SELECT 1 FROM sat_codigos_agrupadores WHERE codigo=$1', [agrupador])).rows.length > 0;
+      if (!hay) {
+        agrupadorDesconocido = true;
+        avisos.push(
+          `El agrupador «${agrupador}» no está en el catálogo del SAT, así que la base no lo ` +
+          'va a aceptar. Revisa que no sea un dedazo: los de proveedores son 201 ' +
+          '(Proveedores), 201.01 (nacionales) y 201.02 (extranjeros).');
+      }
+    } catch { /* base sin el catálogo cargado: que lo diga la llave foránea */ }
+
     for (const c of cambios) {
       const tiene = norm(c.agrupador || '');
       if (!tiene) agrupadorAPoner++;
@@ -307,8 +346,8 @@ export async function simularSerie(companyId: string, op: OpcionesSerie): Promis
 
   return {
     empresa: e, mascara, criterio, prefijo, base, desde, cambios, intactas, choques,
-    agrupadorDistinto, agrupadorAPoner, referencias, avisos,
-    ejecutable: cambios.length > 0 && choques.length === 0,
+    agrupadorDistinto, agrupadorAPoner, agrupadorDesconocido, referencias, avisos,
+    ejecutable: cambios.length > 0 && choques.length === 0 && !agrupadorDesconocido,
     huella,
   };
 }
@@ -331,7 +370,11 @@ export async function ejecutarSerie(
   const plan = await simularSerie(companyId, op);
   if (!plan.ejecutable) {
     throw new Error(
-      plan.choques.length
+      plan.agrupadorDesconocido
+        ? `El agrupador «${norm(op.agrupador || '')}» no está en el catálogo del SAT, así que ` +
+          'la base no lo va a aceptar. Revisa que no sea un dedazo: los de proveedores son ' +
+          '201 (Proveedores), 201.01 (nacionales) y 201.02 (extranjeros).'
+        : plan.choques.length
         ? `No se puede: ${plan.choques.length} destino(s) están ocupados (por ejemplo ` +
           `«${plan.choques[0].a}», que ya usa ${plan.choques[0].ocupadoPor}).`
         : plan.avisos[0] || 'No hay nada que renumerar.');

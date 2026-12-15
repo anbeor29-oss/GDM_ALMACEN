@@ -44,6 +44,55 @@ quedó atrás; aquí es la deducción la que está sucia.
 
 ---
 
+## El ensayo ya se corrió (15/12/2026)
+
+**Contra Postgres de verdad, no contra pruebas.** Se montó en la base local un
+catálogo que reproduce el caso —ocho proveedores entre `2-10-00-100` y
+`2-10-09-900`, con pólizas, partidas y referencias de texto—, se corrió simular →
+aplicar, se comprobó el resultado y se borró todo. Script:
+`backend/scripts/ensayo/piloto-serie.ts`.
+
+Resultado:
+
+```
+cambios: 8 · intactas: 2 · choques: 0 · referencias: 2 en 1 tabla
+
+2-10-00-100 -> 2-10-05-001   ACEROS DEL BAJIO SA DE CV
+2-10-00-300 -> 2-10-05-002   COMBUSTIBLES Y LUBRICANTES DEL CENTRO
+2-10-01-200 -> 2-10-05-003   DISTRIBUIDORA FERRETERA LA PIEDAD
+2-10-02-100 -> 2-10-05-004   EMPAQUES INDUSTRIALES DEL NORTE
+2-10-03-400 -> 2-10-05-005   FLETES Y MANIOBRAS GUANAJUATO
+2-10-05-700 -> 2-10-05-006   HERRAMIENTAS Y EQUIPO IRAPUATO
+2-10-07-200 -> 2-10-05-007   PAPELERIA Y CONSUMIBLES MORELIA
+2-10-09-900 -> 2-10-05-008   TRANSPORTES UNIDOS DEL CENTRO
+
+se quedan: 2-10 y 2-10-05 (son las madres de la serie)
+agrupador 201.01 puesto a las 8 · 2 referencias arrastradas · 8 apuntes de rastro
+
+SALDOS   antes 36,002.96   despues 36,002.96   IDENTICOS
+```
+
+**Y encontró dos fallos que las 24 pruebas no veían.** Los dos están arreglados,
+con prueba y sabotaje; están contados en `ERRORES_Y_SOLUCIONES.md` 136 y 137:
+
+1. **El orden salía arbitrario.** La fecha de alta se comparaba como texto, y el
+   driver de Postgres entrega un `Date`: `String(new Date())` da
+   «Thu Feb 19 2026…», que alfabéticamente ordena **por día de la semana**. Las
+   fixtures de prueba usaban cadenas ISO, donde el orden alfabético sí coincide
+   con el cronológico — por eso pasaban. En el primer ensayo la cuenta más
+   antigua acabó en el `008`. Ahora se comparan milisegundos.
+2. **El agrupador no se comprobaba contra el catálogo del SAT.** La columna tiene
+   llave foránea, así que `201.1` en vez de `201.01` habría pasado la simulación
+   y reventado a mitad de la transacción con un error de Postgres. Ahora la
+   simulación lo valida y nombra los buenos.
+
+De paso, el catálogo del SAT confirma los parámetros: **`201.01` es «Proveedores
+nacionales»** y **`201.02` «Proveedores extranjeros»**. La separación que pide el
+documento tiene su propio agrupador, así que son **dos pasadas** del renumerador
+con bases y agrupadores distintos, no una.
+
+---
+
 ## El orden
 
 ### Paso 1 — Mirar qué hay, sin tocar nada

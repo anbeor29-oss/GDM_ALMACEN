@@ -5513,3 +5513,119 @@ Con las dos saboteadas cayeron 2 pruebas (una por cada correccion), que es lo
 que tenia que pasar.
 
 ---
+
+---
+
+## 136. Ordenar fechas como texto: `String(new Date())` ordena por dia de la semana
+
+**Sintoma.** El renumerador de series dice que ordena «por fecha de alta de la
+cuenta», y con 24 pruebas en verde parecia cierto. Corrido contra Postgres de
+verdad, los ocho proveedores de ensayo salieron asi:
+
+```
+2-10-02-100 -> 2-10-05-001   EMPAQUES INDUSTRIALES DEL NORTE   (alta: la 4a)
+2-10-03-400 -> 2-10-05-002   FLETES Y MANIOBRAS GUANAJUATO     (alta: la 5a)
+2-10-00-300 -> 2-10-05-003   COMBUSTIBLES Y LUBRICANTES        (alta: la 2a)
+...
+2-10-00-100 -> 2-10-05-008   ACEROS DEL BAJIO SA DE CV         (alta: la 1a)
+```
+
+Ni por fecha, ni por codigo. **Arbitrario.** Y la cuenta mas antigua —la que por
+el criterio declarado tenia que llevarse el `001`— acabo en el ultimo numero.
+
+**Causa.** La comparacion era por texto:
+
+```ts
+const fa = String(a.created_at || ''), fb = String(b.created_at || '');
+if (fa !== fb) return fa < fb ? -1 : 1;
+```
+
+`created_at` es `timestamp with time zone`, y el driver de Postgres la entrega
+como objeto **Date**. `String(new Date())` no da una cadena ISO: da
+
+```
+Thu Feb 19 2026 09:52:35 GMT-0600 (hora estándar central)
+```
+
+Ordenado alfabeticamente eso agrupa por **dia de la semana**: `Fri` < `Mon` <
+`Sat` < `Sun` < `Thu` < `Tue` < `Wed`. El año ni se mira, porque va en la cuarta
+posicion de la cadena.
+
+**Por que las pruebas no lo vieron.** Las fixtures escriben la fecha a mano:
+
+```ts
+cta('p1', '2-10-00-100', 'PINTURAS DILAN', { created_at: '2021-03-01', ... })
+```
+
+Una cadena ISO **si** ordena igual alfabetica que cronologicamente —para eso se
+diseño el formato—, asi que el comparador roto daba el resultado correcto con
+todas las fixtures. El fallo solo aparece cuando hay una base de verdad detras,
+devolviendo el tipo de verdad.
+
+**Lo que no funciono.** Nada previo: el bug sobrevivio a `tsc`, a 24 pruebas
+unitarias y a doce sabotajes, incluido uno (S2) que cambiaba justamente el
+criterio de ordenacion de fecha a codigo y tumbaba dos pruebas. Un sabotaje
+comprueba que la prueba vigila la regla; no comprueba que la regla este bien
+escrita para los datos reales.
+
+**Solucion.** Comparar milisegundos, y aceptar los dos tipos:
+
+```ts
+function alMomento(v: any): number {
+  if (v instanceof Date) return v.getTime();
+  const ms = Date.parse(String(v ?? ''));
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;  // sin fecha, al final
+}
+```
+
+Mas dos pruebas con **Date de verdad**, no cadenas, elegidos para que el texto
+mienta: 07/01/2021 (jueves), 10/01/2022 (lunes), 06/01/2023 (viernes). Por texto
+el orden seria viernes-lunes-jueves, o sea al reves. Sabotaje S12 (volver a
+`String()`): **dos pruebas caidas**.
+
+**La leccion, que es la que importa.** Una suite de pruebas con fixtures escritas
+a mano **no prueba los tipos que devuelve el driver**. Donde una regla de negocio
+dependa del tipo de una columna —fechas, numeros con decimales, booleanos,
+`numeric` que llega como string— hace falta **un ensayo contra la base real**, o
+al menos una fixture con el tipo que el driver entrega. Esto es hermano del
+ERROR #134: alli el mock devolvia una columna que el SELECT ya no pedia; aqui la
+fixture devolvia un tipo que la base no usa.
+
+---
+
+## 137. El agrupador del SAT tiene llave foranea, y el error llegaba tarde
+
+**Sintoma.** Montando el catalogo de ensayo, el primer INSERT murio con:
+
+```
+inserción o actualización en la tabla «accounting_accounts» viola la llave
+foránea «accounting_accounts_codigo_agrupador_fkey»
+```
+
+**Causa.** `accounting_accounts.codigo_agrupador` tiene FK contra
+`sat_codigos_agrupadores`. El ensayo intentaba poner `200` a la cuenta madre, y
+`200` no esta en el catalogo del SAT (si estan `201` Proveedores, `201.01`
+nacionales, `201.02` extranjeros, `205` acreedores diversos).
+
+**Lo valioso no fue el fallo del ensayo, sino lo que destapo.** El renumerador de
+series acepta el agrupador como parametro de texto y lo validaba solo contra lo
+que ya tenian las cuentas —si una tenia otro distinto, avisaba y no lo cambiaba—
+pero **nunca comprobaba que el agrupador pedido existiera**. Teclear `201.1` en
+vez de `201.01` es un dedazo de un caracter: la simulacion habria dicho
+«ejecutable», y el error habria llegado a mitad de la transaccion, en el idioma
+de Postgres, sin decir cual de los cuatro campos del formulario esta mal.
+
+**Solucion.** La simulacion consulta `sat_codigos_agrupadores` y, si no esta,
+marca `agrupadorDesconocido`, lo pone en los avisos **con los codigos buenos a la
+vista** («201 Proveedores, 201.01 nacionales, 201.02 extranjeros») y deja
+`ejecutable: false`. `ejecutarSerie` repite el motivo por su nombre en vez de
+caer en `plan.avisos[0]`, que podia ser un aviso de otra cosa.
+
+Cuatro pruebas; sabotaje S11 (ignorar `agrupadorDesconocido` al calcular
+`ejecutable`): **dos caidas**.
+
+**De paso, lo que el catalogo confirma.** `201.01` es «Proveedores nacionales» y
+`201.02` «Proveedores extranjeros». O sea: el parametro que pedia el piloto es el
+correcto, y la separacion nacionales/extranjeros que el documento exigia **tiene
+su propio agrupador**, asi que son dos pasadas del renumerador con bases y
+agrupadores distintos, no una.
