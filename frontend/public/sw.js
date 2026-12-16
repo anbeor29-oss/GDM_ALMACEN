@@ -12,8 +12,28 @@
  *  · Todo lo demás —API (otro origen), etc.— pasa de largo.
  *
  * Existe sobre todo para que la app sea INSTALABLE como PWA en tabletas/celulares.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * NO SE GUARDA EL index.html BAJO LA URL DE OTRA COSA — 2026-12-16
+ *
+ * Aquí se guardaba toda respuesta con `r.ok`, y `r.ok` es TRUE para el
+ * index.html: el SPA responde 200 a cualquier ruta que no exista. Así que
+ * pedir un archivo que todavía no estaba subido —pasó con
+ * `/vendor/tfjs-backend-wasm-simd.wasm`— guardaba el index.html BAJO ESA URL.
+ *
+ * Y esta rama es cache-first, o sea que el veneno es permanente: cuando el
+ * archivo de verdad se sube, el equipo sigue sirviendo el HTML de su caché y no
+ * vuelve a preguntar nunca. Un kiosco envenenado no se cura solo ni recargando.
+ *
+ * Por eso ahora se mira el CONTENT-TYPE antes de guardar: un `text/html` donde
+ * se pidió un .wasm, un .bin o un .js no se guarda —se devuelve, para no
+ * cambiar lo que ve quien lo pidió, pero no se queda—.
+ *
+ * Y por eso CACHE sube a v3: es lo único que limpia los equipos que YA tienen
+ * el index.html guardado como si fuera un binario. Sin subir la versión, el
+ * arreglo no llega a los kioscos que más lo necesitan.
  */
-const CACHE = 'gdm-nexo-v2';
+const CACHE = 'gdm-nexo-v3';
 const SHELL = '/checador/kiosco';
 
 self.addEventListener('install', () => { self.skipWaiting(); });
@@ -54,8 +74,27 @@ self.addEventListener('fetch', (e) => {
       const hit = await caches.match(req);
       if (hit) return hit;
       const r = await fetch(req);
-      if (r.ok) { const c = r.clone(); caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {}); }
+      /* Guardar sólo si de verdad es lo que se pidió. Ver la nota de arriba: un
+       * 200 no lo garantiza, y lo que se guarda aquí se queda para siempre. */
+      if (r.ok && esLoQueSePidio(url.pathname, r)) {
+        const c = r.clone();
+        caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {});
+      }
       return r;
     })());
   }
 });
+
+/**
+ * ¿La respuesta es la clase de archivo que se pidió, o el index.html del SPA?
+ *
+ * Se mira el content-type porque el status no sirve: el SPA contesta 200 a
+ * cualquier ruta. Sólo se rechaza el caso claro —pedir un binario y recibir
+ * HTML—; ante la duda se guarda, porque un falso negativo sólo cuesta volver a
+ * bajar el archivo, y un falso positivo deja al equipo envenenado.
+ */
+function esLoQueSePidio(ruta, res) {
+  const tipo = (res.headers.get('content-type') || '').toLowerCase();
+  if (!tipo.includes('text/html')) return true;      // no es el index: adelante
+  return /\.html?$/.test(ruta);                       // salvo que se pidiera HTML
+}

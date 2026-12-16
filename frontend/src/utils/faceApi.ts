@@ -53,6 +53,13 @@
  * es **18 veces más lento** (medido: ~455 ms contra ~33 ms por cuadro, y eso en
  * un equipo de escritorio), o sea un kiosco que parece colgado. Por eso aquí se
  * mira el `content-type` antes de dar por bueno el archivo local.
+ *
+ * Los binarios se subieron el 16/12/2026 a public/vendor/ (1.17 MB los tres).
+ * Ojo si alguna vez parecen no estar: el service worker llego a guardar el
+ * index.html BAJO la URL del .wasm, y como esa rama es cache-first el equipo
+ * servia el veneno para siempre. Esta arreglado en public/sw.js —se mira el
+ * content-type antes de guardar— pero es el primer sitio donde mirar si el
+ * checador vuelve a caer a CPU sin motivo. Ver docs/ERRORES_Y_SOLUCIONES.md #145.
  */
 const LOCAL_JS = `${import.meta.env.BASE_URL}vendor/face-api.js`;
 const LOCAL_MODELS = `${import.meta.env.BASE_URL}models`;

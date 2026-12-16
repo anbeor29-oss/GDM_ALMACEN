@@ -15,7 +15,52 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 
 
+
 
+## 16/12/2026 (tarde) — Los .wasm, y el service worker que los saboteaba
+
+El usuario autorizo bajar los binarios del acelerador. Se bajaron de jsdelivr
+(version 4.22.0, la que pide el propio bundle), se comprobo que los tres son
+WebAssembly legitimo —magic `0061736d`, ningun HTML colado— y se pusieron en
+`public/vendor/`.
+
+**Correccion de un dato que le di al usuario:** dije 303 KB y son **1.17 MB**.
+Aquello era el tamano COMPRIMIDO que reporta el CDN en el content-length; sin
+comprimir pesan 304 + 415 + 425 KB. Sigue siendo poco al lado de los ~7 MB de
+modelos que ya se sirven, pero el dato estaba mal.
+
+**Y entonces no funciono.** Con los binarios servidos y comprobados por HEAD
+(`200 application/wasm`), el checador seguia cayendo a CPU.
+
+La pista: `fetch(url)` daba HTML, `fetch(url, {cache:'reload'})` daba HTML, pero
+`fetch(url + '?v=' + Date.now())` daba el WASM bueno. Que el `reload` no
+cambiara nada descarta la cache del navegador. Era el **service worker**.
+
+`public/sw.js` guardaba toda respuesta con `r.ok` — y **`r.ok` es true para el
+index.html**, que es lo que el SPA responde a cualquier ruta que no exista. Asi
+que cuando el `.wasm` todavia no estaba subido, el service worker guardo el
+index.html BAJO LA URL DEL BINARIO. Y esa rama es cache-first: el equipo sirve
+lo guardado y no vuelve a preguntar nunca.
+
+**Lo que lo hacia grave:** los kioscos en produccion YA estaban envenenados —el
+codigo viejo pedia el .wasm por omision y recibia el index.html—, asi que subir
+los binarios no habria arreglado nada en esos equipos. El fallo deja de estar en
+el servidor y pasa a estar dentro de cada tableta, una por una.
+
+**Arreglo en dos mitades, y hacen falta las dos** (ERRORES #145): mirar el
+content-type antes de guardar, y subir `CACHE` a `gdm-nexo-v3`, que es lo unico
+que limpia los equipos ya envenenados.
+
+**Verificado partiendo de un kiosco envenenado de verdad:** la cache v2 tenia
+4,450 bytes de text/html bajo la URL del .wasm; tras actualizar el SW
+desaparece; recarga limpia -> backend **wasm, 27-29 ms por cara, cero peticiones
+al CDN**, y el SW guarda 424,594 bytes de application/wasm. La guardia
+falsificada: un archivo inexistente devuelve el index.html y NO se guarda,
+mientras el binario legitimo si.
+
+ZIP de 8,315 a 8,702 KB, con los tres binarios dentro.
+
+---
 ## 16/12/2026 — El kiosco facial reventaba en los equipos modestos
 
 **Sintoma.** Al dar de alta un usuario nuevo de kiosco: «The highest priority

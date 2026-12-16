@@ -6039,3 +6039,80 @@ cliente gana otro, y el codigo parece correcto en las dos lecturas. Lo mismo
 vale para el `catch` que degrada en silencio: aqui TF hacia lo razonable —seguir
 en CPU antes que morir— y por eso nadie se entero de que el kiosco iba 18 veces
 mas lento de lo que podia.
+
+---
+
+## 145. El service worker guardaba el index.html bajo la URL de un binario
+
+**Sintoma.** Tras subir los `.wasm` a `public/vendor/` y comprobar con `HEAD`
+que el servidor los daba bien (`200 application/wasm`), el checador **seguia
+cayendo a CPU**. La consola decia lo de siempre:
+
+> expected magic word 00 61 73 6d, found 3c 21 64 6f
+
+`3c 21 64 6f` es `<!do`: seguia recibiendo el index.html.
+
+**La pista que lo resolvio.** La misma URL daba cosas distintas segun como se
+pidiera:
+
+| peticion | respuesta |
+|---|---|
+| `fetch(u)` | 4,450 bytes de `text/html` |
+| `fetch(u, {cache:'reload'})` | 4,450 bytes de `text/html` |
+| `fetch(u + '?v=' + Date.now())` | **424,594 bytes de `application/wasm`** |
+
+Que `cache: 'reload'` no cambiara nada descarta la cache del navegador: eso
+fuerza a revalidar contra el servidor. Pero una query distinta si funcionaba. Lo
+unico que distingue dos URL asi y se salta el `reload` es un **service worker**.
+
+**La causa.** `public/sw.js` guardaba toda respuesta con `r.ok`:
+
+```js
+if (r.ok) { const c = r.clone(); caches.open(CACHE).then((k) => k.put(req, c)); }
+```
+
+Y **`r.ok` es true para el index.html**, porque el SPA responde 200 a cualquier
+ruta que no exista. Asi que pedir un archivo que todavia no estaba subido
+—exactamente lo que pasaba con `/vendor/tfjs-backend-wasm-simd.wasm`— guardaba
+el index.html BAJO ESA URL.
+
+Y esa rama es **cache-first**: el equipo sirve lo guardado y no vuelve a
+preguntar. **El veneno es permanente.** No se cura recargando, ni con Ctrl+F5,
+ni subiendo el archivo de verdad.
+
+Es el mismo «404 disfrazado de 200» de ERRORES #144, pero convertido en
+persistente. El de #144 se arreglaba solo al recargar; este no.
+
+**Lo que lo hacia grave.** Los kioscos en produccion YA estaban envenenados: con
+el codigo viejo, TensorFlow pedia el `.wasm` por omision, recibia el index.html
+y el service worker lo guardaba. Desplegar los binarios **no habria arreglado
+nada en esos equipos**.
+
+**La solucion, en dos mitades —hacen falta las dos—.**
+
+1. **No guardar lo que no es.** Se mira el content-type antes de guardar: un
+   `text/html` donde se pidio un binario se devuelve (para no cambiar lo que ve
+   quien lo pidio) pero no se queda. Ante la duda se guarda: un falso negativo
+   solo cuesta volver a bajar el archivo, un falso positivo deja el equipo
+   envenenado.
+
+2. **Subir `CACHE` a `gdm-nexo-v3`.** Es lo UNICO que limpia los equipos que ya
+   tienen el index.html guardado como si fuera un binario. Sin esto, el arreglo
+   no llega a los kioscos que mas lo necesitan: el codigo nuevo seria correcto y
+   el equipo seguiria sirviendo veneno de su cache.
+
+**Verificado en el navegador**, partiendo de un kiosco envenenado de verdad:
+
+   · cache `gdm-nexo-v2` con 4,450 bytes de `text/html` bajo la URL del `.wasm`;
+   · tras `registration.update()` la cache envenenada **desaparece**;
+   · recarga limpia → backend **wasm**, 27-29 ms por cara, **cero peticiones al
+     CDN**, y el service worker guarda 424,594 bytes de `application/wasm`;
+   · y la guardia falsificada: pedir `/vendor/archivo-que-no-existe.wasm`
+     devuelve el index.html y **no se guarda**, mientras el binario legitimo si.
+
+**La leccion.** Un `if (r.ok)` antes de escribir en una cache permanente es una
+decision mas seria de lo que parece: `ok` solo dice que el servidor contesto
+algo, no que contestara LO QUE SE PIDIO. En un SPA, donde cualquier ruta
+desconocida devuelve 200 con el index.html, esa distincion es justo la que
+importa. Y cuando se envenena una cache cache-first, el fallo deja de estar en
+el servidor y pasa a estar dentro de cada equipo, uno por uno.
