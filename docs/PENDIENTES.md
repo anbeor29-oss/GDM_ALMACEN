@@ -30,31 +30,6 @@ a usar la tarifa del año anterior a propósito.
 
 ---
 
-## 🔴 UNA VARIABLE EN RENDER (15/12/2026) — sin esto el buzón no se guarda solo
-
-El repaso semanal del buzón está escrito, probado y registrado, pero **nace
-apagado**: usa la e.firma guardada, así que se enciende a conciencia (igual que
-`ENABLE_COMPLIANCE_CRON` y `ENABLE_SAT_DESCARGA_CRON`).
-
-**Falta poner en Render, en el servicio del backend:**
-
-    ENABLE_BUZON_CRON = true
-
-Sin esa variable, el archivo del buzón sólo crece cuando alguien abre el Panel
-fiscal o pulsa «Actualizar» — que es justamente lo que **no pasa** en las
-empresas sin movimiento, que son las que más riesgo tienen de que se les pase un
-requerimiento. Con ella, los lunes a las 06:00 CDMX se repasan todas las
-empresas con e.firma vigente y se purga lo de más de dos años.
-
-Al arrancar, el registro dice cuál de las dos cosas está pasando:
-`[buzon-cron] Registrado: repaso SEMANAL del buzon (lunes 06:00 CDMX).` o
-`[buzon-cron] Deshabilitado (ENABLE_BUZON_CRON != true)`.
-
-**También falta aplicar la migración** `2026-12-15_buzon_sat.sql` en producción
-(crea `sat_buzon`). Hasta que esté, el Panel fiscal seguirá consultando en vivo y
-las pantallas del buzón darán error al guardar.
-
----
 
 ## ⭐ SIGUIENTE PASO (al 08/12/2026) — empezar por aquí
 

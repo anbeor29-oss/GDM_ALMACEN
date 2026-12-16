@@ -13,7 +13,33 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 
 
+
 
+## 15/12/2026 (cierre) — ENABLE_BUZON_CRON puesto, y una prueba que lo protege
+
+El usuario capturo la variable en Render con el valor **`TRUE`**, en mayusculas.
+Funciona: `banderaEncendida` normaliza con `.trim().toLowerCase()`.
+
+Pero al comprobarlo salto algo: **`src/utils/env-flag.ts` no tenia ni una
+prueba**. Y ese helper existe precisamente porque ya fallo —su propio comentario
+lo cuenta: el barrido de cumplimiento y la descarga del SAT estaban en `TRUE`
+con una comparacion `=== 'true'` exacta, y los relojes no sonaban—. El porque
+estaba documentado en un comentario, y un comentario no tumba una suite.
+
+Es el peor tipo de fallo posible: no hay excepcion, no hay nada rojo, solo un
+`info` que nadie lee. El sintoma llega semanas despues y disfrazado de «no me
+baja nada».
+
+Suite nueva: 35 pruebas sobre las dos funciones. Siete sabotajes, siete caidas.
+El que importa es **S3** —quitar el `toLowerCase`— porque tumba 5 pruebas: es
+exactamente el `TRUE` que esta escrito en Render en este momento. Y **S6**
+—hacer que una variable sin definir APAGUE— protege lo contrario: las banderas
+encendidas de fabrica, como la limpieza del SAT, solo se apagan diciendolo.
+
+92 suites, 1517 pruebas verdes (eran 91/1482). Quitado el pendiente de la
+variable en docs/PENDIENTES.md.
+
+---
 ## 15/12/2026 (noche) — Ejercicio 2027: minimos oficiales, ISR presunto
 
 **Contexto.** El usuario trajo el documento de la CONASAMI con los salarios
