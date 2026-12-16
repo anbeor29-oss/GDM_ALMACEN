@@ -5963,3 +5963,79 @@ una suite nueva hay que verla fallar al menos una vez — y confirmar que lo que
 corre es una sola suite, la tuya. Un sabotaje que no tumba nada tiene tres
 explicaciones, y «la prueba esta mal» es solo la segunda: la primera es **«la
 prueba no se ejecuto»**.
+
+---
+
+## 144. El kiosco facial: «the highest priority backend 'wasm' has not yet been initialized»
+
+**Sintoma.** Al dar de alta un usuario nuevo de kiosco, el checador facial
+reventaba con:
+
+> The highest priority backend 'wasm' has not yet been initialized. Make sure to
+> await tf.ready() or await tf.setBackend() before calling other methods
+
+**Por que pasaba.** `frontend/src/utils/faceApi.ts` cargaba la libreria y los
+modelos y se ponia a detectar caras **sin esperar a que TensorFlow.js arrancara
+ningun backend**. El bundle de @vladmandic/face-api trae TF.js 4.22 con TRES
+backends registrados: `cpu`, `webgl` y `wasm`.
+
+El detalle que lo explica todo: **`webgl` y `wasm` tienen LA MISMA prioridad
+(2)**. `webgl` gana el desempate solo mientras exista. En un equipo sin WebGL
+—tablet vieja, aceleracion por hardware apagada, driver vetado por Chrome— gana
+`wasm`, que arranca de forma ASINCRONA porque tiene que bajar y compilar un
+binario. Tocar TF antes de que termine es exactamente lo que dice el mensaje.
+
+Por eso **no se habia visto antes**: en los equipos con WebGL el backend queda
+listo enseguida y el fallo no aparece. Solo se da en los equipos mas modestos,
+que son justo los que se usan de kiosco.
+
+**Lo que ademas estaba roto y no se veia.** Sin binarios locales, TF pedia el
+`.wasm` a `/vendor/tfjs-backend-wasm-simd.wasm`, donde no esta. El SPA responde
+el index.html con **status 200**, asi que no hay 404 que delate nada: TF intenta
+instanciar HTML como WebAssembly (`expected magic word 00 61 73 6d, found 3c 21
+64 6f` — o sea `<!do`), falla, y **cae a CPU en silencio**. Medido en este
+proyecto: CPU tarda **~455 ms por cuadro contra ~33 ms de WebGL, 18 veces mas**,
+y eso en un equipo de escritorio. En una tablet seria un kiosco aparentemente
+colgado.
+
+**Intentos fallidos.**
+
+1. *Poner `[LOCAL, CDN]` como lista de rutas y probar una tras otra.* Parecia lo
+   coherente con el self-host ya existente. **No funciona**: TF descarta el
+   backend en cuanto su inicializacion falla una vez («Initialization of backend
+   wasm failed»), asi que el segundo `setBackend('wasm')` devuelve false sin
+   volver a intentar. Se verifico en el navegador: acababa en CPU igualmente.
+   Solucion: **decidir la ruta ANTES de gastar el unico intento** mirando si el
+   archivo local esta de verdad.
+
+**La solucion.** `prepararBackend()` elige el backend a proposito y espera:
+
+   1. **WebGL** — no hay nada que bajar, ya viene en el navegador.
+   2. **WASM** con los binarios del mismo origen, y el CDN de respaldo con la
+      version EXACTA que pide el bundle (`tf.version_wasm`): un binario de otra
+      version no casa con el JS que lo carga. Medido: **26-32 ms por cuadro, a
+      la par de WebGL**.
+   3. **CPU** como ultimo recurso, con un `console.warn` que lo dice — un kiosco
+      lento es mejor que uno que no abre, pero hay que poder diagnosticarlo.
+
+Y siempre `await tf.ready()` antes de tocar nada.
+
+Para distinguir el 404 disfrazado se mira el **content-type**: un `text/html`
+donde se esperaba un `.wasm` es que no esta. Si ni se puede preguntar (red
+caida, proxy que rechaza el HEAD) se intenta igual: mejor un intento de mas que
+descartar el camino rapido por las buenas.
+
+**La herramienta que quedo.** `frontend/public/diagnostico-checador.html`, que se
+abre EN EL KIOSCO y dice en treinta segundos que acelerador usa, cuantos ms
+tarda por cara, si los archivos estan servidos y QUE HACER si va lento. No
+necesita iniciar sesion, no toca la camara y funciona aunque el kiosco no cargue
+—el reconocimiento corre en el equipo, asi que desde Render no se puede ver
+nada—.
+
+**La leccion.** Cuando una libreria elige algo «automaticamente», conviene
+preguntarle QUE eligio y por que. Dos backends con la misma prioridad son un
+empate que se rompe segun el equipo: en el del programador gana uno y en el del
+cliente gana otro, y el codigo parece correcto en las dos lecturas. Lo mismo
+vale para el `catch` que degrada en silencio: aqui TF hacia lo razonable —seguir
+en CPU antes que morir— y por eso nadie se entero de que el kiosco iba 18 veces
+mas lento de lo que podia.

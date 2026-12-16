@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnóstico del checador facial — GDM NEXO</title>
+<!--
+  PARA QUÉ SIRVE ESTA PÁGINA
+
+  El reconocimiento facial corre EN EL EQUIPO, no en el servidor, así que cuando
+  un kiosco «va lentísimo» o «no abre» la causa está en ese equipo concreto y no
+  se puede ver desde Render. Esta página se abre EN EL KIOSCO y dice en treinta
+  segundos qué está pasando.
+
+  Es independiente de la aplicación a propósito: no necesita iniciar sesión y
+  funciona aunque el kiosco no cargue. Sólo mide capacidades del navegador; no
+  toca la cámara ni envía nada a ningún lado.
+
+  Nació del error del 16/12/2026: al dar de alta un usuario nuevo de kiosco
+  saltaba «The highest priority backend 'wasm' has not yet been initialized».
+-->
+<style>
+  :root { --verde:#15803d; --verde-claro:#dcfce7; --ambar:#b45309; --ambar-claro:#fef3c7;
+          --rojo:#b91c1c; --rojo-claro:#fee2e2; --azul:#1d4ed8; --borde:#d4d4d8; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin:0;
+         padding:24px; background:#f4f4f5; color:#18181b; line-height:1.5; }
+  .caja { max-width:760px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:#52525b; margin:0 0 20px; font-size:14px; }
+  button { font-size:17px; font-weight:600; padding:14px 28px; border:0; border-radius:8px;
+           background:var(--azul); color:#fff; cursor:pointer; }
+  button:disabled { background:#a1a1aa; cursor:default; }
+  .veredicto { padding:16px 20px; border-radius:8px; margin:20px 0; font-size:16px; }
+  .ok   { background:var(--verde-claro); border-left:5px solid var(--verde); }
+  .mal  { background:var(--ambar-claro); border-left:5px solid var(--ambar); }
+  .peor { background:var(--rojo-claro);  border-left:5px solid var(--rojo); }
+  .veredicto b { display:block; font-size:18px; margin-bottom:6px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border-radius:8px;
+          overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  td { padding:11px 16px; border-bottom:1px solid var(--borde); font-size:15px; }
+  tr:last-child td { border-bottom:0; }
+  td:first-child { color:#52525b; width:46%; }
+  td:last-child { font-weight:600; text-align:right; }
+  .paso { background:#fff; border:1px solid var(--borde); border-radius:8px;
+          padding:14px 18px; margin-top:14px; font-size:14px; }
+  .paso ol { margin:8px 0 0; padding-left:20px; }
+  .paso li { margin:4px 0; }
+  code { background:#f4f4f5; padding:2px 6px; border-radius:4px; font-size:13px; }
+  #estado { color:#52525b; font-size:14px; margin-top:12px; min-height:20px; }
+</style>
+</head>
+<body>
+<div class="caja">
+  <h1>Diagnóstico del checador facial</h1>
+  <p class="sub">Ábrelo <b>en el equipo del kiosco</b>. No usa la cámara y no manda nada a ningún lado:
+     sólo comprueba si este equipo puede reconocer caras con rapidez.</p>
+
+  <button id="ir">Probar este equipo</button>
+  <div id="estado"></div>
+  <div id="salida"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const decir = (t) => { $('estado').textContent = t; };
+
+/* El mismo orden que usa la aplicación (src/utils/faceApi.ts): primero el
+ * archivo del propio servidor, y el CDN sólo como respaldo. */
+const LOCAL_JS = 'vendor/face-api.js';
+const CDN_JS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js';
+const LOCAL_WASM = 'vendor/';
+
+function cargarScript(src) {
+  return new Promise((res, rej) => {
+    if (window.faceapi) return res(window.faceapi);
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = () => window.faceapi ? res(window.faceapi) : rej(new Error('no expuso faceapi'));
+    s.onerror = () => rej(new Error('no se pudo bajar'));
+    document.head.appendChild(s);
+  });
+}
+
+/* El SPA responde el index.html con status 200 a lo que no existe, así que «200»
+ * no basta: hay que mirar el tipo. text/html donde se espera un .wasm es el 404
+ * disfrazado. */
+async function estaDeVerdad(url) {
+  try {
+    const r = await fetch(url, { method: 'HEAD' });
+    if (!r.ok) return false;
+    return !(r.headers.get('content-type') || '').toLowerCase().includes('text/html');
+  } catch { return false; }
+}
+
+function hayWebGL() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch { return false; }
+}
+
+/* Una cara esquemática basta para cronometrar la pasada completa: lo que se mide
+ * es cuánto tarda el equipo, no si acierta. */
+function lienzoConCara() {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 480;
+  const x = c.getContext('2d');
+  x.fillStyle = '#c8a888'; x.fillRect(0, 0, 640, 480);
+  x.fillStyle = '#e8c8a8'; x.beginPath(); x.ellipse(320, 240, 110, 140, 0, 0, 7); x.fill();
+  x.fillStyle = '#222';    x.beginPath(); x.ellipse(285, 210, 14, 9, 0, 0, 7); x.fill();
+                           x.beginPath(); x.ellipse(355, 210, 14, 9, 0, 0, 7); x.fill();
+  x.fillStyle = '#a06060'; x.beginPath(); x.ellipse(320, 300, 34, 14, 0, 0, 7); x.fill();
+  return c;
+}
+
+async function probar() {
+  $('ir').disabled = true; $('salida').innerHTML = '';
+  const r = { webgl: hayWebGL() };
+
+  try {
+    decir('Cargando la librería de reconocimiento…');
+    let f;
+    try { f = await cargarScript(LOCAL_JS); r.libreria = 'del propio servidor'; }
+    catch { f = await cargarScript(CDN_JS); r.libreria = 'de internet (el servidor no la tiene)'; }
+    const tf = f.tf;
+    r.version = tf && tf.version ? tf.version.tfjs : '?';
+
+    decir('Comprobando los archivos del acelerador…');
+    r.wasmLocal = await estaDeVerdad(LOCAL_WASM + 'tfjs-backend-wasm-simd.wasm');
+
+    decir('Eligiendo el acelerador…');
+    const intentar = async (n) => {
+      try { if (!(await tf.setBackend(n))) return false; await tf.ready();
+            return tf.getBackend() === n; } catch { return false; }
+    };
+    /* Que el navegador OFREZCA WebGL no quiere decir que TensorFlow pueda
+     * usarlo: con un driver inestable el contexto se pierde al primer uso. Se
+     * apuntan las dos cosas por separado, porque «lo ofrece pero falla» es un
+     * diagnóstico distinto de «no lo tiene» y se arregla de otra manera. */
+    r.webglUsable = await intentar('webgl');
+    if (r.webglUsable) r.backend = 'webgl';
+    else {
+      const v = tf.version_wasm || r.version || '';
+      const ruta = r.wasmLocal || !v
+        ? LOCAL_WASM
+        : 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@' + v + '/dist/';
+      r.rutaWasm = r.wasmLocal ? 'del propio servidor' : 'de internet';
+      try { tf.setWasmPaths(ruta); } catch {}
+      if (await intentar('wasm')) r.backend = 'wasm';
+      else { await intentar('cpu'); r.backend = tf.getBackend() || 'cpu'; }
+    }
+
+    decir('Cargando los modelos…');
+    const base = 'models';
+    try {
+      await f.nets.tinyFaceDetector.loadFromUri(base);
+      await f.nets.faceLandmark68Net.loadFromUri(base);
+      await f.nets.faceRecognitionNet.loadFromUri(base);
+      r.modelos = 'del propio servidor';
+    } catch {
+      const cdn = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+      await f.nets.tinyFaceDetector.loadFromUri(cdn);
+      await f.nets.faceLandmark68Net.loadFromUri(cdn);
+      await f.nets.faceRecognitionNet.loadFromUri(cdn);
+      r.modelos = 'de internet (el servidor no los tiene)';
+    }
+
+    decir('Midiendo la velocidad…');
+    const c = lienzoConCara();
+    const opts = new f.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+    const una = async () => { const t = performance.now();
+      await f.detectSingleFace(c, opts).withFaceLandmarks().withFaceDescriptor();
+      return performance.now() - t; };
+    await una();
+    const tiempos = [await una(), await una(), await una()];
+    r.ms = Math.round(tiempos.reduce((a, b) => a + b) / tiempos.length);
+
+    decir('');
+    pintar(r);
+  } catch (e) {
+    decir('');
+    r.error = e && e.message ? e.message : String(e);
+    pintar(r);
+  }
+  $('ir').disabled = false;
+}
+
+function pintar(r) {
+  let clase, titulo, texto, pasos = '';
+
+  if (r.error) {
+    clase = 'peor'; titulo = 'No se pudo completar la prueba';
+    texto = 'El checador no va a funcionar en este equipo. Detalle: ' + r.error;
+  } else if (r.backend === 'cpu') {
+    clase = 'peor'; titulo = 'Este equipo va a ir MUY lento';
+    texto = 'Está usando el procesador porque no encuentra ningún acelerador. El checador ' +
+            'tardará varios segundos en reconocer cada cara y parecerá colgado.';
+    pasos = '<div class="paso"><b>Qué hacer, en este orden:</b><ol>' +
+      '<li>En el navegador, enciende <b>«Usar aceleración de gráficos cuando esté disponible»</b> ' +
+      '(en Chrome: Configuración → Sistema) y reinicia el navegador.</li>' +
+      '<li>Si ya estaba encendida, avisa de que faltan los archivos <code>.wasm</code> ' +
+      'en <code>/vendor/</code> del servidor.</li>' +
+      '<li>Mientras tanto el checador funciona, pero despacio.</li></ol></div>';
+  } else if (r.ms > 150) {
+    clase = 'mal'; titulo = 'Funciona, pero este equipo es lento';
+    texto = 'Reconoce caras, aunque con retraso notable. Es usable si no hay mucha fila.';
+  } else {
+    clase = 'ok'; titulo = 'Este equipo está bien';
+    texto = 'El checador va a funcionar con fluidez.';
+  }
+
+  const avisoRed = [];
+  if (r.libreria && r.libreria.indexOf('internet') >= 0) avisoRed.push('la librería');
+  if (r.modelos && r.modelos.indexOf('internet') >= 0) avisoRed.push('los modelos');
+  if (r.rutaWasm === 'de internet') avisoRed.push('el acelerador');
+  if (avisoRed.length) {
+    pasos += '<div class="paso"><b>Ojo con la conexión:</b> este equipo está bajando ' +
+      avisoRed.join(' y ') + ' <b>de internet</b> en vez de del propio servidor. ' +
+      'Funciona, pero si el kiosco se queda sin conexión dejará de abrir.</div>';
+  }
+
+  const fila = (k, v) => '<tr><td>' + k + '</td><td>' + v + '</td></tr>';
+  const si = (b) => b ? 'sí' : 'no';
+  $('salida').innerHTML =
+    '<div class="veredicto ' + clase + '"><b>' + titulo + '</b>' + texto + '</div>' +
+    '<table>' +
+      fila('Acelerador en uso', r.backend ? r.backend.toUpperCase() : '—') +
+      fila('Tiempo por cara', r.ms != null ? r.ms + ' ms' : '—') +
+      fila('¿Tiene WebGL?', !r.webgl ? 'no'
+            : (r.webglUsable ? 'sí' : 'lo ofrece, pero no se pudo usar')) +
+      fila('¿Tiene los archivos .wasm?', si(r.wasmLocal)) +
+      fila('Librería', r.libreria || '—') +
+      fila('Modelos', r.modelos || '—') +
+      fila('TensorFlow', r.version || '—') +
+    '</table>' + pasos;
+}
+
+$('ir').addEventListener('click', probar);
+</script>
+</body>
+</html>

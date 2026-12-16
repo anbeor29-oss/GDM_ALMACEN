@@ -14,7 +14,52 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 
 
+
 
+## 16/12/2026 — El kiosco facial reventaba en los equipos modestos
+
+**Sintoma.** Al dar de alta un usuario nuevo de kiosco: «The highest priority
+backend 'wasm' has not yet been initialized».
+
+**Causa.** `faceApi.ts` cargaba modelos y detectaba caras sin esperar a que
+TensorFlow arrancara ningun backend. El bundle trae TF.js 4.22 con tres —`cpu`,
+`webgl`, `wasm`— y **`webgl` y `wasm` empatan en prioridad (2)**. En un equipo
+con WebGL gana `webgl`, que queda listo enseguida y tapa el fallo. En uno SIN
+WebGL gana `wasm`, que arranca de forma asincrona. De ahi que solo reventara en
+los equipos modestos: los que se usan de kiosco.
+
+**Lo que ademas estaba roto y nadie veia.** Los `.wasm` no estan servidos, y el
+SPA responde el index.html con status **200** a lo que no existe. TF intentaba
+instanciar HTML como WebAssembly, fallaba y **caia a CPU en silencio**: medido,
+**455 ms por cuadro contra 33 ms, 18 veces mas lento**, en un equipo de
+escritorio. En una tablet, un kiosco aparentemente colgado.
+
+**Arreglo.** El backend se elige a proposito —WebGL, luego WASM con los binarios
+del mismo origen y el CDN de respaldo en la version exacta que pide el bundle,
+luego CPU— y siempre con `await tf.ready()`. El 404 disfrazado se detecta por el
+content-type.
+
+**El intento que no funciono** (ERRORES #144): probar `[LOCAL, CDN]` uno tras
+otro. TF descarta el backend en cuanto falla una vez, asi que el respaldo nunca
+llegaba a usarse y acababa en CPU igual. Se vio verificando en el navegador, no
+leyendo el codigo. La ruta se decide ANTES de gastar el unico intento.
+
+**Verificado en vivo**, con el modulo real transpilado por Vite y los tres
+escenarios: equipo normal (WebGL, 33 ms), equipo del kiosco sin WebGL (**WASM,
+26 ms** — antes el error) y el peor caso sin WebGL ni internet (CPU, 575 ms, con
+el aviso saliendo).
+
+**Lo que quedo de herramienta:** `public/diagnostico-checador.html`. Se abre EN
+EL KIOSCO —sin iniciar sesion, sin tocar la camara, funciona aunque el kiosco no
+cargue— y dice que acelerador usa, cuantos ms tarda por cara, si los archivos
+estan servidos y QUE HACER si va lento. El reconocimiento corre en el equipo,
+asi que esto desde Render no se puede ver.
+
+**Pendiente:** subir los 3 binarios `.wasm` (303 KB) a `public/vendor/` para
+completar el self-host. Sin ellos funciona, pero los equipos sin WebGL dependen
+del CDN —y esa dependencia ya dio problemas en 2026-09-28 con datos moviles—.
+
+---
 ## 15/12/2026 (cierre) — ENABLE_BUZON_CRON puesto, y una prueba que lo protege
 
 El usuario capturo la variable en Render con el valor **`TRUE`**, en mayusculas.
