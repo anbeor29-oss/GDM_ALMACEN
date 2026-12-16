@@ -16,7 +16,49 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 
 
+
 
+## 16/12/2026 (noche) — El kiosco 2 y la puerta que solo abria desde fuera
+
+El checador ya funciona. Quedaban dos cosas del segundo kiosco.
+
+**1. «Quiero cerrar el aplicativo pero no deja» (ERRORES #146).** Un callejon
+sin salida de verdad: la AUTO-ENTRADA guarda la credencial en localStorage y
+`App.tsx` entra sola al abrir. Para apagarla habia que ir al login y desmarcar
+la casilla — pero al login no se llega, porque la auto-entrada se adelanta.
+`logout()` tampoco la tocaba: limpia sessionStorage, y la credencial del kiosco
+vive en localStorage. Cerrar la app no servia, cerrar sesion no servia: la unica
+salida era borrar los datos del navegador.
+
+El boton «Salir» que ya existia resolvia quedarse atrapado DENTRO de la
+pantalla, no dentro del equipo.
+
+Ahora, si el equipo entra solo, la confirmacion ofrece **«Salir y desconectar
+este equipo»**: olvida la credencial, olvida que kiosco es, cierra sesion. Con
+la consecuencia escrita, y solo donde hace falta.
+
+**2. «El aparato 2 me marca kiosko1» (ERRORES #147).** No era un fallo: son tres
+cosas distintas que se parecen. El KIOSCO es un centro del catalogo (Checador →
+Kioscos); QUE kiosco es cada aparato se elige en el aparato; y el USUARIO con
+que entra no decide ninguna de las dos. Crear un usuario nuevo para el segundo
+equipo no crea un kiosco nuevo.
+
+Es una suposicion razonable —en casi todo lo demas la cuenta define el
+contexto— y nada en pantalla la desmentia. Arreglo de redaccion: el indicador
+pasa de «Kiosko 1 · cambiar» en gris a **«Este equipo: Kiosko 1 · cambiar»**, 44
+px y el enlace en azul; y el selector añade «Lo elige cada equipo por separado,
+no la cuenta con la que entras. ¿No está el de este sitio? Se da de alta en
+Checador → Kioscos».
+
+**Verificado montando los componentes aislados** (con un montador temporal que
+se borro despues): el dialogo con y sin auto-entrada, que desconectar deja las
+dos claves en null, el indicador nuevo a 44 px, el selector con sus dos
+opciones, y el ciclo entero de elegir Kiosko 2 → se guarda → «cambiar» vuelve a
+preguntar.
+
+ZIP 8,704 KB.
+
+---
 ## 16/12/2026 (tarde) — Los .wasm, y el service worker que los saboteaba
 
 El usuario autorizo bajar los binarios del acelerador. Se bajaron de jsdelivr

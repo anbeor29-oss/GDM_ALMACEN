@@ -133,9 +133,18 @@ export function CheckadorKioscoPage() {
       <BotonSalirPantalla confirmar etiqueta="Salir" />
       <h1 className="text-2xl font-bold flex items-center gap-2"><Camera size={24} aria-hidden="true" /> Checador · Kiosco</h1>
       {sel && (
-        <button onClick={cambiar} className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white -mt-4"
+        /* Dice «Este equipo» a propósito: el kiosco NO lo decide la cuenta con
+           la que se entró, sino esta elección, guardada en ESTA tableta. Sin
+           esas dos palabras se da por hecho que crear un usuario nuevo crea un
+           kiosco nuevo —y entonces el segundo equipo marca el nombre del
+           primero y no se entiende por qué—. */
+        <button onClick={cambiar} className="flex items-center gap-1.5 text-sm text-gray-300 hover:text-white -mt-4
+            min-h-[44px] px-2 rounded-lg hover:bg-white/5 transition"
           title="Cambiar de kiosco en este equipo">
-          <MapPin size={14} className="text-emerald-400" /> {sel.nombre} <span className="text-gray-500">· cambiar</span>
+          <MapPin size={14} className="text-emerald-400" aria-hidden="true" />
+          <span className="text-gray-500">Este equipo:</span>
+          <b className="text-gray-100">{sel.nombre}</b>
+          <span className="text-sky-400 underline underline-offset-2">cambiar</span>
         </button>
       )}
 
@@ -180,6 +189,14 @@ export function CheckadorKioscoPage() {
           <MapPin size={32} className="text-emerald-400" />
           <p className="text-lg font-semibold">¿Qué kiosco es este equipo?</p>
           <p className="text-sm text-gray-400 -mt-2 text-center">Se recuerda en esta tableta para ligar las checadas a su centro.</p>
+          {/* La confusión que esto evita: crear un usuario nuevo para el segundo
+              equipo NO crea un kiosco nuevo. El kiosco es un centro de trabajo
+              del catálogo, y cuál es cada equipo se decide aquí. Si no está en
+              la lista es que falta darlo de alta, y conviene decir dónde. */}
+          <p className="text-xs text-gray-500 text-center max-w-xs leading-snug">
+            Lo elige cada equipo por separado, no la cuenta con la que entras.
+            ¿No está el de este sitio? Se da de alta en <b className="text-gray-400">Checador → Kioscos</b>.
+          </p>
           <div className="flex flex-col gap-2 w-full max-w-xs mt-1">
             {kioscos.map((k) => (
               <button key={k.id} onClick={() => elegir(k)}

@@ -6116,3 +6116,89 @@ algo, no que contestara LO QUE SE PIDIO. En un SPA, donde cualquier ruta
 desconocida devuelve 200 con el index.html, esa distincion es justo la que
 importa. Y cuando se envenena una cache cache-first, el fallo deja de estar en
 el servidor y pasa a estar dentro de cada equipo, uno por uno.
+
+---
+
+## 146. El kiosco no se podia cerrar: la auto-entrada no tenia interruptor
+
+**Sintoma.** «Quiero cerrar el aplicativo pero no deja.»
+
+**Por que pasaba.** El checador tiene una AUTO-ENTRADA opcional —la casilla
+«entrar solo en este equipo» del login— que guarda la credencial en
+`localStorage` para que la tableta del kiosco abra sola. `App.tsx` la lee al
+arrancar y entra sin preguntar.
+
+El problema es que **no habia forma de apagarla**. `borrarKiosco()` se llamaba
+en tres sitios y ninguno alcanzable:
+
+  · `App.tsx`, sólo si la credencial deja de servir;
+  · `Login.tsx`, sólo al entrar desmarcando la casilla.
+
+Y para llegar al login hay que cerrar sesion... pero al recargar, la
+auto-entrada se adelanta y vuelve a entrar. **`logout()` tampoco la tocaba**:
+limpia `user/token/refreshToken` y `clearSession()`, que sólo borra
+sessionStorage. La credencial del kiosco vive en localStorage y sobrevive.
+
+Resultado: un callejon sin salida. Cerrar la aplicacion no servia, cerrar sesion
+no servia, y la unica forma de reconfigurar la tableta era borrar los datos del
+navegador.
+
+El boton «Salir» que ya existia (ERRORES anteriores, heuristica #3 de Nielsen)
+sólo navegaba a otra pantalla: resolvia quedarse atrapado DENTRO de la pantalla,
+no quedarse atrapado dentro del equipo.
+
+**La solucion.** Cuando el equipo tiene auto-entrada, la confirmacion de salida
+ofrece ademas **«Salir y desconectar este equipo»**: borra la credencial
+guardada, olvida que kiosco es y cierra sesion. Deja el equipo como recien
+instalado.
+
+Va dentro de la confirmacion y con su consecuencia escrita —«Olvida la
+contraseña guardada y qué kiosco es. Habrá que volver a entrar a mano»— porque
+en un kiosco que funciona bien no se pulsa por gusto. Y **sólo aparece si este
+equipo entra solo**: donde «salir» ya es salir de verdad, ofrecerlo seria ruido.
+
+**Verificado en el navegador**, montando el componente aislado: con
+auto-entrada salen las tres opciones y pulsar desconectar deja `checador-auto` y
+`checador-kiosco-sel` en null; sin auto-entrada, el dialogo sólo trae «Sí,
+salir» y «Seguir aquí».
+
+**La leccion.** Toda comodidad que se activa con una casilla necesita un
+interruptor para apagarla, y ese interruptor tiene que vivir DONDE la comodidad
+actua. Aqui el de encender estaba en el login y el de apagar tambien — pero la
+propia comodidad impedia volver al login. Una puerta que sólo abre desde fuera.
+
+---
+
+## 147. «El segundo kiosco marca el nombre del primero»
+
+**Sintoma.** El usuario dio de alta un segundo kiosco con usuario y contraseña
+distintos, y el aparato 2 seguia mostrando «Kiosko 1».
+
+**Por que pasaba.** No era un fallo: eran dos cosas distintas que se parecen.
+
+  · **El kiosco** es un centro de trabajo del catalogo (`checador_kioscos`), con
+    nombre y ubicacion. Se da de alta en Checador → pestaña «Kioscos».
+  · **Que kiosco es ESTE aparato** se elige en el propio aparato y se guarda en
+    su `localStorage` (`checador-kiosco-sel`).
+  · **El usuario y la contraseña** son con que cuenta entra el equipo. **No
+    deciden nada sobre que kiosco es.**
+
+Crear un usuario nuevo para el segundo equipo no crea un kiosco nuevo ni cambia
+el que el aparato tiene elegido. Es una suposicion razonable —en casi todo lo
+demas del sistema la cuenta define el contexto— y nada en pantalla la desmentia.
+
+**La solucion, que es de redaccion.** El indicador decia sólo «Kiosko 1 ·
+cambiar» en gris pequeño; ahora dice **«Este equipo: Kiosko 1 · cambiar»**, con
+44 px de alto (objetivo tactil WCAG 2.2 AA) y «cambiar» en azul subrayado, que
+es como se ve algo que se puede tocar. Esas dos palabras, «este equipo», son
+todo el arreglo.
+
+Y el selector añade la frase que faltaba: «Lo elige cada equipo por separado, no
+la cuenta con la que entras. ¿No está el de este sitio? Se da de alta en
+Checador → Kioscos.» Dice las dos cosas que hacen falta: que no depende del
+usuario, y donde se arregla si falta.
+
+**La leccion.** Cuando alguien reporta que algo «no funciona» y el codigo esta
+bien, lo que fallo fue lo que la pantalla deja suponer. Aqui el sistema hacia
+exactamente lo que debia y la queja era legitima igual: un texto que no desmiente
+una suposicion razonable es un defecto, y se arregla escribiendo, no depurando.
