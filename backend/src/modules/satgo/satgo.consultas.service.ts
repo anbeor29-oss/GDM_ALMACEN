@@ -361,6 +361,85 @@ function datosPlanos(r: any): Record<string, string> {
 }
 
 /**
+ * Trae TODAS las páginas de `notificacionesfiel`, no sólo la primera.
+ *
+ * El contrato de SatGo publica `totalPaginas`, `paginaActual` y
+ * `registrosPorPagina`, pero **no publica un parámetro para pedir la página
+ * N**. Lo único que ofrece es `requestId`, que describe así:
+ *
+ *   «RequestId (Opcional) - Representa un ID de sesión con el SAT, si no va,
+ *    se iniciará una nueva sesión con el SAT.»
+ *
+ * O sea: repetir la llamada con el mismo `requestId` continúa la sesión, y es
+ * el propio portal el que avanza el cursor. Eso es lo que hace esta función.
+ *
+ * COMO NO ESTÁ DOCUMENTADO, NO SE DA POR HECHO. Hay dos guardias:
+ *
+ *   1. Si `paginaActual` no avanza entre vueltas, se para y se devuelve un
+ *      aviso. Sin esto, un proveedor que ignore `requestId` devolvería la
+ *      página 1 una y otra vez: el bucle no terminaría nunca y se guardarían
+ *      los mismos registros repetidos hasta agotar el tope.
+ *   2. Un tope duro de páginas, por si acaso.
+ *
+ * Devolver `aviso` en vez de lanzar es deliberado: media lista es mejor que
+ * ninguna, pero la pantalla tiene que poder decir que está incompleta en vez
+ * de aparentar que eso es todo lo que hay en el buzón.
+ */
+async function notificacionesTodas(
+  rfc: string, cred: any, tipoNotificacion: 'pendientes' | 'notificadas',
+  opts: { descargar?: boolean; maxPaginas?: number } = {},
+): Promise<{ filas: any[]; paginas: number; aviso?: string }> {
+  const MAX_PAGINAS = Math.max(1, Math.min(25, Number(opts.maxPaginas) || 12));
+  const filas: any[] = [];
+  let requestId: string | undefined;
+  let anterior = 0;
+  let paginas = 0;
+  let aviso: string | undefined;
+
+  for (let vuelta = 0; vuelta < MAX_PAGINAS; vuelta++) {
+    const params: Record<string, any> = {
+      tipoNotificacion,
+      descargarNotificaciones: !!opts.descargar,
+    };
+    /* `requestId` NO va en la primera vuelta: el contrato dice «cuando es una
+     * petición nueva no debe ir». Mandarlo vacío abriría sesión nueva cada vez
+     * y siempre se leería la página 1. */
+    if (requestId) params.requestId = requestId;
+
+    const res = await postFiel('/api/v2/Consultar/notificacionesfiel', rfc, cred, params)
+      .catch(() => ({} as any));
+
+    const lote: any[] = res?.notificaciones || [];
+    filas.push(...lote);
+    paginas++;
+
+    const total = Number(res?.totalPaginas) || 1;
+    const actual = Number(res?.paginaActual) || 1;
+    if (res?.requestId) requestId = String(res.requestId);
+
+    if (actual >= total) break;          // era la última: salida normal
+    if (!lote.length) {                  // dice que hay más pero no manda nada
+      aviso = `El SAT dijo tener ${total} páginas de ${tipoNotificacion} pero la ${actual} vino vacía; `
+            + 'la lista puede estar incompleta.';
+      break;
+    }
+    if (actual <= anterior) {            // GUARDIA: el cursor no avanzó
+      aviso = `No se pudo pasar de la página ${actual} de ${total} en ${tipoNotificacion}: `
+            + 'el proveedor devolvió la misma página otra vez. Se muestra lo que llegó hasta ahí.';
+      break;
+    }
+    anterior = actual;
+
+    if (vuelta === MAX_PAGINAS - 1) {
+      aviso = `Se leyeron ${MAX_PAGINAS} páginas de ${tipoNotificacion} y el SAT dice tener ${total}; `
+            + 'el resto queda para el siguiente repaso.';
+    }
+  }
+
+  return { filas, paginas, aviso };
+}
+
+/**
  * Buzón tributario: **comunicados** y **notificaciones (avisos)** del SAT, por SatGo
  * con la **e.firma** de la empresa (`comunicadosfiel`/`notificacionesfiel`). Trae ~6
  * meses: comunicados (con su `esLeido`) y notificaciones separadas en **pendientes**
@@ -384,11 +463,17 @@ export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
 
   // Las 3 consultas al portal en PARALELO (cada una lleva su propia e.firma; no
   // comparten sesión en la primera página), para no sumar sus tiempos.
-  const [comRes, pendRes, notifRes] = await Promise.all([
+  const [comRes, pend, notif] = await Promise.all([
     postFiel('/api/v2/Consultar/comunicadosfiel', cred.rfc, cred, { descargar: false }).catch(() => ({} as any)),
-    postFiel('/api/v2/Consultar/notificacionesfiel', cred.rfc, cred, { tipoNotificacion: 'pendientes', descargarNotificaciones: false }).catch(() => ({} as any)),
-    postFiel('/api/v2/Consultar/notificacionesfiel', cred.rfc, cred, { tipoNotificacion: 'notificadas', descargarNotificaciones: false }).catch(() => ({} as any)),
+    notificacionesTodas(cred.rfc, cred, 'pendientes'),
+    notificacionesTodas(cred.rfc, cred, 'notificadas'),
   ]);
+  /* Lo que no se pudo leer entero se dice, no se esconde. Si el recorrido de
+   * páginas se quedó a medias, la pantalla tiene que poder avisar en vez de
+   * presentar media lista como si fuera el buzón completo. */
+  const incompleto = [pend.aviso, notif.aviso].filter(Boolean) as string[];
+  const pendRes = { notificaciones: pend.filas };
+  const notifRes = { notificaciones: notif.filas };
 
   const comunicados = (comRes.comunicados || [])
     .filter((c: any) => dentroDe(c.fechaComunicado, meses))
@@ -400,6 +485,11 @@ export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
         /* Marca el comunicado que avisa de una omisión: no obliga, pero es el
          * que conviene atender antes de que llegue el requerimiento. */
         porOmision: avisaOmision(c.titulo),
+        /* El enlace al documento en el portal. Se guarda SIEMPRE porque de
+         * los comunicados no se baja el PDF (son muchos y casi siempre
+         * informativos) y porque es la unica salida cuando el proveedor
+         * contesta `descargaExitosa:false` sin decir por que. */
+        enlace: c.enlace || null,
         datos: datosPlanos(c),
       };
     });
@@ -417,6 +507,7 @@ export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
         clase: req ? 'requerimiento' : 'notificacion',
         id: r.rowKey || r.folio, asunto: r.acto || r.asunto || 'Notificación',
         fecha: f.display, fechaOrden: f.iso, texto: r.autoridad, folio: r.folio, leido,
+        enlace: r.enlace || null,
         datos: datosPlanos(r),
       };
     });
@@ -428,7 +519,7 @@ export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
   const notificaciones = todas.filter((n: any) => n.clase !== 'requerimiento');
 
   return {
-    conectado: true, meses,
+    conectado: true, meses, incompleto,
     comunicados, notificaciones, requerimientos,
     /* `avisos` se conserva —son las dos bolsas juntas— porque el contador del
      * Panel fiscal lo venía sumando. Quitarlo pondría el contador en cero sin
@@ -444,6 +535,34 @@ export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
  * formas, así que se prueban las usuales; si no viene ninguno, se devuelve sólo el
  * encabezado y la pantalla lo dice.
  */
+/**
+ * Las notificaciones **con sus PDF**, de las dos bolsas y de todas las páginas.
+ *
+ * Es lo que usa el repaso semanal para llenar el archivo. Va aparte de
+ * `buzonNotificaciones` a propósito: aquélla alimenta una pantalla y pide
+ * `descargarNotificaciones:false` para contestar rápido; ésta pide los PDF, que
+ * es lento y pesado, y sólo tiene sentido en una tarea de fondo.
+ *
+ * AVISO SOBRE EL COSTE. El portal no sabe entregar un acto suelto: cada
+ * llamada baja el lote entero de su página. Por eso no se llama «bajar estos
+ * tres documentos» sino «traer todo y quedarse con lo que falta», y por eso el
+ * tope de la corrida se cuenta en documentos GUARDADOS, no en peticiones.
+ */
+export async function notificacionesConDocumento(
+  companyId: string, opts: { maxPaginas?: number } = {},
+) {
+  const cred = await credencialUsable(companyId);
+  const [pend, notif] = await Promise.all([
+    notificacionesTodas(cred.rfc, cred, 'pendientes', { descargar: true, maxPaginas: opts.maxPaginas }),
+    notificacionesTodas(cred.rfc, cred, 'notificadas', { descargar: true, maxPaginas: opts.maxPaginas }),
+  ]);
+  return {
+    filas: [...pend.filas, ...notif.filas],
+    paginas: pend.paginas + notif.paginas,
+    avisos: [pend.aviso, notif.aviso].filter(Boolean) as string[],
+  };
+}
+
 export async function comunicadoContenido(companyId: string, id: string) {
   const cred = await credencialUsable(companyId);
   /* OJO: `comunicadosfiel` NO acepta filtrar por id —el esquema publicado sólo

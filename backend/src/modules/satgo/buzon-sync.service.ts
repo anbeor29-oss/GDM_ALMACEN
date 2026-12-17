@@ -22,7 +22,10 @@ import {
 } from './buzon-archivo.service';
 import {
   buzonNotificaciones, comunicadoContenido, notificacionContenido, comunicadosConDocumento,
+  notificacionesConDocumento,
 } from './satgo.consultas.service';
+import { documentosDeNotificacion, motivoSinDocumento, enlaceDelSat } from './satgo-campos';
+import { query } from '../../config/database';
 
 /** El tope del proveedor. Se pide siempre todo: lo que no se guarde, se pierde. */
 export const MESES_MAXIMO = 24;
@@ -182,8 +185,11 @@ export async function documentoDeEntrada(
 ) {
   if (!opciones.forzar) {
     const ya = await documentoGuardado(companyId, clase, idSat);
+    /* `ya.archivos` trae los tres que puede tener una notificacion. Antes se
+     * construia a mano una lista de UNO con `ya.base64`, asi que el acto y el
+     * acuse quedaban guardados en la base sin forma de llegar a ellos. */
     if (ya) return { id: idSat, clase, base64: ya.base64, desdeArchivo: true,
-      archivos: [{ nombre: ya.nombre || 'Documento', base64: ya.base64 }] };
+      archivos: ya.archivos };
   }
 
   const r = clase === 'comunicado'
@@ -191,9 +197,26 @@ export async function documentoDeEntrada(
     : await notificacionContenido(companyId, idSat);
 
   const nota = notaDeDescarga(r);
+  /* `notificacionContenido` ya devuelve los tres documentos; lo que faltaba era
+   * guardarlos. Se buscan por nombre —el mismo que pone `documentosDeNotificacion`—
+   * en vez de por posicion, porque cuando el SAT no manda la notificacion el
+   * acto pasa a ser el primero y por posicion se guardaria en la columna
+   * equivocada. */
+  const archivos: Array<{ nombre: string; base64: string }> = (r as any).archivos || [];
+  const de = (nombre: string) => archivos.find((a) => a.nombre === nombre);
+  const acto = de('Acto administrativo');
+  const acuse = de('Acuse de notificacion') || de('Acuse de notificación');
+  const notif = de('Notificacion') || de('Notificación');
+
   await guardarDocumento(companyId, clase, idSat, {
-    base64: (r as any).base64 || null,
-    nombre: (r as any).archivos?.[0]?.nombre || null,
+    /* Para un comunicado no hay tres documentos: va el que vino. */
+    base64: (clase === 'comunicado' ? (r as any).base64 : notif?.base64) || null,
+    nombre: (clase === 'comunicado' ? archivos[0]?.nombre : notif?.nombre) || null,
+    acto: acto?.base64 || null,
+    actoNombre: acto?.nombre || null,
+    acuse: acuse?.base64 || null,
+    acuseNombre: acuse?.nombre || null,
+    enlace: (r as any).enlace || null,
     nota,
   });
 
@@ -276,4 +299,110 @@ async function guardarElResto(companyId: string, menosEste: string): Promise<voi
       nota: null,
     });
   }
+}
+
+/**
+ * Cuántos documentos se intenta bajar en UNA corrida del repaso semanal.
+ *
+ * El número sale del coste, no del gusto: cada notificación son hasta tres PDF
+ * y el proveedor los entrega en base64, que abulta ~33% más que el binario. Un
+ * tope bajo deja la corrida corta y el atraso se absorbe en unas semanas; subirlo
+ * alarga la corrida sin que nadie lo esté esperando, porque corre a las 6:00.
+ */
+export const TOPE_DESCARGA_CORRIDA = 40;
+
+/**
+ * BAJA EL CONTENIDO de lo que está guardado sin documento.
+ *
+ * Qué baja y qué no, y por qué:
+ *
+ *   · REQUERIMIENTOS y NOTIFICACIONES: el PDF completo, los tres. Son los que
+ *     tienen efectos legales y plazo; sin el acto no se sabe qué piden y sin el
+ *     acuse no se sabe desde cuándo corre el término.
+ *   · COMUNICADOS: no. Son los más numerosos y casi siempre informativos —el
+ *     propio SAT dice que «no crean derechos»—. De ellos se guarda el `enlace`
+ *     al portal, que es lo que de verdad se usa, y bajar su PDF sería la mayor
+ *     parte del peso a cambio de lo que menos importa.
+ *
+ * LA PARTE INCÓMODA, dicha de frente: el portal del SAT no sabe entregar un
+ * acto suelto —`notificacionesfiel` baja el lote de su página entera—. Así que
+ * cada corrida vuelve a leer desde la primera página; lo que ya está guardado
+ * se salta sin volver a pedirlo, pero la lectura se repite. Por eso el tope se
+ * cuenta en INTENTOS: garantiza que la corrida termina, y como los pendientes
+ * se recorren de más reciente a más viejo, lo que llega hoy se atiende hoy.
+ */
+export async function bajarPendientes(
+  companyId: string,
+  opciones: { tope?: number; maxPaginas?: number } = {},
+): Promise<{
+  bajados: number; sinDocumento: number; pendientes: number;
+  intentados: number; avisos: string[];
+}> {
+  const tope = Math.max(1, Math.min(200, Number(opciones.tope) || TOPE_DESCARGA_CORRIDA));
+
+  /* Primero el archivo, después el portal: si no falta nada, no se molesta al
+   * SAT. Una consulta local barata evita una conversación con e.firma cara. */
+  const pendientes = await query(
+    `SELECT clase, id_sat
+       FROM sat_buzon
+      WHERE company_id = $1
+        AND documento IS NULL
+        AND clase IN ('notificacion','requerimiento')
+      ORDER BY fecha DESC NULLS LAST`,
+    [companyId]);
+
+  if (!pendientes.rows.length) {
+    return { bajados: 0, sinDocumento: 0, pendientes: 0, intentados: 0, avisos: [] };
+  }
+
+  const traido = await notificacionesConDocumento(companyId, { maxPaginas: opciones.maxPaginas });
+
+  /* Índice por el id que guardamos (`rowKey`, y `folio` como respaldo), para
+   * emparejar lo que vino con lo que falta sin recorrer la lista por cada uno. */
+  const porId = new Map<string, any>();
+  for (const r of traido.filas) {
+    const k = String(r?.rowKey ?? r?.folio ?? '').trim();
+    if (k) porId.set(k, r);
+  }
+
+  let bajados = 0, sinDocumento = 0, intentados = 0;
+
+  for (const p of pendientes.rows as Array<{ clase: Clase; id_sat: string }>) {
+    if (intentados >= tope) break;
+
+    const fila = porId.get(String(p.id_sat).trim());
+    /* El portal no lo mandó en esta vuelta: ni se cuenta como intento ni se
+     * apunta un fallo que no hubo. Puede ser que quedara en una página que no
+     * se alcanzó, y eso ya lo dice `avisos`. */
+    if (!fila) continue;
+
+    const docs = documentosDeNotificacion(fila);
+    const de = (nombre: string) => docs.find((d) => d.nombre === nombre);
+    const notif = de('Notificación');
+    const acto = de('Acto administrativo');
+    const acuse = de('Acuse de notificación');
+
+    await guardarDocumento(companyId, p.clase, p.id_sat, {
+      base64: notif?.base64 || null,
+      nombre: notif?.archivo || (notif ? 'Notificación' : null),
+      acto: acto?.base64 || null,
+      actoNombre: acto?.archivo || (acto ? 'Acto administrativo' : null),
+      acuse: acuse?.base64 || null,
+      acuseNombre: acuse?.archivo || (acuse ? 'Acuse de notificación' : null),
+      enlace: enlaceDelSat(fila),
+      /* Lo que dijo el proveedor cuando no vino nada, con sus palabras. Sin
+       * esto sólo quedaría un null, y un null no distingue «este acto no tiene
+       * PDF» de «la descarga falló y vale la pena volver el lunes». */
+      nota: motivoSinDocumento(fila, docs.length > 0),
+    });
+
+    intentados++;
+    if (docs.length) bajados++; else sinDocumento++;
+  }
+
+  return {
+    bajados, sinDocumento, intentados,
+    pendientes: Math.max(0, pendientes.rows.length - bajados),
+    avisos: traido.avisos,
+  };
 }

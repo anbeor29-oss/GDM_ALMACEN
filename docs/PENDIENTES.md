@@ -1908,3 +1908,29 @@ facturas pendientes.
   prueba no salía a cuenta. La aritmética **sí** está probada
   (`mis-timbres.test.ts`, 8 casos: dentro del tope, justo en el tope, pasado, y
   a quién no se le cobra). Lo que falta ver con ojos es la barra en ámbar/rojo.
+
+## Buzon del SAT: la paginacion no esta probada contra el portal real
+
+`notificacionesfiel` responde paginado, pero el contrato de SatGo **no publica
+el parametro para pedir la pagina 2**: solo `requestId` («ID de sesion con el
+SAT»). El codigo repite la llamada con ese `requestId` y asume que el portal
+avanza. Esta probado contra un proveedor simulado, no contra el SAT.
+
+**Como se sabra.** Si no avanza, la guardia lo detecta y el cron del lunes
+escribe en el log: «No se pudo pasar de la pagina N de M». No se corrompe nada
+ni se duplica nada; simplemente se traera menos de lo que hay.
+
+**Que hacer.** Revisar el log del primer lunes despues de desplegar. Si sale
+ese aviso, preguntar a SatGo como se pide la pagina siguiente —es la unica via,
+porque el dato no esta en el swagger.
+
+## Buzon: cada corrida relee desde la primera pagina
+
+El portal no sabe entregar un acto suelto: `notificacionesfiel` baja el lote de
+su pagina entera. Por eso el repaso semanal vuelve a leer desde la pagina 1
+cada vez; lo que ya esta guardado se salta sin pedirlo otra vez, pero la
+lectura se repite. Con buzones grandes puede alargar la corrida.
+
+No es urgente —corre los lunes a las 06:00— pero si el log muestra corridas
+largas, lo que toca es subir `TOPE_DESCARGA_CORRIDA` para terminar el atraso
+antes, no bajarlo.

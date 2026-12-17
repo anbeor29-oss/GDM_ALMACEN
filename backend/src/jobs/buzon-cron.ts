@@ -24,7 +24,7 @@ import cron from 'node-cron';
 import logger from '../middleware/logger';
 import { banderaEncendida } from '../utils/env-flag';
 import { query } from '../config/database';
-import { sincronizar } from '../modules/satgo/buzon-sync.service';
+import { sincronizar, bajarPendientes } from '../modules/satgo/buzon-sync.service';
 import { purgarAntiguos, RETENCION_MESES } from '../modules/satgo/buzon-archivo.service';
 
 /**
@@ -44,9 +44,11 @@ async function empresasConFirma(): Promise<Array<{ id: string; rfc: string }>> {
 }
 
 /** El repaso completo. Exportada para poder correrla a mano. */
-export async function correrRepaso(): Promise<{ empresas: number; nuevos: number; purgados: number }> {
+export async function correrRepaso(): Promise<{
+  empresas: number; nuevos: number; purgados: number; documentos: number;
+}> {
   const empresas = await empresasConFirma();
-  let nuevos = 0;
+  let nuevos = 0, documentos = 0;
 
   if (empresas.length) {
     logger.info(`[buzon-cron] repaso semanal: ${empresas.length} empresa(s) con e.firma vigente…`);
@@ -58,6 +60,29 @@ export async function correrRepaso(): Promise<{ empresas: number; nuevos: number
       nuevos += r.nuevos;
       if (r.nuevos) {
         logger.info(`[buzon-cron] ${e.rfc}: ${r.nuevos} nuevo(s), ${r.actualizados} ya estaban.`);
+      }
+
+      /* SEGUNDA PASADA: el contenido.
+       *
+       * `sincronizar` trae los titulos; esto baja los PDF de lo que obliga
+       * —requerimientos y notificaciones— y los guarda. Va DESPUES y aparte
+       * porque es lento: el portal entrega el lote de cada pagina entero, asi
+       * que se hace con tope y lo que no entre hoy entra el lunes que viene.
+       *
+       * Su error se atrapa por separado a proposito: que no se pueda bajar un
+       * PDF no puede tirar el repaso de los titulos, que es lo que avisa de que
+       * hay un requerimiento esperando. */
+      try {
+        const d = await bajarPendientes(e.id);
+        documentos += d.bajados;
+        if (d.intentados) {
+          logger.info(
+            `[buzon-cron] ${e.rfc}: ${d.bajados} documento(s) bajado(s), ` +
+            `${d.sinDocumento} sin PDF, ${d.pendientes} pendiente(s).`);
+        }
+        for (const aviso of d.avisos) logger.warn(`[buzon-cron] ${e.rfc}: ${aviso}`);
+      } catch (err) {
+        logger.error(`[buzon-cron] ${e.rfc}: documentos: ${(err as Error).message}`);
       }
     } catch (err) {
       /* Un error con una empresa no puede parar el repaso de las demás: son
@@ -73,7 +98,7 @@ export async function correrRepaso(): Promise<{ empresas: number; nuevos: number
   const purgados = await purgarAntiguos({ meses: RETENCION_MESES });
   if (purgados) logger.info(`[buzon-cron] purgados ${purgados} registro(s) de más de ${RETENCION_MESES} meses.`);
 
-  return { empresas: empresas.length, nuevos, purgados };
+  return { empresas: empresas.length, nuevos, purgados, documentos };
 }
 
 export function registerBuzonCron(): void {

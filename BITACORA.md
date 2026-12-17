@@ -13159,3 +13159,36 @@ que subirlo.
 **Probado.** 8 pruebas nuevas en `constancia-infonavit.test.ts` — no había
 **ninguna** de SatGo. 1,079 verdes en total, `tsc` limpio.
 
+
+## 17/12/2026 — El buzon del SAT ahora trae el CONTENIDO, no solo el titulo
+
+El repaso semanal de los lunes guardaba el encabezado de cada acto: quien lo
+manda, como se llama y de que dia. Servia para saber QUE llego algo, no QUE
+dice. Ahora baja los documentos.
+
+**Tres cosas que estaban mal y no daban error:**
+
+1. **Se leia solo la primera pagina** del buzon. `notificacionesfiel` responde
+   paginado y nadie recorria las demas. Ver ERRORES #148.
+2. **Cada notificacion son TRES documentos** —la notificacion, el acto (que te
+   requieren) y el acuse (desde cuando corre el plazo)— y la tabla tenia una
+   sola columna. Se guardaba el primero y los otros dos se tiraban.
+3. **El `enlace` al portal se descartaba.** Es la unica salida cuando el
+   proveedor contesta `descargaExitosa:false` sin decir por que, que es lo que
+   esta pasando hoy en produccion.
+
+**Que baja y que no.** Requerimientos y notificaciones: el PDF completo, los
+tres. Comunicados: solo el enlace. Son los mas numerosos y los que menos
+obligan —el propio SAT dice que «no crean derechos»— y bajar su PDF seria la
+mayor parte del peso a cambio de lo que menos importa.
+
+**Ponerse al dia.** El atraso se absorbe por partes: cada lunes se intentan
+hasta `TOPE_DESCARGA_CORRIDA` (40) documentos, del mas reciente al mas viejo.
+Los requerimientos con el plazo vivo se atienden primero por construccion.
+
+**Comprobado.** 23 pruebas nuevas en dos suites, 10 sabotajes que tumban cada
+uno su prueba —uno de ellos es el bug original, leer solo la primera pagina— y
+un ensayo contra Postgres real con 18 comprobaciones. Suite completa del
+backend: 94 suites, 1540 pruebas, verdes.
+
+**Falta correr la migracion** `2026-12-17_buzon_contenido.sql` en Render.

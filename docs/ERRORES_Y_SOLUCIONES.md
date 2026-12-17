@@ -6202,3 +6202,65 @@ usuario, y donde se arregla si falta.
 bien, lo que fallo fue lo que la pantalla deja suponer. Aqui el sistema hacia
 exactamente lo que debia y la queja era legitima igual: un texto que no desmiente
 una suposicion razonable es un defecto, y se arregla escribiendo, no depurando.
+
+## 148. Del buzon del SAT solo se leia la PRIMERA pagina
+
+**Sintoma.** Ninguno visible, que es lo peor del caso: la pantalla del buzon
+mostraba una lista que parecia completa. No habia error, ni aviso, ni hueco.
+
+**Por que pasaba.** `notificacionesfiel` responde paginado —el contrato publica
+`totalPaginas`, `paginaActual` y `registrosPorPagina`— y el codigo hacia una
+sola llamada y se quedaba con lo que viniera. Con un buzon que cabia en una
+pagina nadie lo notaba; con uno que no, las notificaciones de la pagina 2 en
+adelante no existian para el sistema. **Una notificacion que no se ve es un
+plazo que corre sin que nadie lo sepa.**
+
+**La parte incomoda.** El contrato **no publica como pedir la pagina 2**. Lo
+unico que ofrece es `requestId`, descrito como «ID de sesion con el SAT, si no
+va, se iniciara una nueva sesion». O sea: repetir la llamada con el mismo
+`requestId` continua donde se quedo.
+
+**Solucion.** `notificacionesTodas()` recorre las paginas repitiendo la llamada
+con el `requestId` que devolvio la anterior. Y como eso es una deduccion y no
+un dato publicado, **no se da por hecho**: hay tres guardias.
+
+  · Si `paginaActual` no avanza entre vueltas, para y devuelve un aviso. Sin
+    esto, un proveedor que ignorara `requestId` devolveria la pagina 1 para
+    siempre: bucle infinito y los mismos registros guardados N veces.
+  · Si una pagina intermedia viene vacia, para y avisa.
+  · Tope duro de paginas, y lo que no entre queda para el repaso siguiente.
+
+Devolver un aviso en vez de lanzar es deliberado: media lista es mejor que
+ninguna, **pero la pantalla tiene que poder decir que esta incompleta** en vez
+de aparentar que eso es todo lo que hay.
+
+**Intento fallido.** El primer sabotaje de la guardia no se pudo ni aplicar:
+las cadenas que buscaba llevaban tilde en el archivo real (`no avanzó`,
+`la última`) y las escribi sin ella. Tres sabotajes salieron «NO SE PUDO
+APLICAR» y los tome por un problema del codigo antes de mirar mi propio script.
+
+**Sin verificar contra el SAT real.** Que `requestId` haga avanzar la pagina
+esta probado contra un proveedor simulado, no contra el portal. Si resulta que
+no avanza, la guardia lo detecta y lo dice en el log del cron; no se corrompe
+nada. Queda apuntado en PENDIENTES.
+
+## 149. «Test Suites: 1 passed» con un lector de salida roto
+
+**Sintoma.** La tanda de sabotajes informo «TUMBA» en los 7 que si se aplicaron.
+Parecia una victoria.
+
+**Por que estaba mal.** El lector capturaba la salida de jest con la
+codificacion por omision de Windows (cp1252) y reventaba con el primer acento:
+`UnicodeDecodeError`. Mi parser no encontraba la linea «Test Suites», devolvia
+`'??? '`, y como esa cadena **no contiene** `1 passed, 1 total`, la daba por
+caida. **Todos los «TUMBA» eran ciegos**: habrian dicho lo mismo si el sabotaje
+no hubiera cambiado nada.
+
+**Solucion.** `encoding='utf-8', errors='replace'` al capturar, y una rama
+explicita: si la salida no se puede leer, se dice `NO SE PUDO LEER` y cuenta
+como fallo, nunca como exito. Un resultado ilegible no es un resultado bueno.
+
+**La leccion, que es la de #131 un paso mas atras.** No basta con que el
+sabotaje tumbe la prueba: hay que comprobar que **el que mira sabe mirar**. Una
+tanda de sabotajes es codigo, y como todo codigo puede estar rota de un modo
+que siempre contesta que si.

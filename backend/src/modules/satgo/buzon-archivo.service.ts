@@ -115,28 +115,87 @@ export async function guardarEntradas(
  */
 export async function guardarDocumento(
   companyId: string, clase: Clase, idSat: string,
-  doc: { base64?: string | null; nombre?: string | null; nota?: string | null },
+  doc: {
+    base64?: string | null; nombre?: string | null; nota?: string | null;
+    /* Los otros DOS documentos de una notificación. El contrato de SatGo trae
+     * tres y hasta ahora sólo cabía uno: se guardaba la notificación y se
+     * tiraban el acto (qué te requieren) y el acuse (desde cuándo corre el
+     * plazo), que son los que de verdad hacen falta ante un requerimiento. */
+    acto?: string | null; actoNombre?: string | null;
+    acuse?: string | null; acuseNombre?: string | null;
+    /* El enlace al portal: la salida cuando el proveedor no pudo bajar nada. */
+    enlace?: string | null;
+  },
 ): Promise<void> {
   await query(
     `UPDATE sat_buzon
         SET documento        = COALESCE($4, documento),
             documento_nombre = COALESCE($5, documento_nombre),
+            documento_acto         = COALESCE($7,  documento_acto),
+            documento_acto_nombre  = COALESCE($8,  documento_acto_nombre),
+            documento_acuse        = COALESCE($9,  documento_acuse),
+            documento_acuse_nombre = COALESCE($10, documento_acuse_nombre),
+            enlace           = COALESCE($11, enlace),
             descargado_at    = CASE WHEN $4 IS NOT NULL THEN NOW() ELSE descargado_at END,
             descarga_intentos = descarga_intentos + 1,
+            /* Siempre, salga bien o mal. Es lo que deja al repaso semanal
+             * distinguir «nunca se intentó» de «se intentó y falló», para no
+             * reintentar lo mismo dos veces en la misma corrida. */
+            intento_ultimo_at = NOW(),
             descarga_nota    = $6
       WHERE company_id=$1 AND clase=$2 AND id_sat=$3`,
-    [companyId, clase, idSat, doc.base64 || null, doc.nombre || null, doc.nota || null]);
+    [companyId, clase, idSat, doc.base64 || null, doc.nombre || null, doc.nota || null,
+      doc.acto || null, doc.actoNombre || null,
+      doc.acuse || null, doc.acuseNombre || null, doc.enlace || null]);
 }
 
-/** El documento guardado, si lo hay. Evita volver a pedírselo al SAT. */
+/**
+ * LOS documentos guardados —en plural—, si los hay. Evita volver a pedírselos
+ * al SAT.
+ *
+ * Devuelve los tres que puede tener una notificación: la notificación, el acto
+ * y el acuse. Antes sólo leía `documento`, así que aunque el repaso semanal
+ * bajara los tres, al abrir la entrada se veía uno y los otros dos quedaban en
+ * la base sin que nadie pudiera llegar a ellos.
+ *
+ * El `WHERE` acepta que falte cualquiera de los tres con tal de que haya UNO:
+ * en muchos actos el SAT sólo entrega el acuse, y exigir la notificación
+ * dejaría fuera el único documento que existe.
+ */
 export async function documentoGuardado(
   companyId: string, clase: Clase, idSat: string,
-): Promise<{ base64: string; nombre: string | null } | null> {
+): Promise<{
+  base64: string | null; nombre: string | null;
+  archivos: Array<{ nombre: string; base64: string }>;
+} | null> {
   const r = (await query<any>(
-    `SELECT documento, documento_nombre FROM sat_buzon
-      WHERE company_id=$1 AND clase=$2 AND id_sat=$3 AND documento IS NOT NULL`,
+    `SELECT documento, documento_nombre,
+            documento_acto, documento_acto_nombre,
+            documento_acuse, documento_acuse_nombre
+       FROM sat_buzon
+      WHERE company_id=$1 AND clase=$2 AND id_sat=$3
+        AND (documento IS NOT NULL
+          OR documento_acto IS NOT NULL
+          OR documento_acuse IS NOT NULL)`,
     [companyId, clase, idSat])).rows[0];
-  return r ? { base64: r.documento, nombre: r.documento_nombre } : null;
+  if (!r) return null;
+
+  /* El orden importa: la notificación, luego qué te requieren, luego desde
+   * cuándo corre el plazo. Es el orden en que se leen. */
+  const archivos: Array<{ nombre: string; base64: string }> = [];
+  const meter = (base64: any, nombre: any, porOmision: string) => {
+    if (base64) archivos.push({ nombre: nombre || porOmision, base64 });
+  };
+  meter(r.documento, r.documento_nombre, 'Notificación');
+  meter(r.documento_acto, r.documento_acto_nombre, 'Acto administrativo');
+  meter(r.documento_acuse, r.documento_acuse_nombre, 'Acuse de notificación');
+
+  return {
+    /* El primero que haya, para la pantalla que sólo sabe de un documento. */
+    base64: archivos[0]?.base64 ?? null,
+    nombre: archivos[0]?.nombre ?? null,
+    archivos,
+  };
 }
 
 /**
