@@ -6264,3 +6264,51 @@ como fallo, nunca como exito. Un resultado ilegible no es un resultado bueno.
 sabotaje tumbe la prueba: hay que comprobar que **el que mira sabe mirar**. Una
 tanda de sabotajes es codigo, y como todo codigo puede estar rota de un modo
 que siempre contesta que si.
+
+## 150. Un PDF se corrompia al hacer checkout, y la comprobacion no lo vio
+
+**Sintoma.** Ninguno al commitear. Solo una advertencia de git que parecia
+rutina: «LF will be replaced by CRLF the next time Git touches it», sobre
+`docs/Guia_Registro_Jornada_2027.pdf`.
+
+**La comprobacion que NO valia.** Se comparo el blob guardado contra el archivo
+en disco con `git cat-file -p HEAD:... | cmp`. Salieron identicos, 13,538 bytes
+los dos, y se dio la advertencia por infundada.
+
+Era insuficiente, y de un modo que da para aprender: **el archivo entra bien y
+sale mal**. `cat-file` lee el blob crudo, sin aplicar los filtros de salida. La
+conversion no ocurre al guardar, ocurre al materializar el archivo. Comparar el
+blob con el disco responde «¿se guardo bien?», que no era la pregunta.
+
+**Lo que si lo demostro.** Borrar el archivo y dejar que git lo rehiciera:
+
+    rm docs/Guia_Registro_Jornada_2027.pdf
+    git checkout -- docs/Guia_Registro_Jornada_2027.pdf
+
+Paso de 13,538 a **13,675 bytes**: exactamente 137 bytes de mas, que son sus
+137 LF convertidos en CRLF. `pdftotext` sobre el resultado daba «Illegal
+character <4c> in hex string» y extraia 9,679 caracteres en vez de 12,080.
+Roto de verdad, no en teoria.
+
+**Por que ese PDF y no los otros ocho del repositorio.** Git decide si un
+archivo es binario buscando un byte NUL en los primeros 8,000. Los PDF de otras
+herramientas tienen NUL ahi; el que genero reportlab tenia **cero**, asi que
+git lo clasifico como texto. Con `core.autocrlf=true` —lo que hay en este
+equipo— eso basta para destruirlo en el siguiente checkout.
+
+**Solucion.** Un `.gitattributes` en la raiz que marca `binary` por extension:
+pdf, docx, xlsx, png, wasm, gz, fuentes, comprimidos, certificados y demas.
+`*.svg` se deja fuera a proposito —es XML, o sea texto, y conviene que tenga
+diff—. Tambien `*.sh text eol=lf`, para el dia que haya scripts que corran en
+el Web Shell de Render.
+
+**Comprobado despues.** La misma secuencia que lo rompio ahora devuelve 13,538
+bytes y 0 CR, y `pdftotext` no da ni un error de sintaxis. Los 23 binarios
+versionados se compararon uno a uno contra su blob: los 23 intactos. Y
+`text=auto` no provoca una renormalizacion masiva porque no habia **ningun**
+archivo con CRLF en el indice (se comprobo antes de añadirlo, que es el orden
+correcto: primero medir el alcance, despues escribir la regla).
+
+**La leccion.** Una advertencia de una herramienta no se descarta con una
+comprobacion que responde otra pregunta. Si git avisa de que va a tocar un
+archivo, la forma de saberlo es **dejar que lo toque** y mirar el resultado.

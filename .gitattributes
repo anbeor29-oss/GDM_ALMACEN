@@ -1,0 +1,119 @@
+# ============================================================================
+# QUE ES TEXTO Y QUE NO.
+#
+# Por que existe este archivo, con el caso real que lo motivo:
+#
+# Al versionar `docs/Guia_Registro_Jornada_2027.pdf`, Git aviso de que le
+# cambiaria los finales de linea. Se comprobo que el blob guardado estaba bien
+# y se dio por buena la advertencia. Era una comprobacion insuficiente: el
+# blob entra bien, pero **sale mal**. Al hacer checkout en una maquina con
+# `core.autocrlf=true` —la de este equipo— Git convirtio sus 137 LF en CRLF:
+# el PDF paso de 13,538 a 13,675 bytes y dejo de leerse entero (perdia ~2,400
+# caracteres y daba «Illegal character in hex string»).
+#
+# Por que ese PDF y no los otros ocho: Git decide si un archivo es binario
+# buscando un byte NUL en los primeros 8,000. Los PDF de otras herramientas
+# tienen NUL ahi; el que genero reportlab tenia CERO, asi que Git lo tomo por
+# texto. **La heuristica funciona casi siempre, y «casi siempre» no sirve para
+# un binario**: cuando falla, no avisa al abrir, avisa el dia que alguien
+# necesita el archivo.
+#
+# Asi que aqui se dice explicitamente, y se deja de depender de la suerte.
+# ============================================================================
+
+# Por omision: que Git siga detectando el texto y normalice sus finales de
+# linea en el repositorio. Lo de abajo son las excepciones.
+* text=auto
+
+# ---------------------------------------------------------------------------
+# BINARIOS. `binary` es atajo de `-text -diff`: ni se tocan los finales de
+# linea ni se intenta un diff que no significaria nada.
+# ---------------------------------------------------------------------------
+
+# Documentos. El caso que origino todo esto.
+*.pdf   binary
+*.docx  binary
+*.doc   binary
+*.xlsx  binary
+*.xls   binary
+*.xlsm  binary
+*.pptx  binary
+*.ppt   binary
+*.odt   binary
+*.ods   binary
+
+# Imagenes. Ojo: *.svg NO va aqui —es XML, o sea texto— y se queda con diff,
+# que es justo lo que se quiere para un icono que alguien va a editar.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.bmp   binary
+*.webp  binary
+*.tif   binary
+*.tiff  binary
+
+# Fuentes.
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.eot   binary
+
+# Comprimidos. En el repo hay catalogos del SAT en .gz: un byte de mas y el
+# descompresor falla entero, no a medias.
+*.zip   binary
+*.gz    binary
+*.tgz   binary
+*.bz2   binary
+*.7z    binary
+*.rar   binary
+
+# WebAssembly. Son los binarios de TensorFlow del checador facial. Un .wasm
+# alterado no arranca: el kiosco se queda sin reconocimiento y el error que da
+# no se parece en nada a la causa.
+*.wasm  binary
+
+# Bases de datos embebidas.
+*.mdb      binary
+*.accdb    binary
+*.db       binary
+*.sqlite   binary
+*.sqlite3  binary
+
+# Audio y video.
+*.mp3  binary
+*.mp4  binary
+*.wav  binary
+*.mov  binary
+*.avi  binary
+
+# Ejecutables y librerias.
+*.exe    binary
+*.dll    binary
+*.so     binary
+*.dylib  binary
+*.jar    binary
+
+# Certificados y llaves. **No deberian estar versionados nunca** —los CSD y la
+# e.firma son secretos y van cifrados en la base, no en el repositorio—. Estan
+# aqui por si alguno entra por error: que al menos no se corrompa en silencio
+# y se pueda ver que paso. Si aparece uno en un commit, el problema es el
+# commit, no esta linea.
+*.cer  binary
+*.key  binary
+*.pfx  binary
+*.p12  binary
+
+# ---------------------------------------------------------------------------
+# TEXTO QUE NECESITA FINALES CONCRETOS
+# ---------------------------------------------------------------------------
+
+# Scripts de shell: corren en Linux (el Web Shell de Render). Con CRLF el
+# interprete lee «\r» como parte del comando y falla con mensajes que no
+# ayudan. Hoy no hay ninguno versionado; esto es para el dia que lo haya.
+*.sh text eol=lf
+
+# Los .sql de migraciones se corren con psql, que acepta CRLF sin problema,
+# asi que no se les fuerza nada: siguen la norma del repositorio.
