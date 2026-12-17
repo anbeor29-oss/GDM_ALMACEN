@@ -167,11 +167,13 @@ export async function documentoGuardado(
 ): Promise<{
   base64: string | null; nombre: string | null;
   archivos: Array<{ nombre: string; base64: string }>;
+  enlace: string | null;
 } | null> {
   const r = (await query<any>(
     `SELECT documento, documento_nombre,
             documento_acto, documento_acto_nombre,
-            documento_acuse, documento_acuse_nombre
+            documento_acuse, documento_acuse_nombre,
+            enlace
        FROM sat_buzon
       WHERE company_id=$1 AND clase=$2 AND id_sat=$3
         AND (documento IS NOT NULL
@@ -195,6 +197,11 @@ export async function documentoGuardado(
     base64: archivos[0]?.base64 ?? null,
     nombre: archivos[0]?.nombre ?? null,
     archivos,
+    /* El enlace al portal. Se guardaba y no se devolvía: la pantalla sabe
+     * pintarlo, pero al leer del archivo le llegaba `undefined`, así que el
+     * único recurso que queda cuando el proveedor no pudo bajar el PDF era
+     * invisible justo en el caso para el que se guardó. */
+    enlace: r.enlace ?? null,
   };
 }
 

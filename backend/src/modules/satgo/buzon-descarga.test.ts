@@ -269,3 +269,21 @@ describe('el enlace al portal se guarda', () => {
     expect(guardarDoc.mock.calls[0][3].enlace).toBe('https://buzon.sat.gob.mx/acto/R1');
   });
 });
+
+describe('el enlace guardado LLEGA a la pantalla', () => {
+  it('documentoGuardado lo devuelve junto a los archivos', async () => {
+    /* El hueco que tenia esto: el enlace se guardaba en la base y no se
+     * devolvia al leer. La pantalla sabe pintarlo —tiene el <a href>— pero le
+     * llegaba undefined, asi que el unico recurso que queda cuando el
+     * proveedor no pudo bajar el PDF era invisible JUSTO en el caso para el
+     * que se guardo. Se vio con un comunicado real de cancelacion. */
+    const sql = String(
+      (jest.requireActual('fs') as typeof import('fs'))
+        .readFileSync(require.resolve('./buzon-archivo.service.ts'), 'utf8'));
+
+    /* La columna tiene que estar en el SELECT: sin ella `r.enlace` es
+     * undefined y el resto del codigo no se entera de nada. */
+    const select = sql.slice(sql.indexOf('documento_acuse_nombre'));
+    expect(select.slice(0, 120)).toMatch(/enlace/);
+  });
+});

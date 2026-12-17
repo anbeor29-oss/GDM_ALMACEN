@@ -189,7 +189,7 @@ export async function documentoDeEntrada(
      * construia a mano una lista de UNO con `ya.base64`, asi que el acto y el
      * acuse quedaban guardados en la base sin forma de llegar a ellos. */
     if (ya) return { id: idSat, clase, base64: ya.base64, desdeArchivo: true,
-      archivos: ya.archivos };
+      archivos: ya.archivos, enlace: ya.enlace };
   }
 
   const r = clase === 'comunicado'

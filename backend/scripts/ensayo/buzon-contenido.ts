@@ -59,6 +59,10 @@ async function main() {
          FROM sat_buzon WHERE company_id=$1 AND clase='requerimiento' AND id_sat=$2`,
       [emp.id, ID])).rows[0];
     ok(fila.enlace === 'https://buzon.sat.gob.mx/ensayo', 'el enlace se guardo');
+    /* Y que VUELVA al leerlo: se guardaba y no se devolvia, asi que la
+     * pantalla nunca lo veia. */
+    ok(leido?.enlace === 'https://buzon.sat.gob.mx/ensayo',
+      'el enlace VUELVE al leer del archivo', String(leido?.enlace));
     ok(fila.descarga_intentos === 1, 'el intento quedo contado', String(fila.descarga_intentos));
     ok(!!fila.intento_ultimo_at, 'intento_ultimo_at se lleno');
     ok(!!fila.descargado_at, 'descargado_at se lleno porque SI hubo documento');
