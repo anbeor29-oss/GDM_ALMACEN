@@ -2041,3 +2041,18 @@ proveedor advierte que puede provocar un bloqueo temporal.
 No se ha cambiado porque no se sabe si el `requestId` sirve ENTRE endpoints
 distintos o solo dentro del mismo. Si el lunes siguen los fallos sin motivo,
 probar a encadenarlas compartiendo la sesion.
+
+## Herramientas que publica SatGo y no hemos mirado
+
+En su repo de cliente (github.com/hebertpena88/sat-go-cliente) hay dos
+utilidades que no son codigo de ejemplo sino herramientas:
+
+- `herrameintas/FielEncryptClient/` — cifra la e.firma para mandarla como JWE
+  con el encabezado `X-Fiel-Encryption: JWE`. Va de la mano con el punto 2 de
+  la lista de arriba.
+- `herrameintas/convertidorpkcs12.zip` — convierte .cer + .key a PKCS#12. Util
+  si alguna vez conviene mandar un .pfx en vez de los dos archivos.
+
+Su cliente .NET de referencia **no implementa comunicados ni notificaciones**:
+solo CSF, facturas, declaraciones, informacion fiscal y opinion de
+cumplimiento. Para el buzon no hay codigo de ejemplo con el que cotejar.

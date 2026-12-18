@@ -6610,7 +6610,7 @@ que tiene.
 
 ---
 
-## 158. El requestId venia en un ENCABEZADO y se leia del cuerpo
+## 158. El requestId viaja en DOS sitios y solo mirabamos uno
 
 **Sintoma.** El aviso «No se pudo pasar de la pagina 1 de N» salia en las
 pruebas y en el log, y se tomaba como un capricho del proveedor. Y los
@@ -6661,7 +6661,32 @@ acertar el NOMBRE del campo, hay que acertar DONDE viaja.
   que mas adelante las filas se indexan por `rowKey` y el duplicado se pisaba
   solo.
 
-**Leccion.** Un aviso que el sistema repite sin que nadie lo investigue es una
-pista desperdiciada. «No se pudo pasar de la pagina 1 de 9» no era ruido del
-proveedor: era el diagnostico exacto, escrito por nosotros mismos, esperando a
-que alguien lo leyera.
+**CORRECCION, el mismo dia.** Lo de arriba se escribio con la documentacion en
+la mano y era demasiado tajante. Horas despues, el cliente de REFERENCIA que
+publica el propio proveedor
+(github.com/hebertpena88/sat-go-cliente) mostro que el requestId viaja en
+sitios distintos **segun el endpoint**:
+
+| Servicio del proveedor | De donde lo saca | Que devuelve ese endpoint |
+|---|---|---|
+| `DeclaracionService.cs` | encabezado `X-RequestId` | un ZIP binario |
+| `FacturaService.cs` | cuerpo, `data.requestId` | JSON |
+
+La regla parece ser: **binario → encabezado; JSON → cuerpo**. Y
+`notificacionesfiel` devuelve JSON, asi que lo mas probable es que SI viniera
+en el cuerpo y que esa parte no estuviera rota.
+
+El arreglo sigue siendo bueno —mirar los dos sitios cuesta una linea y cierra
+la duda— pero **no esta demostrado que fuera la causa del fallo**. Queda por
+ver el lunes. Hasta entonces, lo seguro es lo otro: el guardia que corria tarde
+y los comunicados que nunca se pedian (#157).
+
+**Leccion doble.**
+
+1. Un aviso que el sistema repite sin que nadie lo investigue es una pista
+   desperdiciada. «No se pudo pasar de la pagina 1 de N» lo escribimos
+   nosotros, para nosotros, y nadie lo leyo.
+2. Encontrar UNA explicacion que encaja no es encontrar LA causa. Esta encajaba
+   con todos los sintomas y aun asi probablemente no era. Cuando una hipotesis
+   explica demasiado bien, conviene buscar con que mas se puede comprobar
+   —aqui, el codigo del proveedor— antes de darla por cerrada.

@@ -255,23 +255,35 @@ function efirmaFormBuzon(cred: { cer: Buffer; key: Buffer; password: string }): 
 /**
  * La llamada con e.firma, devolviendo TAMBIÉN el `requestId` de la respuesta.
  *
- * EL REQUEST-ID VIENE EN UN ENCABEZADO, NO EN EL CUERPO. La documentación del
- * proveedor lo dice con todas sus letras —«Valor del response header
- * X-RequestId de la primer llamada»—, y aquí se leía del cuerpo, donde no
- * está. `postFiel` devolvía sólo `r.data`, así que el encabezado ni siquiera
- * llegaba a quien lo buscaba.
+ * EL REQUEST-ID VIAJA EN DOS SITIOS DISTINTOS SEGÚN EL ENDPOINT, y por eso se
+ * miran los dos. No es paranoia: está comprobado en el cliente de referencia
+ * que el propio proveedor publica (github.com/hebertpena88/sat-go-cliente,
+ * leído el 17/12/2026), donde cada servicio lo busca en un lugar diferente:
  *
- * NO ES UN DETALLE. El `requestId` ES la sesión con el portal del SAT: sin él,
- * cada llamada abre una sesión nueva. Eso rompe dos cosas a la vez:
+ *   · `DeclaracionService.cs` → del ENCABEZADO:
+ *       if (response.Headers.TryGetValues("X-RequestId", out var vals))
+ *     Tiene sentido: ese endpoint devuelve un ZIP binario, y en un binario no
+ *     cabe un campo JSON.
+ *   · `FacturaService.cs` → del CUERPO:
+ *       if (data.TryGetProperty("requestId", out var rid))
+ *     También tiene sentido: ese devuelve JSON.
  *
- *   · La paginación. El portal no acepta «dame la página N»: se avanza
- *     repitiendo la llamada con el mismo `requestId`. Sin él siempre vuelve la
- *     página 1, y el guardia de esta casa lo venía diciendo en voz alta —«No
- *     se pudo pasar de la página 1 de N»— sin que nadie atara cabos.
- *   · La paciencia del SAT. El propio proveedor advierte que reabrir sesión
- *     una y otra vez puede hacer que «el SAT te bloquee temporalmente». Un
- *     portal que bloquea es un proveedor que devuelve `descargaExitosa:false`
- *     sin explicar por qué.
+ * La regla, entonces, parece ser: respuesta binaria → encabezado; respuesta
+ * JSON → cuerpo. `notificacionesfiel` devuelve JSON, así que lo más probable
+ * es que venga en el cuerpo, que es donde se leía. PERO la documentación de la
+ * colección dice lo contrario —«Valor del response header X-RequestId»— y
+ * hasta el código del proveedor duda de sí mismo: su comentario dice «si la
+ * API lo devuelve».
+ *
+ * Mirar los dos sitios cuesta una línea y cierra la duda, sea cual sea la
+ * respuesta. Antes se miraba uno solo, y `postFiel` devolvía nada más `r.data`,
+ * así que el encabezado no llegaba siquiera a poder consultarse.
+ *
+ * POR QUÉ IMPORTA. El `requestId` ES la sesión con el portal del SAT: sin él,
+ * cada llamada abre una nueva. Eso rompe la paginación —el portal no acepta
+ * «dame la página N»: se avanza repitiendo la llamada con el mismo id— y,
+ * según advierte el proveedor, reabrir sesión una y otra vez puede hacer que
+ * «el SAT te bloquee temporalmente».
  */
 async function postFielConMeta(
   pathUrl: string, rfc: string, cred: any, params: Record<string, any>,
