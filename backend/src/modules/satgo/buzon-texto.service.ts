@@ -181,7 +181,8 @@ export function textoDeEncabezado(
     ? 'El SAT publica el texto de este comunicado dentro de su portal, no como '
       + 'archivo, y por eso no se puede traer aquí. Ábrelo en el buzón '
       + 'tributario —con el signo «+» del renglón— para leerlo completo: puede '
-      + 'traer tablas con importes y diferencias.'
+      + 'traer tablas con importes y diferencias. Si lo pegas aquí, queda '
+      + 'guardado en NEXO aunque el SAT lo quite de su portal.'
     : 'El acto completo está en el buzón tributario del SAT.');
 
   return lineas.join('\n');

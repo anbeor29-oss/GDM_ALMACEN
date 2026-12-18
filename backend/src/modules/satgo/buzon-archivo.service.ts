@@ -322,6 +322,53 @@ export async function marcarLeido(companyId: string, clase: Clase, idSat: string
 }
 
 /**
+ * Guarda el texto que el contribuyente pegó del portal del SAT.
+ *
+ * ESTO NO ES UN PARCHE, Y CONVIENE QUE SE ENTIENDA POR QUÉ.
+ *
+ * El contrato de SatGo tiene un solo endpoint de comunicados, y su
+ * `ComunicadoFile` tiene exactamente diez campos. Ninguno lleva el cuerpo. Y el
+ * cuerpo existe: el SAT lo publica como HTML dentro de su portal, con tablas de
+ * periodos, importes y diferencias. El proveedor no lo expone, así que NEXO no
+ * puede traerlo por su cuenta por mucho que se reintente.
+ *
+ * Pero guardarlo sí aporta algo que el portal no da: PERMANENCIA. El buzón del
+ * SAT no conserva los comunicados para siempre; NEXO guarda veinte años. El día
+ * que el SAT lo quite, esta copia será la única que haya.
+ *
+ * Se anota QUIÉN lo pegó, y no por burocracia: este texto no viene del SAT, lo
+ * transcribió una persona, y dentro de tres años hay que poder distinguir lo
+ * que certificó el SAT de lo que copió alguien.
+ */
+export async function guardarTextoDePortal(
+  companyId: string, clase: Clase, idSat: string,
+  texto: string, usuarioId?: string | null,
+): Promise<{ guardado: boolean; caracteres: number; motivo?: string }> {
+  const limpio = String(texto || '').trim();
+
+  /* Un texto vacío no se guarda: dejaría el registro diciendo que hay cuerpo
+   * —con fecha y firma de quien lo puso— cuando no hay nada. Peor que el hueco
+   * honesto que había antes. */
+  if (!limpio) {
+    return { guardado: false, caracteres: 0, motivo: 'No llegó texto que guardar.' };
+  }
+
+  const r = await query(
+    `UPDATE sat_buzon
+        SET texto = $4, texto_origen = 'portal', texto_at = NOW(), texto_por = $5
+      WHERE company_id = $1 AND clase = $2 AND id_sat = $3`,
+    [companyId, clase, idSat, limpio, usuarioId || null]);
+
+  if (!r.rowCount) {
+    return {
+      guardado: false, caracteres: 0,
+      motivo: 'Ese mensaje no está en el archivo de esta empresa. Sincroniza el buzón y vuelve a intentarlo.',
+    };
+  }
+  return { guardado: true, caracteres: limpio.length };
+}
+
+/**
  * Borra lo que pasó de los dos años.
  *
  * Se mide por la **fecha del acto**, no por cuándo se guardó: lo que importa es

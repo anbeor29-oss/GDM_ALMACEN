@@ -95,6 +95,28 @@ router.get('/buzon/comunicado/:id', asyncHandler(async (req: Request, res: Respo
     companyId(req), 'comunicado', String(req.params.id), { forzar }) });
 }));
 
+// POST /buzon/:clase/:id/texto — guardar el texto que el contribuyente pego
+// del portal del SAT.
+//
+// POR QUE HACE FALTA UNA RUTA PARA ESTO. El contrato de SatGo tiene UN endpoint
+// de comunicados y su `ComunicadoFile` tiene diez campos; ninguno lleva el
+// cuerpo. El cuerpo existe -el SAT lo publica como HTML desplegable dentro de
+// su portal, con tablas de periodos e importes- pero el proveedor no lo expone.
+// Reintentar la descarga no lo va a traer nunca.
+//
+// Guardarlo si aporta lo que el portal no da: PERMANENCIA. El buzon del SAT no
+// conserva los comunicados para siempre; NEXO guarda veinte anos.
+router.post('/buzon/:clase/:id/texto', asyncHandler(async (req: Request, res: Response) => {
+  const clase = String(req.params.clase);
+  if (clase !== 'comunicado' && clase !== 'notificacion' && clase !== 'requerimiento') {
+    throw new ValidationError('Clase de mensaje desconocida.');
+  }
+  const data = await buzon.guardarTextoDePortal(
+    companyId(req), clase as any, String(req.params.id),
+    String(req.body?.texto || ''), req.user?.userId || null);
+  res.json({ success: true, data });
+}));
+
 // Contenido de una NOTIFICACIÓN o un REQUERIMIENTO: documento notificado, acuse y
 // todos los campos del trámite. Es otra consulta distinta a la de comunicados —
 // pedirle a `comunicadosfiel` un aviso no devuelve nada, que es lo que pasaba.

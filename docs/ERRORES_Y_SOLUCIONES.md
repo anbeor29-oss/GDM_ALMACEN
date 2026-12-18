@@ -6866,3 +6866,98 @@ invalidada: sabotea otro archivo y corre otra suite, y su linea base fue verde.
 **Pendiente de mejora.** La tanda deberia dejar una marca en disco al empezar y
 borrarla al terminar, para que al volver se sepa de un vistazo si quedo algo a
 medias en vez de tener que acordarse.
+
+**HECHO el 18/12/2026.** Las tandas G, H e I escriben un archivo
+`TANDA-X-EN-CURSO.txt` al empezar y lo borran con `atexit` al terminar. Si el
+proceso muere a mitad, el archivo sigue ahi y dice que archivo puede tener un
+sabotaje puesto y que hay que comprobarlo con la suite entera, no con grep.
+
+---
+
+## 162. Un boton que no puede funcionar nunca es peor que no tener boton
+
+**Fecha:** 18/12/2026
+**Sintoma:** La ventana de un comunicado mostraba un aviso ambar -«El proveedor
+no pudo bajar el documento del SAT y no dijo por que. Se puede reintentar»- con
+un boton «Reintentar la descarga». El usuario lo pulso varias veces a lo largo
+de dias. Nunca trajo nada, y no podia traerlo.
+
+**Causa:** El contrato de SatGo tiene UN endpoint de comunicados
+(`Consultar/comunicadosfiel`) y su `ComunicadoFile` tiene exactamente diez
+campos: `id`, `titulo`, `fechaComunicado`, `enlace`, `fileContent`, `fileName`,
+`fechaDescarga`, `descargaExitosa`, `errorDescarga`, `esLeido`. **Ninguno lleva
+el cuerpo.** El SAT publica el texto del comunicado como HTML dentro de su
+portal, desplegable con el signo «+» del renglon. No es un adjunto, asi que el
+proveedor -que entrega adjuntos- no lo tiene.
+
+`descargaExitosa:false` con `errorDescarga` vacio no era una averia pasajera:
+era la descripcion exacta de la situacion. No hay archivo que bajar.
+
+**El error de diseño:** la pantalla trataba ese estado como un fallo temporal
+-color de alerta, boton de reintentar- cuando es el funcionamiento normal de
+TODOS los comunicados. Un boton que no puede funcionar nunca no es un boton
+inutil: es una mentira que hace perder el tiempo a quien confia en el.
+
+**Solucion:**
+1. El reintento solo aparece en notificaciones y requerimientos, donde SI hay
+   un PDF de verdad y volver a pedirlo a veces lo trae.
+2. En su lugar, en los comunicados: **«Pegar aqui el texto del comunicado»**.
+   NEXO no puede traer ese HTML, pero si guardarlo. Y eso aporta algo que el
+   portal no da: **permanencia**. El buzon del SAT no conserva los comunicados
+   para siempre; NEXO guarda veinte años. El dia que el SAT lo quite, esa copia
+   sera la unica que haya.
+3. `texto_origen` gana el valor `'portal'` -junto a `'pdf'` y `'encabezado'`- y
+   se anota QUIEN lo pego (`texto_por`) y cuando. No es burocracia: ese texto
+   **no viene del SAT, lo transcribio una persona**, y dentro de tres años hay
+   que poder distinguir lo que certifico el SAT de lo que copio alguien.
+
+**Intentos fallidos:** tres vueltas buscando el campo del cuerpo -primero en el
+swagger, luego en el repositorio del proveedor, luego en la coleccion Postman
+que mando el usuario-. Las tres dieron el mismo resultado: no existe. Lo que
+cambio no fue encontrarlo, sino dejar de buscarlo y resolver el problema de
+otra manera.
+
+**Regla:** cuando una accion de la pantalla no puede funcionar en un caso
+concreto, se quita EN ESE CASO. Dejarla «por si acaso» convierte una limitacion
+conocida en una averia aparente, y el usuario paga la diferencia en intentos.
+
+---
+
+## 163. `COMMENT ON` no acepta expresiones, solo un literal
+
+**Fecha:** 18/12/2026
+**Sintoma:** `ERROR: error de sintaxis en o cerca de «||»` al correr una
+migracion. Las dos primeras sentencias si se aplicaron.
+
+**Causa:** `COMMENT ON COLUMN ... IS 'a' || 'b';` es invalido. `COMMENT ON`
+exige un literal de cadena, no una expresion -aunque sea constante-. Es comodo
+partir un comentario largo con `||` como se hace en cualquier otro sitio de SQL,
+y ahi no se puede.
+
+**Solucion:** una sola cadena, por larga que sea.
+
+**Efecto secundario que importa:** la migracion fallo **a la mitad**, con dos
+`ALTER TABLE` ya aplicados. Por eso toda migracion se escribe idempotente
+(`IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS` antes de `ADD CONSTRAINT`): volver
+a correrla tras corregir el error no debe chocar con lo que ya entro.
+
+---
+
+## 164. El nombre de una columna se lee del esquema, no se deduce del concepto
+
+**Fecha:** 18/12/2026
+**Sintoma:** `ERROR: no existe la columna «titulo» en la relacion «sat_buzon»`
+en un ensayo recien escrito.
+
+**Causa:** la columna se llama `asunto`, no `titulo`. El contrato de SatGo le
+dice `titulo` al campo y la tabla le dice `asunto`; escribi el INSERT con el
+nombre del proveedor en la cabeza. Tampoco habia puesto `visto_ultima`, que es
+`NOT NULL`.
+
+**Solucion:** `SELECT column_name, data_type, is_nullable FROM
+information_schema.columns WHERE table_name='...' ORDER BY ordinal_position`
+antes de escribir el INSERT. Veinte segundos.
+
+**Regla:** es el mismo error que ERRORES #142 -los nombres de campo de una API
+ajena se leen del contrato- aplicado a la propia base. Un nombre que suena
+obvio es exactamente el que no se comprueba.

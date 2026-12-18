@@ -21,7 +21,7 @@ jest.mock('../../config/database', () => ({
 import { query, transaction } from '../../config/database';
 import {
   guardarEntradas, guardarDocumento, purgarAntiguos, listarGuardado,
-  resumenGuardado, RETENCION_MESES,
+  resumenGuardado, RETENCION_MESES, guardarTextoDePortal,
 } from './buzon-archivo.service';
 
 const q = query as unknown as jest.Mock;
@@ -258,5 +258,63 @@ describe('el listado', () => {
 
     expect(r.requerimiento).toMatchObject({ total: 5, sinLeer: 2, conDocumento: 3 });
     expect(r.comunicado.total).toBe(0);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * EL TEXTO QUE SE PEGA DEL PORTAL DEL SAT.
+ *
+ * Existe porque el contrato de SatGo tiene un solo endpoint de comunicados y
+ * ninguno de sus diez campos lleva el cuerpo: el SAT lo publica como HTML
+ * dentro de su portal. No se puede traer; sí guardar.
+ *
+ * Y lo que se guarda no es cualquier cosa: es un texto que escribió una
+ * PERSONA, no el SAT. De ahí las dos reglas de abajo.
+ * ══════════════════════════════════════════════════════════════════════════ */
+describe('guardar el texto pegado del portal', () => {
+  it('lo guarda marcando de donde salio y quien lo puso', async () => {
+    q.mockImplementation(() => Promise.resolve({ rows: [], rowCount: 1 }));
+    const r = await guardarTextoDePortal('emp-1', 'comunicado', 'SAT-9', '  Hola SAT  ', 'usr-7');
+
+    expect(r.guardado).toBe(true);
+    const [sql, ps] = q.mock.calls[0];
+
+    /* `portal` y no `pdf`: dentro de tres años hay que poder distinguir lo que
+       certificó el SAT de lo que transcribió alguien. */
+    expect(sql).toMatch(/texto_origen\s*=\s*'portal'/);
+    expect(sql).toMatch(/texto_at\s*=\s*NOW\(\)/);
+    expect(ps).toContain('usr-7');
+    expect(ps).toContain('Hola SAT');        // recortado
+  });
+
+  /* GUARDAR UN VACIO ES PEOR QUE EL HUECO. Dejaría el registro afirmando que
+     hay cuerpo -con fecha y firma de quien lo puso- cuando no hay nada. */
+  it('un texto en blanco NO se guarda ni toca la base', async () => {
+    q.mockImplementation(() => Promise.resolve({ rows: [], rowCount: 1 }));
+
+    for (const vacio of ['', '   ', '\n\t  \n']) {
+      const r = await guardarTextoDePortal('emp-1', 'comunicado', 'SAT-9', vacio, 'usr-7');
+      expect(r.guardado).toBe(false);
+    }
+    expect(q).not.toHaveBeenCalled();
+  });
+
+  /* Si el UPDATE no tocó ninguna fila, el mensaje no está en el archivo. Decir
+     «guardado» ahí perdería el texto sin que nadie se entere: la pantalla
+     cerraría el cuadro y el usuario creería que ya lo tiene. */
+  it('si el mensaje no esta en el archivo, lo dice en vez de fingir', async () => {
+    q.mockImplementation(() => Promise.resolve({ rows: [], rowCount: 0 }));
+    const r = await guardarTextoDePortal('emp-1', 'comunicado', 'NO-ESTA', 'texto');
+
+    expect(r.guardado).toBe(false);
+    expect(r.motivo).toMatch(/no está en el archivo/i);
+  });
+
+  it('el aislamiento por empresa va en el WHERE, no en la confianza', async () => {
+    q.mockImplementation(() => Promise.resolve({ rows: [], rowCount: 1 }));
+    await guardarTextoDePortal('emp-1', 'comunicado', 'SAT-9', 'texto');
+
+    expect(q.mock.calls[0][0]).toMatch(/WHERE\s+company_id\s*=\s*\$1/);
+    expect(q.mock.calls[0][1][0]).toBe('emp-1');
   });
 });

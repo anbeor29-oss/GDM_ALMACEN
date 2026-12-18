@@ -201,12 +201,48 @@ entrega y el proveedor muchas veces no dice por qué— y en los **comunicados a
 menudo no existe**: son un mensaje del portal, no un documento notificado. La
 pantalla quedaba enseñando un aviso ámbar y nada que leer.
 
-Ahora hay texto casi siempre, y sale de dos sitios:
+Ahora hay texto casi siempre, y sale de tres sitios:
 
 | De dónde | Cuándo | Qué es |
 |---|---|---|
 | `texto_origen = 'pdf'` | El documento llegó | El contenido del acto, sacado con **PDFium** (el mismo motor que lee los estados de cuenta en Tesorería) |
 | `texto_origen = 'encabezado'` | No llegó | La **ficha** de lo que el SAT sí mandó: asunto, autoridad, folio, fechas, estatus |
+| `texto_origen = 'portal'` | Lo pegó el contribuyente | El **cuerpo completo** del comunicado, copiado del portal del SAT |
+
+### Por qué el cuerpo de un comunicado hay que pegarlo
+
+El contrato de SatGo tiene **un solo endpoint** de comunicados y su
+`ComunicadoFile` tiene exactamente diez campos:
+
+```
+id  titulo  fechaComunicado  enlace  fileContent  fileName
+fechaDescarga  descargaExitosa  errorDescarga  esLeido
+```
+
+Ninguno lleva el cuerpo. **El SAT lo publica como HTML dentro de su portal**,
+desplegable con el signo «+» del renglón, con tablas de periodos, importes y
+diferencias. No es un adjunto, y el proveedor entrega adjuntos. Por eso
+`descargaExitosa:false` con `errorDescarga` vacío no es una avería: es la
+descripción exacta de la situación. Se comprobó tres veces —swagger,
+repositorio del proveedor y colección Postman— y las tres dan lo mismo.
+
+Así que el botón «Reintentar la descarga» **ya no sale en los comunicados**: no
+podía funcionar nunca. En su lugar está **«Pegar aquí el texto del
+comunicado»**.
+
+Guardarlo aporta lo que el portal no da: **permanencia**. El buzón del SAT no
+conserva los comunicados para siempre; NEXO guarda veinte años. El día que el
+SAT lo quite, esa copia será la única que haya.
+
+Se anota **quién** lo pegó (`texto_por`) y **cuándo** (`texto_at`). No es
+burocracia: ese texto no viene del SAT, lo transcribió una persona, y dentro de
+tres años hay que poder distinguir lo que certificó el SAT de lo que copió
+alguien.
+
+Dos reglas, las dos con prueba y sabotaje: **un texto en blanco no se guarda**
+—dejaría el registro afirmando que hay cuerpo, con fecha y firma, cuando no hay
+nada— y **si el `UPDATE` no toca ninguna fila se dice**, en vez de contestar
+«guardado» y perder el texto en silencio.
 
 La ficha encabeza diciendo *«El SAT no entregó el documento del requerimiento.
 Esto es lo que sí mandó:»*. Es deliberado: un requerimiento siempre dice más que

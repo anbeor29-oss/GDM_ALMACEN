@@ -18,9 +18,14 @@
 import {
   guardarEntradas, guardarDocumento, documentoGuardado, listarGuardado,
   resumenGuardado, purgarAntiguos, marcarLeido, RETENCION_MESES,
-  fichaDeEntrada,
+  fichaDeEntrada, guardarTextoDePortal,
   type Clase, type EntradaBuzon,
 } from './buzon-archivo.service';
+
+/* Se reexporta para que las rutas entren por una sola puerta. El buzon se
+ * atiende desde `buzon-sync`; que la pantalla tenga que saber en cual de los
+ * dos archivos vive cada funcion es ruido que acaba en un import equivocado. */
+export { guardarTextoDePortal };
 import { textoDeEncabezado } from './buzon-texto.service';
 import {
   buzonNotificaciones, comunicadoContenido, notificacionContenido, comunicadosConDocumento,

@@ -6,7 +6,7 @@
  */
 import { useState, useEffect, Fragment, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileSearch, BadgeCheck, AlertTriangle, Loader2, FileText, Mail, MailOpen, RefreshCw, Upload, X, ExternalLink, Ban } from 'lucide-react';
+import { FileSearch, BadgeCheck, AlertTriangle, Loader2, FileText, Mail, MailOpen, RefreshCw, Upload, X, ExternalLink, Ban, ClipboardPaste } from 'lucide-react';
 import api from '@/services/api';
 import { PuntosCargando } from '@/components/PuntosCargando';
 import { aTextoMx } from '@/components/CampoFecha';
@@ -144,7 +144,30 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
      descarga, que es lo que hace falta cuando el proveedor contestó
      `descargaExitosa:false`: no es que no haya PDF, es que él no pudo bajarlo. */
   const [intento, setIntento] = useState(0);
+  /* El texto que el contribuyente pega del portal del SAT. Ver el boton de
+     abajo: en un comunicado el cuerpo vive como HTML dentro del portal y el
+     proveedor no lo expone, asi que o se pega o se pierde cuando el SAT lo
+     purgue. */
+  const [pegando, setPegando] = useState(false);
+  const [borrador, setBorrador] = useState('');
+  const [guardando, setGuardando] = useState(false);
   const esAviso = item.tipo === 'aviso';
+  const esComunicado = item.tipo === 'comunicado' || esAviso;
+
+  async function guardarTexto() {
+    const limpio = borrador.trim();
+    if (!limpio) return;
+    setGuardando(true);
+    try {
+      await api.guardarTextoBuzon(esComunicado ? 'comunicado' : 'notificacion', String(item.id), limpio);
+      /* Se vuelve a pedir la ficha en vez de pintar el borrador: asi lo que se
+         ve es lo que QUEDO GUARDADO, no lo que se escribio. Si algo se perdio
+         por el camino, se nota ahora y no dentro de tres anos. */
+      setPegando(false); setBorrador(''); setIntento((n) => n + 1);
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'No se pudo guardar el texto.');
+    } finally { setGuardando(false); }
+  }
   useEffect(() => {
     let vivo = true;
     (async () => {
@@ -264,10 +287,30 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                           : `El SAT no devolvió el contenido de este ${esAviso ? 'aviso' : 'comunicado'} (sólo el encabezado). Ábrelo en el buzón tributario del SAT si necesitas el detalle.`))}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {falloProveedor && (
+                    {/* EL REINTENTO SOLO DONDE PUEDE FUNCIONAR.
+                        En una notificacion o un requerimiento hay un PDF de
+                        verdad y volver a pedirlo a veces lo trae. En un
+                        COMUNICADO no: el contrato de SatGo tiene diez campos y
+                        ninguno lleva el cuerpo, porque el SAT lo publica como
+                        HTML dentro de su portal. Ahi el boton era una promesa
+                        falsa —se puede pulsar cien veces y nunca traera nada—,
+                        y encima el aviso ambar lo presentaba como una averia
+                        pasajera. No lo es: es como funciona. */}
+                    {falloProveedor && !esComunicado && (
                       <button onClick={() => setIntento((n) => n + 1)} disabled={cargando}
                         className="inline-flex items-center gap-1.5 border border-amber-300 bg-white px-3 py-1 rounded hover:bg-amber-100 disabled:opacity-50">
                         <RefreshCw size={12} /> Reintentar la descarga
+                      </button>
+                    )}
+                    {/* LO QUE SI RESUELVE EL HUECO. NEXO no puede traer ese
+                        HTML, pero puede GUARDARLO cuando lo pegas: el buzon del
+                        SAT no conserva los comunicados para siempre y NEXO
+                        guarda veinte anos. El dia que el SAT lo quite, esta
+                        copia sera la unica que haya. */}
+                    {esComunicado && !pegando && (
+                      <button onClick={() => { setPegando(true); setBorrador(''); }}
+                        className="inline-flex items-center gap-1.5 border border-blue-300 bg-white px-3 py-1 rounded text-blue-700 hover:bg-blue-50">
+                        <ClipboardPaste size={12} /> Pegar aqui el texto del comunicado
                       </button>
                     )}
                     {/* LA SALIDA DE VERDAD cuando el PDF no baja. Reintentar a
@@ -286,6 +329,41 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                       {enlace ? 'Abrirlo en el buzón del SAT' : 'Ir al buzón tributario del SAT'}
                     </a>
                   </div>
+
+                  {/* EL AREA DE PEGADO. Se abre bajo los botones para que el
+                      usuario tenga a la vista el enlace al portal mientras
+                      copia: son dos ventanas y el ir y venir es el trabajo. */}
+                  {pegando && (
+                    <div className="mt-3 border-t pt-3">
+                      <p className="mb-1.5 text-gray-600">
+                        Abre el comunicado en el buzón del SAT con el signo «+», copia el texto
+                        —tablas incluidas— y pégalo aquí. Queda guardado en NEXO aunque el SAT lo quite.
+                      </p>
+                      <textarea
+                        value={borrador} onChange={(e) => setBorrador(e.target.value)}
+                        rows={10} autoFocus
+                        placeholder="Pega aquí el texto del comunicado…"
+                        className="w-full rounded border border-gray-300 p-2 font-mono text-[11px] focus:border-blue-400 focus:outline-none" />
+                      <div className="mt-2 flex items-center gap-2">
+                        <button onClick={guardarTexto} disabled={guardando || !borrador.trim()}
+                          className="rounded bg-blue-600 px-3 py-1 text-white hover:bg-blue-700 disabled:opacity-40">
+                          {guardando ? 'Guardando…' : 'Guardar el texto'}
+                        </button>
+                        <button onClick={() => { setPegando(false); setBorrador(''); }}
+                          className="rounded border border-gray-300 bg-white px-3 py-1 hover:bg-gray-100">
+                          Cancelar
+                        </button>
+                        {/* El contador no es adorno: pegar media pagina y que
+                            entren 40 caracteres significa que el copiado se
+                            corto, y eso se ve aqui antes de guardar. */}
+                        {borrador.trim() && (
+                          <span className="text-[11px] text-gray-400">
+                            {borrador.trim().length.toLocaleString('es-MX')} caracteres
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
               {det?.desdeArchivo && archivos.length > 0 && (

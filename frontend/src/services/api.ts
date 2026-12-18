@@ -1688,6 +1688,18 @@ class APIClient {
       { timeout: 120000, params: forzar ? { forzar: true } : {} });
     return r.data;
   }
+  /** Guarda el texto que el contribuyente pegó del portal del SAT.
+   *
+   *  Hace falta porque el contrato de SatGo tiene un solo endpoint de
+   *  comunicados y ninguno de sus diez campos lleva el cuerpo: el SAT lo
+   *  publica como HTML dentro de su portal. No se puede traer, pero sí
+   *  guardar —y el buzón del SAT no los conserva para siempre—. */
+  async guardarTextoBuzon(clase: string, id: string, texto: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/satgo/consultas/buzon/${encodeURIComponent(clase)}/${encodeURIComponent(id)}/texto`,
+      { texto }, { timeout: 60000 });
+    return r.data;
+  }
   /** Contenido de una NOTIFICACIÓN o REQUERIMIENTO: documento, acuse y todos sus
    *  campos. Es otro endpoint: el de comunicados no encuentra los avisos. */
   async getNotificacionContenido(id: string, opciones: { forzar?: boolean; clase?: string } = {}) {
