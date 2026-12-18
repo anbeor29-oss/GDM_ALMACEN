@@ -351,6 +351,20 @@ Lo que no entra hoy entra el lunes siguiente, de mas reciente a mas viejo.
 Si la rama de comunicados falla, la corrida NO se cae: las notificaciones son
 lo que corre plazo y ya estan guardadas. El fallo sale en `avisos`.
 
+### Dispararlo A MANO, sin esperar al lunes
+
+    npx ts-node scripts/buzon-repaso.ts                  # todas las empresas
+    npx ts-node scripts/buzon-repaso.ts XAXX010101000    # solo ese RFC
+
+Hace lo MISMO que el cron de los lunes y en el mismo orden: primero los
+titulos, despues el contenido. Existe porque la pantalla solo sabe disparar el
+primer paso: para saber si el contenido baja bien habia que esperar al lunes y,
+si algo fallaba, esperar otra semana. Un ciclo de prueba de siete dias no es un
+ciclo de prueba.
+
+No escribe nada que el cron no fuera a escribir, y correrlo dos veces no
+duplica: lo que ya tiene documento se salta.
+
 ### Consecuencia practica
 
 Cuando llega `descargaExitosa: false` con `fileContent` vacio, NO queda nada que
