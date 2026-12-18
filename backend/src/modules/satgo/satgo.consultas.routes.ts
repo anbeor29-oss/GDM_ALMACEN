@@ -137,6 +137,23 @@ router.get('/cancelaciones-pendientes', asyncHandler(async (req: Request, res: R
   res.json({ success: true, data: await consultas.cancelacionesPendientes(companyId(req)) });
 }));
 
+// RESPONDER una de esas peticiones: aceptarla o rechazarla sin ir al portal.
+//
+// Es POST y no GET a proposito: ACEPTAR ES IRREVERSIBLE y tiene efecto fiscal
+// -si ya dedujiste esa factura, aceptar la cancelacion te deja sin el
+// comprobante del gasto-. Un GET lo dispararia un prefetch del navegador, un
+// robot de busqueda o un historial; esto tiene que pedirlo una persona.
+//
+// La pantalla ensena de quien es la factura y de cuanto ANTES de preguntar, y
+// pide confirmacion. Aqui solo se comprueba que venga lo minimo.
+router.post('/cancelaciones/responder', asyncHandler(async (req: Request, res: Response) => {
+  const { uuid, respuesta } = req.body || {};
+  res.json({
+    success: true,
+    data: await consultas.responderCancelacion(companyId(req), uuid, respuesta),
+  });
+}));
+
 router.get('/validar-cfdi', asyncHandler(async (req: Request, res: Response) => {
   const data = await consultas.validarCfdi(companyId(req), {
     re: req.query.re as string, rr: req.query.rr as string,

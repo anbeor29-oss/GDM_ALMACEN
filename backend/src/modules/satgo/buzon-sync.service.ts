@@ -133,6 +133,32 @@ export async function buzonDesdeArchivo(
 }
 
 /** Un renglón guardado, con los nombres que ya usa la pantalla. */
+/* TELEMETRIA DE LA DESCARGA: no sale de aqui.
+ *
+ * Son los campos con que SatGo cuenta COMO LE FUE bajando el documento, no lo
+ * que el SAT dijo. Mezclados con el contenido se leen como si fueran parte del
+ * aviso, y uno de ellos -«Leido: false»- se entendio literalmente como «no se
+ * puede leer» (ERRORES #155).
+ *
+ * YA SE FILTRABAN EN LA PANTALLA, y aun asi el usuario los seguia viendo en
+ * tres capturas seguidas: un filtro que vive en el navegador depende de que el
+ * navegador tenga el codigo de hoy, y un bundle cacheado lo anula entero. Aqui
+ * no hay cache que valga.
+ *
+ * Se quitan AL SERVIR, no al guardar: en la base siguen, porque son la unica
+ * prueba de que se intento y de como fue. */
+const TELEMETRIA = new Set([
+  'esLeido', 'leido', 'descargaExitosa', 'fechaDescarga', 'errorDescarga',
+  'pdfDescargado', 'errorDescargaPdf', 'descargaNota',
+]);
+
+export function sinTelemetria(datos: any): any {
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return datos;
+  const out: any = {};
+  for (const [k, v] of Object.entries(datos)) if (!TELEMETRIA.has(k)) out[k] = v;
+  return out;
+}
+
 function fila(f: any) {
   return {
     tipo: f.clase === 'comunicado' ? 'comunicado' : 'aviso',
@@ -148,7 +174,7 @@ function fila(f: any) {
     tieneDocumento: !!f.tiene_documento,
     descargaIntentos: f.descarga_intentos,
     descargaNota: f.descarga_nota,
-    datos: f.datos,
+    datos: sinTelemetria(f.datos),
     /* Desde cuándo lo tenemos. Importa cuando el SAT ya lo retiró del portal:
      * es la prueba de que estaba, y desde cuándo. */
     vistoDesde: f.visto_primera ? fechaMx(f.visto_primera) : null,
@@ -257,11 +283,18 @@ export async function contenidoDeEntrada(
   companyId: string, clase: Clase, idSat: string, opciones: { forzar?: boolean } = {},
 ) {
   const r: any = await documentoDeEntrada(companyId, clase, idSat, opciones);
-  if (r?.texto) return r;
+  /* `datos` puede venir del proveedor dentro de `r`. Esta es la otra puerta por
+     la que la telemetria llegaba a la pantalla, y la pantalla las mezcla:
+     `{ ...item.datos, ...det.datos }`. Se tapan las dos o no se tapa ninguna. */
+  if (r?.texto) return { ...r, ...(r.datos ? { datos: sinTelemetria(r.datos) } : {}) };
 
   const ficha = await fichaDeEntrada(companyId, clase, idSat);
   if (!ficha) return r;
-  return { ...r, texto: textoDeEncabezado(ficha), textoOrigen: 'encabezado' };
+  return {
+    ...r,
+    ...(r?.datos ? { datos: sinTelemetria(r.datos) } : {}),
+    texto: textoDeEncabezado(ficha), textoOrigen: 'encabezado',
+  };
 }
 
 /**

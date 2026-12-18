@@ -1660,6 +1660,19 @@ class APIClient {
       { timeout: 90000 });
     return r.data;
   }
+  /** ACEPTA O RECHAZA una solicitud de cancelación, sin ir al portal.
+   *
+   *  `respuesta` va SIN ACENTO: el contrato del SAT sólo admite «Aceptacion» o
+   *  «Rechazo», y un «Aceptación» se rechaza sin explicar por qué.
+   *
+   *  ACEPTAR ES IRREVERSIBLE y tiene efecto fiscal: si ya dedujiste esa
+   *  factura, aceptar la cancelación te deja sin el comprobante del gasto. La
+   *  pantalla pide confirmación antes de llamar aquí. */
+  async responderCancelacion(uuid: string, respuesta: 'Aceptacion' | 'Rechazo') {
+    const r = await this.client.post<APIResponse<any>>(
+      '/satgo/consultas/cancelaciones/responder', { uuid, respuesta }, { timeout: 120000 });
+    return r.data;
+  }
   /** «Actualizar»: pregunta al portal, guarda lo nuevo y purga lo de más de dos
    *  años. Tarda: son tres consultas con e.firma. */
   async sincronizarBuzon(meses?: number) {

@@ -6691,6 +6691,27 @@ y los comunicados que nunca se pedian (#157).
    explica demasiado bien, conviene buscar con que mas se puede comprobar
    —aqui, el codigo del proveedor— antes de darla por cerrada.
 
+**TERCERA VUELTA, y esta zanja el caso.** El usuario mando la coleccion entera
+en texto. Su carpeta **«Obtener Notificaciones»** —la de `notificacionesfiel`,
+que es el endpoint del que hablamos— dice, sobre `requestId`:
+
+> «despues de tu primer llamada la podras obtener de **los encabezados de la
+> respuesta**»
+
+Asi que para ESTE endpoint la documentacion del proveedor dice encabezados, sin
+ambiguedad. La correccion de la segunda vuelta fue demasiado lejos: generalizo
+desde `FacturaService.cs` —otro endpoint— a este.
+
+El codigo no cambia, porque mira los dos sitios desde el principio y eso sigue
+siendo lo correcto. Lo que cambia es lo que se afirma, otra vez.
+
+**Leccion final de las tres vueltas.** Tres correcciones sobre el mismo punto,
+cada una segura de si misma. Lo que fallaba no era el analisis sino el habito
+de cerrar: con el contrato decia A, con el codigo de ejemplo decia B, con la
+documentacion de la carpeta correcta decia A otra vez. La fuente mas especifica
+—la carpeta del endpoint que de verdad usas— vale mas que la general, y
+conviene buscarla ANTES de escribir la conclusion.
+
 ---
 
 ## 159. El contenido del comunicado SI existe: es HTML en la pagina, no un PDF
@@ -6801,3 +6822,47 @@ impide un falso verde si algun dia la purga dejara de purgar.
 tarde o temprano dejan de coincidir. Si no se pueden unificar —aqui no, sin
 crear un ciclo de imports— hay que atarlos con una prueba que falle cuando se
 separen.
+
+---
+
+## 161. Una tanda de sabotajes interrumpida deja el sabotaje PUESTO
+
+**Que paso.** El usuario interrumpio el turno mientras corria una tanda de
+sabotajes. La tanda edita el codigo, corre las pruebas y lo restaura en un
+`finally`; una interrupcion que mata el proceso puede caer entre el write y el
+restore.
+
+Cayo ahi. El sabotaje S27 -invertir `if (!TELEMETRIA.has(k))` a
+`if (TELEMETRIA.has(k))`, que hace que el filtro sirva EXACTAMENTE lo que
+deberia esconder- se quedo en el archivo.
+
+**Lo grave no es eso: es como lo comprobe.** Lo primero que hice al volver fue
+verificar que no hubiera quedado nada, y lo hice con un grep de alternancia:
+
+```
+grep -n "if (!TELEMETRIA.has(k))\|datos: sinTelemetria\|'esLeido', 'leido'"
+```
+
+Devolvio tres lineas. Las mire, vi que tenian buena pinta y segui. Pero
+**`grep` con alternancia no dice QUE patron fallo**: de los tres que busque,
+el del `if` no aparecio en la salida, y eso era justo el sabotaje. Tres
+coincidencias de dos patrones se leen igual que tres coincidencias de tres.
+
+Resultado: segui trabajando una hora larga sobre un arbol saboteado, y lo
+destapo la suite completa al final, no mi comprobacion.
+
+**La regla.** Despues de una interrupcion, de un crash o de cualquier proceso
+que edite archivos y restaure, **la comprobacion es correr las pruebas**, o
+`git diff`. No mirar patrones. Un grep contesta «esto existe»; la pregunta era
+«¿esta el arbol como lo deje?», que es otra.
+
+Es ERRORES #150 otra vez, en su forma mas pura: una advertencia -«el proceso
+se corto a mitad»- descartada con una comprobacion que responde otra pregunta.
+
+**Lo que se hizo.** Se restauro el `!`, se corrio la suite entera (97 suites /
+1600 pruebas) y se termino la tanda E, que dio 9/9. La tanda F no queda
+invalidada: sabotea otro archivo y corre otra suite, y su linea base fue verde.
+
+**Pendiente de mejora.** La tanda deberia dejar una marca en disco al empezar y
+borrarla al terminar, para que al volver se sepa de un vistazo si quedo algo a
+medias en vez de tener que acordarse.

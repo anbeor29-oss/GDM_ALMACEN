@@ -2056,3 +2056,37 @@ utilidades que no son codigo de ejemplo sino herramientas:
 Su cliente .NET de referencia **no implementa comunicados ni notificaciones**:
 solo CSF, facturas, declaraciones, informacion fiscal y opinion de
 cumplimiento. Para el buzon no hay codigo de ejemplo con el que cotejar.
+
+## Coleccion SatGo: lo que trae y no usamos (revisado 18/12/2026)
+
+La coleccion completa tiene 40 peticiones. Ya usamos: `csffiel`, `facfiel`,
+`ocfiel`/`ocpublico`, `decfiel`, `imssoc`, `comunicadosfiel`,
+`notificacionesfiel`, `informacionfiscal`, `consulta-cfdi`,
+`peticiones-pendientes`, `constancia-infonavit` y, desde hoy,
+**`procesar-respuesta`**.
+
+**NO HAY ENDPOINT DE REQUERIMIENTOS.** Los requerimientos llegan dentro de
+`notificacionesfiel`; se distinguen por el campo `acto`, y de eso ya se encarga
+`buzon-clasificacion`. No hay nada mas que pedir al proveedor.
+
+Queda sin usar, por valor:
+
+| Endpoint | Para que | Nota |
+|---|---|---|
+| `Consultar/retencionfiel` | CFDI de RETENCIONES (tipo R) | Hoy no se respaldan: es un hueco en «respaldamos todos los XML» |
+| `SecretProvider/*` (BYOK) | Guardar la e.firma una vez en vault | Hoy la llave privada y su contrasena viajan en CADA llamada |
+| `Efos/rfc/{rfc}` | Lista negra 69-B por RFC | Alimentaria el aviso de proveedor en lista negra |
+| `SatWebService/solicita-folio` | Pedir UN CFDI por UUID | Sin rango de fechas; util para huecos sueltos |
+| `Consultar/oc/validar-pdf` | Verificar la opinion que manda un cliente | Comprueba que el PDF es autentico |
+| `Consultar/descargametadatafiel` | Metadata por folio de descarga | Complementa la descarga masiva |
+| `Users/fiscal-data` | Datos fiscales de la cuenta SatGo | Para el CFDI de la suscripcion |
+| `Auth/token?key=` | Variante del token por query param | Equivalente al que ya usamos |
+
+Dos herramientas, no endpoints, en `herrameintas/` de su repo:
+`FielEncryptClient` (cifrado JWE de la e.firma, encabezado
+`X-Fiel-Encryption: JWE`) y `convertidorpkcs12` (.cer + .key a PKCS#12).
+
+**Tambien util de la coleccion:** `facfiel` acepta `tipoComprobante` con una
+lista larga de complementos (CartaPorte31, ComercioExterior20,
+ReciboPagoSalarios12, EstadoCuentaCombustibles...). Hoy pedimos todos; si
+alguna descarga grande da timeout, se puede trocear por tipo.

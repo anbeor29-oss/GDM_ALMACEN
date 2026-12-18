@@ -42,7 +42,7 @@ import * as vivo from './satgo.consultas.service';
 import * as arch from './buzon-archivo.service';
 import {
   sincronizar, buzonDesdeArchivo, documentoDeEntrada, notaDeDescarga, MESES_MAXIMO,
-  bajarPendientes,
+  bajarPendientes, sinTelemetria,
 } from './buzon-sync.service';
 
 const m = {
@@ -566,5 +566,63 @@ describe('plazos de guarda y de consulta', () => {
 
   it('pero no es infinito: una fecha corrupta no se queda para siempre', () => {
     expect(RETENCION_REAL).toBeLessThan(1200);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * LA TELEMETRIA NO SALE DEL BACKEND
+ *
+ * El usuario mando TRES capturas seguidas con «Leido: true» y «Descarga
+ * Exitosa: false» pintados bajo el texto del comunicado. El filtro existia
+ * -en la pantalla- y era correcto. Pero un filtro que vive en el navegador
+ * depende de que el navegador tenga el codigo de hoy, y un bundle cacheado lo
+ * anula entero.
+ *
+ * Asi que ademas se quita aqui, donde ningun cache alcanza. En la BASE siguen:
+ * son la unica prueba de que se intento bajar el documento y de como fue.
+ * ------------------------------------------------------------------ */
+describe('la telemetria de descarga no se sirve', () => {
+  it('quita los campos que cuentan COMO fue la descarga', () => {
+    const limpio = sinTelemetria({
+      esLeido: true, leido: false, descargaExitosa: false,
+      fechaDescarga: '2026-12-18T02:46:14Z', errorDescarga: '',
+      pdfDescargado: false, errorDescargaPdf: null,
+    });
+    expect(Object.keys(limpio)).toHaveLength(0);
+  });
+
+  it('pero NO toca lo que el SAT si dijo', () => {
+    const limpio = sinTelemetria({
+      folio: 'BTITCCPEADPF1126021416', autoridad: 'SAT',
+      fechaComunicado: '15/dic/2026 17:48 hrs', esLeido: true,
+    });
+    expect(limpio).toEqual({
+      folio: 'BTITCCPEADPF1126021416', autoridad: 'SAT',
+      fechaComunicado: '15/dic/2026 17:48 hrs',
+    });
+  });
+
+  it('aguanta lo que no es un objeto sin reventar', () => {
+    expect(sinTelemetria(null)).toBeNull();
+    expect(sinTelemetria(undefined)).toBeUndefined();
+    expect(sinTelemetria('texto')).toBe('texto');
+    expect(sinTelemetria([1, 2])).toEqual([1, 2]);
+  });
+
+  it('la fila que ve la pantalla ya viene limpia', async () => {
+    (arch.listarGuardado as jest.Mock).mockResolvedValue([{
+      clase: 'comunicado', id_sat: 'C1', asunto: 'Invitacion', fecha: '2026-11-19',
+      leido: true, datos: { esLeido: true, descargaExitosa: false, folio: 'F-1' },
+    }]);
+    const r: any = await buzonDesdeArchivo('c1');
+    const uno = r.comunicados[0];
+
+    expect(uno.datos).toEqual({ folio: 'F-1' });
+    expect(uno.datos).not.toHaveProperty('esLeido');
+    expect(uno.datos).not.toHaveProperty('descargaExitosa');
+    /* `leido` sigue existiendo como campo propio de la fila: ahi SI es util,
+       porque la lista lo usa para marcar en negrita lo no leido. Lo que no
+       puede es colarse entre los datos del aviso. */
+    expect(uno.leido).toBe(true);
   });
 });

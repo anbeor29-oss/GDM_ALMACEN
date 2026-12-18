@@ -323,12 +323,52 @@ function AvisoCancelaciones() {
     retry: false,
   });
 
-  const d: any = (q.data as any)?.data || {};
-  const pend: any[] = (d.peticiones || []).filter((p: any) => !p.yaCancelada);
-  if (q.isLoading || !pend.length) return null;
-
   const pesos = (n: number | null, m: string | null) =>
     n == null ? '' : `${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${m || 'MXN'}`;
+
+  const [enviando, setEnviando] = useState<string | null>(null);
+  const [resultado, setResultado] = useState<string | null>(null);
+
+  const d: any = (q.data as any)?.data || {};
+  const pend: any[] = (d.peticiones || []).filter((p: any) => !p.yaCancelada);
+
+  /* RESPONDER DESDE AQUI. Antes esta tarjeta terminaba diciendo «aceptar o
+     rechazar se hace en el buzon tributario del SAT», y mientras tanto el
+     plazo de 72 horas corria. Ahora se contesta sin salir.
+
+     SIEMPRE con confirmacion, y nombrando lo que esta en juego: aceptar es
+     IRREVERSIBLE y si ya dedujiste esa factura te quedas sin el comprobante
+     del gasto. Rechazar conserva la factura, asi que es la opcion segura. */
+  const responder = async (p: any, respuesta: 'Aceptacion' | 'Rechazo') => {
+    const quien = p.emisorNombre || p.emisorRfc || 'el emisor';
+    const cuanto = p.total != null ? ` por ${pesos(p.total, p.moneda)}` : '';
+    const aviso = respuesta === 'Aceptacion'
+      ? `ACEPTAR la cancelacion de la factura de ${quien}${cuanto}.\n\n`
+        + 'Esto NO se puede deshacer. Si ya dedujiste esta factura, te quedas '
+        + 'sin el comprobante del gasto.\n\n¿Continuar?'
+      : `RECHAZAR la cancelacion de la factura de ${quien}${cuanto}.\n\n`
+        + 'La factura sigue vigente. ¿Continuar?';
+    if (!window.confirm(aviso)) return;
+
+    setEnviando(p.uuid);
+    setResultado(null);
+    try {
+      const r: any = await api.responderCancelacion(p.uuid, respuesta);
+      const dato = r?.data || {};
+      /* Un error del portal NO se enseña como «listo»: el plazo sigue
+         corriendo y quien lea esto tiene que saber que le toca el portal. */
+      setResultado(dato.ok
+        ? `${respuesta === 'Aceptacion' ? 'Aceptada' : 'Rechazada'}. El SAT lo registró.`
+        : `No se pudo: ${dato.motivo || 'el proveedor no dijo por qué'}. `
+          + 'El plazo sigue corriendo: respóndela en el buzón tributario del SAT.');
+      if (dato.ok) q.refetch();
+    } catch (e: any) {
+      setResultado(e?.response?.data?.message
+        || 'No se pudo responder. El plazo sigue corriendo: ve al buzón tributario del SAT.');
+    } finally { setEnviando(null); }
+  };
+
+  if (q.isLoading || !pend.length) return null;
 
   return (
     <div className="bg-rose-50 border-2 border-rose-300 rounded-lg px-4 py-3 space-y-2">
@@ -357,11 +397,32 @@ function AvisoCancelaciones() {
               <span className="italic">Factura que aún no está en la bóveda</span>
             )}
             <span className="font-mono text-[10px] text-rose-600 break-all">{p.uuid}</span>
+            {/* RECHAZAR PRIMERO, y a propósito: es la opción segura -conserva la
+                factura- y aceptar no se deshace. El botón peligroso no va
+                donde cae el dedo por inercia. */}
+            <span className="flex gap-1.5 ml-auto shrink-0">
+              <button onClick={() => responder(p, 'Rechazo')} disabled={enviando === p.uuid}
+                title="La factura sigue vigente"
+                className="border border-rose-400 bg-white text-rose-800 px-2 py-0.5 rounded hover:bg-rose-100 disabled:opacity-50 font-semibold">
+                {enviando === p.uuid ? '…' : 'Rechazar'}
+              </button>
+              <button onClick={() => responder(p, 'Aceptacion')} disabled={enviando === p.uuid}
+                title="Irreversible: la factura queda cancelada"
+                className="border border-gray-300 bg-white text-gray-600 px-2 py-0.5 rounded hover:bg-gray-100 disabled:opacity-50">
+                {enviando === p.uuid ? '…' : 'Aceptar'}
+              </button>
+            </span>
           </li>
         ))}
       </ul>
+      {resultado && (
+        <p className="text-[11px] font-semibold text-rose-900 bg-white border border-rose-300 rounded px-2 py-1 ml-6">
+          {resultado}
+        </p>
+      )}
       <p className="text-[11px] text-rose-800 pl-6">
-        Aceptar o rechazar se hace en el <b>buzón tributario del SAT</b>; aquí sólo se avisa.
+        Se responde desde aquí con tu e.firma. También puedes hacerlo en el{' '}
+        <b>buzón tributario del SAT</b>.
       </p>
     </div>
   );

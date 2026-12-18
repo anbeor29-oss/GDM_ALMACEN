@@ -410,3 +410,24 @@ valor de inicio porque el portal del SAT se vuelve lento con periodos largos.
 **Ojo:** que NEXO pida veinte anos no obliga al portal a darlos. Si SatGo
 devuelve solo lo reciente, lo viejo seguira sin aparecer — pero ya no sera por
 nuestro recorte.
+
+## Responder una cancelacion desde NEXO
+
+Desde el 18/12/2026, las solicitudes de cancelacion se **aceptan o rechazan sin
+salir de NEXO**. Antes la tarjeta roja terminaba diciendo «aceptar o rechazar
+se hace en el buzon tributario del SAT», y mientras tanto el plazo corria.
+
+- Endpoint: `POST /api/v2/SatWebService/procesar-respuesta?uuid=…&respuesta=…`
+- **`respuesta` va SIN ACENTO**: `Aceptacion` o `Rechazo`. Con acento, el SAT lo
+  tira y no dice por que. Hay prueba y sabotaje que lo fijan.
+- El header `RFC` es el del **receptor** —quien decide—, no el del emisor.
+- Requiere la **e.firma** del receptor. Sin ella la pantalla avisa de que hay
+  que ir al portal, y de que el plazo sigue corriendo.
+
+En la tarjeta, **«Rechazar» va primero**: es la opcion segura, porque conserva
+la factura. Aceptar es irreversible y si ya dedujiste esa factura te quedas sin
+el comprobante del gasto, asi que el boton peligroso no esta donde cae el dedo
+por inercia. Las dos piden confirmacion nombrando emisor e importe.
+
+Si el proveedor falla, **NO se enseña como respondida**: se dice que no se pudo
+y que el plazo sigue corriendo. Un falso «listo» aqui cuesta la factura.

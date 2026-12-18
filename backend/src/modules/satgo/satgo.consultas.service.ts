@@ -829,6 +829,89 @@ export async function validarCfdi(companyId: string, d: { re?: string; rr?: stri
  * cruzan con los CFDI que ya tenemos guardados para poder decir **de quién es
  * y de cuánto** — un UUID suelto no le dice nada a nadie.
  */
+/**
+ * RESPONDER UNA SOLICITUD DE CANCELACIÓN: aceptarla o rechazarla.
+ *
+ * Hasta ahora NEXO sólo sabía **enseñar** las peticiones pendientes. Decidir
+ * había que ir a hacerlo al portal del SAT, y como el plazo son 72 horas y
+ * el silencio vale por un sí, la factura se cancelaba sola si nadie entraba.
+ *
+ * El endpoint estaba en la colección del proveedor desde el principio:
+ *   POST /api/v2/SatWebService/procesar-respuesta?uuid=…&respuesta=…
+ *
+ * TRES COSAS QUE EL CONTRATO EXIGE Y SE PIERDEN SI SE ADIVINAN:
+ *
+ *   1. `respuesta` se escribe **«Aceptacion» SIN ACENTO**, o «Rechazo». La
+ *      colección lo subraya; en castellano uno escribiría «Aceptación» y el
+ *      SAT lo rechazaría.
+ *   2. El RFC del header es el del **RECEPTOR** —quien decide—, no el del
+ *      emisor que pidió cancelar.
+ *   3. Va con la **e.firma del receptor**, no con el CSD de facturar.
+ *
+ * NO SE DECIDE SOLO. Esta función la dispara una persona que ya vio de quién
+ * es la factura y de cuánto; aceptar es irreversible y tiene efecto fiscal
+ * —si ya dedujiste esa factura, aceptar la cancelación te deja sin el
+ * comprobante del gasto—, así que la pantalla pide confirmación antes.
+ */
+export async function responderCancelacion(
+  companyId: string, uuid: string, respuesta: 'Aceptacion' | 'Rechazo',
+) {
+  const limpio = String(uuid || '').trim().toUpperCase();
+  if (limpio.length < 36) {
+    throw new ValidationError('Falta el folio fiscal (UUID) de la factura que se quiere responder.');
+  }
+  /* Se valida contra la lista cerrada en vez de confiar en lo que llegue: un
+   * «Aceptación» con acento viajaría tal cual y el SAT lo tiraría sin decir
+   * por qué. Mejor fallar aquí, con un mensaje que se entiende. */
+  if (respuesta !== 'Aceptacion' && respuesta !== 'Rechazo') {
+    throw new ValidationError('La respuesta sólo puede ser «Aceptacion» o «Rechazo».');
+  }
+
+  const rfc = await rfcDe(companyId);
+  const cred = await efirmaDe(companyId);
+  /* SIN E.FIRMA NO SE PUEDE, y hay que decirlo con todas las letras en vez de
+   * fallar con un error de tipos. El plazo corre igual: quien lea esto tiene
+   * que saber que le toca ir al portal HOY, no que «algo salio mal». */
+  if (!cred) {
+    throw new ValidationError(
+      'Para responder una cancelación hace falta la e.firma de esta empresa, y no está cargada. '
+      + 'Cárgala en Datos de mi empresa, o responde desde el buzón tributario del SAT: '
+      + 'el plazo de 72 horas sigue corriendo y el silencio acepta la cancelación.');
+  }
+  const jwt = await satgo.accessToken();
+
+  const r = await axios.post(
+    `${SATGO_BASE}/api/v2/SatWebService/procesar-respuesta`,
+    efirmaFormBuzon(cred as any),
+    {
+      params: { uuid: limpio, respuesta },
+      headers: { Authorization: `Bearer ${jwt}`, RFC: rfc },
+      timeout: 90_000, validateStatus: () => true,
+    });
+
+  if (r.status < 200 || r.status >= 300) {
+    /* UN ERROR DE PORTAL NUNCA SE TRADUCE A «YA QUEDÓ». Si no se pudo, se dice
+     * que no se pudo: dar por buena una respuesta que no llegó dejaría correr
+     * las 72 horas creyendo que estaba contestada. */
+    return {
+      ok: false, uuid: limpio, respuesta,
+      motivo: (r.data as any)?.errorMessage || (r.data as any)?.mensaje || `HTTP ${r.status}`,
+    };
+  }
+
+  const d: any = r.data || {};
+  const ok = d.success !== false;
+  return {
+    ok,
+    uuid: limpio,
+    respuesta,
+    motivo: ok ? null : (d.errorMessage || d.mensaje || 'El proveedor no dijo por qué.'),
+    /* Lo que devuelva el WS de cancelación, para dejarlo escrito: es el acuse
+     * de que se contestó y cuándo. */
+    acuse: d.acuse ?? d.Acuse ?? d.respuesta ?? null,
+  };
+}
+
 export async function cancelacionesPendientes(companyId: string) {
   const rfc = await rfcDe(companyId);
   const jwt = await satgo.accessToken();
