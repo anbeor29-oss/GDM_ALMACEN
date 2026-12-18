@@ -24,6 +24,7 @@ import * as nominaEmitidaXml from './nomina-emitida-xml.service';
 import * as satgoConsultas from '../satgo/satgo.consultas.service';
 import { bovedaLista } from './boveda';
 import * as sugGasto from '../accounting/sugerir-cuenta-gasto.service';
+import * as retenciones from './retenciones-sat.service';
 import { EfirmaInvalida } from './efirma';
 import logger from '../../middleware/logger';
 // archiver es CJS — require para evitar el namespace import (igual que /archive).
@@ -756,6 +757,63 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
     res.json({ success: true, data: await sugGasto.aplicarSugerenciasCuentaGasto(companyId(req), ids) });
+  })
+);
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * CFDI DE RETENCIONES
+ *
+ * Era el hueco de «respaldamos TODOS los XML». Los comprobantes de retenciones
+ * e informacion de pagos viajan por un canal aparte del SAT -pagos al
+ * extranjero, dividendos, intereses, premios, enajenacion de acciones- y no se
+ * pedian nunca. El respaldo decia estar completo y le faltaba una familia.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/** POST /sat-descarga/retenciones — pide al SAT y respalda. Necesita e.firma. */
+router.post(
+  '/retenciones',
+  authorize('ADMIN', 'SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { desde, hasta, direccion, soloVigentes } = req.body || {};
+    if (!desde || !hasta) {
+      res.status(400).json({ success: false, message: 'Faltan las fechas: desde y hasta.' });
+      return;
+    }
+    const cred = await service.credencialUsable(companyId(req));
+    if (!cred) {
+      /* Sin e.firma no hay retenciones: este endpoint del SAT no admite CIEC.
+         Se dice con todas las letras en vez de devolver una lista vacia que
+         pareceria «no tienes ninguna». */
+      res.status(400).json({
+        success: false,
+        message: 'Para bajar retenciones hace falta la e.firma de la empresa, y no esta cargada. '
+               + 'Este canal del SAT no admite contrasena CIEC.',
+      });
+      return;
+    }
+    res.json({
+      success: true,
+      data: await retenciones.respaldarRetenciones(companyId(req), cred as any, {
+        desde, hasta,
+        direccion: direccion === 'emitidos' ? 'emitidos' : 'recibidos',
+        soloVigentes: !!soloVigentes,
+      }),
+    });
+  })
+);
+
+/** GET /sat-descarga/retenciones/guardadas — lo que ya esta en la boveda. */
+router.get(
+  '/retenciones/guardadas',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: await retenciones.retencionesGuardadas(companyId(req), {
+        direccion: req.query.direccion === 'emitidos' ? 'emitidos' : 'recibidos',
+        desde: req.query.desde as string,
+        hasta: req.query.hasta as string,
+      }),
+    });
   })
 );
 

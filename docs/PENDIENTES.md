@@ -2069,18 +2069,17 @@ La coleccion completa tiene 40 peticiones. Ya usamos: `csffiel`, `facfiel`,
 `notificacionesfiel`; se distinguen por el campo `acto`, y de eso ya se encarga
 `buzon-clasificacion`. No hay nada mas que pedir al proveedor.
 
-Queda sin usar, por valor:
+**AL 18/12/2026 YA NO FALTA NADA UTIL.** Se implementaron:
+`retencionfiel`, `descargaretencionmetadatafiel`, `Efos/rfc/{rfc}`,
+`oc/validar-pdf`, `solicita-folio` y `descargametadatafiel`.
 
-| Endpoint | Para que | Nota |
-|---|---|---|
-| `Consultar/retencionfiel` | CFDI de RETENCIONES (tipo R) | Hoy no se respaldan: es un hueco en «respaldamos todos los XML» |
-| `SecretProvider/*` (BYOK) | Guardar la e.firma una vez en vault | Hoy la llave privada y su contrasena viajan en CADA llamada |
-| `Efos/rfc/{rfc}` | Lista negra 69-B por RFC | Alimentaria el aviso de proveedor en lista negra |
-| `SatWebService/solicita-folio` | Pedir UN CFDI por UUID | Sin rango de fechas; util para huecos sueltos |
-| `Consultar/oc/validar-pdf` | Verificar la opinion que manda un cliente | Comprueba que el PDF es autentico |
-| `Consultar/descargametadatafiel` | Metadata por folio de descarga | Complementa la descarga masiva |
-| `Users/fiscal-data` | Datos fiscales de la cuenta SatGo | Para el CFDI de la suscripcion |
-| `Auth/token?key=` | Variante del token por query param | Equivalente al que ya usamos |
+Queda sin usar, y a proposito:
+
+| Endpoint | Por que no |
+|---|---|
+| `SecretProvider/*` (BYOK) | **Pendiente de DECISION del usuario**: implica confiar la llave privada de la e.firma a un vault de Azure, propio o del proveedor. No es una decision tecnica. Hoy la llave y su contrasena viajan en cada llamada |
+| `Users/fiscal-data` | Son los datos fiscales de la CUENTA de SatGo, para que ellos facturen su suscripcion. No tiene que ver con los datos de las empresas de NEXO |
+| `Auth/token?key=` | Variante por query param del token que ya usamos por body. Mismo resultado; cambiar no aporta nada y el query param deja la llave en los logs del proxy |
 
 Dos herramientas, no endpoints, en `herrameintas/` de su repo:
 `FielEncryptClient` (cifrado JWE de la e.firma, encabezado

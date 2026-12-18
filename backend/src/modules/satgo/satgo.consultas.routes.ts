@@ -12,6 +12,7 @@ import { Router, Request, Response } from 'express';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as consultas from './satgo.consultas.service';
 import * as buzon from './buzon-sync.service';
+import * as extras from './satgo-extras.service';
 import { requerimientosSinLeer } from './buzon-archivo.service';
 import { empresasDelUsuario } from '../auth/companies-de-usuario.service';
 
@@ -160,6 +161,41 @@ router.get('/validar-cfdi', asyncHandler(async (req: Request, res: Response) => 
     tt: req.query.tt as string, id: req.query.id as string, fe: req.query.fe as string,
   });
   res.json({ success: true, data });
+}));
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * LO QUE FALTABA DE LA COLECCION DEL PROVEEDOR
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+// GET /satgo/consultas/efos/:rfc — la lista negra del 69-B.
+//
+// Si un proveedor esta como DEFINITIVO, sus facturas NO amparan deduccion. Hoy
+// eso se descubre cuando el SAT lo rechaza, con los ejercicios ya presentados.
+// No requiere e.firma ni CIEC: es un padron publico.
+router.get('/efos/:rfc', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await extras.consultarEfos(req.params.rfc) });
+}));
+
+// POST /satgo/consultas/opinion/validar-pdf — cotejar contra el SAT la opinion
+// de cumplimiento que manda un tercero. Un PDF se retoca en dos minutos.
+router.post('/opinion/validar-pdf', asyncHandler(async (req: Request, res: Response) => {
+  const b64 = String(req.body?.pdfBase64 || '');
+  if (!b64) throw new ValidationError('Falta el PDF de la opinion (pdfBase64).');
+  const data = await extras.validarOpinionPdf(
+    Buffer.from(b64.replace(/^data:[^,]+,/, ''), 'base64'),
+    String(req.body?.nombre || 'opinion.pdf'));
+  res.json({ success: true, data });
+}));
+
+// POST /satgo/consultas/cfdi/solicitar-folio — pedir UN CFDI por UUID, sin
+// rango de fechas. Para tapar un hueco suelto de la boveda sin bajar un mes.
+router.post('/cfdi/solicitar-folio', asyncHandler(async (req: Request, res: Response) => {
+  const cred = await consultas.efirmaDeEmpresa(companyId(req));
+  if (!cred) throw new ValidationError('Hace falta la e.firma de la empresa, y no esta cargada.');
+  res.json({
+    success: true,
+    data: await extras.solicitarCfdiPorFolio(cred as any, String(req.body?.uuid || '')),
+  });
 }));
 
 export default router;

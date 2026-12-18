@@ -63,6 +63,11 @@ async function efirmaDe(companyId: string) {
   try { return await credencialUsable(companyId); } catch { return null; }
 }
 
+/** La misma, para quien la necesite desde fuera —las rutas de la colección que
+ *  piden e.firma—. Se expone con nombre completo en vez de hacer pública la
+ *  abreviatura interna: fuera de este archivo, `efirmaDe` no dice de qué. */
+export const efirmaDeEmpresa = efirmaDe;
+
 /** Información fiscal (JSON) — PREFIERE la e.firma (FIEL, sin CIEC); si no hay
  *  e.firma, cae a la CIEC. Consulta EN VIVO al SAT. */
 export async function infoFiscal(companyId: string) {
