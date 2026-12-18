@@ -13192,3 +13192,66 @@ un ensayo contra Postgres real con 18 comprobaciones. Suite completa del
 backend: 94 suites, 1540 pruebas, verdes.
 
 **Falta correr la migracion** `2026-12-17_buzon_contenido.sql` en Render.
+
+---
+
+## 17/12/2026 (tarde) — El buzon se LEE, y Banco Plata deja de ensuciar el concepto
+
+**Contexto.** Al ver la pantalla del buzon con un comunicado en
+`Descarga Exitosa: false`, la peticion fue clara: los requerimientos se abren en
+el portal del SAT y por aqui no se podra, pero las notificaciones y los
+comunidados se pueden traer **en texto plano** y ponerlos en una pantalla que se
+cierra. «No pidas PDF, porque de cierta manera no hay.»
+
+Tenia razon en el diagnostico. Se comprobo sobre su propia captura: en ese
+comunicado SatGo devolvio el encabezado y **nada mas** —sin PDF, sin nombre de
+archivo, sin motivo del error y sin enlace—. Se supo porque la tabla de campos
+del modal vuelca todo lo que no sea binario, y «Enlace» no aparecia.
+
+**Decision.** El PDF deja de ser el protagonista:
+
+- `buzon-texto.service` saca el texto del documento con **PDFium** —el mismo
+  motor que lee los estados de cuenta— y, cuando no hay documento, arma la
+  **ficha** de lo que el SAT si mando, encabezada diciendo que el acto no se
+  consiguio. Un requerimiento dice mas que su ficha y la pantalla no puede dar
+  a entender lo contrario.
+- El texto se extrae en `guardarDocumento`, el unico sitio por el que pasa todo
+  documento que se guarda, y de los **tres** PDF que puede traer una
+  notificacion (notificacion, acto, acuse), no solo del primero.
+- El PDF se sigue guardando: es el respaldo ante el SAT. Lo que cambia es que
+  ya no es la unica forma de enterarse.
+- Migracion `2026-12-17b_buzon_texto.sql`: columnas `texto`, `texto_origen`,
+  `texto_at` e indice parcial de requerimientos sin leer.
+
+**La alerta de requerimientos.** `GET /buzon/requerimientos` mira **todas las
+empresas del usuario** —un despacho lleva muchas— y dice que llego y **de que
+empresa**. Se pinta arriba del Panel fiscal, antes del titulo, y lleva al portal
+del SAT. Es un aviso, no una lectura: no arrastra el documento.
+
+**Y una salida que faltaba.** Cuando el documento no baja y el proveedor no
+manda enlace —que es lo normal—, el modal cae al buzon tributario
+(`www.sat.gob.mx/portal/public/tramites/buzon-tributario`, comprobado que
+responde; `buzontributario.sat.gob.mx` no). Antes solo quedaba un boton de
+reintentar que podia no funcionar nunca.
+
+**Banco Plata.** El parser de tarjeta ya existia y leia bien el estado nuevo
+—cuadre, saldos, periodo, los dos movimientos—, pero el concepto llegaba como
+`Transferencia + 30.00 MXN 1.00`: el patron de limpieza exigia el signo pegado
+al numero y PDFium lo entrega separado (ERRORES #151). Arreglado, y la moneda de
+origen se conserva legible cuando no es peso.
+
+**Documentacion.** `docs/COBERTURA_BANCOS.pdf` regenerado: llevaba un mes
+diciendo que Afirme, Bancrea, Nu, Mercado Pago y Consubanco estaban pendientes
+cuando ya funcionaban, no mencionaba las tarjetas, y traia las claves ABM mal
+asignadas (le daba a BBVA la 072, que es Banorte). Ahora se genera con
+`scripts/docs/cobertura-bancos.py`, versionado, y **sin claves**: se pondran
+cuando se tomen de la publicacion oficial.
+
+**Comprobado.** 96 suites / 1566 pruebas verdes (antes 94/1540). `tsc --noEmit`
+limpio en backend y frontend. Ensayo contra Postgres: 26 comprobaciones OK —ahi
+se vio que la columna es `business_name` y no `name`—. Migracion idempotente y
+`EXPLAIN` usando el indice nuevo. Ocho sabotajes, los ocho tumban; uno de ellos
+(S7) destapo que la lectura del acto administrativo no estaba probada
+(ERRORES #154).
+
+**Falta correr en Render** `2026-12-17b_buzon_texto.sql`, ademas de la anterior.

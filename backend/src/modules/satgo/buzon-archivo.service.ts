@@ -15,6 +15,7 @@
  * años acabaría pesando más que la contabilidad y nadie mira tan atrás.
  */
 import { query, transaction } from '../../config/database';
+import { textoDePdf } from './buzon-texto.service';
 
 /** Dos años. El plazo que se pidió. */
 export const RETENCION_MESES = 24;
@@ -126,11 +127,25 @@ export async function guardarDocumento(
     /* El enlace al portal: la salida cuando el proveedor no pudo bajar nada. */
     enlace?: string | null;
   },
-): Promise<void> {
+  /* Devuelve el texto que acaba de guardar, para que el llamador no tenga que
+   * volver a preguntarlo a la base justo después de escribirlo. */
+): Promise<{ texto: string | null; origen: string | null }> {
+  /* EL TEXTO SE SACA AQUÍ, en el único sitio por el que pasa todo documento que
+   * se guarda. Ponerlo en los llamadores (el repaso semanal, abrir una entrada,
+   * el reintento) era garantizar que alguno se quedara sin él.
+   *
+   * Se leen los TRES: la notificación dice que te notificaron, pero el ACTO es
+   * el que dice qué te piden y de cuánto. Leer sólo el primero dejaba fuera lo
+   * que de verdad hay que leer. */
+  const { texto, origen } = await textoDeLosDocumentos(doc);
+
   await query(
     `UPDATE sat_buzon
         SET documento        = COALESCE($4, documento),
             documento_nombre = COALESCE($5, documento_nombre),
+            texto            = COALESCE($12, texto),
+            texto_origen     = CASE WHEN $12 IS NOT NULL THEN $13 ELSE texto_origen END,
+            texto_at         = CASE WHEN $12 IS NOT NULL THEN NOW() ELSE texto_at END,
             documento_acto         = COALESCE($7,  documento_acto),
             documento_acto_nombre  = COALESCE($8,  documento_acto_nombre),
             documento_acuse        = COALESCE($9,  documento_acuse),
@@ -146,7 +161,40 @@ export async function guardarDocumento(
       WHERE company_id=$1 AND clase=$2 AND id_sat=$3`,
     [companyId, clase, idSat, doc.base64 || null, doc.nombre || null, doc.nota || null,
       doc.acto || null, doc.actoNombre || null,
-      doc.acuse || null, doc.acuseNombre || null, doc.enlace || null]);
+      doc.acuse || null, doc.acuseNombre || null, doc.enlace || null,
+      texto, origen]);
+
+  return { texto, origen };
+}
+
+/**
+ * El texto de los documentos que traiga esta entrada, en orden de lectura.
+ *
+ * Devuelve `texto: null` cuando no se pudo sacar nada —y entonces NO se pisa lo
+ * que hubiera guardado—. Un reintento fallido no puede borrar el texto que se
+ * consiguió la vez anterior, igual que no borra el PDF.
+ */
+export async function textoDeLosDocumentos(doc: {
+  base64?: string | null; acto?: string | null; acuse?: string | null;
+}): Promise<{ texto: string | null; origen: string | null }> {
+  const partes: Array<{ titulo: string; base64: string | null | undefined }> = [
+    { titulo: 'NOTIFICACIÓN', base64: doc.base64 },
+    { titulo: 'ACTO ADMINISTRATIVO', base64: doc.acto },
+    { titulo: 'ACUSE DE NOTIFICACIÓN', base64: doc.acuse },
+  ];
+
+  const trozos: string[] = [];
+  for (const p of partes) {
+    if (!p.base64) continue;
+    const { texto } = await textoDePdf(p.base64);
+    if (texto) trozos.push(`───── ${p.titulo} ─────\n\n${texto}`);
+  }
+  if (!trozos.length) return { texto: null, origen: null };
+  /* Si sólo vino uno, no hace falta el separador: estorba. */
+  return {
+    texto: trozos.length === 1 ? trozos[0].replace(/^─+ .+ ─+\n\n/, '') : trozos.join('\n\n'),
+    origen: 'pdf',
+  };
 }
 
 /**
@@ -168,17 +216,23 @@ export async function documentoGuardado(
   base64: string | null; nombre: string | null;
   archivos: Array<{ nombre: string; base64: string }>;
   enlace: string | null;
+  texto: string | null;
+  textoOrigen: string | null;
 } | null> {
   const r = (await query<any>(
     `SELECT documento, documento_nombre,
             documento_acto, documento_acto_nombre,
             documento_acuse, documento_acuse_nombre,
-            enlace
+            enlace, texto, texto_origen
        FROM sat_buzon
       WHERE company_id=$1 AND clase=$2 AND id_sat=$3
         AND (documento IS NOT NULL
           OR documento_acto IS NOT NULL
-          OR documento_acuse IS NOT NULL)`,
+          OR documento_acuse IS NOT NULL
+          /* El texto sólo se persiste cuando hubo documento del que sacarlo,
+           * así que esto no adelanta la salida de nada que aún falte por
+           * bajar: cubre el caso de un PDF que se guardó y luego se purgó. */
+          OR texto IS NOT NULL)`,
     [companyId, clase, idSat])).rows[0];
   if (!r) return null;
 
@@ -202,6 +256,9 @@ export async function documentoGuardado(
      * único recurso que queda cuando el proveedor no pudo bajar el PDF era
      * invisible justo en el caso para el que se guardó. */
     enlace: r.enlace ?? null,
+    /* EL CONTENIDO, para leerlo en pantalla sin descargar nada. */
+    texto: r.texto ?? null,
+    textoOrigen: r.texto_origen ?? null,
   };
 }
 
@@ -284,4 +341,75 @@ export async function resumenGuardado(companyId: string) {
     };
   }
   return out;
+}
+
+/**
+ * La FICHA de una entrada: lo que el SAT mandó, sin el documento.
+ *
+ * Sirve para armar algo legible cuando no hay PDF del que sacar texto. Pesa
+ * poco a propósito: los documentos no entran en el SELECT.
+ */
+export async function fichaDeEntrada(
+  companyId: string, clase: Clase, idSat: string,
+): Promise<{ asunto: string | null; fecha: string | null; clase: Clase; datos: any } | null> {
+  const r = (await query<any>(
+    `SELECT asunto, fecha, clase, datos
+       FROM sat_buzon WHERE company_id=$1 AND clase=$2 AND id_sat=$3`,
+    [companyId, clase, idSat])).rows[0];
+  if (!r) return null;
+  return {
+    asunto: r.asunto ?? null,
+    fecha: r.fecha ? fechaIso(r.fecha) : null,
+    clase: r.clase,
+    datos: r.datos ?? {},
+  };
+}
+
+/**
+ * LOS REQUERIMIENTOS SIN LEER, de varias empresas a la vez.
+ *
+ * POR QUÉ ASÍ. Un requerimiento obliga y corre plazo; un comunicado no. Quien
+ * lleva varias empresas no puede estar abriendo el panel de cada una a ver si
+ * llegó algo: la alerta tiene que decir CUÁL empresa y QUÉ llegó, de una.
+ *
+ * Y NO trae el documento ni el texto: es un aviso, no una lectura. El contenido
+ * se abre después, en la pantalla de esa empresa.
+ */
+export async function requerimientosSinLeer(
+  companyIds: string[], opciones: { dias?: number } = {},
+): Promise<Array<{
+  companyId: string; empresa: string | null; rfc: string | null;
+  idSat: string; asunto: string | null; fecha: string | null;
+  autoridad: string | null; folio: string | null; vistoPrimera: string | null;
+}>> {
+  if (!companyIds.length) return [];
+  const ps: any[] = [companyIds];
+  let w = '';
+  if (opciones.dias && opciones.dias > 0) {
+    ps.push(String(Math.floor(opciones.dias)));
+    w = ` AND COALESCE(b.fecha, b.visto_primera::date) >= (CURRENT_DATE - ($2 || ' days')::interval)`;
+  }
+
+  const r = await query<any>(
+    `SELECT b.company_id, b.id_sat, b.asunto, b.fecha, b.autoridad, b.folio,
+            b.visto_primera, c.business_name AS empresa, c.rfc
+       FROM sat_buzon b
+       JOIN companies c ON c.id = b.company_id
+      WHERE b.company_id = ANY($1)
+        AND b.clase = 'requerimiento'
+        AND NOT b.leido
+        AND c.deleted_at IS NULL${w}
+      ORDER BY b.fecha DESC NULLS LAST, b.visto_primera DESC`, ps);
+
+  return r.rows.map((x) => ({
+    companyId: x.company_id,
+    empresa: x.empresa ?? null,
+    rfc: x.rfc ?? null,
+    idSat: x.id_sat,
+    asunto: x.asunto ?? null,
+    fecha: x.fecha ? fechaIso(x.fecha) : null,
+    autoridad: x.autoridad ?? null,
+    folio: x.folio ?? null,
+    vistoPrimera: x.visto_primera ? new Date(x.visto_primera).toISOString() : null,
+  }));
 }

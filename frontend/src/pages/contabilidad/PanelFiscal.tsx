@@ -27,7 +27,7 @@ import api from '@/services/api';
 import { useAuthStore } from '@/store/auth';
 import { aTextoMx } from '@/components/CampoFecha';
 import { PanelOpinion, DESC_TIPO } from './PanelOpinion';
-import { PanelNotificaciones, PanelDeclaraciones, PanelInfoFiscal, PanelValidarCfdi } from './CumplimientoPaneles';
+import { PanelNotificaciones, PanelDeclaraciones, PanelInfoFiscal, PanelValidarCfdi, AlertaRequerimientos } from './CumplimientoPaneles';
 
 /* Horario del refresco automático de las opiniones (compliance-cron): lunes 05:30
  * CDMX, para que las tarjetas estén frescas a primera hora del lunes. Se refleja en
@@ -167,6 +167,13 @@ export function PanelFiscalPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-5xl">
+      {/* LO PRIMERO, ANTES DEL TÍTULO. Un requerimiento obliga y corre plazo;
+          todo lo demás de esta pantalla puede esperar a mañana. Y mira TODAS
+          las empresas del usuario, no sólo la activa: quien lleva varias se
+          enteraba del requerimiento de una al abrir su panel, que podía ser
+          semanas después. Si no hay ninguno, no pinta nada. */}
+      <AlertaRequerimientos />
+
       {/* ── Encabezado claro (imagen 1): Panel fiscal + tarjeta de empresa ── */}
       <div>
         <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">

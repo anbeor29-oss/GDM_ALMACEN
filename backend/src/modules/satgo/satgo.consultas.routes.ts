@@ -12,6 +12,8 @@ import { Router, Request, Response } from 'express';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import * as consultas from './satgo.consultas.service';
 import * as buzon from './buzon-sync.service';
+import { requerimientosSinLeer } from './buzon-archivo.service';
+import { empresasDelUsuario } from '../auth/companies-de-usuario.service';
 
 const router = Router();
 
@@ -88,7 +90,7 @@ router.get('/buzon/en-vivo', asyncHandler(async (req: Request, res: Response) =>
 // lo que hace falta cuando el proveedor contestó `descargaExitosa:false`.
 router.get('/buzon/comunicado/:id', asyncHandler(async (req: Request, res: Response) => {
   const forzar = String(req.query.forzar || '') === 'true';
-  res.json({ success: true, data: await buzon.documentoDeEntrada(
+  res.json({ success: true, data: await buzon.contenidoDeEntrada(
     companyId(req), 'comunicado', String(req.params.id), { forzar }) });
 }));
 
@@ -98,8 +100,28 @@ router.get('/buzon/comunicado/:id', asyncHandler(async (req: Request, res: Respo
 router.get('/buzon/notificacion/:id', asyncHandler(async (req: Request, res: Response) => {
   const forzar = String(req.query.forzar || '') === 'true';
   const clase = String(req.query.clase || '') === 'requerimiento' ? 'requerimiento' : 'notificacion';
-  res.json({ success: true, data: await buzon.documentoDeEntrada(
+  res.json({ success: true, data: await buzon.contenidoDeEntrada(
     companyId(req), clase as any, String(req.params.id), { forzar }) });
+}));
+
+// LA ALERTA DE REQUERIMIENTOS, de TODAS las empresas del usuario.
+//
+// Por qué no va por empresa como el resto del buzón: un requerimiento obliga y
+// corre plazo, y quien lleva varias empresas no puede abrir el panel de cada
+// una a ver si llegó algo. Esta dice cuál empresa y qué llegó, de una vez.
+//
+// Es un AVISO, no una lectura: no trae el documento ni el texto. Atender un
+// requerimiento se hace en el portal del SAT, no aquí.
+router.get('/buzon/requerimientos', asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+  if (!userId) throw new ValidationError('Sesión requerida');
+  const dias = Number(req.query.dias) || undefined;
+
+  const empresas = await empresasDelUsuario(userId);
+  const ids = empresas.map((e) => e.id);
+  const pendientes = await requerimientosSinLeer(ids, { dias });
+
+  res.json({ success: true, data: { total: pendientes.length, empresas: ids.length, pendientes } });
 }));
 
 // SOLICITUDES DE CANCELACIÓN pendientes de aprobar.

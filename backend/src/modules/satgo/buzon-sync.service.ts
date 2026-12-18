@@ -18,8 +18,10 @@
 import {
   guardarEntradas, guardarDocumento, documentoGuardado, listarGuardado,
   resumenGuardado, purgarAntiguos, marcarLeido, RETENCION_MESES,
+  fichaDeEntrada,
   type Clase, type EntradaBuzon,
 } from './buzon-archivo.service';
+import { textoDeEncabezado } from './buzon-texto.service';
 import {
   buzonNotificaciones, comunicadoContenido, notificacionContenido, comunicadosConDocumento,
   notificacionesConDocumento,
@@ -189,7 +191,8 @@ export async function documentoDeEntrada(
      * construia a mano una lista de UNO con `ya.base64`, asi que el acto y el
      * acuse quedaban guardados en la base sin forma de llegar a ellos. */
     if (ya) return { id: idSat, clase, base64: ya.base64, desdeArchivo: true,
-      archivos: ya.archivos, enlace: ya.enlace };
+      archivos: ya.archivos, enlace: ya.enlace,
+      texto: ya.texto, textoOrigen: ya.textoOrigen };
   }
 
   const r = clase === 'comunicado'
@@ -208,7 +211,7 @@ export async function documentoDeEntrada(
   const acuse = de('Acuse de notificacion') || de('Acuse de notificación');
   const notif = de('Notificacion') || de('Notificación');
 
-  await guardarDocumento(companyId, clase, idSat, {
+  const guardado = await guardarDocumento(companyId, clase, idSat, {
     /* Para un comunicado no hay tres documentos: va el que vino. */
     base64: (clase === 'comunicado' ? (r as any).base64 : notif?.base64) || null,
     nombre: (clase === 'comunicado' ? archivos[0]?.nombre : notif?.nombre) || null,
@@ -230,7 +233,35 @@ export async function documentoDeEntrada(
   /* Si vino el documento, se da por leído: ya se abrió. */
   if ((r as any).base64) await marcarLeido(companyId, clase, idSat);
 
-  return { ...r, clase, desdeArchivo: false, descargaNota: nota };
+  return {
+    ...r, clase, desdeArchivo: false, descargaNota: nota,
+    texto: guardado.texto, textoOrigen: guardado.origen,
+  };
+}
+
+/**
+ * El CONTENIDO de una entrada para leerlo en pantalla, pase lo que pase.
+ *
+ * Es `documentoDeEntrada` más la garantía de que siempre hay algo que leer:
+ *
+ *   · si el PDF llegó (hoy o antes), su texto;
+ *   · si no llegó, la ficha de lo que el SAT sí mandó, encabezada diciendo que
+ *     el documento no se consiguió. Un requerimiento dice más que su ficha, y
+ *     la pantalla no puede dar a entender que eso es todo.
+ *
+ * POR QUÉ LA FICHA NO SE GUARDA: se deriva de `datos`, que ya está en la fila.
+ * Guardarla sería una copia que envejece sola el día que el SAT mande un campo
+ * más.
+ */
+export async function contenidoDeEntrada(
+  companyId: string, clase: Clase, idSat: string, opciones: { forzar?: boolean } = {},
+) {
+  const r: any = await documentoDeEntrada(companyId, clase, idSat, opciones);
+  if (r?.texto) return r;
+
+  const ficha = await fichaDeEntrada(companyId, clase, idSat);
+  if (!ficha) return r;
+  return { ...r, texto: textoDeEncabezado(ficha), textoOrigen: 'encabezado' };
 }
 
 /**

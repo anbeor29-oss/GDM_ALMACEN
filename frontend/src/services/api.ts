@@ -1686,6 +1686,17 @@ class APIClient {
       } });
     return r.data;
   }
+  /** LOS REQUERIMIENTOS SIN LEER de TODAS las empresas del usuario.
+   *
+   *  Va aparte del resto del buzón a propósito: un requerimiento obliga y corre
+   *  plazo, y quien lleva varias empresas no puede abrir el panel de cada una a
+   *  ver si llegó algo. Es un aviso, no una lectura: no trae el documento. */
+  async getRequerimientosPendientes(dias?: number) {
+    const r = await this.client.get<APIResponse<any>>(
+      '/satgo/consultas/buzon/requerimientos',
+      { params: dias ? { dias } : {} });
+    return r.data;
+  }
   // ── PLD / antilavado (LFPIORPI) ──
   async getPldActividades() {
     return (await this.client.get<APIResponse<any>>('/pld/actividades')).data;

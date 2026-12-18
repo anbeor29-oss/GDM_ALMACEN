@@ -194,6 +194,76 @@ Ver ERRORES #140.
 
 ---
 
+## El buzón se LEE, ya no se descarga
+
+El reintento ayuda, pero no siempre. El PDF falla seguido —el SAT no siempre lo
+entrega y el proveedor muchas veces no dice por qué— y en los **comunicados a
+menudo no existe**: son un mensaje del portal, no un documento notificado. La
+pantalla quedaba enseñando un aviso ámbar y nada que leer.
+
+Ahora hay texto casi siempre, y sale de dos sitios:
+
+| De dónde | Cuándo | Qué es |
+|---|---|---|
+| `texto_origen = 'pdf'` | El documento llegó | El contenido del acto, sacado con **PDFium** (el mismo motor que lee los estados de cuenta en Tesorería) |
+| `texto_origen = 'encabezado'` | No llegó | La **ficha** de lo que el SAT sí mandó: asunto, autoridad, folio, fechas, estatus |
+
+La ficha encabeza diciendo *«El SAT no entregó el documento del requerimiento.
+Esto es lo que sí mandó:»*. Es deliberado: un requerimiento siempre dice más que
+su ficha, y enseñarla sin distinguir haría creer que eso es todo.
+
+Tres decisiones que conviene no deshacer:
+
+- **El texto se extrae en `guardarDocumento`**, el único sitio por el que pasa
+  todo documento que se guarda. Repartirlo entre los llamadores —el repaso
+  semanal, abrir una entrada, el reintento— era garantizar que alguno se
+  quedara sin él.
+- **Se leen los TRES documentos**, no el primero: la notificación dice que te
+  notificaron, el **acto** dice qué te piden y de cuánto, y el **acuse** desde
+  cuándo corre el plazo. Hay pruebas que lo sostienen (ERRORES #154).
+- **El PDF se sigue guardando.** Un texto extraído no es el respaldo ante el
+  SAT; es para leer. Y un reintento fallido no borra ni el PDF ni el texto que
+  ya se había conseguido.
+
+La ficha **no se guarda**: se deriva de `datos`, que ya está en la fila. Una
+copia envejecería sola el día que el SAT mande un campo más.
+
+---
+
+## La alerta de requerimientos
+
+Un requerimiento obliga y corre plazo; un comunicado no. El resto del buzón es
+por empresa, pero quien lleva varias no puede ir abriendo el panel de cada una
+—y cuando se entera, el plazo ya corrió—.
+
+`GET /satgo/consultas/buzon/requerimientos` mira **todas las empresas del
+usuario** de una vez y devuelve lo único que hace falta para reaccionar: qué
+llegó, **de qué empresa**, autoridad y folio. Se pinta arriba del Panel fiscal,
+antes del título, y si no hay ninguno no ocupa sitio.
+
+Es un **aviso, no una lectura**: no trae el documento ni el texto, y el botón
+lleva al portal del SAT. Los requerimientos se atienden allí, no aquí, y fingir
+lo contrario haría perder el tiempo justo cuando menos hay.
+
+---
+
+## Siempre hay una salida al portal
+
+Cuando el documento no baja, el enlace directo al acto sólo existe si el
+proveedor lo manda —y **muchas veces no lo manda**: se comprobó con un comunicado
+real en el que SatGo devolvió el encabezado y nada más, sin PDF, sin nombre de
+archivo, sin motivo del error y sin enlace—.
+
+Por eso el modal cae siempre al buzón tributario, que está en la misma dirección
+de siempre:
+
+    https://www.sat.gob.mx/portal/public/tramites/buzon-tributario
+
+(`buzontributario.sat.gob.mx` no responde; no se use.) Dejar sólo el botón de
+reintentar era dejar sin camino a quien ya lo había pulsado tres veces.
+
+---
+
 ## Lo que se niega a hacer
 
 - **No borra nada que el SAT siga publicando.** La purga mira la fecha del acto,
@@ -224,3 +294,10 @@ cd E:\Obsidian\GDM_NEXO\backend; npx ts-node --transpile-only scripts/ensayo/buz
 
 Monta entradas de verdad, comprueba las dos reglas de arriba contra la base,
 prueba la purga con una entrada de hace tres años, y limpia lo que metió.
+
+Y el del texto y la alerta, que es el que encontró que la columna del nombre de
+la empresa se llama `business_name` y no `name` —un mock nunca lo habría visto—:
+
+```powershell
+cd E:\Obsidian\GDM_NEXO\backend; npx ts-node scripts/ensayo/buzon-texto.ts
+```

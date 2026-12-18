@@ -6312,3 +6312,124 @@ correcto: primero medir el alcance, despues escribir la regla).
 **La leccion.** Una advertencia de una herramienta no se descarta con una
 comprobacion que responde otra pregunta. Si git avisa de que va a tocar un
 archivo, la forma de saberlo es **dejar que lo toque** y mirar el resultado.
+
+---
+
+## 151. El concepto de las tarjetas Plata llegaba sucio a la conciliacion
+
+**Sintoma.** Los movimientos de un estado de Banco Plata se leian bien —cuadraban
+los totales, el saldo y el periodo—, pero el concepto salia asi:
+
+    Transferencia + 30.00 MXN 1.00
+    PAY PAL*ABASTEO + 14,225.00 MXN 1.00
+
+**Causa.** Plata mete `±montoOrigen MONEDA tipoDeCambio` ENTRE la descripcion y
+el importe en MXN. El parser tenia una limpieza para quitarlo, pero su patron
+exigia el signo **pegado** al numero:
+
+    /[+\-−–][\d,]+\.\d{2}\s*MXN\s*[\d.]+\s*$/
+
+y PDFium —el motor que de verdad lee el PDF en produccion— entrega
+`Transferencia + 30.00 MXN 1.00`, con espacio. El patron no casaba **nunca**, asi
+que la limpieza no limpiaba nada y nadie lo noto: el importe salia bien y el
+cuadre tambien. Solo el texto estaba mal, y el texto es con lo que se busca el
+RFC y se empareja el CFDI.
+
+Ademas solo contemplaba `MXN`: una compra en dolares tampoco se limpiaba.
+
+**Arreglo.** Espacio opcional tras el signo y cualquier codigo de moneda de tres
+letras. Y la moneda de origen **no se tira** cuando dice algo: si no fue en pesos
+o el tipo de cambio no es 1, se deja legible al final —`SERVICIO EN LINEA (10.00
+USD @ 18.50)`—, porque una compra en dolares hay que poder reconocerla.
+
+**La leccion, que es la de siempre con otra cara.** La limpieza se escribio
+contra el texto de una herramienta y el sistema corre con otra. `pdftotext
+-layout` y PDFium no entregan el mismo texto del mismo PDF: en esta misma tabla,
+`pdftotext` ademas **desalinea las descripciones** y las pega a la fila de
+arriba, lo que habria hecho intercambiar los dos conceptos. La fixture de la
+prueba (`extractor-plata-tarjeta.test.ts`) imita a PDFium a proposito, y lo dice
+en su cabecera.
+
+---
+
+## 152. Un mock que contestaba `undefined` donde el servicio devuelve un objeto
+
+**Sintoma.** Al hacer que `guardarDocumento` devolviera el texto que acababa de
+guardar —para que el llamador no volviera a preguntarlo a la base—, siete
+pruebas de `buzon-sync.test.ts` reventaron con:
+
+    TypeError: Cannot read properties of undefined (reading 'texto')
+
+**Causa.** El mock del modulo era `guardarDocumento: jest.fn()`, que resuelve a
+`undefined`. Mientras la funcion de verdad devolvia `void` daba igual; en cuanto
+devolvio un objeto, el mock dejo de parecerse a lo que imita.
+
+**La tentacion que se rechazo.** Blindar el codigo:
+
+    const guardado = await guardarDocumento(...) || { texto: null, origen: null };
+
+Eso habria puesto las pruebas en verde escondiendo el contrato: el `|| {...}`
+existiria solo para que un mock mal hecho no reviente, y el dia que la funcion
+de verdad devolviera `undefined` nadie se enteraria.
+
+**Arreglo.** Ajustar el mock a la firma real, con el valor por omision en el
+`beforeEach` (donde se hace `mockReset()`). Habia ademas una linea posterior,
+`m.guardarDoc.mockResolvedValue(undefined)`, que pisaba el valor nuevo: se quito.
+
+**Leccion.** Cuando una funcion cambia de firma, el mock es parte de la firma.
+Un mock que no se parece al original no prueba el codigo: lo hace fallar —o
+pasar— por razones que en produccion no existen.
+
+---
+
+## 153. La tanda de sabotajes decia «NO COMPILA» de todos, por `Snapshots: 0 total`
+
+**Sintoma.** La tanda de sabotajes del buzon marco los seis primeros como
+**NO COMPILA** —es decir, «este sabotaje no prueba nada»— aunque la salida de
+jest que ella misma imprimia decia `Tests: 1 failed, 10 passed, 11 total`, que
+es exactamente lo que se buscaba.
+
+**Causa.** El detector buscaba `"0 total"` para distinguir una suite que no
+llego a correr. Pero jest imprime **siempre**:
+
+    Snapshots:   0 total
+
+asi que la condicion era cierta en todas las corridas. La comprobacion se habia
+escrito `if "0 total" in det or "0 total" in sal`, y ese `or ... in sal` miraba
+la salida entera en vez de la linea de `Tests:`.
+
+**Arreglo.** Mirar solo la linea de `Tests:`. Y de paso: un ensayo que revienta
+con codigo de salida distinto de cero TAMBIEN es deteccion —el sabotaje se noto—,
+asi que cuenta como TUMBA y no como ilegible.
+
+**Leccion (hermana de la #149).** Es la segunda vez que el lector de una tanda de
+sabotajes esta roto. La diferencia con la #149 es el sentido del error: alli
+decia «tumba» de todo —y habria dejado pasar una prueba inutil—; aqui decia «no
+vale» de todo, que es ruidoso pero inofensivo. Las dos veces el fallo estuvo en
+**el que mira**, no en lo mirado, y las dos veces se encontro leyendo con calma
+la salida cruda en vez de creerle al resumen.
+
+---
+
+## 154. Lo que la prueba no cubria: el acto administrativo
+
+**Sintoma.** Ninguno visible. Lo encontro un sabotaje: cambiar
+
+    { titulo: 'ACTO ADMINISTRATIVO', base64: doc.acto },
+
+por `base64: null` —es decir, dejar de leer el documento que dice QUE te
+requieren y de cuanto— **no tumbaba ninguna prueba**.
+
+**Por que importa.** Una notificacion del SAT puede traer tres documentos: la
+notificacion, el acto y el acuse. El codigo ya los leia los tres y el comentario
+explicaba por que, pero no habia nada que lo sostuviera: cualquier refactor que
+se quedara con el primero habria pasado en verde.
+
+**Arreglo.** `textoDeLosDocumentos` se exporto y tiene cuatro pruebas: que lee
+los tres, que lee el acto aunque el SAT no mande la notificacion, que con uno
+solo no pone separadores, y que sin ninguno no inventa texto.
+
+**Leccion.** Esto es ERRORES #131 cobrandose una pieza: si el sabotaje no tumba
+nada, no es que el codigo este mal —estaba bien— es que **la regla no estaba
+probada**, y una regla sin prueba es una regla que el proximo cambio puede
+romper sin que nadie se entere.

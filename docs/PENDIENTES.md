@@ -1934,3 +1934,34 @@ lectura se repite. Con buzones grandes puede alargar la corrida.
 No es urgente —corre los lunes a las 06:00— pero si el log muestra corridas
 largas, lo que toca es subir `TOPE_DESCARGA_CORRIDA` para terminar el atraso
 antes, no bajarlo.
+
+## El texto del buzon no cubre los PDF escaneados
+
+`textoDePdf` saca el texto con PDFium. Si el SAT manda un PDF **escaneado**
+—puro mapa de bits— no hay nada que sacar, y el sistema lo dice: «El documento
+no trae texto: parece escaneado (imagen)». El PDF se guarda igual y se puede
+abrir; lo que no hay es texto que leer en pantalla ni sobre el que buscar.
+
+Hay un `ocr-estado.service` en Tesoreria para estados de cuenta. No se conecto
+aqui a proposito: hasta ver un acto del SAT que venga escaneado no se sabe si
+compensa, y el OCR tarda. **Que hacer:** si aparece ese aviso en la pantalla de
+un cliente, guardar ese PDF de muestra y decidir con el delante.
+
+## La alerta de requerimientos no sale del sistema
+
+Avisa **dentro** de NEXO: un banner arriba del Panel fiscal, con la empresa y el
+acto. Quien no entre, no se entera. El cron corre los lunes a las 06:00 y
+podria mandar un correo con los requerimientos que encontro —el SMTP ya existe
+para facturas y recibos—, pero eso necesita decidir **a que direccion** va y
+estaba fuera de lo que se pidio. Queda planteado, sin implementar.
+
+## Plata: los ultimos 4 digitos al inicio del concepto
+
+El parser de tarjeta hace `resto.replace(/^\d{4}/, '')` para quitar los ultimos
+cuatro digitos de la tarjeta cuando Plata los antepone a la descripcion. En el
+estado que se uso para probar **no los antepone** (van en el encabezado de la
+tabla). La regla se dejo intacta por no romper el caso que la motivo, pero si
+una descripcion empezara con cuatro digitos —«1234 OXXO»— se los comeria.
+
+**Que hacer:** cuando aparezca un estado de Plata que SI traiga los ultimos 4
+en el renglon, acotar el patron a ese formato exacto y escribir su prueba.

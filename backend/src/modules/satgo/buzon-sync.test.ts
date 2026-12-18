@@ -21,6 +21,7 @@ jest.mock('./buzon-archivo.service', () => ({
   guardarEntradas: jest.fn(),
   guardarDocumento: jest.fn(),
   documentoGuardado: jest.fn(),
+  fichaDeEntrada: jest.fn(),
   listarGuardado: jest.fn(),
   resumenGuardado: jest.fn(),
   purgarAntiguos: jest.fn(),
@@ -41,6 +42,7 @@ const m = {
   guardar: arch.guardarEntradas as unknown as jest.Mock,
   guardarDoc: arch.guardarDocumento as unknown as jest.Mock,
   docGuardado: arch.documentoGuardado as unknown as jest.Mock,
+  ficha: arch.fichaDeEntrada as unknown as jest.Mock,
   listar: arch.listarGuardado as unknown as jest.Mock,
   resumen: arch.resumenGuardado as unknown as jest.Mock,
   purgar: arch.purgarAntiguos as unknown as jest.Mock,
@@ -62,7 +64,12 @@ beforeEach(() => {
   m.listar.mockResolvedValue([]);
   m.resumen.mockResolvedValue(VACIO);
   m.docGuardado.mockResolvedValue(null);
-  m.guardarDoc.mockResolvedValue(undefined);
+  /* `guardarDocumento` devuelve el texto que acaba de extraer y guardar, para
+     que el llamador no vuelva a preguntarlo a la base. Un mock que contesta
+     `undefined` donde el servicio devuelve un objeto no comprueba el código:
+     lo hace reventar por una razón que en producción no existe. */
+  m.guardarDoc.mockResolvedValue({ texto: null, origen: null });
+  m.ficha.mockResolvedValue(null);
   m.leido.mockResolvedValue(undefined);
 });
 

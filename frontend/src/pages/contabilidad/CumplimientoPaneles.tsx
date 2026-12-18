@@ -112,6 +112,11 @@ const rotulo = (k: string) =>
 /* No se repite arriba y abajo lo que ya va en el encabezado del modal. */
 const EN_ENCABEZADO = new Set(['acto', 'asunto', 'titulo', 'fecha', 'id', 'rowKey']);
 
+/* EL BUZÓN TRIBUTARIO. La salida de última instancia cuando el documento no
+ * baja y el proveedor tampoco manda enlace directo —que es lo normal—. Esta
+ * dirección es estable; `buzontributario.sat.gob.mx` no responde. */
+const BUZON_SAT = 'https://www.sat.gob.mx/portal/public/tramites/buzon-tributario';
+
 /** Modal para LEER un comunicado/aviso: trae del SAT (vía SatGo) su documento,
  *  su texto y TODOS los campos del trámite. */
 function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }) {
@@ -144,6 +149,10 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
   }, [item.id, esAviso, intento]);
 
   const texto = det?.texto || item.texto;
+  /* DE DÓNDE SALIÓ EL TEXTO. «pdf» es el contenido del acto; «encabezado» es la
+     ficha de lo que el SAT mandó, que NO es el acto y hay que decirlo: enseñarla
+     sin distinguir haría creer que el requerimiento dice sólo eso. */
+  const esFicha = det?.textoOrigen === 'encabezado';
   /* Los archivos del detalle; si el proveedor sólo mandó uno suelto, ése. */
   const archivos: Array<{ nombre: string; base64: string }> =
     det?.archivos?.length ? det.archivos : (det?.base64 ? [{ nombre: 'Documento', base64: det.base64 }] : []);
@@ -175,23 +184,36 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
           {error && <p className="text-rose-700 bg-rose-50 border border-rose-200 rounded px-3 py-2">{error}</p>}
           {!cargando && !error && (
             <>
-              {archivos.map((a, i) => (
-                <button key={i} onClick={() => abrirDoc(a.base64, `${a.nombre}_${item.asunto || ''}`)}
-                  title="Se abre para verlo y queda guardado en Descargas"
-                  className="inline-flex items-center gap-2 bg-rose-600 text-white px-4 py-2 rounded-lg hover:bg-rose-700 text-sm font-semibold mr-2">
-                  <FileText size={16} /> {a.nombre} (PDF)
-                </button>
-              ))}
+              {/* EL CONTENIDO VA PRIMERO, no el botón de descargar.
+                  Antes esta pantalla sólo ofrecía un PDF: si el proveedor no lo
+                  conseguía —y falla seguido—, no había nada que leer. Ahora el
+                  texto se saca del documento al guardarlo, y cuando no hay
+                  documento se arma la ficha con lo que el SAT sí mandó. Se lee
+                  aquí, sin descargar nada. */}
               {texto && (
-                <div className="text-gray-700 whitespace-pre-wrap leading-relaxed border rounded-lg bg-gray-50 p-4 max-h-[55vh] overflow-y-auto">
+                <div className={`whitespace-pre-wrap leading-relaxed border rounded-lg p-4 max-h-[55vh] overflow-y-auto font-mono text-[13px] ${
+                  esFicha ? 'bg-amber-50/50 border-amber-200 text-gray-700'
+                          : 'bg-gray-50 text-gray-800'}`}>
                   {texto}
                 </div>
               )}
 
+              {/* El PDF, cuando lo hay, queda como RESPALDO: es el documento
+                  ante el SAT, pero ya no es la única forma de enterarse. */}
+              {archivos.map((a, i) => (
+                <button key={i} onClick={() => abrirDoc(a.base64, `${a.nombre}_${item.asunto || ''}`)}
+                  title="Se abre para verlo y queda guardado en Descargas"
+                  className="inline-flex items-center gap-2 border border-rose-300 text-rose-700 bg-white px-3 py-1.5 rounded-lg hover:bg-rose-50 text-sm font-semibold mr-2">
+                  <FileText size={16} /> {a.nombre} (PDF)
+                </button>
+              ))}
+
               {/* TODOS los campos del trámite: medio y fecha de notificación,
                   estatus, vencimiento, número de documento… El listado sólo
                   enseñaba el acto y la autoridad, que no alcanza para atenderla. */}
-              {campos.length > 0 && (
+              {/* Si el texto de arriba ES la ficha, esta tabla repite lo mismo
+                  campo por campo. Se calla. */}
+              {campos.length > 0 && !esFicha && (
                 <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 border-t pt-3 text-xs">
                   {campos.map(([k, v]) => (
                     <Fragment key={k}>
@@ -212,11 +234,16 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                 <div className={`rounded-lg px-3 py-2 text-xs ${
                   falloProveedor ? 'bg-amber-50 border border-amber-200 text-amber-800'
                                  : 'bg-gray-50 border text-gray-500'}`}>
+                  {/* Cuando arriba ya está la ficha, ésta no repite que el
+                      documento no llegó: lo dice su primera línea. Aquí quedan
+                      el motivo del proveedor y las dos salidas. */}
                   <p>
-                    {nota
-                      || (texto || campos.length > 0
-                        ? `Sin documento adjunto en este ${esAviso ? 'aviso' : 'comunicado'}.`
-                        : `El SAT no devolvió el contenido de este ${esAviso ? 'aviso' : 'comunicado'} (sólo el encabezado). Ábrelo en el buzón tributario del SAT si necesitas el detalle.`)}
+                    {esFicha
+                      ? (nota || `Arriba está lo que el SAT mandó de este ${esAviso ? 'aviso' : 'comunicado'}; el documento en sí no se consiguió.`)
+                      : (nota
+                        || (texto || campos.length > 0
+                          ? `Sin documento adjunto en este ${esAviso ? 'aviso' : 'comunicado'}.`
+                          : `El SAT no devolvió el contenido de este ${esAviso ? 'aviso' : 'comunicado'} (sólo el encabezado). Ábrelo en el buzón tributario del SAT si necesitas el detalle.`))}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {falloProveedor && (
@@ -229,12 +256,17 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                         veces funciona y a veces no; el enlace del SAT siempre
                         lleva al documento. Dejar sólo el botón era dejar al
                         usuario sin camino cuando el reintento fallaba. */}
-                    {enlace && (
-                      <a href={enlace} target="_blank" rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 border border-gray-300 bg-white px-3 py-1 rounded hover:bg-gray-100">
-                        <ExternalLink size={12} /> Abrirlo en el buzón del SAT
-                      </a>
-                    )}
+                    {/* SIEMPRE hay una salida al portal. El enlace directo sólo
+                        existe cuando el proveedor lo manda —y muchas veces no
+                        lo manda—; entonces se va al buzón tributario, que
+                        siempre está en la misma dirección. Dejar únicamente el
+                        botón de reintentar era dejar sin camino a quien ya lo
+                        había pulsado tres veces. */}
+                    <a href={enlace || BUZON_SAT} target="_blank" rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 border border-gray-300 bg-white px-3 py-1 rounded hover:bg-gray-100">
+                      <ExternalLink size={12} />
+                      {enlace ? 'Abrirlo en el buzón del SAT' : 'Ir al buzón tributario del SAT'}
+                    </a>
                   </div>
                 </div>
               )}
@@ -914,6 +946,83 @@ export function PanelValidarCfdi() {
           </details>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ALERTA DE REQUERIMIENTOS
+   ───────────────────────────────────────────────────────────────────────────
+   Un REQUERIMIENTO no es un aviso más: obliga y corre plazo. Los demás
+   paneles son por empresa, pero quien lleva varias no puede ir abriendo el de
+   cada una a ver si llegó algo —y cuando se entera, el plazo ya corrió—.
+
+   Esta alerta mira TODAS las empresas del usuario de una vez y dice lo único
+   que hace falta para reaccionar: qué llegó, DE QUÉ EMPRESA, y por dónde se
+   atiende. No trae el documento ni intenta bajarlo: los requerimientos se
+   atienden en el portal del SAT, no aquí, y fingir lo contrario haría perder
+   el tiempo justo cuando menos hay.
+   ═══════════════════════════════════════════════════════════════════════════ */
+export function AlertaRequerimientos({ dias }: { dias?: number } = {}) {
+  const [oculto, setOculto] = useState(false);
+
+  const { data } = useQuery({
+    queryKey: ['requerimientos-pendientes', dias ?? null],
+    queryFn: () => api.getRequerimientosPendientes(dias),
+    /* Cada cinco minutos basta: el buzón se llena con el repaso de los lunes,
+       no a cada segundo. */
+    refetchInterval: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
+  });
+
+  const pendientes: any[] = (data as any)?.data?.pendientes || [];
+  if (oculto || !pendientes.length) return null;
+
+  const n = pendientes.length;
+
+  return (
+    <div className="mb-4 rounded-xl border-2 border-rose-300 bg-rose-50 overflow-hidden">
+      <div className="flex items-start gap-3 px-4 py-3">
+        <AlertTriangle size={22} className="text-rose-600 shrink-0 mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-rose-900">
+            {n === 1 ? 'Llegó un requerimiento del SAT' : `Llegaron ${n} requerimientos del SAT`}
+          </p>
+          <p className="text-xs text-rose-700 mt-0.5">
+            Un requerimiento obliga y corre plazo. Se atiende en el portal del SAT.
+          </p>
+
+          <ul className="mt-2 space-y-1.5">
+            {pendientes.map((r) => (
+              <li key={`${r.companyId}-${r.idSat}`}
+                className="text-sm bg-white border border-rose-200 rounded-lg px-3 py-2">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  {/* DE QUÉ EMPRESA. Es lo primero que hace falta saber cuando
+                      se llevan varias: sin esto la alerta no sirve de nada. */}
+                  <span className="font-semibold text-gray-900">{r.empresa || 'Empresa sin nombre'}</span>
+                  {r.rfc && <span className="text-xs text-gray-500">{r.rfc}</span>}
+                  {r.fecha && <span className="text-xs text-gray-400 ml-auto">{aTextoMx(r.fecha)}</span>}
+                </div>
+                <p className="text-gray-700">{r.asunto || 'Requerimiento'}</p>
+                {(r.autoridad || r.folio) && (
+                  <p className="text-xs text-gray-500">
+                    {[r.autoridad, r.folio && `Folio ${r.folio}`].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <a href={BUZON_SAT} target="_blank" rel="noopener noreferrer"
+            className="mt-2.5 inline-flex items-center gap-1.5 bg-rose-600 text-white px-3 py-1.5 rounded-lg hover:bg-rose-700 text-sm font-semibold">
+            <ExternalLink size={14} /> Revisarlo en el portal del SAT
+          </a>
+        </div>
+        <button onClick={() => setOculto(true)} title="Ocultar hasta recargar"
+          className="text-rose-400 hover:text-rose-700 shrink-0">
+          <X size={18} />
+        </button>
+      </div>
     </div>
   );
 }
