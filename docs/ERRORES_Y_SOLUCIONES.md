@@ -6492,3 +6492,53 @@ De seis renglones, tres eran ruido. Quedan tres y una salida.
 que vino» sin separar que es contenido y que es diagnostico, el lector tiene que
 adivinar cual es cual —y a veces adivina mal, en la direccion mas cara: creer
 que el sistema no puede hacer algo que si hace.
+
+---
+
+## 156. Codigo muerto que fingia una via que no existe
+
+**Sintoma.** Preguntado por que no se lee el contenido de un comunicado, revise
+el contrato de SatGo entero en vez de seguir deduciendo. Aparecio esto en
+`satgo.consultas.service.ts`:
+
+    /* Los nombres salen del esquema del proveedor, no de adivinar: ver
+     * `satgo-campos.ts`. El PDF de un comunicado es `fileContent`. */
+    const archivos = documentosDeComunicado(c);
+    const base64 = archivos.length ? archivos[0].base64 : null;
+    const texto = c.texto || c.cuerpo || c.mensaje || c.descripcion || c.Texto || null;
+
+Tres lineas debajo de un comentario que dice «no de adivinar», cinco nombres
+adivinados. **Ninguno de los cinco existe.**
+
+**Lo que dice el contrato** (42 rutas, todos los esquemas, 17/12/2026):
+
+- `ComunicadoFile` tiene diez campos: id, titulo, fechaComunicado, enlace,
+  fileContent, fileName, fechaDescarga, descargaExitosa, errorDescarga, esLeido.
+- `NotificacionRow` tiene trece, y tampoco hay cuerpo de texto.
+- En TODO el contrato, los unicos campos llamados texto/cuerpo/mensaje/
+  descripcion pertenecen a OcQr, PeticionesPendientes y Repse. Nada del buzon.
+
+El contenido del buzon viaja SOLO como PDF. Si el PDF no viene, por este
+proveedor no hay contenido que pedir.
+
+**Lo que el codigo muerto causaba.**
+
+- `notaDeDescarga` podia decir «El SAT mando el texto del comunicado, sin PDF
+  adjunto» — un mensaje inalcanzable, que insinuaba una via inexistente.
+- En notificaciones, la cadena `r.descripcion || r.mensaje || r.texto ||
+  r.autoridad` acababa SIEMPRE en el cuarto: la autoridad, etiquetada como si
+  fuera el cuerpo del acto.
+- Y una prueba verde encima: pasaba `texto: 'Texto del comunicado'` y
+  comprobaba el mensaje inalcanzable. Verde, cubriendo una fantasia.
+
+**Arreglo.** Las dos cadenas a `null` con el contrato citado y fechado al lado,
+la rama inalcanzable fuera, y la prueba reescrita sobre un caso que si ocurre:
+descarga BIEN y aun asi sin PDF, que no debe culpar al proveedor ni ofrecer un
+reintento inutil.
+
+**Leccion.** Adivinar nombres de campo (#142) no solo falla al leer: **miente al
+leerse**. Una cadena de `||` con cinco candidatos parece cobertura defensiva y
+es lo contrario — tapa el hueco a la vista, sobrevive a las revisiones porque
+«no hace daño», y manda a quien lee el codigo la señal de que ese dato a veces
+llega. Si un campo no esta en el contrato, no se pone «por si acaso»: se pone
+`null` y se escribe al lado por que.

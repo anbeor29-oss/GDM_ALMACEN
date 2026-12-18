@@ -290,7 +290,11 @@ export function notaDeDescarga(r: any): string | null {
     return 'El proveedor no pudo bajar el documento del SAT (descargaExitosa=false)'
       + (mensaje ? `: ${mensaje}` : '') + '. Se puede reintentar.';
   }
-  if (r?.texto) return 'El SAT mandó el texto del comunicado, sin PDF adjunto.';
+  /* Aquí había «El SAT mandó el texto del comunicado, sin PDF adjunto», que no
+   * podía pasar nunca: el contrato de SatGo no tiene campo de cuerpo de texto
+   * para el buzón —el contenido sólo viaja como PDF—, así que ese `r.texto`
+   * era siempre null. Un mensaje que no se puede dar es peor que ninguno:
+   * hacía creer que había una vía de leer sin PDF, y no la hay. */
   return 'El SAT no devolvió documento para este acto.';
 }
 

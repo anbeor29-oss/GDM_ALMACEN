@@ -301,3 +301,47 @@ la empresa se llama `business_name` y no `name` —un mock nunca lo habría vist
 ```powershell
 cd E:\Obsidian\GDM_NEXO\backend; npx ts-node scripts/ensayo/buzon-texto.ts
 ```
+
+---
+
+## Por que a veces NO hay contenido que leer (contrato, 17/12/2026)
+
+Esto esta comprobado contra el contrato completo de SatGo —42 rutas, todos los
+esquemas— y no es una suposicion. Conviene no volver a buscarlo:
+
+**El contenido del buzon viaja SOLO como PDF.** No hay ningun campo de cuerpo de
+texto:
+
+| Esquema | Campos |
+|---|---|
+| `ComunicadoFile` | id, titulo, fechaComunicado, enlace, **fileContent**, fileName, fechaDescarga, descargaExitosa, errorDescarga, esLeido |
+| `NotificacionRow` | rowIndex, rowKey, folio, autoridad, acto, fecha, esSeleccionado, pdfDescargado, **pdfContent**, pdfFileName, errorDescargaPdf, **actoAdministrativoRow**, **acuseRow** |
+
+En todo el contrato, los unicos campos llamados `texto`, `cuerpo`, `mensaje` o
+`descripcion` son de OcQr, PeticionesPendientes y Repse: nada que ver con el
+buzon.
+
+**El endpoint tiene un solo parametro util.** `comunicadosfiel` acepta
+`descargar` (booleano, por omision `true`) y nada mas. Ya lo mandamos en `true`.
+Su propia descripcion dice que lo que baja es «el acuse (PDF)».
+
+**El modulo `Descargas` NO sirve para el buzon.** Tiene cosas que suenan utiles
+—`items/{itemId}/reintentar`, `items/{itemId}/archivo`— pero es para
+constancias (CSF / OC), no para comunicados ni notificaciones.
+
+### Consecuencia practica
+
+Cuando llega `descargaExitosa: false` con `fileContent` vacio, NO queda nada que
+pedirle al proveedor. Las dos salidas son:
+
+1. **El enlace**, si viene. Lleva al acto en el portal del SAT. En los casos
+   vistos hasta ahora llega vacio.
+2. **El portal**, siempre. Por eso la pantalla pinta la salida al buzon
+   tributario aunque no haya enlace.
+
+### Lo que si se le puede reclamar a SatGo
+
+`errorDescarga` esta en SU contrato y lo mandan vacio. Mientras no digan por que
+fallo, no se puede distinguir «el SAT no tiene documento para este acto» de «no
+pudimos bajarlo». Son cosas distintas: la primera no tiene arreglo y la segunda
+si. Esta en PENDIENTES.

@@ -578,7 +578,23 @@ export async function comunicadoContenido(companyId: string, id: string) {
    * `satgo-campos.ts`. El PDF de un comunicado es `fileContent`. */
   const archivos = documentosDeComunicado(c);
   const base64 = archivos.length ? archivos[0].base64 : null;
-  const texto = c.texto || c.cuerpo || c.mensaje || c.descripcion || c.Texto || null;
+
+  /* NO HAY CUERPO DE TEXTO. Aquí había `c.texto || c.cuerpo || c.mensaje ||
+   * c.descripcion || c.Texto` —cinco nombres adivinados— tres líneas debajo de
+   * un comentario que dice «no de adivinar». Ninguno de los cinco existe.
+   *
+   * Comprobado contra el contrato entero el 17/12/2026 (42 rutas, todos los
+   * esquemas): `ComunicadoFile` tiene exactamente diez campos —id, titulo,
+   * fechaComunicado, enlace, fileContent, fileName, fechaDescarga,
+   * descargaExitosa, errorDescarga, esLeido— y el contenido SÓLO viaja en
+   * `fileContent`, que es un PDF. Los únicos campos llamados texto/cuerpo/
+   * mensaje/descripcion de todo el contrato son de OcQr, PeticionesPendientes
+   * y Repse, que no tienen nada que ver con el buzón.
+   *
+   * Importa decirlo porque el codigo muerto mentía: fingía una vía de obtener
+   * el texto que no existe, y hacía parecer cubierto un hueco que no lo está.
+   * Si el PDF no viene, por este proveedor no hay contenido que pedir. */
+  const texto = null;
 
   return {
     id,
@@ -663,7 +679,13 @@ export async function notificacionContenido(companyId: string, id: string) {
     tipo: 'aviso',
     asunto: r.acto || r.asunto || 'Notificación',
     fecha: f.display || null,
-    texto: r.descripcion || r.mensaje || r.texto || r.autoridad || null,
+    /* `NotificacionRow` tampoco tiene cuerpo de texto: sus campos son rowIndex,
+     * rowKey, folio, autoridad, acto, fecha, esSeleccionado, pdfDescargado,
+     * pdfContent, pdfFileName, errorDescargaPdf, actoAdministrativoRow y
+     * acuseRow. Aquí se adivinaban `descripcion`, `mensaje` y `texto`, que no
+     * existen, y el valor que de verdad salía siempre era `autoridad` —el
+     * cuarto de la lista—, etiquetado como si fuera el cuerpo del acto. */
+    texto: null,
     archivos,
     /** El primero, para la pantalla que sólo sabe de un documento. */
     base64: archivos.length ? archivos[0].base64 : null,

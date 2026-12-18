@@ -278,9 +278,17 @@ describe('que se dice cuando no vino el documento', () => {
     }
   });
 
+  /* Antes esta prueba pasaba `texto: 'Texto del comunicado'` y esperaba «sin PDF
+     adjunto». Estaba verde validando algo IMPOSIBLE: el contrato de SatGo no
+     tiene campo de cuerpo de texto para el buzon -comprobado el 17/12/2026
+     sobre las 42 rutas-, asi que ese `texto` no llega nunca. La intencion si
+     valia, y es la que se conserva: si la descarga fue BIEN y aun asi no hay
+     PDF, el que no mando nada fue el SAT, y no se culpa al proveedor ni se
+     ofrece un reintento que no va a cambiar nada. */
   it('cuando la descarga SI fue bien y aun asi no hay PDF, no culpa al proveedor', async () => {
-    const n = notaDeDescarga({ base64: null, texto: 'Texto del comunicado', datos: { descargaExitosa: true } });
-    expect(n).toMatch(/sin PDF adjunto/i);
+    const n = notaDeDescarga({ base64: null, datos: { descargaExitosa: true } });
+    expect(n).not.toMatch(/reintentar/i);
+    expect(n).toMatch(/El SAT no devolvi[óo] documento/i);
     expect(n).not.toMatch(/proveedor/i);
   });
 

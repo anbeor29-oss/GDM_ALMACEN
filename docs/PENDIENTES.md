@@ -1965,3 +1965,26 @@ una descripcion empezara con cuatro digitos —«1234 OXXO»— se los comeria.
 
 **Que hacer:** cuando aparezca un estado de Plata que SI traiga los ultimos 4
 en el renglon, acotar el patron a ese formato exacto y escribir su prueba.
+
+## Reclamar a SatGo que llene `errorDescarga`
+
+Cuando un comunicado llega con `descargaExitosa: false`, SatGo manda
+`errorDescarga` VACIO. El campo esta en su propio contrato.
+
+Sin ese dato no se puede distinguir:
+
+- **el SAT no tiene documento para ese acto** (una invitacion sin adjunto, por
+  ejemplo) — no tiene arreglo y el reintento sobra; de
+- **el proveedor no pudo bajarlo** — el reintento si sirve.
+
+Hoy la pantalla ofrece reintentar en los dos casos, porque no hay forma de
+saber cual es. Es lo honesto mientras falte el dato, pero hace perder el tiempo
+en los que no tienen arreglo.
+
+Que pedirles: que llenen `errorDescarga` con el motivo, aunque sea
+«el SAT no publico documento para este acto». Con eso la pantalla puede dejar
+de ofrecer un reintento inutil.
+
+Caso concreto para el reporte: comunicado «Te invitamos a cumplir con la
+presentacion de tus declaraciones», 14/12/2026, `descargaExitosa: false`,
+`fileContent` vacio, `enlace` vacio, `errorDescarga` vacio.
