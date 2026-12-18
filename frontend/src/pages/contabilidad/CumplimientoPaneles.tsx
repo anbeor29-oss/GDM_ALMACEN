@@ -206,6 +206,11 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
      dijo que no hay documento, el botón sería una promesa falsa. */
   const falloProveedor = !archivos.length && /proveedor no pudo bajar|sesi[oó]n|intenta|timeout|tiempo/i.test(nota);
   const enlace: string | null = det?.enlace || null;
+  /* Lo que el proveedor mandó en `enlace` y no se pudo abrir. Se enseña en vez
+     de tragárselo: hoy creemos que ese campo viene siempre vacío, y esto es lo
+     único que lo desmentiría. Si algún día sale aquí una ruta relativa, se
+     sabrá qué preguntarle al proveedor. */
+  const enlaceCrudo: string | null = det?.enlaceCrudo || null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
@@ -329,6 +334,17 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
                       {enlace ? 'Abrirlo en el buzón del SAT' : 'Ir al buzón tributario del SAT'}
                     </a>
                   </div>
+
+                  {/* El proveedor mandó algo como enlace pero no es una
+                      dirección que se pueda abrir. No se completa inventando el
+                      host -llevaría a una página equivocada, peor que a
+                      ninguna-, pero tampoco se esconde. */}
+                  {enlaceCrudo && (
+                    <p className="mt-2 text-[11px] text-gray-500">
+                      El proveedor mandó esto como enlace, y no es una dirección que se pueda
+                      abrir: <code className="rounded bg-gray-100 px-1">{enlaceCrudo}</code>
+                    </p>
+                  )}
 
                   {/* EL AREA DE PEGADO. Se abre bajo los botones para que el
                       usuario tenga a la vista el enlace al portal mientras

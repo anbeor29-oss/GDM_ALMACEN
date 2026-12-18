@@ -17,7 +17,7 @@ import { credencialUsable } from '../sat-descarga/descarga.service';
 import * as satgo from './satgo.service';
 
 import {
-  documentosDeComunicado, documentosDeNotificacion, motivoSinDocumento, enlaceDelSat,
+  documentosDeComunicado, documentosDeNotificacion, motivoSinDocumento, enlaceDelSat, enlaceCrudo,
 } from './satgo-campos';
 /** Mes (1-12) por nombre en español; 0 = no identificado / anual. */
 const MES_NUM: Record<string, number> = {
@@ -681,6 +681,10 @@ export async function comunicadoContenido(companyId: string, id: string) {
      * para abrirlo a mano si aun asi no se consigue. */
     motivo: motivoSinDocumento(c, archivos.length > 0),
     enlace: enlaceDelSat(c),
+    /* Si el proveedor mandó algo en `enlace` que no se pudo convertir en una
+     * dirección abrible, se enseña tal cual en vez de tragárselo. Hoy creemos
+     * que el campo viene siempre vacío; esto es lo que lo desmentiría. */
+    enlaceCrudo: enlaceCrudo(c),
     datos: datosPlanos(c),
   };
 }
@@ -707,6 +711,7 @@ export async function comunicadosConDocumento(companyId: string) {
       base64: archivos.length ? archivos[0].base64 : null,
       motivo: motivoSinDocumento(c, archivos.length > 0),
       enlace: enlaceDelSat(c),
+      enlaceCrudo: enlaceCrudo(c),
     };
   }).filter((x) => x.id);
 }

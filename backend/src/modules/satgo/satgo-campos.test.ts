@@ -13,7 +13,7 @@
  */
 import {
   documentosDeComunicado, documentosDeNotificacion, motivoSinDocumento,
-  enlaceDelSat, comoPdf,
+  enlaceDelSat, enlaceCrudo, comoPdf,
 } from './satgo-campos';
 
 /** Un base64 que pasa por documento de verdad (los cortos no cuentan). */
@@ -192,5 +192,58 @@ describe('el enlace al portal', () => {
     for (const v of ['ver detalle', 'javascript:void(0)', '', null, 123]) {
       expect(enlaceDelSat({ enlace: v })).toBeNull();
     }
+  });
+
+  /* ──────────────────────────────────────────────────────────────────────
+   * UNA DIRECCION SIN ESQUEMA SIGUE SIENDO UNA DIRECCION.
+   *
+   * `enlace` es el UNICO campo del contrato que puede llevar al texto de un
+   * comunicado -el cuerpo no viaja en ningun otro-, asi que descartarlo por la
+   * forma es perder lo unico que habia. El `^https?://` a secas tiraba estas
+   * tres sin decir nada.
+   * ────────────────────────────────────────────────────────────────────── */
+  it('acepta una direccion sin esquema y le pone https', () => {
+    expect(enlaceDelSat({ enlace: '//sat.gob.mx/comunicado/1' }))
+      .toBe('https://sat.gob.mx/comunicado/1');
+    expect(enlaceDelSat({ enlace: 'www.sat.gob.mx/comunicado/1' }))
+      .toBe('https://www.sat.gob.mx/comunicado/1');
+    expect(enlaceDelSat({ enlace: 'buzontributario.sat.gob.mx/ver?id=9' }))
+      .toBe('https://buzontributario.sat.gob.mx/ver?id=9');
+  });
+
+  it('no confunde una ruta relativa con un dominio', () => {
+    /* `/Comunicados/Ver?id=1` no se completa inventando el host: el buzon del
+       SAT vive en varios dominios y acertar por deduccion llevaria al usuario a
+       una pagina equivocada, que es peor que no llevarlo a ninguna. */
+    expect(enlaceDelSat({ enlace: '/Comunicados/Ver?id=1' })).toBeNull();
+  });
+
+  it('http se respeta: no se fuerza a https', () => {
+    /* Reescribir el esquema de una direccion que mando el SAT es decidir por
+       el. Si su portal no sirve https en esa ruta, el enlace deja de abrir. */
+    expect(enlaceDelSat({ enlace: 'http://sat.gob.mx/x' })).toBe('http://sat.gob.mx/x');
+  });
+});
+
+describe('lo que vino como enlace pero no se pudo abrir', () => {
+  /* EXISTE PARA QUE UN VALOR INESPERADO NO DESAPAREZCA. Hoy creemos que el
+     campo viene siempre vacio; si algun dia llega una ruta relativa, hay que
+     VERLA -y con eso preguntar al proveedor cual es el host- en vez de seguir
+     creyendo lo mismo. */
+  it('conserva el crudo cuando no es una direccion abrible', () => {
+    expect(enlaceCrudo({ enlace: '/Comunicados/Ver?id=1' })).toBe('/Comunicados/Ver?id=1');
+    expect(enlaceCrudo({ enlace: 'ver detalle' })).toBe('ver detalle');
+  });
+
+  it('NO lo repite cuando el enlace si sirve', () => {
+    /* Enseñar el crudo junto a un enlace que funciona seria ruido: el usuario
+       ya tiene donde hacer clic. */
+    expect(enlaceCrudo({ enlace: 'https://sat.gob.mx/x' })).toBeNull();
+    expect(enlaceCrudo({ enlace: 'www.sat.gob.mx/x' })).toBeNull();
+  });
+
+  it('sin enlace no hay crudo que enseñar', () => {
+    expect(enlaceCrudo({})).toBeNull();
+    expect(enlaceCrudo({ enlace: '   ' })).toBeNull();
   });
 });

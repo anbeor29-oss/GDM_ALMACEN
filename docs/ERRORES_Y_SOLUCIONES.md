@@ -6961,3 +6961,51 @@ antes de escribir el INSERT. Veinte segundos.
 **Regla:** es el mismo error que ERRORES #142 -los nombres de campo de una API
 ajena se leen del contrato- aplicado a la propia base. Un nombre que suena
 obvio es exactamente el que no se comprueba.
+
+---
+
+## 165. Una validacion estricta de más tira dato bueno sin decir nada
+
+**Fecha:** 18/12/2026
+**Sintoma:** El programador del proveedor comento que «se puede obtener una URL
+de los comunicados y notificaciones». En NEXO esa URL no aparecia nunca.
+
+**Lo que resulto ser verdad, y lo que no:**
+
+| | ¿Hay campo de URL en el contrato? |
+|---|---|
+| Comunicados (`ComunicadoFile`) | **SI**: `enlace` |
+| Notificaciones (`NotificacionRow`) | **NO**. Trece campos y ninguno es una direccion |
+
+Para notificaciones no hace falta: traen `pdfContent`, `actoAdministrativoRow.
+pdfContent` y `acuseRow.pdfContent`, o sea el documento entero en base64. El
+hueco de contenido era solo de comunicados.
+
+**Causa del sintoma:** `enlaceDelSat` exigia `/^https?:\/\//`. Cualquier otra
+forma legitima de mandar una direccion -`//host/x`, `www.host/x`,
+`host.gob.mx/x`- se descartaba **en silencio** y la pantalla decia que no habia
+enlace. Y `enlace` es el UNICO campo del contrato que puede llevar al texto de
+un comunicado, porque el cuerpo no viaja en ningun otro.
+
+**Solucion:**
+1. Se aceptan las tres formas sin esquema y se les antepone `https`.
+2. Un `http://` que mando el SAT **se respeta**: reescribirlo a `https` es
+   decidir por el, y si su portal no sirve https en esa ruta el enlace deja de
+   abrir.
+3. Una **ruta relativa NO se completa** inventando el host. El buzon del SAT
+   vive en varios dominios y acertar por deduccion llevaria al usuario a una
+   pagina equivocada, que es peor que no llevarlo a ninguna.
+4. Para eso esta `enlaceCrudo`: lo que vino y no se pudo abrir **se enseña tal
+   cual** en la pantalla. Hoy creemos que el campo viene siempre vacio; esto es
+   lo unico que lo desmentiria. Si algun dia sale ahi una ruta relativa, se
+   sabra que preguntarle al proveedor.
+
+**Lo que NO demostro la coleccion Postman:** cero menciones de `enlace`, cero
+ejemplos de respuesta guardados, cero apariciones de `sat.gob.mx`. Una
+coleccion de Postman documenta como SE PIDE, no que DEVUELVE. Para lo segundo
+esta el swagger, que es el contrato.
+
+**Regla:** una validacion mas estricta que el contrato no es prudencia, es
+perdida de datos. Y cuando se descarta un valor por su forma, hay que dejarlo
+VISIBLE en algun sitio: si no, la creencia de que «ese campo viene vacio» se
+vuelve incomprobable.

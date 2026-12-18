@@ -121,10 +121,56 @@ export function motivoSinDocumento(x: any, hayDocumento: boolean): string | null
   return 'El SAT no devolvió documento para este acto.';
 }
 
-/** El enlace al comunicado en el portal del SAT, cuando viene. */
+/**
+ * El enlace al comunicado en el portal del SAT, cuando viene.
+ *
+ * ESTO ERA UN `^https?://` A SECAS, y tiraba dato bueno en silencio.
+ *
+ * `ComunicadoFile.enlace` es el ÚNICO campo del contrato que puede llevar al
+ * texto del comunicado —el cuerpo no viaja en ningún otro—, así que
+ * descartarlo por la forma es perder lo único que había. Y una API puede
+ * mandar una dirección de cuatro maneras igual de legítimas:
+ *
+ *   https://sat.gob.mx/x   absoluta        se usa tal cual
+ *   //sat.gob.mx/x         sin esquema     se le pone https
+ *   www.sat.gob.mx/x       sin esquema     se le pone https
+ *   /Comunicados/Ver?id=1  relativa        NO se resuelve: ver abajo
+ *
+ * La relativa no se completa inventando el host. El buzón del SAT vive en
+ * varios dominios y acertar por deducción llevaría al usuario a una página
+ * equivocada, que es peor que no llevarlo a ninguna. Se devuelve `null` como
+ * enlace —porque no es uno que se pueda abrir— pero el valor crudo se conserva
+ * en `enlaceCrudo` para que la pantalla pueda enseñarlo y se vea QUÉ mandó el
+ * proveedor, en vez de que desaparezca.
+ */
 export function enlaceDelSat(x: any): string | null {
   const v = primero(x, ['enlace', 'Enlace', 'url', 'Url']);
-  return typeof v === 'string' && /^https?:\/\//i.test(v.trim()) ? v.trim() : null;
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!s) return null;
+
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return `https:${s}`;
+  /* `www.algo.algo/...` o `algo.gob.mx/...`: un host reconocible sin esquema.
+   * Se exige un punto y que no empiece por `/` para no confundir una ruta
+   * relativa con un dominio. */
+  if (/^[a-z0-9][a-z0-9.\-]*\.[a-z]{2,}(\/|$|\?)/i.test(s)) return `https://${s}`;
+  return null;
+}
+
+/**
+ * Lo que el proveedor mandó como enlace cuando NO se pudo convertir en una
+ * dirección que se pueda abrir.
+ *
+ * Existe para que un valor inesperado se vea en vez de desaparecer. Si algún
+ * día llega `/Comunicados/Ver?id=123`, se sabrá —y con eso se puede preguntar
+ * al proveedor cuál es el host— en lugar de seguir creyendo que el campo viene
+ * siempre vacío.
+ */
+export function enlaceCrudo(x: any): string | null {
+  const v = primero(x, ['enlace', 'Enlace', 'url', 'Url']);
+  if (typeof v !== 'string' || !v.trim()) return null;
+  return enlaceDelSat(x) ? null : v.trim();
 }
 
 function primero(o: any, llaves: string[]): any {
