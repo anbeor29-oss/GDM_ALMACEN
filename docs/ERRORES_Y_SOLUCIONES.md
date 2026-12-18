@@ -6402,6 +6402,23 @@ la salida entera en vez de la linea de `Tests:`.
 con codigo de salida distinto de cero TAMBIEN es deteccion —el sabotaje se noto—,
 asi que cuenta como TUMBA y no como ilegible.
 
+**Y volvio a pasar, con otra cara.** Al añadir tres sabotajes mas, la tanda
+marco otra vez NO COMPILA en todos. El arreglo de arriba era correcto y seguia
+puesto; lo que fallaba era otra subcadena:
+
+    Tests:  1 failed, 19 passed, 20 total
+                                 ^^^^^^^^
+                                 «20 total» CONTIENE «0 total»
+
+La prueba que antes decia `11 total` ahora decia `20 total`, y basto eso. El
+arreglo definitivo es exigir el numero completo con una expresion regular
+—`Tests:\s+0 total`— en vez de buscar una subcadena.
+
+**Leccion de las dos veces juntas.** Buscar subcadenas dentro de texto con
+numeros es una trampa: `"0 total"` aparece en `Snapshots: 0 total`, en
+`10 total`, en `20 total` y en `100 total`. Cuando lo que se compara es una
+cifra, se compara la cifra, no un trozo de la linea donde sale.
+
 **Leccion (hermana de la #149).** Es la segunda vez que el lector de una tanda de
 sabotajes esta roto. La diferencia con la #149 es el sentido del error: alli
 decia «tumba» de todo —y habria dejado pasar una prueba inutil—; aqui decia «no
@@ -6433,3 +6450,45 @@ solo no pone separadores, y que sin ninguno no inventa texto.
 nada, no es que el codigo este mal —estaba bien— es que **la regla no estaba
 probada**, y una regla sin prueba es una regla que el proximo cambio puede
 romper sin que nadie se entere.
+
+---
+
+## 155. «Leido: false» se leia como «no se puede leer»
+
+**Sintoma.** Lo reporto quien usa la pantalla, señalando el renglon con un
+resaltador: la ficha de un comunicado decia
+
+    Leido: false
+    Fecha de descarga: 17/12/2026
+    El proveedor pudo bajar el documento: false
+
+y la pregunta fue «dice que no lo puedes leer, ¿que necesitas para leerlo?».
+
+**Causa.** `esLeido` es el estado de la bandeja —si YA LO ABRISTE, como un
+correo sin abrir—, no si el documento se puede leer. Pero puesto ahi, entre
+campos de contenido y con un `false` al lado, no dice eso: dice otra cosa. Y
+las otras dos lineas eran telemetria de NUESTRA descarga repetida en jerga, que
+el aviso ambar de abajo ya explicaba en castellano.
+
+El fallo no fue del campo. Fue de **mezclar dos cosas distintas en el mismo
+sitio**: lo que el SAT dijo DEL ACTO, y como nos fue a nosotros intentando
+bajarlo. Juntas, la segunda contamina a la primera.
+
+**Arreglo.**
+
+- `ES_TELEMETRIA` saca de la ficha `esLeido`, `descargaExitosa`,
+  `fechaDescarga`, `errorDescarga` y companeros. La ficha es lo que mando el
+  SAT; lo demas ya tiene su sitio.
+- Los booleanos se dicen en castellano: «Si»/«No», nunca `true`/`false`.
+- Los rotulos generados bajan las mayusculas de en medio —«Requiere acuse», no
+  «Requiere Acuse»—, con las siglas (RFC, SAT, CFDI…) a salvo.
+- Y la ficha termina diciendo DONDE si esta el texto: el buzon tributario. En
+  un comunicado añade que muchas invitaciones no llevan documento y que el
+  asunto ES el aviso, porque eso es lo que de verdad resuelve la duda.
+
+De seis renglones, tres eran ruido. Quedan tres y una salida.
+
+**Leccion.** Un volcado de campos no es una pantalla. Cuando se enseña «todo lo
+que vino» sin separar que es contenido y que es diagnostico, el lector tiene que
+adivinar cual es cual —y a veces adivina mal, en la direccion mas cara: creer
+que el sistema no puede hacer algo que si hace.

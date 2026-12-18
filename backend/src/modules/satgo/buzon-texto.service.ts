@@ -71,19 +71,67 @@ const ROTULOS: Record<string, string> = {
   fecha: 'Fecha', fechaComunicado: 'Fecha del comunicado',
   fechaNotificacion: 'Fecha de notificación', medioNotificacion: 'Medio de notificación',
   estatus: 'Estatus', vencimiento: 'Vencimiento', numeroDocumento: 'Número de documento',
-  esLeido: 'Leído', descargaExitosa: 'El proveedor pudo bajar el documento',
-  fechaDescarga: 'Fecha de descarga', rowKey: 'Clave del renglón',
+  rowKey: 'Clave del renglón',
 };
+
+/* Las siglas se quedan en mayúscula; lo demás no. En castellano se escribe
+ * «Requiere acuse», no «Requiere Acuse»: separar el camelCase y dejar las
+ * mayúsculas de en medio producía rótulos con aire de traducción automática. */
+const SIGLAS = new Set([
+  'RFC', 'SAT', 'CFDI', 'UUID', 'PDF', 'XML', 'CURP', 'IMSS', 'ISR', 'IVA', 'ID',
+]);
 
 function rotulo(k: string): string {
   if (ROTULOS[k]) return ROTULOS[k];
-  const s = k.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  const palabras = k
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!palabras.length) return k;
+
+  return palabras.map((p, i) => {
+    const mayus = p.toUpperCase();
+    if (SIGLAS.has(mayus)) return mayus;
+    const min = p.toLowerCase();
+    return i === 0 ? min.charAt(0).toUpperCase() + min.slice(1) : min;
+  }).join(' ');
 }
 
 /* Lo que no aporta nada a quien lee: identificadores internos y los campos que
  * ya van en el encabezado de la pantalla. */
 const NO_INTERESA = new Set(['id', 'rowIndex', 'esSeleccionado', 'titulo']);
+
+/**
+ * TELEMETRÍA DE LA DESCARGA — fuera de la ficha.
+ *
+ * Esto no lo dice el SAT *del acto*: dice cómo nos fue a nosotros intentando
+ * bajarlo. Mezclarlo con el contenido confundía de verdad, y la confusión la
+ * reportó quien usa la pantalla:
+ *
+ *   «Leído: false»  se lee como «no se puede leer», cuando sólo significa
+ *                   «todavía no lo has abierto», como un correo sin abrir.
+ *   «El proveedor pudo bajar el documento: false»  repite, en jerga, lo que el
+ *                   aviso de abajo ya dice en castellano.
+ *   «Fecha de descarga»  es cuándo lo intentamos, no cuándo pasó nada.
+ *
+ * La ficha es lo que el SAT mandó SOBRE EL ACTO. Lo demás ya tiene su sitio:
+ * el aviso ámbar y el contador de intentos.
+ */
+const ES_TELEMETRIA = new Set([
+  'esLeido', 'leido', 'descargaExitosa', 'fechaDescarga', 'errorDescarga',
+  'pdfDescargado', 'errorDescargaPdf', 'descargaNota',
+]);
+
+/** `true`/`false` no se le enseñan a nadie: se dicen en castellano. */
+function valorLegible(v: any): string {
+  if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+  const s = String(v).trim();
+  if (s === 'true') return 'Sí';
+  if (s === 'false') return 'No';
+  return esFecha(s) ? fechaMx(s) : s;
+}
 
 /**
  * La ficha de una entrada, cuando no hay documento que leer.
@@ -108,14 +156,23 @@ export function textoDeEncabezado(
 
   const datos = (e.datos && typeof e.datos === 'object') ? e.datos : {};
   for (const [k, v] of Object.entries(datos)) {
-    if (NO_INTERESA.has(k)) continue;
+    if (NO_INTERESA.has(k) || ES_TELEMETRIA.has(k)) continue;
     if (v === null || v === undefined || v === '') continue;
     if (typeof v === 'object') continue;
     const texto = String(v);
     /* Un base64 de PDF colado entre los datos planos no es un dato legible. */
     if (texto.length > 300) continue;
-    lineas.push(`${rotulo(k)}: ${esFecha(texto) ? fechaMx(texto) : texto}`);
+    lineas.push(`${rotulo(k)}: ${valorLegible(v)}`);
   }
+
+  /* DÓNDE SÍ ESTÁ. Decir sólo «no se entregó» deja a quien lee sin saber qué
+   * hacer. El texto completo siempre está en el portal, y en un comunicado de
+   * invitación muchas veces el asunto ya es el mensaje entero. */
+  lineas.push('');
+  lineas.push(e.clase === 'comunicado'
+    ? 'El texto completo está en el buzón tributario del SAT. Muchos comunicados '
+      + 'de invitación no llevan documento adjunto: el asunto es el aviso.'
+    : 'El acto completo está en el buzón tributario del SAT.');
 
   return lineas.join('\n');
 }

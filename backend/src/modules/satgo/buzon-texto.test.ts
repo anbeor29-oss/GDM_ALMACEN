@@ -98,6 +98,11 @@ describe('ficha del encabezado', () => {
       rowIndex: 3,
       pdfContent: 'x'.repeat(5000),
       vacio: '',
+      /* Telemetría de NUESTRA descarga, no del acto. */
+      esLeido: false,
+      descargaExitosa: false,
+      fechaDescarga: '2026-12-17T22:59:15.918Z',
+      errorDescarga: null,
     },
   };
 
@@ -141,5 +146,42 @@ describe('ficha del encabezado', () => {
   it('aguanta una entrada sin datos', () => {
     const t = textoDeEncabezado({ clase: 'comunicado' } as any);
     expect(t).toMatch(/El SAT no entreg[óo]/);
+  });
+
+  /* LO QUE SE REPORTÓ DESDE LA PANTALLA. «Leído: false» se leía como «no se
+     puede leer», cuando sólo quiere decir «aún no lo has abierto». No es un
+     dato del acto: es telemetría de nuestra descarga, y en la ficha estorba. */
+  it('NO enseña «Leído», que se confunde con «no se puede leer»', () => {
+    const t = textoDeEncabezado(ENTRADA);
+    expect(t).not.toMatch(/Le[íi]do/i);
+  });
+
+  it('NO repite la telemetría de la descarga, que ya va en el aviso', () => {
+    const t = textoDeEncabezado(ENTRADA);
+    expect(t).not.toMatch(/pudo bajar/i);
+    expect(t).not.toMatch(/Fecha de descarga/i);
+    expect(t).not.toContain('22:59:15');
+  });
+
+  /* A nadie se le enseña `true`/`false`. */
+  it('dice los booleanos en castellano', () => {
+    const t = textoDeEncabezado({
+      ...ENTRADA, datos: { ...ENTRADA.datos, requiereAcuse: true, urgente: false },
+    });
+    expect(t).toContain('Requiere acuse: Sí');
+    expect(t).toContain('Urgente: No');
+    expect(t).not.toMatch(/:\s*(true|false)\b/);
+  });
+
+  /* Decir sólo «no se entregó» deja a quien lee sin saber qué hacer. */
+  it('dice dónde sí está el texto completo', () => {
+    expect(textoDeEncabezado(ENTRADA)).toMatch(/buz[óo]n tributario del SAT/i);
+  });
+
+  it('en un comunicado explica que muchos no llevan documento', () => {
+    const t = textoDeEncabezado({ ...ENTRADA, clase: 'comunicado' });
+    expect(t).toMatch(/no llevan documento adjunto/i);
+    /* En un requerimiento NO se dice eso: un requerimiento sí tiene acto. */
+    expect(textoDeEncabezado(ENTRADA)).not.toMatch(/no llevan documento/i);
   });
 });
