@@ -30,7 +30,7 @@ import { documentosDeNotificacion, motivoSinDocumento, enlaceDelSat } from './sa
 import { query } from '../../config/database';
 
 /** El tope del proveedor. Se pide siempre todo: lo que no se guarde, se pierde. */
-export const MESES_MAXIMO = 24;
+export const MESES_MAXIMO = 240;
 
 /**
  * Pregunta al SAT y guarda lo que traiga.

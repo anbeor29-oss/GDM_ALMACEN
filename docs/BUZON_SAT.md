@@ -381,3 +381,32 @@ pedirle al proveedor. Las dos salidas son:
 fallo, no se puede distinguir «el SAT no tiene documento para este acto» de «no
 pudimos bajarlo». Son cosas distintas: la primera no tiene arreglo y la segunda
 si. Esta en PENDIENTES.
+
+## Cuanto se guarda
+
+**Todo el historial que el portal de.** El plazo son 240 meses (veinte anos),
+que cubre entero el buzon tributario: existe desde 2014.
+
+Hasta el 17/12/2026 eran **dos anos**, y se notaba: un contribuyente con
+mensajes de 2016 veia once en su portal y dos en NEXO. Ver ERRORES #160.
+
+El plazo vive en tres constantes que **tienen que ir del brazo**, y hay pruebas
+que fallan si alguien separa una:
+
+| Archivo | Constante | Para que |
+|---|---|---|
+| `buzon-sync.service.ts` | `MESES_MAXIMO` | cuanto le pide el repaso a SatGo |
+| `satgo.consultas.service.ts` | `MESES_TOPE` | tope de la consulta; recorta si se queda corto |
+| `buzon-archivo.service.ts` | `RETENCION_MESES` | cuando borra la purga |
+
+La regla: **la retencion nunca por debajo de lo que se pide**. Si se baja, cada
+lunes se vuelve a bajar lo que la purga borro el lunes anterior — trabajo
+infinito y trafico de sobra contra el SAT, que es justo lo que puede hacer que
+bloquee temporalmente.
+
+En la pantalla, el selector «Ultimos» llega hasta **«Todo el buzon»**. No es el
+valor de inicio porque el portal del SAT se vuelve lento con periodos largos.
+
+**Ojo:** que NEXO pida veinte anos no obliga al portal a darlos. Si SatGo
+devuelve solo lo reciente, lo viejo seguira sin aparecer — pero ya no sera por
+nuestro recorte.

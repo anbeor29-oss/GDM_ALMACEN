@@ -16,7 +16,7 @@ import * as fs from 'fs';
 import { query } from '../../src/config/database';
 import {
   guardarDocumento, documentoGuardado, fichaDeEntrada,
-  requerimientosSinLeer, marcarLeido,
+  requerimientosSinLeer, marcarLeido, purgarAntiguos, RETENCION_MESES,
 } from '../../src/modules/satgo/buzon-archivo.service';
 import { textoDeEncabezado } from '../../src/modules/satgo/buzon-texto.service';
 import { comunicadosSinDocumento } from '../../src/modules/satgo/buzon-sync.service';
@@ -157,6 +157,40 @@ async function main() {
     ok(!pend2.includes(IDC), 'y deja de salir en cuanto tiene documento');
 
     await query('DELETE FROM sat_buzon WHERE id_sat = $1', [IDC]);
+
+    // -- 10. UN MENSAJE DE 2016 SOBREVIVE A LA PURGA ----------------------
+    //
+    // El caso exacto del usuario: el 17/12/2026 comparo su buzon del SAT
+    // contra esta pantalla y le faltaban mensajes de 2016 y 2022. No era un
+    // fallo: la purga los borraba a los dos anos, por decision nuestra.
+    //
+    // Esto NO lo puede probar un mock. La purga es una resta de fechas que
+    // hace POSTGRES -`CURRENT_DATE - ($1 || ' months')::interval`-, con el
+    // plazo viajando como TEXTO. Un mock comprueba que se le pasa '240'; solo
+    // la base sabe si 240 meses alcanzan de verdad hasta 2016.
+    console.log('\n10. Un mensaje de 2016 sobrevive a la purga');
+    const IDV = ID + '-2016';
+    await query(
+      `INSERT INTO sat_buzon (company_id, clase, id_sat, asunto, fecha, leido, datos)
+       VALUES ($1,'comunicado',$2,'Medios de contacto', DATE '2016-06-10', true, '{}'::jsonb)
+       ON CONFLICT (company_id, clase, id_sat) DO NOTHING`, [emp.id, IDV]);
+
+    await purgarAntiguos({ companyId: emp.id });
+    const vivo2016 = await query(
+      'SELECT 1 FROM sat_buzon WHERE company_id=$1 AND id_sat=$2', [emp.id, IDV]);
+    ok(vivo2016.rowCount === 1,
+       `un mensaje del 10/06/2016 sigue ahi tras purgar con ${RETENCION_MESES} meses`);
+
+    // Y el reves: con el plazo viejo de dos anos, ese mismo mensaje DESAPARECE.
+    // Si esta comprobacion dejara de fallar, la purga no estaria purgando nada
+    // y la de arriba seria un falso verde.
+    await purgarAntiguos({ companyId: emp.id, meses: 24 });
+    const tras24 = await query(
+      'SELECT 1 FROM sat_buzon WHERE company_id=$1 AND id_sat=$2', [emp.id, IDV]);
+    ok(tras24.rowCount === 0,
+       'y con el plazo viejo de 24 meses se habria borrado, como pasaba antes');
+
+    await query('DELETE FROM sat_buzon WHERE id_sat = $1', [IDV]);
   } finally {
     const r = await query('DELETE FROM sat_buzon WHERE id_sat = $1', [ID]);
     console.log(`\nLimpieza: ${r.rowCount} fila(s) borrada(s).`);

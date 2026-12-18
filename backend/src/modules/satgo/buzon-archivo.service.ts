@@ -10,15 +10,38 @@
  * sistema sólo consultaba en vivo, esa información se perdía sin que nadie lo
  * notara.
  *
- * Aquí se guarda lo que llega, se conserva **dos años**, y después se borra
- * solo. No es un archivo histórico: es una copia de trabajo. Un buzón de diez
- * años acabaría pesando más que la contabilidad y nadie mira tan atrás.
+ * Aquí se guarda lo que llega y **se conserva todo**. Es un archivo histórico:
+ * el espejo completo del buzón tributario, hasta donde el portal dé.
+ *
+ * ANTES ERAN DOS AÑOS, y el comentario de esta misma cabecera lo defendía así:
+ * «no es un archivo histórico: es una copia de trabajo; un buzón de diez años
+ * acabaría pesando más que la contabilidad y nadie mira tan atrás». Las dos
+ * mitades resultaron falsas. El usuario comparó su portal contra esta pantalla
+ * el 17/12/2026: el portal le mostraba once mensajes —algunos de 2016— y NEXO
+ * dos. Sí mira tan atrás. Y no pesa: un comunicado son unas líneas de texto, y
+ * once mensajes en diez años no llenan ni una página.
+ *
+ * Lo que de verdad ocupa son los PDF de las notificaciones, y de ésas el SAT
+ * no manda diez años: manda las que hay. Si algún día un buzón creciera de
+ * más, se acota el DOCUMENTO y no el registro —el título y la fecha son lo que
+ * convierte esto en un archivo— pero hoy no hay ningún caso que lo justifique.
  */
 import { query, transaction } from '../../config/database';
 import { textoDePdf } from './buzon-texto.service';
 
-/** Dos años. El plazo que se pidió. */
-export const RETENCION_MESES = 24;
+/**
+ * Veinte años, que en la práctica es «todo»: el buzón tributario existe desde
+ * 2014, así que este plazo no deja fuera nada que el SAT pueda tener. No es
+ * infinito a propósito —un número sin tope esconde los errores de fecha, y una
+ * fila con año 1900 por un dato corrupto se quedaría para siempre— pero sí es
+ * más largo que la vida del buzón.
+ *
+ * Decidido el 17/12/2026, en sustitución de los dos años anteriores. Si esto
+ * vuelve a bajar, hay que bajar también MESES_MAXIMO en buzon-sync, o el
+ * repaso traerá cada lunes lo que la purga borró la semana pasada. Hay una
+ * prueba que lo vigila.
+ */
+export const RETENCION_MESES = 240;
 
 export type Clase = 'comunicado' | 'notificacion' | 'requerimiento';
 

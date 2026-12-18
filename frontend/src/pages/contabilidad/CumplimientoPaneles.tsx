@@ -436,7 +436,11 @@ export function PanelNotificaciones() {
         </p>
         <div className="flex items-center gap-2 shrink-0">
           {/* Cuánto se mira hacia atrás. El portal del SAT se vuelve lento con
-              periodos largos, por eso arranca en 6 meses y se amplía a mano. */}
+              periodos largos, por eso arranca en 6 meses y se amplía a mano.
+              «Todo el buzón» existe porque el SAT guarda desde 2014: hay
+              quien tiene mensajes de hace diez años, y la pantalla enseñaba
+              dos donde el portal mostraba once. Tarda más, y por eso no es
+              el valor de inicio. */}
           <label className="text-xs text-gray-500">Últimos</label>
           <select value={meses} onChange={(e) => setMeses(Number(e.target.value))}
             className="border rounded-lg px-2 py-1.5 text-sm text-gray-700">
@@ -444,6 +448,8 @@ export function PanelNotificaciones() {
             <option value={6}>6 meses</option>
             <option value={12}>12 meses</option>
             <option value={24}>24 meses</option>
+            <option value={60}>5 años</option>
+            <option value={240}>Todo el buzón</option>
           </select>
           <button onClick={actualizar} disabled={sincronizando || q.isFetching}
             title="Le pregunta al SAT y guarda lo nuevo. Tarda: son tres consultas con e.firma."

@@ -175,11 +175,22 @@ describe('la fecha se guarda como fecha, venga como venga', () => {
 /* ══════════════════════════════════════════════════════════════════════════
  * LA PURGA
  * ════════════════════════════════════════════════════════════════════════ */
-describe('se conservan dos anos y despues se borra', () => {
-  it('el plazo por omision son 24 meses', async () => {
-    expect(RETENCION_MESES).toBe(24);
+describe('se conserva el historial y solo despues se borra', () => {
+  /* ESTE BLOQUE SE LLAMABA «se conservan dos anos». Eran dos, y ahora es todo
+     el historial: el usuario comparo su portal contra la pantalla el
+     17/12/2026 y le faltaban mensajes de 2016 y 2022. Ver ERRORES #160.
+
+     Las dos pruebas de aqui clavaban un 24 a mano, asi que se cayeron al
+     cambiar el plazo. No es que midieran mal la regla: es que median EL
+     NUMERO en vez de la regla. La regla es «se purga por el plazo que diga la
+     constante», y asi escrita sobrevive al proximo cambio. */
+  it('purga por el plazo de la casa, sea cual sea', async () => {
     await purgarAntiguos();
-    expect(q.mock.calls[0][1][0]).toBe('24');
+    expect(q.mock.calls[0][1][0]).toBe(String(RETENCION_MESES));
+  });
+
+  it('el plazo cubre mas de dos anos: el buzon del SAT guarda desde 2014', () => {
+    expect(RETENCION_MESES).toBeGreaterThan(24);
   });
 
   it('mide por la fecha del ACTO, no por cuando se guardo', async () => {
@@ -200,7 +211,7 @@ describe('se conservan dos anos y despues se borra', () => {
     await purgarAntiguos({ companyId: 'c1' });
 
     expect(String(q.mock.calls[0][0])).toMatch(/company_id=\$2/);
-    expect(q.mock.calls[0][1]).toEqual(['24', 'c1']);
+    expect(q.mock.calls[0][1]).toEqual([String(RETENCION_MESES), 'c1']);
   });
 
   it('devuelve cuantos borro', async () => {

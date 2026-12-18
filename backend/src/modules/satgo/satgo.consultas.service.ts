@@ -508,12 +508,18 @@ async function notificacionesTodas(
  * (no leídas = nuevas) y **notificadas** (ya leídas = historial), para distinguir lo
  * nuevo de lo viejo. Sólo metadata (sin bajar los PDF). Sin e.firma → `conectado:false`.
  */
+/**
+ * Hasta dónde atrás se puede pedir. Era 24 y recortaba en silencio: quien
+ * pidiera diez años recibía dos sin que nadie se lo dijera. Ver ERRORES #160.
+ */
+export const MESES_TOPE = 240;
+
 export async function buzonNotificaciones(companyId: string, mesesAtras = 6) {
   /* Cuánto se mira hacia atrás. Seis meses por omisión porque es lo que tarda
    * el portal sin volverse lento; se puede pedir más desde la pantalla cuando
    * hace falta revisar un ejercicio completo. Se acota a 24 para no dejar que
    * una petición pida la historia entera y el portal corte la sesión. */
-  const meses = Math.min(24, Math.max(1, Number(mesesAtras) || 6));
+  const meses = Math.min(MESES_TOPE, Math.max(1, Number(mesesAtras) || 6));
   let cred: any;
   try { cred = await credencialUsable(companyId); }
   catch (e: any) {

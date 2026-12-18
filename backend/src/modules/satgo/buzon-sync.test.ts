@@ -26,7 +26,16 @@ jest.mock('./buzon-archivo.service', () => ({
   resumenGuardado: jest.fn(),
   purgarAntiguos: jest.fn(),
   marcarLeido: jest.fn(),
-  RETENCION_MESES: 24,
+  /* EL VALOR DE VERDAD, no uno copiado a mano.
+   *
+   * Aqui decia `RETENCION_MESES: 24`. Cuando el plazo real paso a 240 este 24
+   * se quedo igual, y ninguna prueba se entero: las de este archivo seguian
+   * midiendo contra un numero que ya no existia en ningun sitio. Un mock con
+   * una constante copiada es una copia que envejece sola (ERRORES #152).
+   *
+   * Las funciones siguen siendo de mentira -es lo que se quiere mockear-,
+   * pero la constante se trae de la casa. */
+  RETENCION_MESES: jest.requireActual('./buzon-archivo.service').RETENCION_MESES,
 }));
 
 import * as vivo from './satgo.consultas.service';
@@ -83,19 +92,22 @@ const respuesta = (extra: any = {}) => ({
  * SE PIDE TODO
  * ════════════════════════════════════════════════════════════════════════ */
 describe('se pide todo lo que el proveedor da', () => {
-  it('por omision, los 24 meses del tope, no los 6 de antes', async () => {
+  /* ESTAS DOS CLAVABAN UN 24. Cuando el tope subio a 240 se cayeron, y con
+     razon: estaban midiendo el numero, no la regla. La regla es «por omision
+     se pide el tope» y «no se deja pedir mas del tope»; ninguna de las dos
+     habla de 24. Atadas a la constante, sobreviven al proximo cambio. */
+  it('por omision se pide el tope entero, no los 6 meses de la pantalla', async () => {
     m.buzon.mockResolvedValue(respuesta());
     await sincronizar('c1');
 
-    expect(MESES_MAXIMO).toBe(24);
-    expect(m.buzon).toHaveBeenCalledWith('c1', 24);
+    expect(m.buzon).toHaveBeenCalledWith('c1', MESES_MAXIMO);
   });
 
   it('no deja pedir mas del tope: el portal corta la sesion', async () => {
     m.buzon.mockResolvedValue(respuesta());
-    await sincronizar('c1', { meses: 120 });
+    await sincronizar('c1', { meses: MESES_MAXIMO + 100 });
 
-    expect(m.buzon).toHaveBeenCalledWith('c1', 24);
+    expect(m.buzon).toHaveBeenCalledWith('c1', MESES_MAXIMO);
   });
 });
 
@@ -193,7 +205,7 @@ describe('la purga', () => {
     m.buzon.mockResolvedValue(respuesta());
     await sincronizar('c1');
 
-    expect(m.purgar).toHaveBeenCalledWith({ companyId: 'c1', meses: 24 });
+    expect(m.purgar).toHaveBeenCalledWith({ companyId: 'c1', meses: arch.RETENCION_MESES });
   });
 });
 
@@ -350,7 +362,7 @@ describe('lo que ve la pantalla', () => {
   });
 
   it('dice cuanto se conserva, para que la pantalla no lo invente', async () => {
-    expect((await buzonDesdeArchivo('c1')).retencionMeses).toBe(24);
+    expect((await buzonDesdeArchivo('c1')).retencionMeses).toBe(arch.RETENCION_MESES);
   });
 });
 
@@ -502,5 +514,57 @@ describe('el repaso semanal baja TAMBIEN los comunicados', () => {
 
     expect(r.avisos.join(' ')).toMatch(/comunicados/i);
     expect(r.bajados).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * EL PLAZO DE GUARDA Y EL DE CONSULTA TIENEN QUE IR DEL BRAZO
+ *
+ * Son dos numeros en dos archivos distintos y nadie los ata. Si la purga
+ * borra antes de lo que el repaso pide, cada lunes se vuelve a bajar lo que
+ * se borro el lunes pasado: trabajo infinito, trafico contra el SAT -que es
+ * justo lo que puede hacer que te bloquee- y un archivo que nunca crece.
+ *
+ * El dano no se ve: todo sale verde y el usuario solo nota que faltan
+ * mensajes viejos, sin saber por que. Por eso se vigila aqui.
+ * ------------------------------------------------------------------ */
+describe('plazos de guarda y de consulta', () => {
+  /* Se lee del modulo REAL, no del mock de arriba. Si algun dia alguien vuelve
+     a clavar un numero en el mock, esta prueba seguira midiendo el de verdad
+     y no se dejara enganar. */
+  const RETENCION_REAL: number =
+    jest.requireActual('./buzon-archivo.service').RETENCION_MESES;
+  const PEDIDO_REAL: number =
+    jest.requireActual('./buzon-sync.service').MESES_MAXIMO;
+  /* El tercero en discordia: el recorte que hace la consulta misma. Vive en
+     otro archivo, nunca se ejerce en las pruebas -buzonNotificaciones esta
+     siempre mockeada- y si se queda corto recorta EN SILENCIO lo que el
+     repaso pidio. Es el mismo fallo de arriba en otro sitio. */
+  const TOPE_CONSULTA: number =
+    jest.requireActual('./satgo.consultas.service').MESES_TOPE;
+
+  it('la constante importada es la de verdad, no una copia del mock', () => {
+    expect(arch.RETENCION_MESES).toBe(RETENCION_REAL);
+    expect(MESES_MAXIMO).toBe(PEDIDO_REAL);
+  });
+
+  it('no se guarda MENOS de lo que se pide: la purga no puede comerse el repaso', () => {
+    expect(RETENCION_REAL).toBeGreaterThanOrEqual(PEDIDO_REAL);
+  });
+
+  it('la consulta no recorta en silencio lo que el repaso pide', () => {
+    expect(TOPE_CONSULTA).toBeGreaterThanOrEqual(PEDIDO_REAL);
+  });
+
+  it('se piden mas de dos anos: el buzon del SAT guarda desde 2014', () => {
+    /* El usuario comparo portal contra pantalla el 17/12/2026: once mensajes
+       contra dos, y los que faltaban eran de 2016 y 2022. Con 24 meses esto
+       vuelve a pasar. */
+    expect(PEDIDO_REAL).toBeGreaterThan(24);
+    expect(RETENCION_REAL).toBeGreaterThan(24);
+  });
+
+  it('pero no es infinito: una fecha corrupta no se queda para siempre', () => {
+    expect(RETENCION_REAL).toBeLessThan(1200);
   });
 });

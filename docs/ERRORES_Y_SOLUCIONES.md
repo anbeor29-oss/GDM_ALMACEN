@@ -6740,3 +6740,64 @@ EXISTE porque nuestro camino no lo encontraba. «El proveedor no lo manda» no
 autoriza a decir «no hay». Cuando la conclusion es que algo no existe, hace
 falta mirar en la fuente —aqui, el portal— antes de escribirla en una pantalla
 que alguien va a creer.
+
+---
+
+## 160. El buzon se guardaba dos anos, y el usuario queria verlo entero
+
+**Como se supo.** El usuario puso su buzon del SAT al lado de la pantalla de
+NEXO: el portal le enseñaba once mensajes, algunos de 2016 y 2022, y NEXO dos.
+
+**No era un fallo: era una decision nuestra, en tres sitios distintos.**
+
+| Donde | Constante | Valor | Que hacia |
+|---|---|---|---|
+| `buzon-sync.service` | `MESES_MAXIMO` | 24 | lo que el repaso le pide a SatGo |
+| `satgo.consultas.service` | tope de `buzonNotificaciones` | 24 | recortaba la peticion otra vez |
+| `buzon-archivo.service` | `RETENCION_MESES` | 24 | borraba lo mas viejo de dos anos |
+
+Tres numeros iguales en tres archivos que no se conocen entre si. El de
+consultas era el peor: **recortaba en silencio**. Quien pidiera diez anos
+recibia dos sin que nada se lo dijera.
+
+**La justificacion estaba escrita y era falsa.** La cabecera del archivo decia:
+«no es un archivo historico: es una copia de trabajo; un buzon de diez anos
+acabaria pesando mas que la contabilidad y nadie mira tan atras». Las dos
+mitades resultaron falsas. Si mira tan atras —lo hizo—, y no pesa: once
+mensajes en diez anos son unas lineas de texto.
+
+**El arreglo.** Los tres a 240 meses (veinte anos). No infinito a proposito: un
+plazo sin tope deja para siempre las filas con fecha corrupta, y el buzon
+tributario existe desde 2014, asi que 240 ya lo cubre entero.
+
+**Lo que costo de verdad: SEIS pruebas clavaban el 24 a mano** y se cayeron
+todas. Ninguna media mal la regla; median EL NUMERO en vez de la regla. Una
+prueba que repite la constante del codigo es una copia que envejece sola.
+Reescritas contra la constante, sobreviven al proximo cambio.
+
+**Y el mock era una de esas copias.** `buzon-sync.test.ts` declaraba
+`RETENCION_MESES: 24` en el factory de `jest.mock`. Al subir el plazo real, ese
+24 se quedo, y las pruebas del archivo siguieron midiendo contra un numero que
+ya no existia en ningun sitio —sin fallar, que es lo grave—. Ahora el mock lo
+trae con `jest.requireActual`, asi que no puede volver a envejecer.
+
+**Tres guardias nuevos**, porque son tres constantes que tienen que ir del
+brazo y nadie las ataba:
+
+- la retencion no puede ser menor que lo que se pide (si no, cada lunes se baja
+  lo que se borro el lunes anterior: trabajo infinito y trafico contra el SAT,
+  que es justo lo que puede hacer que te bloquee);
+- el tope de consulta tampoco (recortaria en silencio);
+- y las tres leen el valor REAL, no el del mock.
+
+**Probado contra Postgres**, no solo con mocks: la purga es una resta de fechas
+que hace la base (`CURRENT_DATE - ($1 || ' months')::interval`) con el plazo
+viajando como texto. Un mock solo comprueba que se le pasa '240'. El ensayo
+mete un mensaje del 10/06/2016, purga, y comprueba que sigue ahi; **y luego
+purga con el plazo viejo de 24 y comprueba que desaparece**, que es lo que
+impide un falso verde si algun dia la purga dejara de purgar.
+
+**Leccion.** Un limite repetido en tres archivos no es un limite: son tres, y
+tarde o temprano dejan de coincidir. Si no se pueden unificar —aqui no, sin
+crear un ciclo de imports— hay que atarlos con una prueba que falle cuando se
+separen.
