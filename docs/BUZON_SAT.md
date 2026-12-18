@@ -329,6 +329,28 @@ Su propia descripcion dice que lo que baja es «el acuse (PDF)».
 —`items/{itemId}/reintentar`, `items/{itemId}/archivo`— pero es para
 constancias (CSF / OC), no para comunicados ni notificaciones.
 
+### El repaso semanal baja TAMBIEN los comunicados (desde 17/12/2026)
+
+Hasta esa fecha NO lo hacia: la consulta de pendientes pedia
+`clase IN ('notificacion','requerimiento')`. Los comunicados quedaban con su
+titulo y sin contenido, para siempre y sin aviso.
+
+Van por una via propia porque se bajan distinto:
+
+| | Notificaciones y requerimientos | Comunicados |
+|---|---|---|
+| Endpoint | `notificacionesfiel` | `comunicadosfiel` |
+| Paginas | hay que recorrerlas | no, viene el lote entero |
+| Coste | una llamada por pagina | **UNA llamada para todos** |
+| Tope | en intentos | en escrituras |
+
+El tope se respeta aunque la red ya este pagada: lo que cuesta a partir de ahi
+es ESCRIBIR, y un buzon con años de atraso meteria miles de PDF en una corrida.
+Lo que no entra hoy entra el lunes siguiente, de mas reciente a mas viejo.
+
+Si la rama de comunicados falla, la corrida NO se cae: las notificaciones son
+lo que corre plazo y ya estan guardadas. El fallo sale en `avisos`.
+
 ### Consecuencia practica
 
 Cuando llega `descargaExitosa: false` con `fileContent` vacio, NO queda nada que

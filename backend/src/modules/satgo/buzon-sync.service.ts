@@ -354,10 +354,25 @@ export const TOPE_DESCARGA_CORRIDA = 40;
  *   · REQUERIMIENTOS y NOTIFICACIONES: el PDF completo, los tres. Son los que
  *     tienen efectos legales y plazo; sin el acto no se sabe qué piden y sin el
  *     acuse no se sabe desde cuándo corre el término.
- *   · COMUNICADOS: no. Son los más numerosos y casi siempre informativos —el
- *     propio SAT dice que «no crean derechos»—. De ellos se guarda el `enlace`
- *     al portal, que es lo que de verdad se usa, y bajar su PDF sería la mayor
- *     parte del peso a cambio de lo que menos importa.
+ *   · COMUNICADOS: también, desde el 17/12/2026. Antes NO se bajaban, y hay que
+ *     decir de frente lo que eso causaba, porque costó caro:
+ *
+ *     El listado pide `comunicadosfiel` con `descargar:false`, que según la
+ *     documentación del proveedor «solo devuelve el título». La respuesta trae
+ *     entonces `descargaExitosa:false` —claro: no se pidió descargar nada—, y
+ *     eso es lo que quedaba guardado. La pantalla lo leía como un FALLO y
+ *     enseñaba «El proveedor no pudo bajar el documento del SAT y no dijo por
+ *     qué», cuando la verdad era que nadie se lo había pedido. Se llegó a
+ *     explicar al usuario que el SAT no tenía ese documento. No era cierto.
+ *
+ *     El argumento de peso que justificaba excluirlos —«son muchos y casi
+ *     siempre informativos»— no compensa: quien recibe un comunicado quiere
+ *     leerlo, y mandarlo al portal es justo lo que se quería evitar.
+ *
+ *     Van aparte de las notificaciones porque se bajan de otra manera:
+ *     `comunicadosfiel` con `descargar:true` entrega el lote ENTERO con sus
+ *     PDF en UNA sola llamada. No hay páginas que recorrer ni una llamada por
+ *     comunicado, así que el coste es una petición, no cuarenta.
  *
  * LA PARTE INCÓMODA, dicha de frente: el portal del SAT no sabe entregar un
  * acto suelto —`notificacionesfiel` baja el lote de su página entera—. Así que
@@ -386,11 +401,19 @@ export async function bajarPendientes(
       ORDER BY fecha DESC NULLS LAST`,
     [companyId]);
 
-  if (!pendientes.rows.length) {
-    return { bajados: 0, sinDocumento: 0, pendientes: 0, intentados: 0, avisos: [] };
-  }
-
-  const traido = await notificacionesConDocumento(companyId, { maxPaginas: opciones.maxPaginas });
+  /* Sin notificaciones pendientes NO se vuelve con las manos vacías: los
+   * comunicados tienen su propia cola y su propio endpoint, y están al final de
+   * esta función. Salir aquí dejaría sin contenido justo a la empresa que lleva
+   * su buzón al día, que es la que menos lo merece.
+   *
+   * La primera versión de esto SÍ salía aquí, con una copia del try/catch de
+   * abajo. Dos copias del mismo manejo de error significan dos caminos, y una
+   * prueba que recorre uno deja el otro sin cubrir: un sabotaje que quitaba la
+   * protección de errores pasó inadvertido porque la prueba iba por la copia
+   * que él no tocaba. Un solo sitio, y se acabó el problema. */
+  const traido = pendientes.rows.length
+    ? await notificacionesConDocumento(companyId, { maxPaginas: opciones.maxPaginas })
+    : { filas: [] as any[], avisos: [] as string[] };
 
   /* Índice por el id que guardamos (`rowKey`, y `folio` como respaldo), para
    * emparejar lo que vino con lo que falta sin recorrer la lista por cada uno. */
@@ -435,9 +458,99 @@ export async function bajarPendientes(
     if (docs.length) bajados++; else sinDocumento++;
   }
 
+  /* Los comunicados, con su propia vía y su propio tope. Su error no tumba lo
+   * anterior: las notificaciones son lo que obliga y ya están guardadas. */
+  let com = { bajados: 0, sinDocumento: 0, intentados: 0, pendientes: 0 };
+  try {
+    com = await bajarComunicadosPendientes(companyId, tope);
+  } catch (e: any) {
+    traido.avisos.push(`No se pudieron bajar los comunicados: ${e?.message || e}`);
+  }
+
+  return {
+    bajados: bajados + com.bajados,
+    sinDocumento: sinDocumento + com.sinDocumento,
+    intentados: intentados + com.intentados,
+    pendientes: Math.max(0, pendientes.rows.length - bajados) + com.pendientes,
+    avisos: traido.avisos,
+  };
+}
+
+/**
+ * Los comunicados guardados que todavía NO tienen documento, del más reciente
+ * al más viejo.
+ *
+ * Está exportada a propósito, para poder probarla contra Postgres de verdad.
+ * Con un mock de `query` no se prueba: la prueba mira el TEXTO del SQL, y un
+ * `AND false` de más en el WHERE lo deja idéntico mientras devuelve cero filas
+ * siempre. Fue justo ese sabotaje el que no tumbó nada y destapó el hueco
+ * (ERRORES #136: lo que depende del motor se prueba contra el motor).
+ */
+export async function comunicadosSinDocumento(companyId: string): Promise<string[]> {
+  const r = await query(
+    `SELECT id_sat
+       FROM sat_buzon
+      WHERE company_id = $1
+        AND documento IS NULL
+        AND clase = 'comunicado'
+      ORDER BY fecha DESC NULLS LAST`,
+    [companyId]);
+  return (r.rows as Array<{ id_sat: string }>).map((x) => x.id_sat);
+}
+
+/**
+ * EL CONTENIDO DE LOS COMUNICADOS.
+ *
+ * Una llamada basta: `comunicadosfiel` con `descargar:true` trae el lote entero
+ * con sus PDF. Por eso no se recorren páginas ni se gasta un intento por
+ * comunicado, como sí pasa con las notificaciones.
+ *
+ * El tope se sigue respetando aunque la red ya esté pagada: lo que cuesta a
+ * partir de aquí es ESCRIBIR, y un buzón con años de atraso metería miles de
+ * PDF en una sola corrida. Lo que no entre hoy entra el lunes siguiente, y como
+ * se recorren de más reciente a más viejo, lo de esta semana se atiende esta
+ * semana.
+ */
+async function bajarComunicadosPendientes(
+  companyId: string, tope: number,
+): Promise<{ bajados: number; sinDocumento: number; intentados: number; pendientes: number }> {
+  const vacio = { bajados: 0, sinDocumento: 0, intentados: 0, pendientes: 0 };
+
+  /* Primero el archivo: si no falta ninguno, no se molesta al portal. */
+  const pendientes = { rows: (await comunicadosSinDocumento(companyId)).map((id_sat) => ({ id_sat })) };
+
+  if (!pendientes.rows.length) return vacio;
+
+  const todos = await comunicadosConDocumento(companyId);
+  const porId = new Map<string, any>();
+  for (const c of todos) porId.set(String(c.id).trim(), c);
+
+  let bajados = 0, sinDocumento = 0, intentados = 0;
+
+  for (const p of pendientes.rows as Array<{ id_sat: string }>) {
+    if (intentados >= tope) break;
+
+    const c = porId.get(String(p.id_sat).trim());
+    /* El portal no lo devolvió en esta vuelta: ni intento ni fallo apuntado. */
+    if (!c) continue;
+
+    await guardarDocumento(companyId, 'comunicado', p.id_sat, {
+      base64: c.base64 || null,
+      nombre: c.archivos?.[0]?.nombre || (c.base64 ? 'Comunicado' : null),
+      /* Un comunicado no tiene acto ni acuse: eso es de las notificaciones. */
+      acto: null, actoNombre: null, acuse: null, acuseNombre: null,
+      enlace: c.enlace || null,
+      /* Ahora sí es un motivo de verdad: viene de una llamada que SÍ pidió el
+       * documento. El `descargaExitosa:false` del listado no lo era. */
+      nota: c.motivo || null,
+    });
+
+    intentados++;
+    if (c.base64) bajados++; else sinDocumento++;
+  }
+
   return {
     bajados, sinDocumento, intentados,
     pendientes: Math.max(0, pendientes.rows.length - bajados),
-    avisos: traido.avisos,
   };
 }

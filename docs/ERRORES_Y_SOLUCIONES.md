@@ -6542,3 +6542,68 @@ es lo contrario — tapa el hueco a la vista, sobrevive a las revisiones porque
 «no hace daño», y manda a quien lee el codigo la señal de que ese dato a veces
 llega. Si un campo no esta en el contrato, no se pone «por si acaso»: se pone
 `null` y se escribe al lado por que.
+
+---
+
+## 157. El cron NUNCA bajo el contenido de los comunicados
+
+**Sintoma.** Un comunicado del buzon no se podia leer. La pantalla decia «El
+proveedor no pudo bajar el documento del SAT y no dijo por que», y yo llegue a
+explicar al usuario que el SAT no tenia ese documento. **No era cierto.**
+
+Lo destapo el usuario mandando una captura de la documentacion publica del
+proveedor, despues de que yo diera dos explicaciones equivocadas.
+
+**Causa, en dos piezas.**
+
+1. **El repaso semanal excluia los comunicados a proposito:**
+
+       AND clase IN ('notificacion','requerimiento')
+
+   Con un comentario que lo justificaba: «COMUNICADOS: no. Son los mas
+   numerosos y casi siempre informativos... bajar su PDF seria la mayor parte
+   del peso a cambio de lo que menos importa». Razonable sobre el papel, y
+   contrario a lo que el usuario habia pedido DOS VECES, con esas palabras:
+   «el contenido total de los comunicados» y «lo mismo el contenido de los
+   comunicados». El contenido nunca se bajaba, en silencio.
+
+2. **El listado pide `descargar:false`**, que segun la documentacion del
+   proveedor «solo devuelve el titulo». Su respuesta trae entonces
+   `descargaExitosa:false` —claro: no se pidio descargar nada— y eso quedaba
+   guardado en `datos` y se enseñaba en pantalla. Un «false» que solo significa
+   «no se pidio» se leia como «fallo» o como «el SAT no lo tiene».
+
+**Por que no salto ninguna alarma.** Las dos piezas se tapaban entre si: la
+primera hacia que no hubiera documento, la segunda daba una explicacion
+plausible de por que no lo habia. Ninguna prueba cubria «los comunicados
+tambien se bajan», porque la decision de excluirlos estaba tomada y
+documentada.
+
+**Arreglo.**
+
+- `bajarComunicadosPendientes`: los comunicados entran en el repaso, con su
+  propia via. `comunicadosfiel` con `descargar:true` trae el lote ENTERO con
+  sus PDF en UNA llamada, asi que el coste es una peticion, no cuarenta.
+- La telemetria de la descarga (`esLeido`, `descargaExitosa`, `fechaDescarga`)
+  sale de la ficha y de la tabla de la pantalla. Ver #155.
+- Un fallo bajando comunicados no tumba la corrida: las notificaciones son lo
+  que corre plazo.
+
+**Tres cosas que aprendi al probarlo**, todas de sabotajes que NO tumbaron:
+
+- **Una prueba sobre el TEXTO del SQL no prueba la consulta.** Colar un
+  `AND false` en el WHERE deja el texto intacto y devuelve cero filas siempre.
+  La regla se movio al ensayo contra Postgres, que es quien ejecuta (#136).
+- **Dos copias del mismo try/catch son dos caminos**, y una prueba que recorre
+  uno deja el otro sin cubrir. El sabotaje que quitaba la proteccion de errores
+  paso inadvertido por eso. Se refactorizo a un solo sitio.
+- **Un mock que no distingue lo que la base distingue no esta imitando a la
+  base.** El de `buzon-descarga.test.ts` devolvia las mismas filas a la
+  consulta de notificaciones y a la de comunicados, y un requerimiento
+  pendiente contaba ademas como comunicado pendiente.
+
+**Leccion.** Una optimizacion razonable —«esto pesa mucho y vale poco»— puede
+borrar en silencio justo lo que se pidio. Cuando se decide NO hacer algo que el
+usuario nombro, no basta con comentar por que: hay que decirselo. El comentario
+lo lee quien toca el codigo; el usuario se queda esperando una funcion que cree
+que tiene.

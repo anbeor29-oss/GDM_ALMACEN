@@ -112,6 +112,23 @@ const rotulo = (k: string) =>
 /* No se repite arriba y abajo lo que ya va en el encabezado del modal. */
 const EN_ENCABEZADO = new Set(['acto', 'asunto', 'titulo', 'fecha', 'id', 'rowKey']);
 
+/* TELEMETRÍA DE LA DESCARGA — no se enseña, y la razón importa.
+ *
+ * El LISTADO pide `comunicadosfiel` con `descargar:false`, que según la
+ * documentación del proveedor «solo devuelve el título». Su respuesta trae por
+ * tanto `descargaExitosa:false` —no se pidió descargar nada— y eso es lo que
+ * queda guardado en `datos`.
+ *
+ * Enseñarlo hacía leer un fallo donde no lo hubo. «Leído: false» se entendió
+ * como «no se puede leer» y «Descarga Exitosa: false» como «el SAT no lo
+ * mandó», cuando ninguna de las dos cosas era cierta. El estado real de la
+ * descarga lo dice el aviso de abajo, que lo calcula el backend sobre una
+ * llamada que SÍ pidió el documento. */
+const TELEMETRIA = new Set([
+  'esLeido', 'leido', 'descargaExitosa', 'fechaDescarga', 'errorDescarga',
+  'pdfDescargado', 'errorDescargaPdf',
+]);
+
 /* EL BUZÓN TRIBUTARIO. La salida de última instancia cuando el documento no
  * baja y el proveedor tampoco manda enlace directo —que es lo normal—. Esta
  * dirección es estable; `buzontributario.sat.gob.mx` no responde. */
@@ -158,7 +175,8 @@ function ModalComunicado({ item, onClose }: { item: Notif; onClose: () => void }
     det?.archivos?.length ? det.archivos : (det?.base64 ? [{ nombre: 'Documento', base64: det.base64 }] : []);
   /* Todos los campos: los del detalle mandan sobre los del listado. */
   const datos: Record<string, string> = { ...(item.datos || {}), ...(det?.datos || {}) };
-  const campos = Object.entries(datos).filter(([k, v]) => !EN_ENCABEZADO.has(k) && String(v).trim() !== '');
+  const campos = Object.entries(datos).filter(
+    ([k, v]) => !EN_ENCABEZADO.has(k) && !TELEMETRIA.has(k) && String(v).trim() !== '');
   /* Lo dice el backend leyendo `descargaExitosa`, que es el único que lo sabe. */
   const nota: string = String(det?.descargaNota || det?.motivo || '');
   /* Reintentar sólo tiene sentido cuando el fallo fue del proveedor. Si el SAT

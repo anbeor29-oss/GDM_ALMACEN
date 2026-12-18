@@ -19,6 +19,7 @@ import {
   requerimientosSinLeer, marcarLeido,
 } from '../../src/modules/satgo/buzon-archivo.service';
 import { textoDeEncabezado } from '../../src/modules/satgo/buzon-texto.service';
+import { comunicadosSinDocumento } from '../../src/modules/satgo/buzon-sync.service';
 
 const ID = `ENSAYO-TXT-${Date.now()}`;
 let fallos = 0;
@@ -127,6 +128,35 @@ async function main() {
           AND NOT b.leido AND c.deleted_at IS NULL`, [[emp.id]])).rows
       .map((r: any) => r['QUERY PLAN']).join('\n');
     console.log(plan.split('\n').map((l: string) => '      ' + l).join('\n'));
+
+    // ── 9. Los COMUNICADOS entran en el repaso semanal ────────────────────
+    //
+    // Esto NO se puede probar con un mock, y se supo por un sabotaje que no
+    // tumbo nada: la prueba de jest mira el TEXTO del SQL, asi que colarle un
+    // «AND false» en el WHERE la deja pasar mientras devuelve cero filas
+    // siempre. Aqui corre contra Postgres de verdad, que es el unico que sabe
+    // si la consulta DEVUELVE el comunicado.
+    //
+    // La regla importa: mientras el repaso pidio
+    // `clase IN ('notificacion','requerimiento')`, los comunicados nunca
+    // bajaron su contenido, en silencio y durante semanas.
+    console.log('\n9. El repaso semanal SI ve los comunicados');
+    const IDC = ID + '-COM';
+    await query(
+      `INSERT INTO sat_buzon (company_id, clase, id_sat, asunto, fecha, leido, datos)
+       VALUES ($1,'comunicado',$2,'Invitacion de ensayo', CURRENT_DATE, false, '{}'::jsonb)
+       ON CONFLICT (company_id, clase, id_sat) DO NOTHING`, [emp.id, IDC]);
+
+    const pend = await comunicadosSinDocumento(emp.id);
+    ok(pend.includes(IDC), 'un comunicado sin documento SALE como pendiente');
+
+    await guardarDocumento(emp.id, 'comunicado', IDC, {
+      base64: GUARDADO, nombre: 'Comunicado.pdf', enlace: null, nota: null,
+    });
+    const pend2 = await comunicadosSinDocumento(emp.id);
+    ok(!pend2.includes(IDC), 'y deja de salir en cuanto tiene documento');
+
+    await query('DELETE FROM sat_buzon WHERE id_sat = $1', [IDC]);
   } finally {
     const r = await query('DELETE FROM sat_buzon WHERE id_sat = $1', [ID]);
     console.log(`\nLimpieza: ${r.rowCount} fila(s) borrada(s).`);

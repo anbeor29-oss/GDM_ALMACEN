@@ -57,7 +57,18 @@ const GUARDADO = `data:application/pdf;base64,${PDF}`;
 
 /** Lo que la BD dice que falta por bajar. */
 function faltan(ids: Array<[string, string]>) {
-  q.mockResolvedValue({ rows: ids.map(([clase, id_sat]) => ({ clase, id_sat })) });
+  /* SE RESPONDE SEGUN LA CONSULTA, como hace la base: la de notificaciones y
+     la de comunicados son distintas y filtran por `clase`. Devolver las mismas
+     filas a las dos hacia que un requerimiento pendiente contara ademas como
+     comunicado pendiente, y el tope de la corrida salia mal. Un mock que no
+     distingue lo que la base distingue no esta imitando a la base. */
+  q.mockImplementation(async (sql: any) => {
+    const esComunicado = /clase\s*=\s*'comunicado'/i.test(String(sql));
+    const filas = ids
+      .filter(([clase]) => (esComunicado ? clase === 'comunicado' : clase !== 'comunicado'))
+      .map(([clase, id_sat]) => ({ clase, id_sat }));
+    return { rows: filas };
+  });
 }
 
 /** Una fila del proveedor con los documentos que se le indiquen. */
@@ -73,6 +84,13 @@ beforeEach(() => {
   q.mockReset(); traer.mockReset(); guardarDoc.mockReset();
   guardarDoc.mockResolvedValue(undefined);
   traer.mockResolvedValue({ filas: [], paginas: 1, avisos: [] });
+  /* El repaso tambien va a por los comunicados desde el 17/12/2026. Este
+     archivo prueba las NOTIFICACIONES: el lote de comunicados se deja vacio
+     para que no se cruce. Sin esto el mock devuelve undefined y revienta el
+     bucle -ERRORES #152: cuando una funcion cambia, el mock es parte de su
+     contrato, y no se blinda el codigo para tapar un mock incompleto-. */
+  (vivo.comunicadosConDocumento as jest.Mock).mockReset();
+  (vivo.comunicadosConDocumento as jest.Mock).mockResolvedValue([]);
 });
 
 describe('los TRES documentos se guardan, no solo el primero', () => {

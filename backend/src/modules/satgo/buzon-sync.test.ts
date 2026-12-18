@@ -33,6 +33,7 @@ import * as vivo from './satgo.consultas.service';
 import * as arch from './buzon-archivo.service';
 import {
   sincronizar, buzonDesdeArchivo, documentoDeEntrada, notaDeDescarga, MESES_MAXIMO,
+  bajarPendientes,
 } from './buzon-sync.service';
 
 const m = {
@@ -422,5 +423,84 @@ describe('la llamada cara se aprovecha entera', () => {
     await new Promise((r) => setImmediate(r));
 
     expect((vivo as any).comunicadosConDocumento).not.toHaveBeenCalled();
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * EL CONTENIDO DE LOS COMUNICADOS
+ *
+ * Esto es lo que fallaba de verdad, y no daba ningun error: el repaso semanal
+ * pedia `clase IN ('notificacion','requerimiento')`, asi que los comunicados
+ * NUNCA bajaban su PDF. El usuario los pidio dos veces -«el contenido total de
+ * los comunicados», «lo mismo el contenido de los comunicados»- y el sistema,
+ * en silencio, no los traia. Peor: el listado pide `descargar:false`, que solo
+ * devuelve el titulo, y el `descargaExitosa:false` resultante se leia como si
+ * el SAT no hubiera mandado nada.
+ * ────────────────────────────────────────────────────────────────────────── */
+describe('el repaso semanal baja TAMBIEN los comunicados', () => {
+  const bd = require('../../config/database');
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    m.guardarDoc.mockResolvedValue({ texto: null, origen: null });
+  });
+
+  it('la consulta de pendientes NO deja fuera a los comunicados', async () => {
+    const sql: string[] = [];
+    jest.spyOn(bd, 'query').mockImplementation(async (q: any) => {
+      sql.push(String(q));
+      return { rows: [] };
+    });
+    (vivo.comunicadosConDocumento as jest.Mock).mockResolvedValue([]);
+
+    await bajarPendientes('EMP');
+
+    const texto = sql.join('\n');
+    expect(texto).toMatch(/clase\s*=\s*'comunicado'/i);
+  });
+
+  it('baja el PDF de un comunicado pendiente y lo guarda', async () => {
+    jest.spyOn(bd, 'query').mockImplementation(async (q: any) => {
+      /* Sin notificaciones pendientes: se prueba que AUN ASI va a por los
+         comunicados, que es justo donde estaba el agujero. */
+      if (/clase\s*=\s*'comunicado'/i.test(String(q))) {
+        return { rows: [{ id_sat: 'COM-1' }] };
+      }
+      return { rows: [] };
+    });
+    (vivo.comunicadosConDocumento as jest.Mock).mockResolvedValue([
+      { id: 'COM-1', asunto: 'Invitacion', base64: 'JVBERi0x', motivo: null,
+        enlace: 'https://sat.gob.mx/x', archivos: [{ nombre: 'Comunicado.pdf', base64: 'JVBERi0x' }] },
+    ]);
+
+    const r = await bajarPendientes('EMP');
+
+    expect(vivo.comunicadosConDocumento).toHaveBeenCalledWith('EMP');
+    expect(m.guardarDoc).toHaveBeenCalledWith('EMP', 'comunicado', 'COM-1',
+      expect.objectContaining({ base64: 'JVBERi0x' }));
+    expect(r.bajados).toBe(1);
+  });
+
+  it('si no falta ningun comunicado NO molesta al portal', async () => {
+    jest.spyOn(bd, 'query').mockResolvedValue({ rows: [] } as any);
+    (vivo.comunicadosConDocumento as jest.Mock).mockResolvedValue([]);
+
+    await bajarPendientes('EMP');
+
+    expect(vivo.comunicadosConDocumento).not.toHaveBeenCalled();
+  });
+
+  /* Que la rama de comunicados reviente no puede tirar lo ya bajado de las
+     notificaciones, que es lo que obliga y corre plazo. */
+  it('un fallo bajando comunicados no tumba la corrida', async () => {
+    jest.spyOn(bd, 'query').mockImplementation(async (q: any) => (
+      /clase\s*=\s*'comunicado'/i.test(String(q)) ? { rows: [{ id_sat: 'COM-1' }] } : { rows: [] }
+    ));
+    (vivo.comunicadosConDocumento as jest.Mock).mockRejectedValue(new Error('portal caido'));
+
+    const r = await bajarPendientes('EMP');
+
+    expect(r.avisos.join(' ')).toMatch(/comunicados/i);
+    expect(r.bajados).toBe(0);
   });
 });

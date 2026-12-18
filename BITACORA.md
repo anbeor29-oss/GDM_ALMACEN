@@ -13255,3 +13255,42 @@ se vio que la columna es `business_name` y no `name`—. Migracion idempotente y
 (ERRORES #154).
 
 **Falta correr en Render** `2026-12-17b_buzon_texto.sql`, ademas de la anterior.
+
+## 17/12/2026 (noche) — El buzon si baja el contenido de los comunicados
+
+Tres entregas encadenadas, cada una destapada por la anterior.
+
+**1. La ficha decia «Leido: false» y parecia «no se puede leer».** Lo reporto
+quien usa la pantalla, señalando el renglon. `esLeido` es el estado de la
+bandeja —si ya lo abriste—, no si se puede leer. Junto a el iban otras dos
+lineas de telemetria de nuestra descarga, en jerga, que el aviso de abajo ya
+explicaba. De seis renglones, tres eran ruido. Quedan tres y una salida al
+portal. Los booleanos se dicen «Si»/«No», y los rotulos en castellano.
+
+**2. Codigo que fingia una via inexistente.** Revisando el contrato entero de
+SatGo —42 rutas— aparecio `c.texto || c.cuerpo || c.mensaje || c.descripcion`
+tres lineas debajo de un comentario que dice «no de adivinar». Ninguno de los
+cinco nombres existe. Causaba un mensaje inalcanzable y, en notificaciones,
+etiquetaba la AUTORIDAD como si fuera el cuerpo del acto. Habia una prueba
+verde cubriendolo, que se inventaba el campo.
+
+**3. Lo de verdad: el cron NUNCA bajo los comunicados.** El usuario mando una
+captura de la documentacion del proveedor. El repaso semanal pedia
+`clase IN ('notificacion','requerimiento')` y dejaba fuera los comunicados a
+proposito, pese a que el los habia pedido dos veces con esas palabras. Y el
+listado pide `descargar:false` —«solo devuelve el titulo»—, asi que el
+`descargaExitosa:false` resultante se leia como un fallo del SAT. Las dos
+piezas se tapaban entre si: una hacia que no hubiera documento y la otra daba
+una explicacion plausible. Yo le di esa explicacion equivocada dos veces.
+
+Arreglado: `bajarComunicadosPendientes`, una sola llamada para todo el lote.
+
+Al probarlo, tres sabotajes NO tumbaron y cada uno enseño algo: una prueba
+sobre el TEXTO del SQL no prueba la consulta; dos copias del mismo try/catch
+son dos caminos y la prueba recorria uno; y un mock que no distingue lo que la
+base distingue no imita a la base.
+
+96 suites / 1575 pruebas, tsc limpio en los dos lados, ensayo contra Postgres
+con 28 comprobaciones, y 15 sabotajes que tumban los quince.
+
+Ver ERRORES #155, #156 y #157.
