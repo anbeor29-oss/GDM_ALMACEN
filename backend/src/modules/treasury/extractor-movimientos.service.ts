@@ -1928,11 +1928,33 @@ export function parsearTarjetaCredito(
       }
       if (!montoTxt) continue;
 
-      /* Plata antepone los últimos 4 y el «±montoOrigen MXN TC» al importe en MXN. */
+      /* Plata antepone los últimos 4 y mete «±montoOrigen MONEDA TC» ENTRE la
+       * descripción y el importe en MXN. Dos cosas que antes lo dejaban sucio:
+       *
+       *   1. EL ESPACIO TRAS EL SIGNO. PDFium —el motor que de verdad lee el
+       *      PDF en producción— entrega «Transferencia + 30.00 MXN 1.00», con
+       *      espacio. El patrón exigía «+30.00» pegado, no casaba nunca, y el
+       *      concepto llegaba a la conciliación como «Transferencia + 30.00
+       *      MXN 1.00». Buscar un RFC o emparejar un CFDI sobre eso es peor,
+       *      y es lo que se ve en pantalla.
+       *   2. SÓLO CONTEMPLABA MXN. Una compra en dólares no se limpiaba.
+       *
+       * La moneda de origen NO se tira cuando dice algo: si la compra no fue
+       * en pesos —o el tipo de cambio no es 1—, se deja legible al final del
+       * concepto, porque una compra en dólares hay que poder reconocerla. En
+       * MXN a 1.00 no aporta nada y estorba. */
       if (emisor === 'Plata') {
-        resto = resto.replace(/^\d{4}/, '')
-                     .replace(/[+\-−–][\d,]+\.\d{2}\s*MXN\s*[\d.]+\s*$/, '')
-                     .trim();
+        resto = resto.replace(/^\d{4}/, '').trim();
+        const mo = /[+\-−–]\s*([\d,]+\.\d{2})\s*([A-Za-z]{3})\s*([\d.]+)\s*$/.exec(resto);
+        if (mo) {
+          const moneda = mo[2].toUpperCase();
+          const tc = Number(mo[3]);
+          resto = resto.slice(0, mo.index).trim();
+          if (moneda !== 'MXN' || !(Math.abs(tc - 1) < 1e-9)) {
+            resto = `${resto} (${mo[1]} ${moneda} @ ${mo[3]})`.trim();
+          }
+        }
+        resto = resto.trim();
       }
 
       const importe = Math.abs(importeCon(montoTxt));
