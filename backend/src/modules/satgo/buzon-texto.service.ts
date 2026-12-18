@@ -165,13 +165,23 @@ export function textoDeEncabezado(
     lineas.push(`${rotulo(k)}: ${valorLegible(v)}`);
   }
 
-  /* DÓNDE SÍ ESTÁ. Decir sólo «no se entregó» deja a quien lee sin saber qué
-   * hacer. El texto completo siempre está en el portal, y en un comunicado de
-   * invitación muchas veces el asunto ya es el mensaje entero. */
+  /* DÓNDE SÍ ESTÁ, dicho con exactitud.
+   *
+   * Aquí decía «muchos comunicados de invitación no llevan documento adjunto:
+   * el asunto es el aviso». ERA FALSO, y lo desmintió el propio usuario
+   * abriendo el comunicado en el portal: traía encabezado, texto completo y
+   * una tabla con periodos, importes y diferencias de IVA de decenas de miles
+   * de pesos. Nuestra pantalla le estaba diciendo que no había nada más.
+   *
+   * Lo que de verdad pasa (ERRORES #159): el SAT publica ese contenido como
+   * HTML DENTRO de su página, desplegable con el `+`. No es un adjunto. El
+   * proveedor entrega adjuntos, así que de ahí no sale. */
   lineas.push('');
   lineas.push(e.clase === 'comunicado'
-    ? 'El texto completo está en el buzón tributario del SAT. Muchos comunicados '
-      + 'de invitación no llevan documento adjunto: el asunto es el aviso.'
+    ? 'El SAT publica el texto de este comunicado dentro de su portal, no como '
+      + 'archivo, y por eso no se puede traer aquí. Ábrelo en el buzón '
+      + 'tributario —con el signo «+» del renglón— para leerlo completo: puede '
+      + 'traer tablas con importes y diferencias.'
     : 'El acto completo está en el buzón tributario del SAT.');
 
   return lineas.join('\n');

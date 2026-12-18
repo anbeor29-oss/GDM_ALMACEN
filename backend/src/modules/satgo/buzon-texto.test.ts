@@ -178,10 +178,22 @@ describe('ficha del encabezado', () => {
     expect(textoDeEncabezado(ENTRADA)).toMatch(/buz[óo]n tributario del SAT/i);
   });
 
-  it('en un comunicado explica que muchos no llevan documento', () => {
+  /* ESTA PRUEBA FIJABA UNA MENTIRA. Comprobaba que la pantalla dijera «muchos
+     comunicados de invitacion no llevan documento adjunto», que era falso: el
+     usuario abrio ese mismo comunicado en el portal y traia texto completo y
+     una tabla con diferencias de IVA. Una prueba verde sobre una afirmacion
+     falsa es peor que ninguna: la deja fija. Ver ERRORES #159. */
+  it('NO dice que el comunicado no tenga contenido: lo tiene, en el portal', () => {
     const t = textoDeEncabezado({ ...ENTRADA, clase: 'comunicado' });
-    expect(t).toMatch(/no llevan documento adjunto/i);
-    /* En un requerimiento NO se dice eso: un requerimiento sí tiene acto. */
-    expect(textoDeEncabezado(ENTRADA)).not.toMatch(/no llevan documento/i);
+    expect(t).not.toMatch(/no llevan documento/i);
+    expect(t).not.toMatch(/el asunto es el aviso/i);
+  });
+
+  it('explica que el SAT lo publica dentro de su portal, no como archivo', () => {
+    const t = textoDeEncabezado({ ...ENTRADA, clase: 'comunicado' });
+    expect(t).toMatch(/dentro de su portal/i);
+    expect(t).toMatch(/no como archivo/i);
+    /* Y avisa de que puede haber cifras, que es lo que se estaba perdiendo. */
+    expect(t).toMatch(/importes|tablas/i);
   });
 });

@@ -6690,3 +6690,53 @@ y los comunicados que nunca se pedian (#157).
    con todos los sintomas y aun asi probablemente no era. Cuando una hipotesis
    explica demasiado bien, conviene buscar con que mas se puede comprobar
    —aqui, el codigo del proveedor— antes de darla por cerrada.
+
+---
+
+## 159. El contenido del comunicado SI existe: es HTML en la pagina, no un PDF
+
+**Como se supo.** Le pedi al usuario la unica comprobacion que zanjaba la duda:
+abrir el mismo comunicado en el portal del SAT. Lo hizo, y el resultado tumba
+lo que yo habia concluido dos veces.
+
+**Mi conclusion era FALSA.** Dije que las cartas invitacion «no llevan
+documento adjunto: el asunto es el aviso». El portal muestra que ese mismo
+comunicado trae:
+
+- encabezado con nombre, RFC, folio y remitente;
+- texto completo del aviso;
+- **una tabla con periodos, importes y diferencias**;
+- la fecha de corte de la informacion.
+
+En el caso que se reviso, la tabla declaraba diferencias de IVA de decenas de
+miles de pesos entre lo declarado y lo que suman los CFDI. Eso NO es «el
+asunto es el aviso». Es informacion fiscal accionable, y nuestra pantalla
+decia que no existia.
+
+**Que pasa en realidad.** El contenido vive como **HTML dentro de la pagina del
+buzon**, desplegable con el `+` de cada renglon. No hay adjunto, no hay boton
+de descarga, no hay PDF. Por eso:
+
+- `fileContent` viene vacio — no hay archivo que mandar;
+- `descargaExitosa:false` es literal y cierto — no se descargo ningun archivo,
+  porque no hay ninguno;
+- y `errorDescarga` viene vacio — no hubo error: no habia nada que bajar.
+
+Los tres campos decian la verdad. Lo que fallaba era la pregunta: buscabamos un
+ARCHIVO donde lo que hay es un CUERPO.
+
+**Y el proveedor no lo expone.** `ComunicadoFile` tiene diez campos
+—comprobado contra el contrato (#156)— y ninguno es el cuerpo del mensaje.
+SatGo lee el titulo y el adjunto; el HTML del comunicado no lo extrae.
+
+**Esto no se arregla desde aqui.** Mientras el proveedor no devuelva ese
+cuerpo, NEXO no puede enseñarlo: no hay de donde sacarlo. Lo accionable es
+pedirselo, y ahora hay con que: el contenido es visible en el portal, con
+fecha y folio, y su API no lo entrega.
+
+**Leccion.** Tres veces di por cerrado un diagnostico sin la comprobacion que
+lo zanjaba, y las tres me equivoque en la misma direccion: concluir que algo NO
+EXISTE porque nuestro camino no lo encontraba. «El proveedor no lo manda» no
+autoriza a decir «no hay». Cuando la conclusion es que algo no existe, hace
+falta mirar en la fuente —aqui, el portal— antes de escribirla en una pantalla
+que alguien va a creer.
