@@ -252,14 +252,52 @@ function efirmaFormBuzon(cred: { cer: Buffer; key: Buffer; password: string }): 
   return form;
 }
 
-async function postFiel(pathUrl: string, rfc: string, cred: any, params: Record<string, any>): Promise<any> {
+/**
+ * La llamada con e.firma, devolviendo TAMBIÉN el `requestId` de la respuesta.
+ *
+ * EL REQUEST-ID VIENE EN UN ENCABEZADO, NO EN EL CUERPO. La documentación del
+ * proveedor lo dice con todas sus letras —«Valor del response header
+ * X-RequestId de la primer llamada»—, y aquí se leía del cuerpo, donde no
+ * está. `postFiel` devolvía sólo `r.data`, así que el encabezado ni siquiera
+ * llegaba a quien lo buscaba.
+ *
+ * NO ES UN DETALLE. El `requestId` ES la sesión con el portal del SAT: sin él,
+ * cada llamada abre una sesión nueva. Eso rompe dos cosas a la vez:
+ *
+ *   · La paginación. El portal no acepta «dame la página N»: se avanza
+ *     repitiendo la llamada con el mismo `requestId`. Sin él siempre vuelve la
+ *     página 1, y el guardia de esta casa lo venía diciendo en voz alta —«No
+ *     se pudo pasar de la página 1 de N»— sin que nadie atara cabos.
+ *   · La paciencia del SAT. El propio proveedor advierte que reabrir sesión
+ *     una y otra vez puede hacer que «el SAT te bloquee temporalmente». Un
+ *     portal que bloquea es un proveedor que devuelve `descargaExitosa:false`
+ *     sin explicar por qué.
+ */
+async function postFielConMeta(
+  pathUrl: string, rfc: string, cred: any, params: Record<string, any>,
+): Promise<{ datos: any; requestId?: string }> {
   const jwt = await satgo.accessToken();
   const r = await axios.post(`${SATGO_BASE}${pathUrl}`, efirmaFormBuzon(cred), {
     params,
     headers: { Authorization: `Bearer ${jwt}`, RFC: rfc },
     timeout: 90_000, validateStatus: () => true, maxBodyLength: Infinity, maxContentLength: Infinity,
   });
-  return (r.status >= 200 && r.status < 300) ? (r.data || {}) : { success: false, errorMessage: `HTTP ${r.status}` };
+
+  const datos = (r.status >= 200 && r.status < 300)
+    ? (r.data || {})
+    : { success: false, errorMessage: `HTTP ${r.status}` };
+
+  /* Axios pone los encabezados en minúscula. Se acepta también el cuerpo, por
+   * si el proveedor lo manda por los dos sitios: lo que no se puede es mirar
+   * sólo donde no está. */
+  const delEncabezado = r.headers?.['x-requestid'] ?? r.headers?.['X-RequestId'];
+  const requestId = String(delEncabezado || (r.data as any)?.requestId || '').trim();
+
+  return { datos, requestId: requestId || undefined };
+}
+
+async function postFiel(pathUrl: string, rfc: string, cred: any, params: Record<string, any>): Promise<any> {
+  return (await postFielConMeta(pathUrl, rfc, cred, params)).datos;
 }
 
 /* Meses abreviados en español como los manda el SAT ("29/jul/2024"). */
@@ -406,16 +444,32 @@ async function notificacionesTodas(
      * y siempre se leería la página 1. */
     if (requestId) params.requestId = requestId;
 
-    const res = await postFiel('/api/v2/Consultar/notificacionesfiel', rfc, cred, params)
-      .catch(() => ({} as any));
+    const meta = await postFielConMeta('/api/v2/Consultar/notificacionesfiel', rfc, cred, params)
+      .catch(() => ({ datos: {} as any, requestId: undefined }));
+    const res = meta.datos;
 
     const lote: any[] = res?.notificaciones || [];
-    filas.push(...lote);
-    paginas++;
-
     const total = Number(res?.totalPaginas) || 1;
     const actual = Number(res?.paginaActual) || 1;
-    if (res?.requestId) requestId = String(res.requestId);
+
+    /* EL GUARDIA VA ANTES DE ACUMULAR. Estaba después, así que cuando el
+     * portal devolvía la misma página otra vez su contenido ya se había
+     * metido en la lista: se paraba bien, pero con el lote repetido dentro.
+     * Lo tapaba que más adelante las filas se indexan por `rowKey` y el
+     * duplicado se pisaba solo. */
+    if (vuelta > 0 && actual <= anterior) {
+      aviso = `No se pudo pasar de la página ${actual} de ${total} en ${tipoNotificacion}: `
+            + 'el proveedor devolvió la misma página otra vez. Se muestra lo que llegó hasta ahí.';
+      break;
+    }
+
+    filas.push(...lote);
+    paginas++;
+    /* Del ENCABEZADO `X-RequestId` (ver `postFielConMeta`). Antes se leía
+     * `res.requestId`, del cuerpo, donde el proveedor no lo manda: salía
+     * siempre `undefined`, cada vuelta abría sesión nueva y el portal
+     * devolvía la página 1 una y otra vez. */
+    if (meta.requestId) requestId = meta.requestId;
 
     if (actual >= total) break;          // era la última: salida normal
     if (!lote.length) {                  // dice que hay más pero no manda nada
@@ -423,11 +477,7 @@ async function notificacionesTodas(
             + 'la lista puede estar incompleta.';
       break;
     }
-    if (actual <= anterior) {            // GUARDIA: el cursor no avanzó
-      aviso = `No se pudo pasar de la página ${actual} de ${total} en ${tipoNotificacion}: `
-            + 'el proveedor devolvió la misma página otra vez. Se muestra lo que llegó hasta ahí.';
-      break;
-    }
+    /* El guardia del cursor ya corrió arriba, ANTES de acumular. */
     anterior = actual;
 
     if (vuelta === MAX_PAGINAS - 1) {

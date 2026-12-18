@@ -1988,3 +1988,56 @@ de ofrecer un reintento inutil.
 Caso concreto para el reporte: comunicado «Te invitamos a cumplir con la
 presentacion de tus declaraciones», 14/12/2026, `descargaExitosa: false`,
 `fileContent` vacio, `enlace` vacio, `errorDescarga` vacio.
+
+## Lo que la coleccion Postman de SatGo destapo y NO se ha hecho
+
+La coleccion oficial (17/12/2026) trae endpoints que no usamos. En orden de
+valor para NEXO:
+
+**1. BYOK — guardar la e.firma en el vault del proveedor.**
+`POST /api/v1/SecretProvider/signing-key/store` importa el .cer + .key UNA vez;
+despues las consultas solo necesitan el .cer. Hoy mandamos la llave privada y
+su contraseña **en cada llamada**. Menos viajes de la llave es menos
+exposicion. Tambien existe la variante CrossTenant, con vault propio en Azure,
+donde el proveedor nunca ve la llave. Conviene estudiarlo antes de crecer el
+numero de empresas.
+
+**2. Cifrar la e.firma en transito.** El encabezado `X-Fiel-Encryption: JWE`
+permite mandar `llavePrivada`/`Pfx` y `Contrasena` cifrados como JWE compacta.
+El .cer es publico y va en claro. Guia: https://sat-go.com/guia-azure-keyvault
+
+**3. `solicita-folio`** — pedir UN CFDI por UUID, sin rango de fechas. Hoy, para
+recuperar un comprobante suelto, hay que pedir un rango y filtrar.
+
+**4. `Efos/rfc/{rfc}`** — consulta de lista negra (69-B) por RFC. NEXO ya tiene
+su propio control de EFOS; conviene comparar cual esta mas al dia.
+
+**5. `oc/validar-pdf`** — valida una opinion de cumplimiento a partir del PDF.
+Util cuando un cliente manda SU opinion y hay que comprobar que es autentica.
+
+**6. `procesar-respuesta`** — aceptar o rechazar una cancelacion desde NEXO. Ya
+leemos `peticiones-pendientes`, pero responder sigue siendo manual en el
+portal, y el plazo son 72 horas.
+
+## Comprobar el lunes 21/12/2026: ¿se acabaron los avisos de paginacion?
+
+Con el `requestId` leido del encabezado (ERRORES #158), el repaso deberia pasar
+de la pagina 1. En el log del lunes:
+
+- **Si YA NO sale** «No se pudo pasar de la pagina 1 de N» → la sesion con el
+  portal se mantiene y la paginacion funciona por primera vez.
+- **Si SIGUE saliendo** → el proveedor no manda `X-RequestId` donde dice su
+  documentacion, y hay que preguntarles directamente.
+
+Ojo tambien a si bajan los `descargaExitosa:false`: si eran por bloqueo
+temporal del SAT al reabrir sesion, deberian reducirse.
+
+## Las tres consultas del buzon van en PARALELO, cada una abriendo su sesion
+
+`buzonNotificaciones` lanza a la vez comunicados, notificaciones pendientes y
+notificadas. Cada una abre su propia sesion con el SAT, que es justo lo que el
+proveedor advierte que puede provocar un bloqueo temporal.
+
+No se ha cambiado porque no se sabe si el `requestId` sirve ENTRE endpoints
+distintos o solo dentro del mismo. Si el lunes siguen los fallos sin motivo,
+probar a encadenarlas compartiendo la sesion.

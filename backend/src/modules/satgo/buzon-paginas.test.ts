@@ -32,12 +32,21 @@ const post = axios.post as unknown as jest.Mock;
 /** Una respuesta del proveedor con N filas y la paginación que se le diga. */
 function pagina(opts: {
   pagina: number; total: number; filas: string[]; requestId?: string;
+  /** Para probar el respaldo: ponerlo SOLO en el cuerpo, como se creia. */
+  soloEnCuerpo?: boolean;
 }) {
+  const id = opts.requestId ?? `sesion-${opts.pagina}`;
   return {
     status: 200,
+    /* EL REQUEST-ID VIENE EN EL ENCABEZADO. Lo dice la documentacion del
+       proveedor: «Valor del response header X-RequestId de la primer llamada».
+       Esta prueba lo ponia en el CUERPO, que es donde el codigo lo buscaba, y
+       asi las dos mitades del error se daban la razon: el portal devolvia
+       siempre la pagina 1 en produccion y aqui todo salia verde. */
+    headers: opts.soloEnCuerpo ? {} : { 'x-requestid': id },
     data: {
       success: true,
-      requestId: opts.requestId ?? `sesion-${opts.pagina}`,
+      ...(opts.soloEnCuerpo ? { requestId: id } : {}),
       paginaActual: opts.pagina,
       totalPaginas: opts.total,
       totalRegistros: opts.total * 2,
@@ -48,7 +57,7 @@ function pagina(opts: {
 }
 
 /** Las notificaciones piden en dos bolsas (pendientes y notificadas). */
-const vacia = { status: 200, data: { success: true, paginaActual: 1, totalPaginas: 1, notificaciones: [] } };
+const vacia = { status: 200, headers: {}, data: { success: true, paginaActual: 1, totalPaginas: 1, notificaciones: [] } };
 
 beforeEach(() => {
   post.mockReset();
@@ -201,5 +210,68 @@ describe('se piden los PDF, que es la diferencia con el listado', () => {
     const tipos = post.mock.calls.map((c: any[]) => c[2].params.tipoNotificacion);
     expect(tipos).toContain('pendientes');
     expect(tipos).toContain('notificadas');
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * DE DONDE SALE EL REQUEST-ID
+ *
+ * La documentacion del proveedor lo dice dos veces: «Valor del response header
+ * X-RequestId de la primer llamada». El codigo lo leia del CUERPO, y la
+ * funcion que hace la peticion devolvia solo `r.data`, asi que el encabezado
+ * ni siquiera llegaba a quien lo buscaba.
+ *
+ * No es cosmetico. El requestId ES la sesion con el portal: sin el, cada
+ * vuelta abre una sesion nueva, el SAT devuelve siempre la pagina 1 -el aviso
+ * «No se pudo pasar de la pagina 1 de N» lo venia gritando- y, segun advierte
+ * el propio proveedor, reabrir sesion una y otra vez puede hacer que «el SAT
+ * te bloquee temporalmente».
+ * ────────────────────────────────────────────────────────────────────────── */
+describe('el requestId se lee del ENCABEZADO, no del cuerpo', () => {
+  it('toma X-RequestId de la respuesta y lo reenvia en la vuelta siguiente', async () => {
+    post.mockReset();
+    post
+      .mockResolvedValueOnce(pagina({ pagina: 1, total: 2, filas: ['A'], requestId: 'sesion-del-sat' }))
+      .mockResolvedValueOnce(pagina({ pagina: 2, total: 2, filas: ['B'], requestId: 'sesion-del-sat' }))
+      .mockResolvedValue(vacia);
+
+    await notificacionesConDocumento('EMP');
+
+    const pend = llamadasDe('pendientes');
+    expect(pend.length).toBeGreaterThanOrEqual(2);
+    /* Primera: sin requestId, como manda el contrato. */
+    expect(pend[0].requestId).toBeUndefined();
+    /* Segunda: con el del ENCABEZADO de la primera. */
+    expect(pend[1].requestId).toBe('sesion-del-sat');
+  });
+
+  it('si el proveedor lo mandara en el cuerpo, tambien se toma', async () => {
+    post.mockReset();
+    post
+      .mockResolvedValueOnce(pagina({ pagina: 1, total: 2, filas: ['A'], requestId: 'por-el-cuerpo', soloEnCuerpo: true }))
+      .mockResolvedValueOnce(pagina({ pagina: 2, total: 2, filas: ['B'], soloEnCuerpo: true }))
+      .mockResolvedValue(vacia);
+
+    await notificacionesConDocumento('EMP');
+
+    expect(llamadasDe('pendientes')[1].requestId).toBe('por-el-cuerpo');
+  });
+
+  /* LA PRUEBA QUE IMPORTA: sin encabezado ni cuerpo no hay sesion, el portal
+     repite la pagina 1 y eso TIENE que pararse y decirse. */
+  it('sin requestId por ningun lado, para y avisa en vez de girar en falso', async () => {
+    post.mockReset();
+    post.mockImplementation(async (_u: string, _b: any, cfg: any) => (
+      cfg?.params?.tipoNotificacion === 'pendientes'
+        ? { status: 200, headers: {}, data: { success: true, paginaActual: 1, totalPaginas: 9,
+            notificaciones: [{ rowKey: 'A', acto: 'Acto A', fecha: '01/12/2026' }] } }
+        : vacia
+    ));
+
+    const r = await notificacionesConDocumento('EMP');
+
+    expect(r.avisos.join(' ')).toMatch(/No se pudo pasar de la p[áa]gina 1 de 9/i);
+    /* Y NO se guardo la misma fila nueve veces. */
+    expect(r.filas.filter((f: any) => f.rowKey === 'A').length).toBe(1);
   });
 });

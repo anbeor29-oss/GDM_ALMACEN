@@ -6607,3 +6607,61 @@ borrar en silencio justo lo que se pidio. Cuando se decide NO hacer algo que el
 usuario nombro, no basta con comentar por que: hay que decirselo. El comentario
 lo lee quien toca el codigo; el usuario se queda esperando una funcion que cree
 que tiene.
+
+---
+
+## 158. El requestId venia en un ENCABEZADO y se leia del cuerpo
+
+**Sintoma.** El aviso «No se pudo pasar de la pagina 1 de N» salia en las
+pruebas y en el log, y se tomaba como un capricho del proveedor. Y los
+comunicados volvian con `descargaExitosa:false` sin motivo.
+
+Lo destapo la coleccion Postman oficial que mando el usuario, donde la
+descripcion del parametro dice, con todas sus letras:
+
+    requestId: "Valor del response header X-RequestId de la primer llamada"
+
+Y en el texto de ayuda, otra vez: «la podras obtener de los **encabezados de la
+respuesta**».
+
+**Causa.** Se leia del CUERPO:
+
+    if (res?.requestId) requestId = String(res.requestId);
+
+Y peor: `postFiel` devolvia unicamente `r.data`, asi que el encabezado **ni
+siquiera llegaba** a quien lo buscaba. `res.requestId` era `undefined` siempre.
+
+**Por que importa tanto.** El `requestId` ES la sesion con el portal del SAT.
+El propio contrato lo dice: «si no va, se iniciara una nueva sesion con el
+SAT». Sin el:
+
+1. **La paginacion no avanza.** El portal no acepta «dame la pagina N»: se
+   avanza repitiendo la llamada con el mismo `requestId`. Sin el vuelve
+   siempre la pagina 1, y el guardia paraba —bien— avisando de que no se pudo
+   pasar. El aviso llevaba semanas diciendo exactamente lo que pasaba.
+2. **El SAT puede bloquear.** El proveedor advierte que reabrir sesion una y
+   otra vez puede hacer que «el SAT te bloquee temporalmente». Un portal que
+   bloquea es un proveedor que devuelve `descargaExitosa:false` sin decir por
+   que: el sintoma por el que empezo todo esto.
+
+**Y la prueba daba la razon al error.** `buzon-paginas.test.ts` construia la
+respuesta poniendo `requestId` en `data`, que es donde el codigo lo buscaba.
+Las dos mitades del error se confirmaban entre si: verde aqui, pagina 1 para
+siempre en produccion. Es la #142 otra vez, con un agravante: no basta con
+acertar el NOMBRE del campo, hay que acertar DONDE viaja.
+
+**Arreglo.**
+
+- `postFielConMeta` devuelve datos y `requestId`, leyendo `x-requestid` del
+  encabezado y aceptando el cuerpo como respaldo.
+- La paginacion usa ese valor.
+- La fixture de la prueba pone el id en el ENCABEZADO, como el proveedor.
+- De paso: el guardia del cursor corria DESPUES de acumular, asi que la pagina
+  repetida entraba en la lista antes de pararse. Ahora corre antes. Lo tapaba
+  que mas adelante las filas se indexan por `rowKey` y el duplicado se pisaba
+  solo.
+
+**Leccion.** Un aviso que el sistema repite sin que nadie lo investigue es una
+pista desperdiciada. «No se pudo pasar de la pagina 1 de 9» no era ruido del
+proveedor: era el diagnostico exacto, escrito por nosotros mismos, esperando a
+que alguien lo leyera.
