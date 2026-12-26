@@ -24,6 +24,7 @@ import cron from 'node-cron';
 import logger from '../middleware/logger';
 import { banderaEncendida } from '../utils/env-flag';
 import { query } from '../config/database';
+import { OPERATIVA } from '../modules/admin/empresa-pausa.service';
 import { sincronizar, bajarPendientes } from '../modules/satgo/buzon-sync.service';
 import { purgarAntiguos, RETENCION_MESES } from '../modules/satgo/buzon-archivo.service';
 
@@ -38,6 +39,7 @@ async function empresasConFirma(): Promise<Array<{ id: string; rfc: string }>> {
        FROM companies c
        JOIN sat_credenciales s ON s.company_id = c.id
       WHERE c.is_active
+        AND ${OPERATIVA('c')}
         AND s.estado = 'ACTIVA'
         AND s.vigencia_hasta > NOW()
       ORDER BY c.rfc`)).rows;

@@ -7009,3 +7009,68 @@ esta el swagger, que es el contrato.
 perdida de datos. Y cuando se descarta un valor por su forma, hay que dejarlo
 VISIBLE en algun sitio: si no, la creencia de que «ese campo viene vacio» se
 vuelve incomprobable.
+
+---
+
+## 166. Una prueba que busca el nombre de una columna no prueba que se use
+
+**Fecha:** 26/12/2026
+**Sintoma:** El sabotaje S75 -que desactivaba el bloqueo de login de las
+empresas pausadas cambiando su `if` por `if (false)`- **no tumbaba ninguna
+prueba**. El bloqueo quedaba muerto y la suite seguia verde.
+
+**Causa:** la prueba hacia `txt.indexOf('pausada_at')`. Esa cadena aparece
+tambien en el `SELECT servicio_suspendido, pausada_at FROM companies`, asi que
+seguia encontrandola aunque el `if` estuviera desactivado. Media que el codigo
+MENCIONA la columna, no que DECIDE con ella.
+
+**Solucion:** buscar el `if` que decide, literal:
+`txt.indexOf('if (cr.rows[0]?.pausada_at)')`.
+
+**Lo que lo destapo:** la tanda de sabotajes, no la suite. Es exactamente
+ERRORES #131 -si el sabotaje no tumba nada, la prueba esta mal- y la razon de
+que la tanda exista: una prueba verde no dice que la regla este viva.
+
+**Regla:** cuando una prueba lee el TEXTO del codigo (ERRORES #134), el patron
+tiene que ser la DECISION -el `if`, el `WHERE`, la llamada-, nunca un
+identificador suelto. Un nombre de columna aparece en el SELECT, en un
+comentario y en el tipo; la decision aparece una vez.
+
+---
+
+## 167. Treinta consultas con el mismo filtro escrito treinta veces
+
+**Fecha:** 26/12/2026
+**Contexto:** se pidio poder pausar una empresa que deja de ser cliente, «y que
+todos los crones se detengan con ellos».
+
+**El problema real:** mas de treinta consultas de este backend recorren
+`companies`, y cada una filtraba a su manera: unas por `is_active`, otras por
+`deleted_at`, el cobro por los dos, y **la auditoria por nada**. Parchearlas
+una a una funciona hoy y se deshace solo: basta que dentro de seis meses
+alguien añada la trigesimo primera sin acordarse, y una empresa pausada vuelve
+a recibir consultas al SAT y correos.
+
+**Solucion en dos piezas, y la segunda es la que protege:**
+
+1. El criterio escrito UNA vez: `OPERATIVA(alias)` en
+   `modules/admin/empresa-pausa.service.ts`, que devuelve el fragmento de WHERE.
+2. **Una prueba-guardian** que lee los archivos de barrido y falla si alguno no
+   importa Y usa `OPERATIVA`. Sin ella, el punto 1 es solo una buena intencion.
+
+**Lo que NO se hizo, a proposito:** una tarea programada que borre las empresas
+al cumplir los dos años. Una tarea que borre empresas enteras es lo mas
+peligroso que se puede poner en un sistema contable: una fecha mal puesta, un
+reloj corrido o una pausa hecha por equivocacion pierde años de contabilidad de
+un cliente que quiza solo estaba de baja temporal. Y el SAT puede pedir esa
+informacion hasta cinco años despues (CFF 30), mientras que aqui se esperan
+dos. Asi que `candidatasABaja` **avisa**, y la baja la ejecuta una persona que
+lo mira. «Proceder a darlos de baja» significa que se procede, no que sucede
+solo.
+
+**Por que no se reuso `servicio_suspendido`:** ese es el de IMPAGO y lo maneja
+el cobrador solo -`conciliar-cobro.service` lo quita al entrar un pago-. Usarlo
+para un cliente que se fue significaria que una conciliacion automatica se lo
+reactiva solo, y que se le sigue facturando. Son dos situaciones distintas y el
+mensaje de login tiene que decir la verdad: a quien se dio de baja no se le
+puede pedir que pague para reactivarse, porque no debe nada.

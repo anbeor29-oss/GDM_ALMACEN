@@ -31,6 +31,7 @@
  */
 
 import { query } from '../../config/database';
+import { OPERATIVA } from '../admin/empresa-pausa.service';
 import logger from '../../middleware/logger';
 import { consultarEstatusSat } from '../pac/sat-status.service';
 
@@ -219,7 +220,7 @@ export async function correrAuditoria(
 /** Corre la auditoría de TODAS las empresas — es lo que llama el cron. */
 export async function correrAuditoriaGlobal(): Promise<any> {
   const empresas = await query<any>(
-    `SELECT id, rfc, business_name FROM companies WHERE deleted_at IS NULL`
+    `SELECT id, rfc, business_name FROM companies c WHERE ${OPERATIVA('c')}`
   );
   const resultados: any[] = [];
   for (const e of empresas.rows) {

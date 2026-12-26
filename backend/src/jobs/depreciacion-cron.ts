@@ -20,6 +20,7 @@ import cron from 'node-cron';
 import logger from '../middleware/logger';
 import { banderaEncendida } from '../utils/env-flag';
 import { query } from '../config/database';
+import { OPERATIVA } from '../modules/admin/empresa-pausa.service';
 import { generarDepreciacionDelMes } from '../modules/accounting/activos-fijos.service';
 import { alimentarDesdePolizas } from '../modules/accounting/periodos.service';
 
@@ -41,7 +42,7 @@ export async function correrDepreciacionMensual(anioArg?: number, mesArg?: numbe
   logger.info(`[depre-cron] Depreciación de ${mes}/${anio} para todas las empresas…`);
 
   const empresas = await query<{ id: string }>(
-    `SELECT id FROM companies WHERE deleted_at IS NULL AND is_active ORDER BY business_name`);
+    `SELECT id FROM companies c WHERE ${OPERATIVA('c')} AND is_active ORDER BY business_name`);
 
   let conPoliza = 0, sinActivos = 0, errores = 0;
   for (const e of empresas.rows) {

@@ -24,6 +24,7 @@ import { authenticateToken } from '../../middleware/authentication';
 import { asyncHandler, ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import { query } from '../../config/database';
 import { requireSuperAdmin, audit } from './admin.middleware';
+import * as pausa from './empresa-pausa.service';
 import { ALL_MODULES } from '../../middleware/permissions';
 import { invalidarModulosEmpresa } from '../../middleware/authentication';
 import * as promo from '../billing/prueba-y-prorrateo.service';
@@ -139,7 +140,12 @@ router.get('/', asyncHandler(async (req: Request, res: Response) => {
             c.es_emisor_cobro, c.empresa_cobro_id, COALESCE(c.emisor_predeterminado,false) AS emisor_predeterminado,
             (SELECT ec.business_name FROM companies ec WHERE ec.id = c.empresa_cobro_id) AS empresa_cobro_nombre,
             c.despacho_id,
-            (SELECT d.nombre FROM despachos_contables d WHERE d.id = c.despacho_id AND d.deleted_at IS NULL) AS despacho_nombre
+            (SELECT d.nombre FROM despachos_contables d WHERE d.id = c.despacho_id AND d.deleted_at IS NULL) AS despacho_nombre,
+            -- Estado de pausa, para el boton del renglon. La fecha va ya en
+            -- DD/MM/AAAA desde aqui: formatearla en el navegador la pasa por
+            -- la zona horaria y puede retroceder un dia.
+            c.pausada_at, c.pausada_motivo,
+            TO_CHAR(c.pausada_at, 'DD/MM/YYYY') AS pausada_at_fmt
        FROM companies c
       WHERE ${filters.join(' AND ')}
       ORDER BY c.business_name ASC`,
@@ -1107,6 +1113,51 @@ router.delete('/:id/full-delete', asyncHandler(async (req: Request, res: Respons
       company: 1,
     },
   });
+}));
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * PAUSAR UNA EMPRESA QUE SE FUE
+ *
+ * Es lo de ANTES de la baja definitiva: se paran los trabajos de fondo y los
+ * cobros, pero los datos quedan enteros por si vuelve -y porque el SAT puede
+ * preguntar por ellos cinco años (CFF 30)-. A los dos años se puede proceder
+ * a la baja, que la ejecuta una persona.
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+// POST /admin/companies/:id/pausar
+router.post('/:id/pausar', asyncHandler(async (req: Request, res: Response) => {
+  const motivo = String(req.body?.motivo || '');
+  const data = await pausa.pausarEmpresa(req.params.id, motivo, req.user?.userId || null);
+  /* Queda en la bitacora: parar los cobros y los avisos del SAT de un cliente
+   * es una decision comercial con consecuencias, y tiene que verse quien la
+   * tomo y cuando. */
+  await audit(req, {
+    action: 'COMPANY_PAUSED', targetKind: 'company', targetId: req.params.id,
+    payload: { motivo, resultado: data },
+  });
+  res.json({ success: true, data });
+}));
+
+// POST /admin/companies/:id/reanudar — el cliente volvió.
+router.post('/:id/reanudar', asyncHandler(async (req: Request, res: Response) => {
+  const data = await pausa.reanudarEmpresa(req.params.id);
+  await audit(req, {
+    action: 'COMPANY_RESUMED', targetKind: 'company', targetId: req.params.id,
+    payload: { resultado: data },
+  });
+  res.json({ success: true, data });
+}));
+
+// GET /admin/companies/pausadas — las que están en pausa, con cuánto llevan.
+router.get('/pausadas/lista', asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await pausa.empresasPausadas() });
+}));
+
+// GET /admin/companies/pausadas/candidatas — las que ya cumplieron los dos
+// años. NO las borra: avisa. Una tarea programada que borre empresas enteras
+// es lo mas peligroso que se puede poner en un sistema contable.
+router.get('/pausadas/candidatas', asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await pausa.candidatasABaja() });
 }));
 
 export default router;

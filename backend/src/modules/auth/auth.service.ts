@@ -75,8 +75,21 @@ export async function login(email: string, password: string): Promise<AuthRespon
   // (el SUPER_ADMIN de la plataforma nunca se bloquea). La columna trae
   // DEFAULT FALSE, así que ninguna empresa al corriente se ve afectada.
   if (user.company_id && (user.role as string) !== 'SUPER_ADMIN') {
-    const cr = await query<{ servicio_suspendido: boolean }>(
-      'SELECT servicio_suspendido FROM companies WHERE id = $1', [user.company_id]);
+    const cr = await query<{ servicio_suspendido: boolean; pausada_at: Date | null }>(
+      'SELECT servicio_suspendido, pausada_at FROM companies WHERE id = $1', [user.company_id]);
+
+    /* LA PAUSA SE MIRA ANTES QUE EL IMPAGO, y no es un detalle de orden: son
+     * dos situaciones distintas y el mensaje tiene que decir la verdad. A
+     * quien se dio de baja no se le puede pedir que pague para reactivarse
+     * —no debe nada—, y mandarlo a pagar sería cobrarle por un servicio que
+     * él mismo canceló. */
+    if (cr.rows[0]?.pausada_at) {
+      logger.warn(`Login bloqueado: empresa en pausa (${email})`);
+      throw new UnauthorizedError(
+        'La cuenta de tu empresa está en pausa. Tus datos siguen guardados: '
+        + 'escríbenos si quieres reactivarla.');
+    }
+
     if (cr.rows[0]?.servicio_suspendido) {
       logger.warn(`Login bloqueado por servicio suspendido: ${email}`);
       throw new UnauthorizedError('El servicio de tu empresa está suspendido por falta de pago. Contacta a tu proveedor para reactivarlo.');

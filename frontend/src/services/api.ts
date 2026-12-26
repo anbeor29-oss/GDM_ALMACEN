@@ -1694,6 +1694,27 @@ class APIClient {
    *  comunicados y ninguno de sus diez campos lleva el cuerpo: el SAT lo
    *  publica como HTML dentro de su portal. No se puede traer, pero sí
    *  guardar —y el buzón del SAT no los conserva para siempre—. */
+  /** Pausa una empresa que dejó de ser cliente: para cobros y trabajos de
+   *  fondo, conserva TODOS los datos. No es la baja definitiva. */
+  async adminPausarEmpresa(id: string, motivo: string) {
+    const r = await this.client.post<APIResponse<any>>(`/admin/companies/${id}/pausar`, { motivo });
+    return r.data;
+  }
+  /** La vuelve a poner a trabajar: el cliente regresó. */
+  async adminReanudarEmpresa(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/admin/companies/${id}/reanudar`, {});
+    return r.data;
+  }
+  /** Las que están en pausa, con cuánto llevan. */
+  async adminEmpresasPausadas() {
+    const r = await this.client.get<APIResponse<any>>('/admin/companies/pausadas/lista');
+    return r.data;
+  }
+  /** Las que ya cumplieron los dos años. AVISA, no borra. */
+  async adminCandidatasABaja() {
+    const r = await this.client.get<APIResponse<any>>('/admin/companies/pausadas/candidatas');
+    return r.data;
+  }
   async guardarTextoBuzon(clase: string, id: string, texto: string) {
     const r = await this.client.post<APIResponse<any>>(
       `/satgo/consultas/buzon/${encodeURIComponent(clase)}/${encodeURIComponent(id)}/texto`,

@@ -7,7 +7,7 @@
 import { confirmar } from '@/utils/avisos';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, FileKey, Trash2, X, ShieldCheck, ScanText, Upload, AlertTriangle, Loader2, Pencil, Save, LogIn, UserPlus, KeyRound, ChevronRight, ChevronDown, Eraser, Calculator } from 'lucide-react';
+import { Building2, Plus, FileKey, Trash2, X, ShieldCheck, ScanText, Upload, AlertTriangle, Loader2, Pencil, Save, LogIn, UserPlus, KeyRound, ChevronRight, ChevronDown, Eraser, Calculator, PauseCircle, Play } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '@/services/api';
 import { ComboBuscable } from '@/components/ComboBuscable';
@@ -44,6 +44,21 @@ export function AdminCompaniesPage() {
   const [contabTarget, setContabTarget] = useState<any>(null);
   const [userTarget, setUserTarget] = useState<any>(null);
   const [editTarget, setEditTarget] = useState<any>(null);
+  /* PAUSAR UNA EMPRESA QUE SE FUE. Es lo de ANTES de eliminarla: se paran los
+     cobros y los trabajos de fondo, pero los datos quedan enteros por si
+     vuelve -y porque el SAT puede preguntar por ellos cinco años-. */
+  const [pausaTarget, setPausaTarget] = useState<any>(null);
+
+  const reanudar = async (c: any) => {
+    if (!await confirmar(
+      `¿Reactivar ${c.rfc}?\n\nVuelve a operar con normalidad: se le factura otra vez `
+      + `y vuelven a correr los trabajos de fondo (SAT, auditoría, depreciación, correos).`)) return;
+    try {
+      const r: any = await api.adminReanudarEmpresa(c.id);
+      alert(r?.data?.ok ? `${c.rfc} vuelve a operar.` : (r?.data?.motivo || 'Sin cambios.'));
+      qc.invalidateQueries({ queryKey: ['admin-companies'] });
+    } catch (e: any) { alert(e?.response?.data?.message || 'No se pudo reactivar.'); }
+  };
   const [activandoCump, setActivandoCump] = useState(false);
   const activarCumplimientoTodas = async () => {
     if (!await confirmar('¿Activar el cumplimiento (SAT 32-D, CSF/CIF e IMSS) en automático para TODAS las empresas?\n\nEl barrido de los lunes 5:30 consultará a SatGo por cada RFC. Sólo activa; conserva credenciales. Es repetible.')) return;
@@ -347,6 +362,28 @@ export function AdminCompaniesPage() {
                     >
                       <Eraser size={16}/>
                     </button>
+                    {/* PAUSA / REANUDAR. Va JUNTO al de eliminar y antes que
+                        el, porque es la alternativa a el: cuando un cliente se
+                        va, lo que casi siempre se quiere es esto y no borrarlo.
+                        Tenerlo a mano evita que alguien pulse el triangulo
+                        rojo por no tener otra cosa. */}
+                    {c.pausada_at ? (
+                      <button
+                        title={`EN PAUSA desde ${c.pausada_at_fmt || ''}${c.pausada_motivo ? ` · ${c.pausada_motivo}` : ''} — clic para reactivarla`}
+                        onClick={() => reanudar(c)}
+                        className="p-1.5 text-emerald-700 hover:bg-emerald-100 rounded border border-emerald-300 bg-emerald-50"
+                      >
+                        <Play size={16}/>
+                      </button>
+                    ) : (
+                      <button
+                        title="Pausar: detiene cobros y trabajos de fondo (SAT, auditoría, depreciación, correos). Conserva TODOS los datos."
+                        onClick={() => setPausaTarget(c)}
+                        className="p-1.5 text-slate-600 hover:bg-slate-100 rounded border border-transparent hover:border-slate-300"
+                      >
+                        <PauseCircle size={16}/>
+                      </button>
+                    )}
                     <button
                       title="Eliminar empresa completa (2 pasos)"
                       onClick={() => setDeleteTarget(c)}
@@ -401,6 +438,13 @@ export function AdminCompaniesPage() {
         />
       )}
 
+      {pausaTarget && (
+        <PausarModal
+          company={pausaTarget}
+          onClose={()=>setPausaTarget(null)}
+          onDone={()=>{ setPausaTarget(null); qc.invalidateQueries({ queryKey: ['admin-companies'] }); }}
+        />
+      )}
       {deleteTarget && (
         <DangerDeleteModal
           company={deleteTarget}
@@ -1547,6 +1591,92 @@ function CSDUploadModal({ company, onClose, onDone }: any) {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/**
+ * PAUSAR UNA EMPRESA QUE SE FUE.
+ *
+ * Pide el motivo, y no por formalismo: dentro de dos años, cuando toque
+ * decidir si se borra, «pausada» a secas no dice si el cliente se fue, si
+ * quebró o si fue un error de alguien.
+ *
+ * Dice en voz alta lo que va a pasar. Es una decisión reversible —por eso el
+ * cuadro no es rojo— pero con consecuencias que se notan: deja de facturarse y
+ * se paran las consultas al SAT.
+ */
+function PausarModal({ company, onClose, onDone }: { company: any; onClose: () => void; onDone: () => void }) {
+  const [motivo, setMotivo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const guardar = async () => {
+    if (motivo.trim().length < 3) { setError('Escribe por qué se pausa.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r: any = await api.adminPausarEmpresa(company.id, motivo.trim());
+      if (r?.data?.ok === false) { setError(r.data.motivo || 'No se pudo pausar.'); return; }
+      onDone();
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'No se pudo pausar.');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5">
+        <div className="flex items-start gap-3 mb-3">
+          <div className="w-10 h-10 bg-slate-200 rounded-lg flex items-center justify-center shrink-0">
+            <PauseCircle className="text-slate-700" size={20}/>
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-900">Pausar {company.rfc}</h3>
+            <p className="text-xs text-gray-500">{company.business_name}</p>
+          </div>
+          <button onClick={onClose} className="ml-auto text-gray-400 hover:text-gray-700"><X size={18}/></button>
+        </div>
+
+        {/* QUE PASA Y QUE NO. Lo segundo importa tanto como lo primero: quien
+            pausa necesita saber que NO esta borrando nada. */}
+        <div className="rounded-lg border bg-slate-50 px-3 py-2 text-xs text-gray-700 mb-3">
+          <p className="font-medium mb-1">Qué pasa al pausarla:</p>
+          <ul className="list-disc ml-4 space-y-0.5">
+            <li>Deja de facturársele.</li>
+            <li>Se detienen los trabajos de fondo: SAT, auditoría, depreciación, correos.</li>
+            <li>Su gente ya no puede entrar.</li>
+          </ul>
+          <p className="font-medium mt-2 mb-1">Qué NO pasa:</p>
+          <ul className="list-disc ml-4 space-y-0.5">
+            <li><strong>No se borra nada.</strong> Sus XML, pólizas y nóminas quedan enteros.</li>
+            <li>Se puede reactivar de un clic si vuelve.</li>
+            <li>A los dos años aparecerá en la lista de candidatas a baja definitiva,
+                que <strong>no se ejecuta sola</strong>.</li>
+          </ul>
+        </div>
+
+        <label className="block text-xs font-medium text-gray-700 mb-1">
+          ¿Por qué se pausa? <span className="text-gray-400">(se lee dentro de dos años)</span>
+        </label>
+        <input
+          value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus
+          onKeyDown={(e) => { if (e.key === 'Enter') guardar(); }}
+          placeholder="Se cambió de despacho / dejó de operar / no renovó…"
+          className="w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none" />
+
+        {error && <p className="mt-2 text-xs text-rose-600">{error}</p>}
+
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onClose} className="px-3 py-1.5 text-sm rounded border border-gray-300 hover:bg-gray-50">
+            Cancelar
+          </button>
+          <button onClick={guardar} disabled={busy || motivo.trim().length < 3}
+            className="px-3 py-1.5 text-sm rounded bg-slate-700 text-white hover:bg-slate-800 disabled:opacity-40 inline-flex items-center gap-1.5">
+            {busy ? <Loader2 size={14} className="animate-spin"/> : <PauseCircle size={14}/>}
+            {busy ? 'Pausando…' : 'Pausar esta empresa'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

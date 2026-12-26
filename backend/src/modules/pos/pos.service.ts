@@ -11,6 +11,7 @@
  */
 
 import { PoolClient } from 'pg';
+import { OPERATIVA } from '../admin/empresa-pausa.service';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
@@ -427,7 +428,7 @@ export async function closeDay(
 /** Cierre para todas las empresas activas (cron 23:55). */
 export async function closeDayAllCompanies(): Promise<void> {
   const companies = await query<{ id: string; business_name: string }>(
-    `SELECT id, business_name FROM companies WHERE deleted_at IS NULL AND is_active = true`
+    `SELECT id, business_name FROM companies c WHERE ${OPERATIVA('c')} AND is_active = true`
   );
   for (const c of companies.rows) {
     try {

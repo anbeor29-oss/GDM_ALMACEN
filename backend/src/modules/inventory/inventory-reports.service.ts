@@ -8,6 +8,7 @@
  */
 
 import { query, transaction, transactionQuery } from '../../config/database';
+import { OPERATIVA } from '../admin/empresa-pausa.service';
 import logger from '../../middleware/logger';
 
 export interface SnapshotResult {
@@ -91,7 +92,7 @@ export async function takeSnapshot(
 /** Snapshot de TODAS las empresas activas — lo usa el cron mensual. */
 export async function takeSnapshotAllCompanies(): Promise<number> {
   const companies = await query<{ id: string }>(
-    `SELECT id FROM companies WHERE deleted_at IS NULL AND is_active = true`
+    `SELECT id FROM companies c WHERE ${OPERATIVA('c')} AND is_active = true`
   );
   let ok = 0;
   for (const c of companies.rows) {

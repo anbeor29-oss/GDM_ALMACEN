@@ -9,6 +9,7 @@
  * (lo que NEXO timbró vía SW). Config editable por el super admin (sube por INPC).
  */
 import { query } from '../../config/database';
+import { OPERATIVA } from '../admin/empresa-pausa.service';
 import { NotFoundError, ConflictError, ValidationError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
 import { getEmisoraComoPlatform, getPlatformCompany, upsertPlatformCustomer, upsertPlatformProduct } from './issue-invoice.service';
@@ -143,7 +144,7 @@ export async function generarLista(periodoInput?: string, userId?: string) {
     `SELECT c.id, c.rfc, c.business_name, c.created_at, c.prueba_inicio, ${DESPACHO_EFECTIVO} AS despacho_id,
             (SELECT MIN(sc.signed_at) FROM service_contracts sc WHERE sc.company_id = c.id) AS signed_at
        FROM companies c
-      WHERE c.deleted_at IS NULL AND c.is_active = TRUE
+      WHERE ${OPERATIVA('c')} AND c.is_active = TRUE
         AND COALESCE(c.billing_exempt, FALSE) = FALSE
         AND COALESCE(c.stamp_package_code, '') <> 'PKG_TRIAL'
         -- Ambientes de prueba / dueño / demo: no se cobran.
@@ -374,7 +375,7 @@ export async function resumenConsolidado(periodoInput?: string) {
             (SELECT i.payment_method FROM invoices i WHERE i.id = fm.factura_id AND i.deleted_at IS NULL) AS factura_metodo
        FROM companies c
        LEFT JOIN facturacion_mensual fm ON fm.company_id = c.id AND fm.periodo = $1
-      WHERE c.deleted_at IS NULL AND c.is_active = TRUE
+      WHERE ${OPERATIVA('c')} AND c.is_active = TRUE
       ORDER BY c.business_name`, [periodo]);
 
   const cobros = await cobrosDelPeriodo(periodo);
