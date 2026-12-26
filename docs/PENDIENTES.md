@@ -2089,3 +2089,44 @@ Dos herramientas, no endpoints, en `herrameintas/` de su repo:
 lista larga de complementos (CartaPorte31, ComercioExterior20,
 ReciboPagoSalarios12, EstadoCuentaCombustibles...). Hoy pedimos todos; si
 alguna descarga grande da timeout, se puede trocear por tipo.
+
+---
+
+## SKU duplicado: decidir si debe ser unico por empresa (26/12/2026)
+
+`products` **no tiene indice unico sobre `(company_id, sku)`** — ver
+`docs/ERRORES_Y_SOLUCIONES.md` #172. La base acepta hoy dos productos con el
+mismo SKU en la misma empresa.
+
+**Antes de poner el indice hay que ver si ya hay duplicados en produccion.** Si
+los hay, crear el indice falla y hay que decidir que se hace con ellos: fusionar
+o renumerar. Es una decision del usuario, no tecnica.
+
+Consulta para saberlo (Web Shell de Render, sobre la base de produccion):
+
+```sql
+SELECT company_id, sku, COUNT(*) FROM products
+ WHERE deleted_at IS NULL GROUP BY 1,2 HAVING COUNT(*) > 1;
+```
+
+Si vuelve vacia, el indice se pone sin riesgo:
+
+```sql
+CREATE UNIQUE INDEX CONCURRENTLY idx_producto_sku_unico
+    ON products (company_id, sku) WHERE deleted_at IS NULL;
+```
+
+## Fase 2 de produccion: lo que quedo fuera a proposito
+
+El simulador de recetas cuenta **solo materiales**. En los cuatro casos del
+plan eso es el **70.2%** del costo final; el 29.8% restante -mano de obra e
+indirectos- entra en la fase 3 con los centros de costo y las tarifas. La
+pantalla lo dice en cada simulacion para que nadie tome el numero por el
+definitivo.
+
+Tambien falta, y es de la fase 3:
+
+- Los minutos de maquina y de gente se capturan y se escalan, pero no cuestan.
+- `receta_operaciones.centro_costo_id` existe **sin llave foranea**: la tabla
+  `centros_costo` no existe todavia. Al crearla hay que anadir la FK.
+- La energia por operacion -el kWh de la extrusora- no se captura aun.

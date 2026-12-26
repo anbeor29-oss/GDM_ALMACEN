@@ -5401,6 +5401,89 @@ class APIClient {
     return r.data;
   }
 
+  // ===================================================================
+  // PRODUCCION — FASE 2: recetas y simulador
+  // ===================================================================
+
+  async recetas(productId?: string) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/recetas',
+      { params: productId ? { productId } : {} });
+    return r.data;
+  }
+
+  async crearReceta(body: {
+    productId: string; nombre: string; cantidadBase: string | number;
+    unidadBase: string; notas?: string;
+  }) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/recetas', body);
+    return r.data;
+  }
+
+  async versionesDeReceta(recetaId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/recetas/${recetaId}/versiones`);
+    return r.data;
+  }
+
+  /** El contenido completo de una version: insumos, salidas y operaciones. */
+  async versionDeReceta(versionId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/recetas/versiones/${versionId}`);
+    return r.data;
+  }
+
+  async agregarInsumoReceta(versionId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/insumos`, body);
+    return r.data;
+  }
+
+  async quitarInsumoReceta(versionId: string, insumoId: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/insumos/${insumoId}`);
+    return r.data;
+  }
+
+  async agregarSalidaReceta(versionId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/salidas`, body);
+    return r.data;
+  }
+
+  async quitarSalidaReceta(versionId: string, salidaId: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/salidas/${salidaId}`);
+    return r.data;
+  }
+
+  async guardarOperacionReceta(versionId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/operaciones`, body);
+    return r.data;
+  }
+
+  /** Deja de ser borrador: se puede producir con ella y cierra la anterior. */
+  async autorizarVersionReceta(versionId: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/autorizar`, {});
+    return r.data;
+  }
+
+  /** Saca una version nueva copiando esta. */
+  async nuevaVersionReceta(versionId: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/nueva`, {});
+    return r.data;
+  }
+
+  /**
+   * Simula el costo de un lote. No guarda nada.
+   * Si falta una equivalencia responde 422 con `faltaEquivalencia`.
+   */
+  async simularReceta(versionId: string, body: { cantidad: string | number; unidad?: string }) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/simular`, body);
+    return r.data;
+  }
+
   urlFotoProducto(mediaId: string, mini = false) {
     const base = import.meta.env.VITE_API_BASE
       ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`

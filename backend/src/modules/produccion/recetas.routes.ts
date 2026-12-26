@@ -1,0 +1,183 @@
+/**
+ * /produccion/recetas — fichas tecnicas versionadas y simulador de costo.
+ *
+ *  Lecturas: quien pueda ver productos.
+ *  Escrituras: `producto:manage`. Una receta decide el costo de todo lo que se
+ *  fabrique con ella, y un error no se nota hasta tres meses despues, en el
+ *  costo de ventas.
+ */
+
+import { Router, Request, Response } from 'express';
+import { authenticateToken, requireCapability } from '../../middleware/authentication';
+import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
+import { audit } from '../admin/admin.middleware';
+import {
+  recetasDe, versionesDe, contenidoDeVersion, crearReceta,
+  agregarInsumo, quitarInsumo, agregarSalida, quitarSalida,
+  guardarOperacion, autorizarVersion, nuevaVersionDesde, simular,
+} from './recetas.service';
+import { ConversionImposible } from './unidades';
+
+const router = Router();
+router.use(authenticateToken);
+
+function companyId(req: Request): string {
+  if (!req.user?.companyId) throw new ValidationError('Company ID is required');
+  return req.user.companyId;
+}
+
+// --- Lectura --------------------------------------------------------------
+
+router.get(
+  '/',
+  asyncHandler(async (req: Request, res: Response) => {
+    const productId = req.query.productId ? String(req.query.productId) : undefined;
+    res.json({ success: true, data: await recetasDe(companyId(req), productId) });
+  }),
+);
+
+router.get(
+  '/:recetaId/versiones',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await versionesDe(companyId(req), req.params.recetaId) });
+  }),
+);
+
+router.get(
+  '/versiones/:versionId',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await contenidoDeVersion(companyId(req), req.params.versionId) });
+  }),
+);
+
+// --- Escritura ------------------------------------------------------------
+
+router.post(
+  '/',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await crearReceta(companyId(req), req.body || {}, req.user?.userId);
+    await audit(req, {
+      action: 'PRODUCCION_RECETA_CREAR',
+      targetKind: 'product',
+      targetId: req.body?.productId,
+      payload: { nombre: req.body?.nombre, recetaId: r.recetaId },
+    });
+    res.json({ success: true, data: r });
+  }),
+);
+
+router.post(
+  '/versiones/:versionId/insumos',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await agregarInsumo(companyId(req), req.params.versionId, req.body || {});
+    res.json({ success: true, data: r });
+  }),
+);
+
+router.delete(
+  '/versiones/:versionId/insumos/:insumoId',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: await quitarInsumo(companyId(req), req.params.versionId, req.params.insumoId),
+    });
+  }),
+);
+
+router.post(
+  '/versiones/:versionId/salidas',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await agregarSalida(companyId(req), req.params.versionId, req.body || {});
+    res.json({ success: true, data: r });
+  }),
+);
+
+router.delete(
+  '/versiones/:versionId/salidas/:salidaId',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: await quitarSalida(companyId(req), req.params.versionId, req.params.salidaId),
+    });
+  }),
+);
+
+router.post(
+  '/versiones/:versionId/operaciones',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await guardarOperacion(companyId(req), req.params.versionId, req.body || {});
+    res.json({ success: true, data: r });
+  }),
+);
+
+/** Autorizar: deja de ser borrador y cierra la que estuviera vigente. */
+router.post(
+  '/versiones/:versionId/autorizar',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await autorizarVersion(companyId(req), req.params.versionId, req.user?.userId);
+    if (!r.yaEstaba) {
+      await audit(req, {
+        action: 'PRODUCCION_RECETA_AUTORIZAR',
+        targetKind: 'receta_version',
+        targetId: req.params.versionId,
+      });
+    }
+    res.json({ success: true, data: r });
+  }),
+);
+
+/** Sacar una version nueva copiando otra. */
+router.post(
+  '/versiones/:versionId/nueva',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await nuevaVersionDesde(companyId(req), req.params.versionId, req.user?.userId);
+    res.json({ success: true, data: r });
+  }),
+);
+
+// --- El simulador ---------------------------------------------------------
+
+/**
+ * POST /produccion/recetas/versiones/:versionId/simular
+ *
+ * No guarda nada. Si falta una equivalencia responde 422 con el par de
+ * magnitudes, igual que el convertidor: es un dato que nadie ha dado, no un
+ * error del servidor.
+ */
+router.post(
+  '/versiones/:versionId/simular',
+  asyncHandler(async (req: Request, res: Response) => {
+    const { cantidad, unidad } = req.body || {};
+    if (cantidad === undefined || cantidad === null || cantidad === '') {
+      throw new ValidationError('Cuanto se va a producir.');
+    }
+
+    try {
+      const r = await simular(
+        companyId(req), req.params.versionId, cantidad,
+        unidad ? String(unidad) : undefined,
+      );
+      res.json({ success: true, data: r });
+    } catch (e: any) {
+      if (e instanceof ConversionImposible) {
+        res.status(422).json({
+          success: false,
+          message: e.motivo,
+          faltaEquivalencia: e.faltaEquivalencia || null,
+        });
+        return;
+      }
+      throw e;
+    }
+  }),
+);
+
+export default router;

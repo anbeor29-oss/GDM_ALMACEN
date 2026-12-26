@@ -13294,3 +13294,52 @@ base distingue no imita a la base.
 con 28 comprobaciones, y 15 sabotajes que tumban los quince.
 
 Ver ERRORES #155, #156 y #157.
+
+## 26/12/2026 — Fase 2 del motor de produccion: recetas y simulador
+
+Lo que se puede hacer desde hoy: escribir la ficha de un producto -que lleva y
+que sale de fabricarlo- y preguntarle al sistema cuanto costaria un lote
+**antes** de producirlo. No toca inventarios ni contabilidad: simular no
+descuenta nada.
+
+**Migracion** `2026-12-26c_recetas.sql` (corrida dos veces en local, idempotente):
+cinco tablas -`recetas`, `receta_versiones`, `receta_insumos`,
+`receta_salidas`, `receta_operaciones`- con los indices que sostienen las
+reglas:
+
+- `idx_version_una_autorizada`: una sola version vigente por receta.
+- `idx_salida_una_principal`: una sola salida principal por version.
+- unico `(version_id, product_id)` en insumos: el mismo material no se cuenta
+  dos veces.
+
+**Por que versiones.** Una receta cambia, y los lotes ya fabricados se
+costearon con la de ENTONCES. Si la ficha se editara en sitio, el costo de un
+lote de marzo cambiaria en silencio al tocar la receta en noviembre. Una
+version AUTORIZADA no se edita: se saca otra.
+
+**Lo que cuenta hoy:** solo materiales — el **70.2%** del costo en los cuatro
+casos del plan. Los minutos de gente y de maquina se capturan y se escalan pero
+no cuestan hasta la fase 3. La pantalla lo avisa en cada simulacion.
+
+**Decisiones que quedaron en codigo:**
+
+- La merma se **divide**: 100 netos con 3% piden surtir 103.092784, no 103.
+- Lo recuperable se **resta antes** de repartir: esos pesos no los pagaron las
+  piezas buenas.
+- Un semiterminado entra a su **costo de fabricacion**, no al de inventario.
+- Sin costo **no se pone cero**: el renglon dice por que y el total queda en
+  blanco. Una mentira que cuadra es peor que un hueco.
+- Se escala contra **la salida principal**, no contra el lote base: la receta
+  puede estar escrita «por 100 kg salen 950 piezas».
+
+**Comprobado:** 45 comprobaciones del ensayo contra Postgres, 158 pruebas del
+modulo, 1,827 de la suite, `tsc` limpio en los dos lados, `EXPLAIN` de la
+consulta de ciclos con 1,500 aristas sembradas. **Tanda M: 15 de 15 sabotajes
+tumbados** — los tres que sobrevivieron la primera vuelta senalaban huecos
+reales y se escribieron las pruebas que faltaban.
+
+**Dos hallazgos** en `docs/ERRORES_Y_SOLUCIONES.md`: #171 (explotar «por una
+pieza» pierde precision por una division periodica) y #172 (`products` no tiene
+indice unico sobre el SKU, asi que hoy se puede repetir dentro de una empresa).
+
+Pantalla en **Productos -> Recetas y costo de produccion**.

@@ -7184,3 +7184,96 @@ notacion cientifica, falle aqui.
 
 **Regla:** un ensayo contra la base no solo comprueba que el dato vuelve:
 comprueba en QUE FORMA vuelve. El tipo del driver es parte del contrato.
+
+---
+
+## #171 — Explotar una receta "por una pieza" pierde precision en el sexto decimal
+
+**Fecha:** 26/12/2026
+**Donde:** `backend/src/modules/produccion/recetas.service.ts`, la explosion de
+semiterminados del simulador.
+
+**Sintoma:** el ensayo marco UNA comprobacion de 45:
+
+```
+MAL  que es 16.666667 y no los 14 del inventario   16.66665
+```
+
+La suela costaba `16.66665` en vez de `16.666667`. Diferencia: 0.0000167 por
+par. Nadie la ve en una pantalla, y en un lote de 50,000 pares son 83 centavos
+que no cuadran contra nada.
+
+**Causa:** cuando un material lleva su propia receta, el simulador la costea
+para saber cuanto vale fabricarlo. Lo estaba haciendo **por una unidad**:
+
+```ts
+const s = await simular(companyId, sub, '1', ...);   // MAL
+```
+
+La receta de la suela es «100 kg de hule dan 270 pares». Pedir 1 par obliga a
+calcular una escala de `1 / 270 = 0.003703703703703703…`, periodica, que se
+trunca a 18 decimales. Ese truncado se multiplica despues por los 100 kg y por
+los $45 del hule, y el error sube hasta el sexto decimal.
+
+**Solucion:** la explosion simula **el lote base**, no una unidad:
+
+```ts
+const s = await simular(companyId, sub, null, ...);  // null = lote base
+```
+
+Con el lote base la escala es exactamente 1 y no se divide nada. El costo
+unitario es el mismo -es proporcional- pero sin pasar por una division
+periodica. `simular(..., cantidad: null, ...)` quedo como parte del contrato.
+
+**Lo que hay que ver aqui:** la aritmetica con BigInt a 18 decimales es exacta
+para sumar, restar y multiplicar, pero **una division periodica trunca igual**.
+Que el motor sea exacto no quita que haya que evitar dividir cuando se puede.
+
+**Lo que NO lo cazaba:** jest. Las pruebas del servicio mockean la base, asi que
+la explosion del arbol no se ejercita; y las de `costeo.ts` reciben el costo del
+semiterminado ya calculado. Solo salio con el ensayo contra Postgres. Por eso la
+tanda M corre **tambien el ensayo** para los sabotajes del servicio: sin eso, el
+sabotaje que vuelve a poner `'1'` sobrevivia sin que nada lo notara.
+
+**Regla:** cuando un calculo se puede plantear como «escala 1», plantearlo asi.
+Dividir para despues multiplicar por lo mismo introduce error y no gana nada.
+
+---
+
+## #172 — `products` no tiene indice unico sobre (company_id, sku)
+
+**Fecha:** 26/12/2026
+**Donde:** salio al escribir `backend/scripts/ensayo/recetas.ts`.
+
+**Sintoma:** un `INSERT ... ON CONFLICT (company_id, sku)` normal y corriente
+reventaba:
+
+```
+error: no hay restriccion unica o de exclusion que coincida con la
+especificacion ON CONFLICT   (42P10)
+```
+
+**Causa:** la tabla `products` **no tiene** ese indice. El unico indice unico es
+la llave primaria sobre `id`:
+
+```sql
+SELECT indexdef FROM pg_indexes WHERE tablename='products' AND indexdef ~ 'UNIQUE';
+--  CREATE UNIQUE INDEX products_pkey ON public.products USING btree (id)
+```
+
+Es decir: **hoy se puede dar de alta dos veces el mismo SKU en la misma
+empresa.** No lo rompe nada todavia porque la pantalla de productos no lo
+permite, pero la base no lo impide y cualquier importador o script si puede.
+
+**Solucion en el ensayo:** buscar primero y actualizar o insertar, sin
+`ON CONFLICT`.
+
+**Lo que queda pendiente, y no se hizo aqui:** decidir si el SKU debe ser unico
+por empresa y, si lo es, poner el indice. No se toco en esta fase porque
+anadirlo puede fallar en una base que ya tenga duplicados, y eso se revisa
+contra produccion antes, no a ciegas. Anotado en `docs/PENDIENTES.md`.
+
+**Regla:** `ON CONFLICT` no inventa el indice: lo exige. Antes de escribir uno,
+mirar `pg_indexes`. Y si el indice que uno daba por hecho no esta, la pregunta
+de verdad no es como esquivarlo — es si la regla que uno creia que existia se
+esta cumpliendo o no.

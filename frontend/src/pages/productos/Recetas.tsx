@@ -1,0 +1,1018 @@
+/**
+ * RECETAS Y SIMULADOR — fase 2 del motor de producción.
+ *
+ * QUÉ ES UNA RECETA AQUÍ
+ * La lista de lo que lleva un producto y lo que sale de fabricarlo, para un
+ * lote de referencia: «para 13,850 tornillos hacen falta 50 kg de alambre».
+ * Luego se escala a lo que se vaya a producir.
+ *
+ * POR QUÉ VERSIONES
+ * Una receta cambia, y los lotes que ya se fabricaron se costearon con la de
+ * ENTONCES. Si la ficha se editara en sitio, el costo de un lote de marzo
+ * cambiaría en silencio al tocar la receta en noviembre. Por eso una versión
+ * AUTORIZADA no se edita: se saca otra.
+ *
+ * LO QUE EL SIMULADOR CUENTA HOY
+ * Sólo MATERIALES. Los minutos de gente y de máquina se capturan y se escalan,
+ * pero no cuestan hasta que existan las tarifas — eso es la fase 3. El aviso
+ * lo dice en pantalla para que nadie tome el número por el definitivo.
+ *
+ * LO QUE NO HACE
+ * No toca inventarios ni contabilidad. Simular no descuenta nada.
+ */
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ChefHat, Plus, Trash2, Loader2, Calculator, AlertTriangle,
+  Info, ShieldCheck, Copy, Clock,
+} from 'lucide-react';
+import api from '@/services/api';
+import { avisar, confirmar } from '@/utils/avisos';
+import { claseOpcion } from '@/utils/coloresOpciones';
+import ComboBuscable from '@/components/ComboBuscable';
+
+const TABS = ['Materiales', 'Qué sale', 'Operaciones', 'Simular'] as const;
+type Tab = (typeof TABS)[number];
+
+export function RecetasPage() {
+  const [recetaId, setRecetaId] = useState('');
+  const [versionId, setVersionId] = useState('');
+  const [tab, setTab] = useState<Tab>('Materiales');
+  const [creando, setCreando] = useState(false);
+
+  const { data: lista, refetch: recargarLista } = useQuery({
+    queryKey: ['recetas'],
+    queryFn: () => api.recetas(),
+  });
+
+  const { data: versiones, refetch: recargarVersiones } = useQuery({
+    queryKey: ['receta-versiones', recetaId],
+    queryFn: () => api.versionesDeReceta(recetaId),
+    enabled: !!recetaId,
+  });
+
+  const { data: version, refetch: recargarVersion } = useQuery({
+    queryKey: ['receta-version', versionId],
+    queryFn: () => api.versionDeReceta(versionId),
+    enabled: !!versionId,
+  });
+
+  const { data: unidades } = useQuery({
+    queryKey: ['unidades-catalogo'],
+    queryFn: () => api.unidadesCatalogo(),
+    staleTime: 1000 * 60 * 60,
+  });
+
+  const { data: productos } = useQuery({
+    queryKey: ['productos-para-recetas'],
+    queryFn: () => api.getProducts(1, 500),
+    staleTime: 1000 * 60 * 10,
+  });
+
+  const opcionesProducto = useMemo(
+    () => (productos?.data || []).map((p: any) => ({
+      valor: p.id, etiqueta: `${p.sku} — ${p.name}`, registro: p,
+    })),
+    [productos],
+  );
+
+  const todasUnidades = useMemo(
+    () => (unidades?.data?.magnitudes || []).flatMap((m: any) => m.unidades),
+    [unidades],
+  );
+
+  const recetas: any[] = lista?.data || [];
+  const v: any = version?.data;
+
+  function elegirReceta(r: any) {
+    setRecetaId(r.id);
+    setVersionId(r.versionVigente?.id || '');
+    setTab('Materiales');
+    // Si no hay autorizada, se abre el borrador que haya.
+    if (!r.versionVigente) {
+      api.versionesDeReceta(r.id).then((res: any) => {
+        const borrador = (res.data || []).find((x: any) => x.estado === 'BORRADOR');
+        if (borrador) setVersionId(borrador.id);
+      }).catch(() => {});
+    }
+  }
+
+  async function autorizar() {
+    if (!(await confirmar(
+      'Autorizar esta versión: deja de ser borrador, se puede producir con ella y '
+      + 'la que estuviera vigente se cierra.\n\n¿Autorizo?'))) return;
+    try {
+      await api.autorizarVersionReceta(versionId);
+      avisar('Autorizada. Ya no se puede editar: para cambiarla, saca una versión nueva.');
+      recargarVersion(); recargarVersiones(); recargarLista();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo autorizar.');
+    }
+  }
+
+  async function sacarVersion() {
+    try {
+      const r = await api.nuevaVersionReceta(versionId);
+      setVersionId(r.data.versionId);
+      avisar(`Versión ${r.data.version} creada como borrador, con el mismo contenido.`);
+      recargarVersiones(); recargarLista();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo sacar la versión.');
+    }
+  }
+
+  return (
+    <div className="p-4 max-w-6xl mx-auto">
+      <div className="flex items-center gap-2 mb-1">
+        <ChefHat className="w-6 h-6 text-blue-600" />
+        <h1 className="text-xl font-semibold">Recetas y simulador de costo</h1>
+      </div>
+      <p className="text-sm text-gray-600 mb-4">
+        Qué lleva un producto y qué sale de fabricarlo. Con eso, el simulador dice
+        cuánto costaría un lote <strong>antes</strong> de producirlo. Nada de esto
+        toca el inventario.
+      </p>
+
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
+        {/* --- Lista de recetas -------------------------------------- */}
+        <div className="bg-white border rounded-lg">
+          <div className="flex items-center justify-between px-3 py-2 border-b">
+            <h2 className="font-medium text-sm">Recetas</h2>
+            <button onClick={() => setCreando(true)}
+                    className="text-blue-600 text-sm inline-flex items-center gap-1">
+              <Plus className="w-4 h-4" /> Nueva
+            </button>
+          </div>
+
+          {recetas.length === 0 ? (
+            <p className="px-3 py-6 text-sm text-gray-500">
+              Ninguna todavía. Crea la primera con «Nueva».
+            </p>
+          ) : (
+            <ul className="divide-y max-h-[70vh] overflow-auto">
+              {recetas.map((r: any) => (
+                <li key={r.id}>
+                  <button onClick={() => elegirReceta(r)}
+                          className={`w-full text-left px-3 py-2 text-sm hover:bg-blue-50
+                                      ${recetaId === r.id ? 'bg-blue-50' : ''}`}>
+                    <div className="font-medium">{r.nombre}</div>
+                    <div className="text-xs text-gray-500">
+                      {r.sku} · lote de {Number(r.cantidadBase)} {r.unidadBase}
+                    </div>
+                    <div className="text-xs mt-0.5">
+                      {r.versionVigente ? (
+                        <span className="text-green-700 inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3 h-3" />
+                          v{r.versionVigente.version} vigente
+                        </span>
+                      ) : (
+                        <span className="text-amber-700">sin versión autorizada</span>
+                      )}
+                      {r.versiones > 1 && (
+                        <span className="text-gray-400 ml-2">{r.versiones} versiones</span>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* --- Detalle ----------------------------------------------- */}
+        <div>
+          {!versionId ? (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900">
+              <Info className="w-4 h-4 inline mr-1" />
+              Elige una receta de la izquierda, o crea una nueva.
+            </div>
+          ) : v ? (
+            <>
+              <div className="bg-white border rounded-lg p-3 mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium">
+                      {v.receta.nombre}
+                      <span className="text-gray-500 font-normal ml-2">
+                        versión {v.version}
+                      </span>
+                      <span className={`ml-2 text-xs px-2 py-0.5 rounded ${
+                        v.estado === 'AUTORIZADA' ? 'bg-green-100 text-green-800'
+                        : v.estado === 'BORRADOR' ? 'bg-amber-100 text-amber-800'
+                        : 'bg-gray-100 text-gray-600'}`}>
+                        {v.estado.toLowerCase()}
+                      </span>
+                    </div>
+                    <div className="text-xs text-gray-500 mt-0.5">
+                      {v.receta.sku} — {v.receta.producto} · lote base{' '}
+                      {Number(v.receta.cantidadBase)} {v.receta.unidadBase}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {(versiones?.data || []).length > 1 && (
+                      <select value={versionId}
+                              onChange={(e) => setVersionId(e.target.value)}
+                              className="border rounded px-2 py-1.5 text-sm"
+                              title="Ver otra version de esta receta">
+                        {(versiones?.data || []).map((x: any) => (
+                          <option key={x.id} value={x.id}>
+                            v{x.version} — {x.estado.toLowerCase()}
+                            {x.vigenteDesde ? ` (desde ${x.vigenteDesde})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {v.editable ? (
+                      <button onClick={autorizar}
+                              className="inline-flex items-center gap-1 bg-green-600 text-white
+                                         px-3 py-1.5 rounded text-sm">
+                        <ShieldCheck className="w-4 h-4" /> Autorizar
+                      </button>
+                    ) : (
+                      <button onClick={sacarVersion}
+                              className="inline-flex items-center gap-1 border px-3 py-1.5
+                                         rounded text-sm">
+                        <Copy className="w-4 h-4" /> Sacar versión nueva
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!v.editable && (
+                  <p className="text-xs text-gray-600 mt-2 flex items-start gap-1">
+                    <Info className="w-3 h-3 mt-0.5 shrink-0" />
+                    Esta versión está autorizada y no se edita: con ella se costearon
+                    lotes que tienen que poder defenderse. Para cambiarla, saca una nueva.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-1 mb-3">
+                {TABS.map((t, i) => (
+                  <button key={t} onClick={() => setTab(t)} className={claseOpcion(i, tab === t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+
+              {tab === 'Materiales' && (
+                <Materiales v={v} opciones={opcionesProducto} unidades={todasUnidades}
+                            recargar={recargarVersion} />
+              )}
+              {tab === 'Qué sale' && (
+                <Salidas v={v} opciones={opcionesProducto} unidades={todasUnidades}
+                         recargar={recargarVersion} />
+              )}
+              {tab === 'Operaciones' && (
+                <Operaciones v={v} recargar={recargarVersion} />
+              )}
+              {tab === 'Simular' && <Simulador v={v} />}
+            </>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-gray-500 p-4">
+              <Loader2 className="w-4 h-4 animate-spin" /> Cargando…
+            </div>
+          )}
+        </div>
+      </div>
+
+      {creando && (
+        <NuevaReceta
+          opciones={opcionesProducto}
+          unidades={todasUnidades}
+          cerrar={() => setCreando(false)}
+          creada={(r: any) => {
+            setCreando(false);
+            setRecetaId(r.recetaId);
+            setVersionId(r.versionId);
+            recargarLista();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ===========================================================================
+
+function NuevaReceta({ opciones, unidades, cerrar, creada }: any) {
+  const [productId, setProductId] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [cantidadBase, setCantidadBase] = useState('');
+  const [unidadBase, setUnidadBase] = useState('H87');
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar() {
+    if (!productId) { avisar('Elige qué producto se fabrica.'); return; }
+    if (!nombre.trim()) { avisar('Ponle nombre a la receta.'); return; }
+    if (!cantidadBase || Number(cantidadBase) <= 0) {
+      avisar('El lote base tiene que ser mayor que cero.'); return;
+    }
+    setGuardando(true);
+    try {
+      const r = await api.crearReceta({
+        productId, nombre: nombre.trim(), cantidadBase, unidadBase,
+      });
+      creada(r.data);
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo crear.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg max-w-lg w-full p-4">
+        <h2 className="font-medium mb-3">Nueva receta</h2>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-sm font-medium mb-1">Qué se fabrica</label>
+            <ComboBuscable opciones={opciones} value={productId} onChange={setProductId}
+                           placeholder="Código o nombre del producto…" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">Nombre de la receta</label>
+            <input value={nombre} onChange={(e) => setNombre(e.target.value)}
+                   placeholder="Tornillo 1/4 estándar"
+                   className="w-full border rounded px-2 py-1.5 text-sm" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium mb-1">Lote base</label>
+              <input value={cantidadBase} onChange={(e) => setCantidadBase(e.target.value)}
+                     placeholder="13850" inputMode="decimal"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Unidad</label>
+              <select value={unidadBase} onChange={(e) => setUnidadBase(e.target.value)}
+                      className="w-full border rounded px-2 py-1.5 text-sm">
+                {unidades.map((u: any) => (
+                  <option key={u.codigo} value={u.codigo}>{u.nombre} ({u.codigo})</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">
+            El lote base es la cantidad sobre la que se escriben los materiales. Se
+            define sobre un lote y no sobre una pieza porque los insumos de una pieza
+            salen con seis decimales y nadie los puede revisar.
+          </p>
+        </div>
+
+        <div className="flex justify-end gap-2 mt-4">
+          <button onClick={cerrar} className="px-3 py-1.5 border rounded text-sm">Cancelar</button>
+          <button onClick={guardar} disabled={guardando}
+                  className="px-3 py-1.5 bg-blue-600 text-white rounded text-sm disabled:opacity-50">
+            {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Crear'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ===========================================================================
+
+function Materiales({ v, opciones, unidades, recargar }: any) {
+  const [productId, setProductId] = useState('');
+  const [cantidad, setCantidad] = useState('');
+  const [unidad, setUnidad] = useState('KGM');
+  const [mermaPct, setMermaPct] = useState('0');
+  const [esOpcional, setEsOpcional] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+
+  async function agregar() {
+    if (!productId) { avisar('Elige el material.'); return; }
+    if (!cantidad || Number(cantidad) <= 0) { avisar('Cuánto lleva.'); return; }
+    setGuardando(true);
+    try {
+      await api.agregarInsumoReceta(v.id, {
+        productId, cantidad, unidad, mermaPct: mermaPct || 0, esOpcional,
+      });
+      setProductId(''); setCantidad(''); setMermaPct('0'); setEsOpcional(false);
+      recargar();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo agregar.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function quitar(i: any) {
+    if (!(await confirmar(`¿Quito "${i.producto}" de la receta?`))) return;
+    try { await api.quitarInsumoReceta(v.id, i.id); recargar(); }
+    catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo quitar.'); }
+  }
+
+  return (
+    <div className="space-y-3">
+      {v.editable && (
+        <div className="bg-white border rounded-lg p-3">
+          <h3 className="font-medium text-sm mb-2">Agregar material</h3>
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium mb-1">Material</label>
+              <ComboBuscable opciones={opciones} value={productId} onChange={setProductId}
+                             placeholder="Código o nombre…" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Cuánto <span className="text-gray-500 font-normal">(para el lote base)</span>
+              </label>
+              <input value={cantidad} onChange={(e) => setCantidad(e.target.value)}
+                     placeholder="50" inputMode="decimal"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Unidad</label>
+              <select value={unidad} onChange={(e) => setUnidad(e.target.value)}
+                      className="w-full border rounded px-2 py-1.5 text-sm">
+                {unidades.map((u: any) => (
+                  <option key={u.codigo} value={u.codigo}>{u.codigo}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Merma % <span className="text-gray-500 font-normal">(lo que se pierde)</span>
+              </label>
+              <input value={mermaPct} onChange={(e) => setMermaPct(e.target.value)}
+                     placeholder="3" inputMode="decimal"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between mt-2">
+            <label className="text-xs flex items-center gap-1">
+              <input type="checkbox" checked={esOpcional}
+                     onChange={(e) => setEsOpcional(e.target.checked)} />
+              Opcional (puede faltar sin que la receta deje de ser esa)
+            </label>
+            <button onClick={agregar} disabled={guardando}
+                    className="inline-flex items-center gap-1 bg-blue-600 text-white
+                               px-3 py-1.5 rounded text-sm disabled:opacity-50">
+              {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              Agregar
+            </button>
+          </div>
+
+          <p className="text-xs text-gray-500 mt-2">
+            La merma es <strong>lo que se pierde</strong>, no lo que rinde. Si el
+            proceso rinde 97%, aquí va 3. Para dejar 100 kg netos con 3% de merma, el
+            sistema pide surtir 103.09 — no 103.
+          </p>
+        </div>
+      )}
+
+      <div className="bg-white border rounded-lg">
+        <h3 className="font-medium text-sm px-3 py-2 border-b">
+          Materiales ({v.insumos.length})
+        </h3>
+        {v.insumos.length === 0 ? (
+          <p className="px-3 py-6 text-sm text-gray-500">
+            Ninguno. Sin materiales no se puede costear ni autorizar la receta.
+          </p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-gray-600 text-xs">
+              <tr>
+                <th className="text-left px-3 py-2">Material</th>
+                <th className="text-right px-3 py-2">Cuánto</th>
+                <th className="text-left px-3 py-2">Unidad</th>
+                <th className="text-right px-3 py-2">Merma</th>
+                <th className="text-left px-3 py-2">Inventario</th>
+                {v.editable && <th className="px-3 py-2" />}
+              </tr>
+            </thead>
+            <tbody>
+              {v.insumos.map((i: any) => (
+                <tr key={i.id} className="border-t">
+                  <td className="px-3 py-2">
+                    {i.producto}
+                    <span className="text-xs text-gray-500 block">{i.sku}</span>
+                    {i.esOpcional && (
+                      <span className="text-xs text-blue-700">opcional</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono">{Number(i.cantidad)}</td>
+                  <td className="px-3 py-2">{i.unidad}</td>
+                  <td className="px-3 py-2 text-right font-mono">
+                    {Number(i.mermaPct) > 0 ? `${Number(i.mermaPct)}%` : '—'}
+                  </td>
+                  <td className="px-3 py-2 text-gray-600">
+                    {i.unidadInventario === i.unidad ? (
+                      <span className="text-xs">misma unidad</span>
+                    ) : (
+                      <span className="text-xs text-amber-700">
+                        se lleva en {i.unidadInventario} · hace falta equivalencia
+                      </span>
+                    )}
+                  </td>
+                  {v.editable && (
+                    <td className="px-3 py-2 text-right">
+                      <button onClick={() => quitar(i)} className="text-red-600">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ===========================================================================
+
+function Salidas({ v, opciones, unidades, recargar }: any) {
+  const [productId, setProductId] = useState('');
+  const [tipo, setTipo] = useState('RECUPERABLE');
+  const [cantidad, setCantidad] = useState('');
+  const [unidad, setUnidad] = useState('KGM');
+  const [valorUnitario, setValorUnitario] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  async function agregar() {
+    if (!productId) { avisar('Elige el producto que sale.'); return; }
+    if (!cantidad || Number(cantidad) <= 0) { avisar('Cuánto sale.'); return; }
+    setGuardando(true);
+    try {
+      await api.agregarSalidaReceta(v.id, {
+        productId, tipo, cantidad, unidad,
+        valorUnitario: valorUnitario || null,
+      });
+      setProductId(''); setCantidad(''); setValorUnitario('');
+      recargar();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo agregar.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function quitar(s: any) {
+    if (!(await confirmar(`¿Quito "${s.producto}"?`))) return;
+    try { await api.quitarSalidaReceta(v.id, s.id); recargar(); }
+    catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo quitar.'); }
+  }
+
+  return (
+    <div className="space-y-3">
+      {v.editable && (
+        <div className="bg-white border rounded-lg p-3">
+          <h3 className="font-medium text-sm mb-1">Agregar una salida</h3>
+          <p className="text-xs text-gray-600 mb-2">
+            Además del producto, de fabricar puede salir algo vendible
+            (<strong>subproducto</strong>) o material que vuelve al almacén
+            (<strong>recuperable</strong>: la rebaba, el recorte). Su valor se
+            <strong> resta</strong> del costo antes de repartirlo: esos pesos no los
+            pagaron las piezas buenas.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium mb-1">Producto</label>
+              <ComboBuscable opciones={opciones} value={productId} onChange={setProductId}
+                             placeholder="Código o nombre…" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Tipo</label>
+              <select value={tipo} onChange={(e) => setTipo(e.target.value)}
+                      className="w-full border rounded px-2 py-1.5 text-sm">
+                <option value="RECUPERABLE">Recuperable</option>
+                <option value="SUBPRODUCTO">Subproducto</option>
+                <option value="PRINCIPAL">Principal</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Cuánto</label>
+              <input value={cantidad} onChange={(e) => setCantidad(e.target.value)}
+                     inputMode="decimal"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Unidad</label>
+              <select value={unidad} onChange={(e) => setUnidad(e.target.value)}
+                      className="w-full border rounded px-2 py-1.5 text-sm">
+                {unidades.map((u: any) => (
+                  <option key={u.codigo} value={u.codigo}>{u.codigo}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-end justify-between gap-2 mt-2">
+            <div className="w-48">
+              <label className="block text-xs font-medium mb-1">
+                Valor por unidad {tipo !== 'PRINCIPAL' && <span className="text-red-600">*</span>}
+              </label>
+              <input value={valorUnitario} onChange={(e) => setValorUnitario(e.target.value)}
+                     placeholder="8.00" inputMode="decimal"
+                     disabled={tipo === 'PRINCIPAL'}
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono disabled:bg-gray-100" />
+            </div>
+            <button onClick={agregar} disabled={guardando}
+                    className="inline-flex items-center gap-1 bg-blue-600 text-white
+                               px-3 py-1.5 rounded text-sm disabled:opacity-50">
+              {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              Agregar
+            </button>
+          </div>
+
+          {tipo !== 'PRINCIPAL' && !valorUnitario && (
+            <p className="text-xs text-amber-700 mt-2">
+              Sin valor se valúa en cero, y entonces todo el costo queda sobre el
+              producto principal.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="bg-white border rounded-lg">
+        <h3 className="font-medium text-sm px-3 py-2 border-b">Qué sale</h3>
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-gray-600 text-xs">
+            <tr>
+              <th className="text-left px-3 py-2">Producto</th>
+              <th className="text-left px-3 py-2">Tipo</th>
+              <th className="text-right px-3 py-2">Cuánto</th>
+              <th className="text-left px-3 py-2">Unidad</th>
+              <th className="text-right px-3 py-2">Valor unit.</th>
+              {v.editable && <th className="px-3 py-2" />}
+            </tr>
+          </thead>
+          <tbody>
+            {v.salidas.map((s: any) => (
+              <tr key={s.id} className="border-t">
+                <td className="px-3 py-2">
+                  {s.producto}
+                  <span className="text-xs text-gray-500 block">{s.sku}</span>
+                </td>
+                <td className="px-3 py-2">
+                  <span className={`text-xs px-2 py-0.5 rounded ${
+                    s.tipo === 'PRINCIPAL' ? 'bg-blue-100 text-blue-800'
+                    : s.tipo === 'SUBPRODUCTO' ? 'bg-purple-100 text-purple-800'
+                    : 'bg-gray-100 text-gray-700'}`}>
+                    {s.tipo.toLowerCase()}
+                  </span>
+                </td>
+                <td className="px-3 py-2 text-right font-mono">{Number(s.cantidad)}</td>
+                <td className="px-3 py-2">{s.unidad}</td>
+                <td className="px-3 py-2 text-right font-mono">
+                  {s.valorUnitario != null ? Number(s.valorUnitario).toFixed(4)
+                   : s.tipo === 'PRINCIPAL' ? '—'
+                   : <span className="text-amber-700">sin valor</span>}
+                </td>
+                {v.editable && (
+                  <td className="px-3 py-2 text-right">
+                    {s.tipo !== 'PRINCIPAL' && (
+                      <button onClick={() => quitar(s)} className="text-red-600">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ===========================================================================
+
+function Operaciones({ v, recargar }: any) {
+  const [secuencia, setSecuencia] = useState('1');
+  const [nombre, setNombre] = useState('');
+  const [minutosMaquina, setMinutosMaquina] = useState('0');
+  const [minutosHombre, setMinutosHombre] = useState('0');
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar() {
+    if (!nombre.trim()) { avisar('Ponle nombre: troquelado, extrusión, pegado.'); return; }
+    setGuardando(true);
+    try {
+      await api.guardarOperacionReceta(v.id, {
+        secuencia: Number(secuencia), nombre: nombre.trim(),
+        minutosMaquina, minutosHombre,
+      });
+      setNombre(''); setMinutosMaquina('0'); setMinutosHombre('0');
+      setSecuencia(String(Number(secuencia) + 1));
+      recargar();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo guardar.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900">
+        <Clock className="w-4 h-4 inline mr-1" />
+        Los tiempos se capturan desde ya porque se saben al escribir la receta, pero
+        <strong> todavía no cuestan</strong>: las tarifas por hora de gente y de
+        máquina llegan en la fase 3. Hasta entonces el simulador cuenta sólo materiales.
+      </div>
+
+      {v.editable && (
+        <div className="bg-white border rounded-lg p-3">
+          <h3 className="font-medium text-sm mb-2">Agregar una etapa</h3>
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
+            <div>
+              <label className="block text-xs font-medium mb-1">Orden</label>
+              <input value={secuencia} onChange={(e) => setSecuencia(e.target.value)}
+                     inputMode="numeric"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium mb-1">Etapa</label>
+              <input value={nombre} onChange={(e) => setNombre(e.target.value)}
+                     placeholder="Troquelado"
+                     className="w-full border rounded px-2 py-1.5 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Min. máquina</label>
+              <input value={minutosMaquina} onChange={(e) => setMinutosMaquina(e.target.value)}
+                     inputMode="decimal"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Min. gente</label>
+              <input value={minutosHombre} onChange={(e) => setMinutosHombre(e.target.value)}
+                     inputMode="decimal"
+                     className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between mt-2">
+            <p className="text-xs text-gray-500">
+              Minutos para <strong>el lote base</strong>, no por pieza. Se escalan igual
+              que los materiales.
+            </p>
+            <button onClick={guardar} disabled={guardando}
+                    className="inline-flex items-center gap-1 bg-blue-600 text-white
+                               px-3 py-1.5 rounded text-sm disabled:opacity-50">
+              {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              Guardar
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-white border rounded-lg">
+        <h3 className="font-medium text-sm px-3 py-2 border-b">Etapas</h3>
+        {v.operaciones.length === 0 ? (
+          <p className="px-3 py-6 text-sm text-gray-500">
+            Ninguna. La receta se puede costear igual: los materiales no dependen de esto.
+          </p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-gray-600 text-xs">
+              <tr>
+                <th className="text-left px-3 py-2">#</th>
+                <th className="text-left px-3 py-2">Etapa</th>
+                <th className="text-right px-3 py-2">Min. máquina</th>
+                <th className="text-right px-3 py-2">Min. gente</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.operaciones.map((o: any) => (
+                <tr key={o.id} className="border-t">
+                  <td className="px-3 py-2 font-mono">{o.secuencia}</td>
+                  <td className="px-3 py-2">{o.nombre}</td>
+                  <td className="px-3 py-2 text-right font-mono">{Number(o.minutosMaquina)}</td>
+                  <td className="px-3 py-2 text-right font-mono">{Number(o.minutosHombre)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ===========================================================================
+
+function Simulador({ v }: any) {
+  const principal = v.salidas.find((s: any) => s.tipo === 'PRINCIPAL');
+  const [cantidad, setCantidad] = useState(
+    principal ? String(Number(principal.cantidad)) : '');
+  const [sim, setSim] = useState<any>(null);
+  const [falta, setFalta] = useState<any>(null);
+  const [calculando, setCalculando] = useState(false);
+
+  async function simular() {
+    setCalculando(true); setSim(null); setFalta(null);
+    try {
+      const r = await api.simularReceta(v.id, { cantidad });
+      setSim(r.data);
+    } catch (e: any) {
+      const d = e?.response?.data;
+      if (d?.faltaEquivalencia) setFalta({ ...d.faltaEquivalencia, mensaje: d.message });
+      else avisar(d?.message || 'No se pudo simular.');
+    } finally {
+      setCalculando(false);
+    }
+  }
+
+  const n = (x: any, d = 2) =>
+    x == null ? '—' : Number(x).toLocaleString('es-MX',
+      { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  return (
+    <div className="space-y-3">
+      <div className="bg-white border rounded-lg p-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Cuánto producir
+              {principal && (
+                <span className="text-gray-500 font-normal ml-1">
+                  (en {principal.unidad})
+                </span>
+              )}
+            </label>
+            <input value={cantidad} onChange={(e) => setCantidad(e.target.value)}
+                   inputMode="decimal"
+                   className="w-40 border rounded px-2 py-1.5 text-sm font-mono" />
+          </div>
+          <button onClick={simular} disabled={calculando || !cantidad}
+                  className="inline-flex items-center gap-2 bg-blue-600 text-white
+                             px-4 py-2 rounded text-sm disabled:opacity-50">
+            {calculando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Calculator className="w-4 h-4" />}
+            Simular
+          </button>
+          <span className="text-xs text-gray-500">No guarda nada ni toca el inventario.</span>
+        </div>
+      </div>
+
+      {falta && (
+        <div className="bg-amber-50 border border-amber-300 rounded-lg p-4 text-sm text-amber-900">
+          <AlertTriangle className="w-4 h-4 inline mr-1" />
+          <strong>Falta una equivalencia.</strong> {falta.mensaje}
+          <div className="mt-1">
+            Captúrala en <strong>Productos → Unidades y equivalencias</strong>, de{' '}
+            <strong>{falta.de}</strong> a <strong>{falta.a}</strong>.
+          </div>
+        </div>
+      )}
+
+      {sim && (
+        <>
+          {/* Avisos arriba: lo que hay que saber antes de creerse el numero */}
+          {(sim.avisos?.length > 0 || sim.notasCosto?.length > 0) && (
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900">
+              <ul className="space-y-1">
+                {[...(sim.avisos || []), ...(sim.notasCosto || [])].map((a: string, i: number) => (
+                  <li key={i} className="flex items-start gap-1">
+                    <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {a}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="bg-white border rounded-lg p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <div className="text-xs text-gray-500">Costo de materiales por unidad</div>
+                {sim.costoUnitario != null ? (
+                  <div className="text-3xl font-mono text-green-900">
+                    ${n(sim.costoUnitario, 6)}
+                  </div>
+                ) : (
+                  <div className="text-xl text-amber-800 flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5" /> No se puede calcular
+                  </div>
+                )}
+              </div>
+              <div className="text-sm text-right">
+                <div>Materiales: <strong>${n(sim.costoMateriales)}</strong></div>
+                {Number(sim.valorRecuperado) > 0 && (
+                  <div className="text-gray-600">
+                    menos recuperado: −${n(sim.valorRecuperado)}
+                  </div>
+                )}
+                <div className="border-t mt-1 pt-1">
+                  Distribuible: <strong>${n(sim.costoDistribuible)}</strong>
+                </div>
+                <div className="text-xs text-gray-500 mt-1">
+                  entre {n(sim.cantidadProducir, 0)} {sim.unidadProducir} · escala {sim.escala}
+                </div>
+              </div>
+            </div>
+
+            {(Number(sim.minutosHombre) > 0 || Number(sim.minutosMaquina) > 0) && (
+              <div className="mt-3 pt-3 border-t text-sm text-gray-600">
+                <Clock className="w-4 h-4 inline mr-1" />
+                {n(sim.minutosHombre, 0)} minutos de gente y {n(sim.minutosMaquina, 0)} de
+                máquina, que <strong>aún no cuestan</strong>.
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white border rounded-lg">
+            <h3 className="font-medium text-sm px-3 py-2 border-b">Materiales del lote</h3>
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 text-gray-600 text-xs">
+                <tr>
+                  <th className="text-left px-3 py-2">Material</th>
+                  <th className="text-right px-3 py-2">Neto</th>
+                  <th className="text-right px-3 py-2">A surtir</th>
+                  <th className="text-right px-3 py-2">En inventario</th>
+                  <th className="text-right px-3 py-2">Costo unit.</th>
+                  <th className="text-right px-3 py-2">Importe</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sim.insumos.map((i: any, k: number) => (
+                  <tr key={k} className={`border-t ${i.problema && !i.esOpcional ? 'bg-amber-50' : ''}`}>
+                    <td className="px-3 py-2">
+                      {i.nombre}
+                      <span className="text-xs text-gray-500 block">{i.sku}</span>
+                      {i.origenCosto === 'fabricado' && (
+                        <span className="text-xs text-blue-700">
+                          a su costo de fabricación
+                        </span>
+                      )}
+                      {i.problema && (
+                        <span className="text-xs text-amber-800 block mt-0.5">{i.problema}</span>
+                      )}
+                      {i.conversion && (
+                        <span className="text-xs text-gray-500 block font-mono">{i.conversion}</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">
+                      {n(i.cantidadNeta, 4)} <span className="text-xs text-gray-500">{i.unidad}</span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">
+                      {n(i.cantidadASurtir, 4)}
+                      {i.cantidadASurtir !== i.cantidadNeta && (
+                        <span className="text-xs text-amber-700 block">con merma</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">
+                      {n(i.cantidadInventario, 4)}{' '}
+                      <span className="text-xs text-gray-500">{i.unidadInventario}</span>
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">
+                      {i.costoUnitario != null ? `$${n(i.costoUnitario, 4)}` : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono">
+                      {i.costoTotal != null ? `$${n(i.costoTotal)}` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="bg-gray-50 font-medium">
+                <tr className="border-t">
+                  <td colSpan={5} className="px-3 py-2 text-right">Materiales</td>
+                  <td className="px-3 py-2 text-right font-mono">${n(sim.costoMateriales)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {sim.salidas.filter((s: any) => s.tipo !== 'PRINCIPAL').length > 0 && (
+            <div className="bg-white border rounded-lg">
+              <h3 className="font-medium text-sm px-3 py-2 border-b">
+                Lo que se recupera <span className="font-normal text-gray-500">
+                  (se resta antes de repartir)</span>
+              </h3>
+              <table className="w-full text-sm">
+                <tbody>
+                  {sim.salidas.filter((s: any) => s.tipo !== 'PRINCIPAL').map((s: any, k: number) => (
+                    <tr key={k} className="border-t">
+                      <td className="px-3 py-2">
+                        {s.nombre}
+                        <span className="text-xs text-gray-500 ml-2">{s.tipo.toLowerCase()}</span>
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {n(s.cantidad, 4)} {s.unidad}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {s.valorTotal != null ? `−$${n(s.valorTotal)}` : '$0.00'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default RecetasPage;

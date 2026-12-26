@@ -592,6 +592,7 @@ export function Layout() {
                          * fabricar nada, y de ahí saldrá el costo cuando se
                          * fabrique. */
                         { to: '/products/unidades', icon: emoji3D('⚖️'), label: 'Unidades y equivalencias' },
+                        { to: '/products/recetas', icon: emoji3D('🍳'), label: 'Recetas y costo de produccion' },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },

@@ -104,6 +104,7 @@ import { CatalogoWebAdminPage } from '@/pages/catalogo/CatalogoWebAdmin';
 import { ClavesVentaRapidaPage } from '@/pages/productos/ClavesVentaRapida';
 import { DescuentosNivelesPage } from '@/pages/productos/DescuentosNiveles';
 import { UnidadesEquivalenciasPage } from '@/pages/productos/UnidadesEquivalencias';
+import { RecetasPage } from '@/pages/productos/Recetas';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
 import { CedulasFiscalesPage } from '@/pages/contabilidad/CedulasFiscales';
@@ -224,6 +225,7 @@ export default function ErpPrivado() {
             `products` porque es un dato DEL PRODUCTO -cuanto pesa una pieza,
             que densidad tiene-, no de produccion: sirve igual sin fabricar nada. */}
         <Route path="products/unidades"             element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
+        <Route path="products/recetas"              element={<ModuleRoute module="products"><RecetasPage /></ModuleRoute>} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />
