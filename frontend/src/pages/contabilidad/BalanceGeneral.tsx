@@ -10,6 +10,7 @@
  * porque es el documento con el que trabaja —y que firma— el contador.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileSpreadsheet, FileDown, CheckCircle2, AlertTriangle, Scale } from 'lucide-react';
 import api from '@/services/api';
@@ -136,7 +137,7 @@ export function BalanceGeneralPage() {
         <p className="text-sm text-gray-600 bg-gray-50 border rounded px-4 py-6 text-center">
           {modo === 'anual' ? `El ejercicio ${anio}` : `${MESES[mes]} ${anio}`} todavía no tiene saldos.
           Genera las pólizas y actualiza la balanza del periodo en{' '}
-          <a href="/contabilidad/balanza" className="text-primary hover:underline">Balanza</a>.
+          <Link to="/contabilidad/balanza" className="text-primary hover:underline">Balanza</Link>.
         </p>
       )}
 

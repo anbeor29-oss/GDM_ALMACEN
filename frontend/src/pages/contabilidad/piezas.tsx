@@ -11,6 +11,7 @@
  * eso es una afirmación que nadie hizo.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ChevronRight, Lock, AlertTriangle, CheckCircle2, Info,
@@ -143,10 +144,10 @@ function Vacio({ d, anio, mes }: any) {
           El ejercicio {anio} no está abierto. Actívalo en el catálogo de cuentas.
         </p>
       )}
-      <a href="/contabilidad/periodos"
+      <Link to="/contabilidad/periodos"
         className="btn-primary inline-flex items-center gap-1.5 mt-5 text-sm">
         Ir a periodos y cargar el mes
-      </a>
+      </Link>
     </div>
   );
 }

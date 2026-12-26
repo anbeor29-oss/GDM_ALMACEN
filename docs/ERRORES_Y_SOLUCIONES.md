@@ -7074,3 +7074,44 @@ para un cliente que se fue significaria que una conciliacion automatica se lo
 reactiva solo, y que se le sigue facturando. Son dos situaciones distintas y el
 mensaje de login tiene que decir la verdad: a quien se dio de baja no se le
 puede pedir que pague para reactivarse, porque no debe nada.
+
+---
+
+## 168. Un `<a href>` dentro de una SPA es un enlace que no lleva a ningun sitio
+
+**Fecha:** 26/12/2026
+**Sintoma:** El usuario señalo que el enlace «Nomina > Parametros» de la
+pantalla de Indicadores no hacia nada. Estaba subrayado en azul, parecia un
+enlace normal.
+
+**Causa, doble:**
+
+1. Era `<a href="/nomina/parametros">`. En una SPA eso **recarga el navegador
+   entero** en vez de navegar: se pierde el estado y la sesion se vuelve a
+   montar.
+2. Y lo que lo rompia del todo: **ignora el `basename` del Router**. La app se
+   monta con `<Router basename={import.meta.env.BASE_URL}>` y en el hosting
+   vive en `/erp/` -lo dice el propio script de build: «sube la carpeta interna
+   erp/»-. Asi que el href apuntaba a `hcgm.com.mx/nomina/parametros` en vez de
+   `hcgm.com.mx/erp/nomina/parametros`.
+
+El `.htaccess` que hace el fallback a `index.html` lleva `RewriteBase /erp/`,
+o sea que **solo aplica dentro de esa carpeta**. El enlace salia fuera, donde
+no hay regla, y el servidor contestaba 404.
+
+**Eran CINCO, no uno.** El usuario señalo el de Indicadores; un `grep` por
+`<a href="/` encontro otros cuatro: Balanza (dos veces), Importar respaldo y
+periodos. Arreglar solo el señalado habria dejado cuatro enlaces muertos.
+
+**Solucion:** `<Link to="...">` de react-router, que navega dentro de la SPA y
+respeta el basename. Las cuatro rutas de destino se comprobaron una a una en
+`ErpPrivado.tsx` antes de tocar nada.
+
+**La prueba-guardian vive en el BACKEND** (`modules/admin/enlaces-spa.test.ts`)
+porque el frontend no tiene corredor de pruebas, y una regla que no se
+comprueba nunca no es una regla. Lee los `.tsx` y no importa nada de ellos.
+Falsificada devolviendo el `<a href>`: falla y señala archivo y linea.
+
+**Regla:** cuando el usuario señala un sintoma en una pantalla, hay que buscar
+el patron en todo el codigo antes de arreglar ese caso. Un defecto que se puede
+escribir una vez se puede escribir cinco.

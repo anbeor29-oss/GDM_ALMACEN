@@ -14,6 +14,7 @@
  * es lo que permite comprobar que la equivalencia con el SAT no se movió.
  */
 import { useState, useMemo, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1520,7 +1521,7 @@ function SinCatalogo({ onListo }: any) {
         </button>
       </div>
       <p className="text-xs text-gray-500 mt-2">
-        ¿Vienes de otro sistema? Importa el catálogo en TXT (arriba), tu respaldo en <a href="/contabilidad/importar-contpaqi" className="text-primary hover:underline">Importar respaldo</a>,
+        ¿Vienes de otro sistema? Importa el catálogo en TXT (arriba), tu respaldo en <Link to="/contabilidad/importar-contpaqi" className="text-primary hover:underline">Importar respaldo</Link>,
         o arma el catálogo con la plantilla y luego asígnale el agrupador SAT.
       </p>
     </div>

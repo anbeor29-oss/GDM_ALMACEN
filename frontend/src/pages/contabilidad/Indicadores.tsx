@@ -13,6 +13,7 @@
  *   · La tarifa del Art. 96 NO está aquí: vive en Nómina → Parámetros.
  */
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { TrendingUp, RefreshCw, Landmark, ExternalLink, AlertTriangle, CheckCircle2, Calculator, Upload, Plus } from 'lucide-react';
 import { claseOpcion } from '@/utils/coloresOpciones';
@@ -378,7 +379,7 @@ function EjerciciosAnuales({ ejercicios, fuentes, onCambio }: {
       <p className="text-xs text-gray-500">
         Son anuales: la <b>UMA</b> entra en vigor el 1 de febrero y los <b>salarios mínimos</b> y la{' '}
         <b>UMI</b> el 1 de enero. La <b>tarifa del Art. 96</b> no está aquí: se captura en{' '}
-        <a href="/nomina/parametros" className="text-primary hover:underline">Nómina → Parámetros</a>.
+        <Link to="/nomina/parametros" className="text-primary hover:underline">Nómina → Parámetros</Link>.
       </p>
 
       {aviso && <div className="text-sm rounded-md bg-slate-50 border px-3 py-2 text-slate-700">{aviso}</div>}

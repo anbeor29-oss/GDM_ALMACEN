@@ -8,6 +8,7 @@
  * reagrupa por rubro: respeta la numeración y nombres del catálogo.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileSpreadsheet, FileDown, TrendingUp } from 'lucide-react';
 import api from '@/services/api';
@@ -195,7 +196,7 @@ export function EstadoResultadosContablePage() {
         <p className="text-sm text-gray-600 bg-gray-50 border rounded px-4 py-6 text-center">
           {modo === 'anual' ? `El ejercicio ${anio}` : `${MESES[mes]} ${anio}`} todavía no tiene movimientos de resultados.
           Genera las pólizas y actualiza la balanza en{' '}
-          <a href="/contabilidad/balanza" className="text-primary hover:underline">Balanza</a>.
+          <Link to="/contabilidad/balanza" className="text-primary hover:underline">Balanza</Link>.
         </p>
       )}
 
