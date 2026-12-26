@@ -166,6 +166,209 @@ Son aritmética, no cautela:
 
 ---
 
+### 3.5 Energía: la magnitud que faltaba
+
+La energía **no es un indirecto más**. En una extrusora de bolsas pesa más que
+la mano de obra, se compra en unidades que no son las que se consumen, y su
+factura no es proporcional a lo que produces. Necesita tratamiento propio.
+
+#### Séptima magnitud
+
+| Magnitud | Base | Unidades | Factor |
+|---|---|---|---|
+| ENERGÍA | kilowatt-hora `KWH` | MJ `MJ` · kcal `KCL` · BTU `BTU` · GJ `GJ` | 0.277778 · 0.001163 · 0.000293 · 277.778 |
+
+Y una unidad de potencia aparte, porque las placas de las máquinas vienen en
+caballos: **1 HP = 0.746 kW**.
+
+#### Las fuentes, y cómo se compran contra cómo se consumen
+
+Aquí está el punto: **ninguna se compra en la unidad en que se consume.**
+
+| Fuente | Se compra por | Se consume como | Conversión necesaria |
+|---|---|---|---|
+| Electricidad | kWh **y kW de demanda** | kWh | directa, pero ver abajo |
+| Gas LP | **litro** (o kg) | energía térmica | densidad **y** poder calorífico |
+| Gas natural | m³ o GJ | energía térmica | poder calorífico |
+| Diésel | litro | energía térmica | densidad y poder calorífico |
+| Leña / carbón | kg o costal | energía térmica | poder calorífico (muy variable) |
+| Vapor | se genera | kg de vapor | del combustible de la caldera |
+| Aire comprimido | se genera | m³ | de los kWh del compresor |
+| Agua de proceso | m³ | m³ o litros | directa |
+
+Valores físicos de referencia —**la empresa confirma los suyos con su
+proveedor**, porque la mezcla del LP y la humedad de la leña cambian el poder
+calorífico—:
+
+```
+1 kWh = 3.6 MJ
+
+Gas LP      0.54 kg/L   ·  46.1 MJ/kg  =  12.8056 kWh/kg
+            1 litro de LP ≈ 6.9150 kWh térmicos
+Diésel      0.832 kg/L  ·  45.5 MJ/kg  =  12.6389 kWh/kg
+```
+
+Con eso se puede comparar lo que antes no se comparaba:
+
+```
+Gas LP a $14.50/L  →  $2.0969 por kWh térmico
+Electricidad       →  $2.4500 por kWh
+
+El LP sale 1.17 veces más barato por unidad de energía.
+```
+
+**Esa comparación es una decisión de negocio**, y hoy ninguna empresa pequeña la
+tiene a la mano porque compra litros y paga kilowatts.
+
+#### El problema de la factura eléctrica
+
+La factura **no es proporcional al consumo**. Lleva dos cargos distintos:
+
+```
+Energía   4,200 kWh × $2.45  =  $10,290.00    ← depende de cuánto produces
+Demanda      38 kW  × $95    =  $ 3,610.00    ← depende de cuánto prendes a la vez
+                                 ───────────
+                                 $13,900.00
+
+La demanda es el 26% de la factura.
+```
+
+Repartir todo por kWh —lo fácil— distorsiona:
+
+```
+(1) Todo por kWh:     85/4,200 × $13,900     =  $281.31
+(2) Separado:
+      energía         85/4,200 × $10,290     =  $208.25
+      demanda   $3,610 × (37.38/95) × (6/160) =  $ 53.27
+                                                 ────────
+                                                 $261.52
+
+Diferencia: $19.79 por lote — 7.6%
+```
+
+La demanda se reparte por **capacidad instalada y horas normales**, no por
+consumo: es el costo de tener la máquina conectada, no de usarla. Por eso se
+comporta como un costo fijo y entra en la misma regla de capacidad normal que
+la depreciación.
+
+#### Medir sin submedidores
+
+Casi ningún taller tiene medidor por máquina. Dos formas de estimar, y **no dan
+lo mismo**:
+
+```
+(a) Placa × factor de carga × horas
+    30 HP = 22.38 kW + 15 kW de resistencias = 37.38 kW
+    × 0.70 de carga × 6 h  =  157.00 kWh
+
+(b) Consumo específico × cantidad procesada
+    0.85 kWh/kg × 100 kg   =   85.00 kWh
+
+Difieren 72 kWh — el 85%.
+```
+
+La placa es el máximo: una extrusora calienta fuerte al arrancar y luego sólo
+mantiene. Aplicar el factor de carga a todo sobreestima.
+
+**Regla:** para procesos continuos —extrusión, inyección, horneado— se usa el
+**consumo específico** (kWh por kg procesado), que es como la industria lo mide
+y como viene en la ficha de la máquina. Para procesos intermitentes
+—troquelado, costura— se usa placa × factor de carga × horas.
+
+#### Conciliación: lo que cierra el círculo
+
+La suma de lo estimado nunca da la factura, y la diferencia tiene nombre:
+
+```
+Suma estimada de las máquinas     3,100 kWh
+Factura del mes                   4,200 kWh
+                                  ──────────
+Diferencia                        1,100 kWh  (26%)
+     = alumbrado, oficina, aire acondicionado,
+       compresor en vacío, máquinas encendidas sin producir
+```
+
+Esa diferencia **no se reparte toda a los productos**. Se separa:
+
+- Lo que es de planta —alumbrado de nave, compresor— entra a los indirectos.
+- Lo que es de oficina y ventas **va al gasto**, no al inventario.
+- Lo que es máquina encendida sin producir es **capacidad ociosa**, y va al
+  resultado del periodo como el resto del costo no absorbido.
+
+El motor enseña el factor de ajuste (aquí 1.3548) y **pide decidir cómo se
+parte** la diferencia. No la reparte solo: un 26% repartido a ciegas infla el
+costo de todo lo que se fabricó ese mes.
+
+#### El desfase de fechas
+
+El periodo de la factura casi nunca coincide con el mes contable: CFE factura
+del 15 al 15, o en fechas que se mueven. El costo de producción es mensual.
+
+El motor **prorratea por días** entre los meses que toca la factura, y guarda
+una tarifa provisional para poder costear órdenes antes de que llegue el
+recibo. Cuando llega, se ajusta por diferencia —igual que una compra que llega
+tarde (garantía G8)—.
+
+#### Insumos de proceso que no van en el producto
+
+Se consumen al fabricar y no forman parte de lo que sale:
+
+| Insumo | Ejemplo | Tratamiento |
+|---|---|---|
+| Agua de proceso | enfriar la extrusora | medible → directo |
+| Desmoldante | inyección de suelas | medible por lote → directo |
+| Lubricante, refrigerante | troqueladora | por mantenimiento → indirecto |
+| Solvente de limpieza | cambio de color | por evento → indirecto |
+| Consumibles | guantes, trapos, lijas | indirecto |
+| Herramienta de desgaste | brocas, cuchillas, moldes | por vida útil en piezas → indirecto |
+
+**La regla es la misma que para todo:** si se puede medir por lote sin
+inventarse nada, es directo. Si no, es indirecto con una base documentada.
+
+La herramienta de desgaste merece mención aparte: un molde de suelas dura unas
+50,000 inyecciones. Su costo se reparte entre esas piezas, no se carga al lote
+que lo estrenó. Eso lo trata `recursos` con vida útil en piezas en vez de horas.
+
+#### Lo que esto añade al modelo
+
+```sql
+fuentes_energia        electricidad, LP, gas natural, diésel, leña, vapor…
+energia_tarifas        $/unidad, cargo por demanda, vigencia, por empresa
+energia_consumos       factura del periodo: cantidad, importe, fechas reales
+recurso_consumo_energia  por recurso: específico (kWh/kg) o placa + factor
+energia_conciliacion   estimado vs factura, factor, y cómo se partió
+```
+
+Y dos campos en `recursos`: `potencia_kw` y `vida_util_piezas`.
+
+#### Lo que la energía cambia en los casos
+
+```
+BOLSAS (lo que más pesa)
+  85 kWh × $2.80 = $238.00 por lote de 100 kg
+  → $0.022140 por bolsa  ·  $22.14 el millar
+  Es el 6% del costo, y más que la mitad de todos los indirectos.
+
+SUELAS
+  Inyección de hule: calentamiento con resistencias o LP.
+  Si es LP, el costo cambia con el precio del gas, no con el de la luz.
+
+TORNILLOS
+  Troquelado: proceso intermitente, poca energía.
+  Aquí pesa más la herramienta de desgaste —los dados— que la luz.
+
+ZAPATOS
+  Pegado y costura: energía casi irrelevante.
+  El horno de activación de pegamento es la excepción.
+```
+
+**Conclusión de diseño:** la energía entra como **recurso costeable**, igual que
+una máquina o un operario — no como una línea más del cajón de indirectos.
+Cada receta declara qué energía consume y en qué unidad, y el motor la convierte,
+la valúa y la concilia con la factura.
+
+---
+
 ## 4. Los cuatro casos, con números verificados
 
 ### 4.1 Tornillos — masa a pieza en un salto
@@ -395,7 +598,17 @@ se sale: *«esta orden declaró 9% de merma; los últimos doce lotes estuvieron
 entre 2.8% y 4.1%»*. Es la señal temprana de material que se está yendo por
 otro lado.
 
-### A6 · Agente de precio y margen
+### A6 · Agente de energía
+**Dónde:** al conciliar la factura del mes.
+**Qué hace:** compara lo estimado contra lo facturado, propone cómo partir la
+diferencia —planta, oficina, ociosa— con su razonamiento, y avisa cuando el
+consumo específico de una máquina se desvía de su patrón: *«la extrusora pasó
+de 0.85 a 1.12 kWh/kg; suele ser resistencia degradada o material húmedo»*.
+También convierte entre fuentes: *«a los precios de este mes, el LP sale 17%
+más barato por kWh que la electricidad»*.
+**Qué no:** no reparte la diferencia ni cambia una tarifa.
+
+### A7 · Agente de precio y margen
 **Dónde:** al cotizar.
 **Qué hace:** con el costo real calcula el precio para un margen objetivo,
 distingue margen sobre venta de recargo sobre costo, y avisa si el precio de
@@ -417,8 +630,14 @@ CATÁLOGO
   producto_presentaciones       par, millar, caja
   producto_equivalencias        densidad, gramaje, peso lineal, peso unitario
   centros_costo                 línea, taller, máquina
-  recursos                      operario / máquina, con capacidad normal
+  recursos                      operario / máquina, con capacidad normal,
+                                potencia_kw y vida_util_piezas
   tarifas_recurso               $/hora, vigencia, autorización
+  fuentes_energia               electricidad, LP, gas natural, diésel, leña…
+  energia_tarifas               $/unidad y cargo por demanda, vigencia
+  energia_consumos              la factura: cantidad, importe, fechas reales
+  recurso_consumo_energia       específico (kWh/kg) o placa + factor de carga
+  energia_conciliacion          estimado vs factura, factor y cómo se partió
 
 RECETA
   recetas                       cabecera: producto, lote estándar
@@ -464,6 +683,10 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 | G8 | Una factura que llega tarde **no cambia un cierre a escondidas** | Se avisa, se ajusta por diferencia y queda documentado |
 | G9 | Los centavos **cuadran** | Seis decimales internos; el redondeo final se reparte |
 | G10 | Una empresa **no ve** datos de otra | `company_id` en todas las tablas |
+| G11 | El cargo por **demanda** no se reparte por consumo | Va por capacidad instalada y horas normales |
+| G12 | La diferencia entre lo estimado y la factura **no se reparte a ciegas** | El motor la enseña y pide cómo partirla |
+| G13 | La energía de **oficina y ventas** no entra al inventario | Se separa en la conciliación; va al gasto |
+| G14 | Una factura que cubre dos meses **se prorratea por días** | Tarifa provisional y ajuste al llegar el recibo |
 
 ---
 
@@ -473,9 +696,9 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 |---|---|---|---|---|
 | 1 | **Unidades y equivalencias** | Catálogo, presentaciones, factores por producto, validador de orden de magnitud. Agente A2 | No | No |
 | 2 | **Recetas y simulador** | Fichas versionadas; costo teórico de un lote | No | No |
-| 3 | **Centros de costo y tarifas** | Recursos, capacidad normal, tarifas vigentes | No | No |
+| 3 | **Centros de costo, recursos y energía** | Recursos con potencia y vida útil, capacidad normal, tarifas, fuentes de energía y su conciliación. Agente A6 | No | No |
 | 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No |
-| 5 | **Mano de obra e indirectos** | Puente checador → orden; reparto; costo no absorbido | Sí | No |
+| 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No |
 | 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No |
 | 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** |
 | 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — |
@@ -506,6 +729,15 @@ Medibles, para el piloto:
 8. Las unidades buenas × costo unitario = costo distribuible, **al centavo**.
 9. Un usuario de una empresa no ve órdenes de otra.
 10. Kardex, producción en proceso, terminados y balanza **concilian**.
+11. Un litro de gas LP vale 6.9150 kWh térmicos, y el motor lo compara con el
+    kWh eléctrico del mes.
+12. El cargo por demanda de la factura **no** se reparte por kWh: separar los
+    dos cargos cambia el costo del lote en 7.6%.
+13. La suma de consumos estimados contra la factura enseña el factor (1.3548 en
+    el ejemplo) y **no se aplica hasta que alguien decide** cómo partir la
+    diferencia.
+14. Una factura que cubre del 15 al 15 se prorratea por días entre los dos
+    meses.
 
 ---
 
