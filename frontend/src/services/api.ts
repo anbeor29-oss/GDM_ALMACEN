@@ -5324,6 +5324,83 @@ class APIClient {
    * clic. Van por el endpoint PÚBLICO del catálogo a propósito: un `<img>` no
    * manda cabeceras, así que no puede llevar el token de la sesión.
    */
+  // ===================================================================
+  // PRODUCCION — FASE 1: unidades, equivalencias y presentaciones
+  // ===================================================================
+
+  /** El catalogo global de unidades, agrupado por magnitud. */
+  async unidadesCatalogo() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/unidades');
+    return r.data;
+  }
+
+  /** Todo lo de un producto: su unidad, equivalencias y presentaciones. */
+  async unidadesDeProducto(productId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/unidades/producto/${productId}`);
+    return r.data;
+  }
+
+  /** Las equivalencias. Con historial incluye las ya cerradas. */
+  async equivalenciasDeProducto(productId: string, historial = false) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/unidades/producto/${productId}/equivalencias`,
+      { params: historial ? { historial: 'true' } : {} });
+    return r.data;
+  }
+
+  /**
+   * Revisa un factor SIN guardarlo: devuelve el aviso de orden de magnitud y
+   * la frase de comprobacion. Es lo que se llama al teclear.
+   */
+  async revisarFactor(body: {
+    magnitudDe: string; magnitudA: string; factor: string | number;
+    ejemplo?: { cantidad: string | number; unidad: string; nombre?: string };
+  }) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/unidades/revisar', body);
+    return r.data;
+  }
+
+  /**
+   * Guarda una equivalencia. Si el factor sale de rango y no va `confirmado`,
+   * responde con `guardada: false` y el aviso: NO es un error, es la pregunta.
+   */
+  async guardarEquivalencia(productId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/unidades/producto/${productId}/equivalencias`, body);
+    return r.data;
+  }
+
+  async presentacionesDeProducto(productId: string) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/unidades/producto/${productId}/presentaciones`);
+    return r.data;
+  }
+
+  async guardarPresentacion(productId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/unidades/producto/${productId}/presentaciones`, body);
+    return r.data;
+  }
+
+  async borrarPresentacion(presentacionId: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/unidades/presentaciones/${presentacionId}`);
+    return r.data;
+  }
+
+  /**
+   * Convierte una cantidad entre dos unidades de un producto.
+   * Si falta la equivalencia responde 422 y el interceptor lanza: hay que
+   * atrapar y leer `faltaEquivalencia` para ofrecer capturarla.
+   */
+  async convertirUnidad(productId: string, body: {
+    cantidad: string | number; desde: string; hasta: string; decimales?: number;
+  }) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/unidades/producto/${productId}/convertir`, body);
+    return r.data;
+  }
+
   urlFotoProducto(mediaId: string, mini = false) {
     const base = import.meta.env.VITE_API_BASE
       ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`

@@ -7115,3 +7115,72 @@ Falsificada devolviendo el `<a href>`: falla y señala archivo y linea.
 **Regla:** cuando el usuario señala un sintoma en una pantalla, hay que buscar
 el patron en todo el codigo antes de arreglar ese caso. Un defecto que se puede
 escribir una vez se puede escribir cinco.
+
+## 169. Cerrar una vigencia «ayer» revienta si se capturo HOY
+
+**Sintoma:** al guardar por segunda vez el mismo dia una equivalencia de un
+producto, el guardado reventaba con
+
+```
+viola la restriccion «check» «equivalencia_vigencia_coherente»
+```
+
+**Causa:** una equivalencia nueva CIERRA la anterior poniendole
+`vigente_hasta = CURRENT_DATE - 1`, para que no haya dos factores validos la
+misma fecha. Pero si la anterior se habia capturado hoy, su `vigente_desde` es
+HOY, y cerrarla ayer deja `vigente_hasta < vigente_desde`, que el CHECK
+rechaza. El caso es de lo mas comun: capturas un factor, ves en la pantalla que
+el peso resultante es absurdo, y lo vuelves a capturar.
+
+**Lo que estaba mal era mezclar dos casos distintos:**
+
+| Caso | Que paso de verdad | Que hay que hacer |
+|---|---|---|
+| `vigente_desde < hoy` | El factor llevaba dias en uso y hay lotes costeados con el | Cerrarlo ayer y dejarlo en el historial |
+| `vigente_desde = hoy` | No hubo dos factores: hubo un error de captura | Marcarlo borrado, para que no finja haber estado vigente un dia que no lo estuvo |
+
+**Solucion:** un `CASE` en el mismo UPDATE que distingue los dos, y un
+`RETURNING (deleted_at IS NOT NULL) AS fue_correccion` para que la pantalla
+pueda decirlo distinto: «corregido» no es lo mismo que «cambiado desde hoy».
+
+**Lo cazo el ensayo contra Postgres, no las pruebas.** Jest no lo veia porque
+el mock de `transaction` responde lo que se le diga, y el CHECK que reventaba
+vive en la base. ERRORES #136 otra vez: las fixtures escritas a mano no prueban
+lo que la base acepta.
+
+**Regla:** cuando una fecha de cierre se calcula restando dias, hay que
+preguntarse que pasa si el registro nacio hoy. `CURRENT_DATE - 1` es anterior a
+`vigente_desde` en todos los registros del dia.
+
+## 170. El driver devuelve notacion cientifica y los ceros de relleno no vuelven
+
+**Sintoma:** el ensayo marcaba MAL tres comprobaciones de un codigo que estaba
+bien:
+
+```
+MAL  y conserva TODOS los decimales  0.45359237
+MAL  un factor muy chico no se pierde  2.77778e-7
+```
+
+**Causa:** las comprobaciones comparaban TEXTO. Una columna `NUMERIC(24,12)`
+guarda `0.453592370000`, pero `node-postgres` la devuelve como
+**`'0.45359237'`**, sin los ceros de relleno. Y para valores muy pequeños la
+devuelve en **notacion cientifica**: `'2.77778e-7'`, no `'0.000000277778'`.
+
+**Dos lecciones distintas, y la segunda es la importante:**
+
+1. Comparar la CIFRA y no el texto (ERRORES #153 otra vez). Las tres
+   comprobaciones estaban mal escritas, no el codigo.
+2. **La notacion cientifica tiene que digerirse.** Si la aritmetica no la
+   aceptara, el factor de un joule reventaria en produccion y en NINGUNA prueba
+   con fixtures escritas a mano, porque nadie escribe `2.77778e-7` a mano en
+   una fixture: se escribe `0.000000277778`. Aqui funciono porque `aEntero()`
+   la contempla, pero eso fue precaucion, no conocimiento.
+
+**Solucion:** las comprobaciones comparan `Number(...)`, y se añadio una que
+hace una conversion completa con el factor **crudo tal como lo devuelve el
+driver**, para que el dia que alguien reescriba la aritmetica sin contemplar la
+notacion cientifica, falle aqui.
+
+**Regla:** un ensayo contra la base no solo comprueba que el dato vuelve:
+comprueba en QUE FORMA vuelve. El tipo del driver es parte del contrato.

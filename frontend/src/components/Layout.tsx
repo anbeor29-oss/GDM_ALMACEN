@@ -586,6 +586,12 @@ export function Layout() {
                          * quien los usa es la factura: ahí se eligen renglón
                          * por renglón. */
                         { to: '/products/descuentos', icon: emoji3D('🔖'), label: 'Descuentos N1-N5' },
+                        /* Cuánto pesa una pieza, qué densidad tiene una resina,
+                         * cuántas piezas trae un millar. Cuelga de Productos
+                         * porque es un dato DEL PRODUCTO: sirve igual sin
+                         * fabricar nada, y de ahí saldrá el costo cuando se
+                         * fabrique. */
+                        { to: '/products/unidades', icon: emoji3D('⚖️'), label: 'Unidades y equivalencias' },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },

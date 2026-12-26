@@ -103,6 +103,7 @@ import { CotizacionesPage } from '@/pages/Cotizaciones';
 import { CatalogoWebAdminPage } from '@/pages/catalogo/CatalogoWebAdmin';
 import { ClavesVentaRapidaPage } from '@/pages/productos/ClavesVentaRapida';
 import { DescuentosNivelesPage } from '@/pages/productos/DescuentosNiveles';
+import { UnidadesEquivalenciasPage } from '@/pages/productos/UnidadesEquivalencias';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
 import { CedulasFiscalesPage } from '@/pages/contabilidad/CedulasFiscales';
@@ -219,6 +220,10 @@ export default function ErpPrivado() {
         <Route path="products/catalogo-web"          element={<ModuleRoute module="products"><CatalogoWebAdminPage /></ModuleRoute>} />
         <Route path="products/claves-sat"           element={<ModuleRoute module="products"><ClavesVentaRapidaPage /></ModuleRoute>} />
         <Route path="products/descuentos"           element={<ModuleRoute module="products"><DescuentosNivelesPage /></ModuleRoute>} />
+        {/* Unidades y equivalencias: fase 1 del motor de produccion. Va bajo
+            `products` porque es un dato DEL PRODUCTO -cuanto pesa una pieza,
+            que densidad tiene-, no de produccion: sirve igual sin fabricar nada. */}
+        <Route path="products/unidades"             element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />
