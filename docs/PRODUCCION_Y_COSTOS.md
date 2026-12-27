@@ -537,11 +537,20 @@ checador_resumen_dia  ──►  imputación  ──►  resource_usage  ──�
                            (2 h orden B)
 ```
 
-Dos caminos; se elige uno al empezar la fase 5 (**sin decidir**, ver PENDIENTES):
+Dos caminos. **Decidido el 27/12/2026: por reparto.**
 
-- **Directo:** el operario marca la orden en el kiosco. Exacto.
-- **Por reparto:** las horas del día se reparten entre las órdenes abiertas de
-  su área. Más simple, suficiente para un taller con una o dos líneas.
+- ~~**Directo:** el operario marca la orden en el kiosco.~~ No se hizo; el kiosco no cambia.
+- **Por reparto (el elegido):** las horas de cada persona, sacadas de las checadas
+  crudas (`checador_evento`; `checador_resumen_dia` no lo llena nadie, ERRORES #191),
+  se reparten entre las órdenes EN PROCESO de su centro, en proporción a los minutos
+  de gente que su receta pide en ese centro. El supervisor corrige y aplica; al
+  aplicar se fotografía la tarifa de cada día. Un día de una persona se reparte una
+  sola vez (candado `reparto_dias_aplicados`); para cambiarlo se anula.
+
+**Las horas de máquina son sólo estándar** (decidido el mismo día): minutos de la
+receta × escala de la orden, con la tarifa vigente el día en que la orden empezó.
+La energía de la máquina sale de su consumo declarado; si además la tarifa trae
+energía por hora, ésa se quita para no cobrarla dos veces.
 
 **La tarifa no es el salario**: lleva prestaciones y cargas patronales. Y la
 nómina ya generó su póliza con el sueldo, así que producción carga contra una
@@ -722,7 +731,7 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 | 2 | **Recetas y simulador** | Fichas versionadas; costo teórico de un lote | No | No | Hecha |
 | 3 | **Centros de costo, recursos y energía** | Recursos con potencia y vida útil, capacidad normal, tarifas, fuentes de energía y su conciliación. Agente A6 | No | No | Hecha |
 | 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No | Hecha: la orden llega hasta EN PROCESO |
-| 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No | Sigue |
+| 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No | Hecha: reparto del checador, máquina y energía estándar, capacidad del mes |
 | 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | |
 | 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | |
 | 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | |

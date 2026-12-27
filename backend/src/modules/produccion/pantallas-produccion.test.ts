@@ -37,7 +37,7 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
       .matchAll(/'(\w+)'/g)].map((m) => m[1]);
 
   it('se leyeron de verdad las pantallas y las rutas', () => {
-    expect(Object.keys(pantallas)).toHaveLength(11);
+    expect(Object.keys(pantallas)).toHaveLength(12);
     expect(Object.keys(conPermiso).length).toBeGreaterThan(40);
   });
 
@@ -49,7 +49,7 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
     }
   });
 
-  it('el menu lleva las cinco propias, y lo demas va en «Relacionado»', () => {
+  it('el menu lleva las seis propias, y lo demas va en «Relacionado»', () => {
     const propias = Object.keys(pantallas).filter((k) => pantallas[k].to.startsWith('/produccion/'));
     expect(lista('MENU_PRODUCCION').sort()).toEqual(propias.sort());
     expect([...lista('MENU_PRODUCCION'), ...lista('DE_OTROS_MENUS')].sort())
@@ -74,16 +74,18 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
 
   it('LAS FECHAS SE CAPTURAN CON CampoFecha: en una maquina en ingles, el del navegador lee 03/07 como 7 de marzo', () => {
     const tsx = ['productos/OrdenesProduccion', 'productos/Recetas', 'productos/CentrosYRecursos',
-      'productos/Energia', 'productos/UnidadesEquivalencias', 'nomina/ImpuestoSobreNomina'];
+      'productos/Energia', 'productos/UnidadesEquivalencias', 'nomina/ImpuestoSobreNomina',
+      'productos/ManoObraCapacidad'];
     const conNativo = tsx.filter((p) => /<input\s[^>]*type="date"/.test(lee(FRONT, `pages/${p}.tsx`)));
     expect(conNativo).toEqual([]);
     expect(tsx.map((p) => lee(FRONT, `pages/${p}.tsx`)).join('').match(/<CampoFecha /g)!.length)
-      .toBeGreaterThanOrEqual(5);
+      .toBeGreaterThanOrEqual(7);
   });
 
   it('LAS PANTALLAS QUE PRODUCCION TOCA EN OTROS MENUS TIENEN CAMINO DE IDA Y VUELTA', () => {
     const archivo: Record<string, string> = {
       ordenes: 'pages/productos/OrdenesProduccion.tsx', recetas: 'pages/productos/Recetas.tsx',
+      manoObra: 'pages/productos/ManoObraCapacidad.tsx',
       recursos: 'pages/productos/CentrosYRecursos.tsx', energia: 'pages/productos/Energia.tsx',
       unidades: 'pages/productos/UnidadesEquivalencias.tsx',
       productos: 'pages/Products.tsx', existencias: 'pages/Inventory.tsx', kardex: 'pages/Kardex.tsx',
@@ -113,7 +115,7 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
   const app = lee(__dirname, '../../app.ts');
 
   /** Donde esta montado cada archivo de rutas de produccion. */
-  const montajes = [...app.matchAll(/app\.use\([^,]*?\/produccion\/(\w+)[`'"],\s*(?:\.\.\.gated\('\w+'\),\s*)?(\w+)\)/g)]
+  const montajes = [...app.matchAll(/app\.use\([^,]*?\/produccion\/([\w-]+)[`'"],\s*(?:\.\.\.gated\('\w+'\),\s*)?(\w+)\)/g)]
     .map((m) => {
       const imp = app.match(new RegExp(`import ${m[2]} from '\\./modules/produccion/([\\w.]+)'`))!;
       return { base: `/produccion/${m[1]}`, archivo: `${imp[1]}.ts` };
@@ -134,7 +136,8 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
 
   it('se leyeron de verdad los dos lados', () => {
     expect(montajes.map((m) => m.base).sort())
-      .toEqual(expect.arrayContaining(['/produccion/ordenes', '/produccion/recetas', '/produccion/unidades']));
+      .toEqual(expect.arrayContaining(['/produccion/ordenes', '/produccion/recetas', '/produccion/unidades',
+        '/produccion/mano-obra']));
     expect(contesta.size).toBeGreaterThan(40);
     expect(pide.length).toBeGreaterThan(40);
   });

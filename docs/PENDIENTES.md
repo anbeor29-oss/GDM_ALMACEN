@@ -2283,3 +2283,28 @@ significan otra cosa. Sospechosas: 012, 014, 015, 028, 029, 030, 035 a 040 y 046
 descuentos de INFONAVIT y su seguro salen con `004` («otros»). Se cotejo con
 publicaciones de terceros, **no con el archivo oficial `c_TipoPercepcion`**: eso es lo
 primero que hay que hacer. Las cuentas de la poliza no dependen de esto.
+
+## Fase 5 de produccion: lo que quedo fuera a proposito
+
+Lo de la fase 4 que esta fase cerro: la mano de obra se decidio **por reparto
+automatico** (27/12/2026); los minutos de las etapas ya cuestan; la conciliacion
+de energia ya estima con las ordenes (ERRORES #194).
+
+- **Horas maquina: solo estandar.** Decidido asi: minutos de la receta x escala.
+  Nadie captura las horas reales de la maquina. Si un dia se quiere, es una
+  columna en la orden y una pantalla.
+- **Una orden cuenta sus horas maquina en el mes en que EMPEZO**, aunque termine
+  el siguiente. Para la capacidad y la conciliacion de energia es una
+  aproximacion; la fase 6, al terminar ordenes, puede repartirlas por dias.
+- **El cargo por demanda y la bolsa «a indirectos» de la conciliacion NO llegan a
+  las ordenes.** Se reparten en la conciliacion pero no se cargan a nada. Fase 6 o 7.
+- **El costo de herramienta por pieza (`costoHerramienta`) no se aplica a la orden.**
+  La funcion existe desde la fase 3.
+- **Un centro de SERVICIO sigue sin repartir a los productivos.**
+- **Una orden cancelada con mano de obra aplicada conserva sus horas.** Para
+  quitarlas hay que anular el reparto. No se bloquea la cancelacion.
+- **El kiosco no cambio.** El operario no marca orden; si un dia se quiere el
+  camino directo, el reparto ya tiene donde guardarlo (`reparto_lineas`).
+- **La capacidad de las personas** sale solo de los repartos aplicados: una
+  persona que checa pero nadie reparte aparece con cero horas usadas.
+- **`checador_resumen_dia` sigue sin llenarse** (ERRORES #191). No se uso.

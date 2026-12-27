@@ -10,13 +10,13 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 > documenta aquí, de la fase de ERP unificado en adelante, es NEXO.
 
 ---
-
-
-
-
-
-
-
+
+
+
+
+
+
+
 
 ## 16/12/2026 (noche) — El kiosco 2 y la puerta que solo abria desde fuera
 
@@ -13516,3 +13516,33 @@ concepto. Corregido (ERRORES #188). No se cambio ninguna asignacion ya guardada.
 
 **Suite completa del backend al cerrar el dia:** 123 suites, 2,575 pruebas, en verde
 con el reloj local y otra vez con el de Render (UTC).
+
+## 27/12/2026 — Fase 5 del motor de produccion: mano de obra, maquina y energia
+
+**Decisiones del usuario:** la gente llega a la orden por **reparto automatico**
+de las horas del checador; las horas de maquina son **solo estandar**.
+
+**Lo nuevo:**
+
+- Migracion `2026-12-27a_mano_obra_maquina.sql`: `receta_operaciones.recurso_id`
+  (la maquina de la etapa), `repartos_mano_obra`, `reparto_lineas` y
+  `reparto_dias_aplicados` (el candado: un dia de una persona, una sola vez).
+- `produccion/conversion.ts` (puro): jornadas desde las checadas crudas, reparto
+  proporcional que suma exacto, escala de la orden, costo de maquina y energia.
+- `produccion/conversion.service.ts` y la ruta `/produccion/mano-obra`: proponer,
+  corregir, aplicar (idempotente, foto de la tarifa), anular con motivo,
+  descartar; capacidad del mes con lo no absorbido; lo que lleva cada orden en
+  `/produccion/ordenes/:id/conversion`.
+- Recetas: cada etapa dice su centro y su maquina; el simulador ya da maquina y
+  energia estandar.
+- Orden: seccion «Mano de obra, maquina y energia» con el total hasta hoy.
+- Pantalla nueva **Produccion → Mano de obra y capacidad** (reparto y capacidad).
+- La conciliacion de energia estima con las ordenes del mes, no con la capacidad.
+
+**Verificado:** ensayo contra la base en UTC (54 comprobaciones), EXPLAIN de sus
+150 consultas, suite completa del backend, tanda S de sabotajes (31 de 31 caen),
+las cuatro pantallas recorridas con un reparto propuesto, corregido, aplicado y
+anulado. ERRORES #191 a #196.
+
+**Consecuencia:** una orden ya dice cuanto lleva de material, gente, maquina y
+energia. Lo que falta para un costo unitario es terminarla: fase 6.

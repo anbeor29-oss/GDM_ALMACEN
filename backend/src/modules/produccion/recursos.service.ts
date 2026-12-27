@@ -25,6 +25,7 @@ import {
   ComparacionFuente, Conciliacion, TarifaCalculada, Absorcion,
   MetodoEnergia,
 } from './energia';
+import { kwhDeOrdenesDelMes } from './conversion.service';
 
 const TIPOS_CENTRO = ['PRODUCTIVO', 'SERVICIO', 'GASTO'] as const;
 const TIPOS_RECURSO = ['MAQUINA', 'PERSONA', 'HERRAMIENTA'] as const;
@@ -978,50 +979,15 @@ export async function conciliacionDe(
   const facturadoKwh = kwhPorUnidad
     ? facturadoUnidades * Number(kwhPorUnidad) : facturadoUnidades;
 
-  // --- Lo estimado, por recurso ------------------------------------------
-  const recs = await query<any>(
-    `SELECT r.id, r.codigo, r.nombre, r.metodo_energia, r.horas_normales_mes,
-            r.potencia_kw, r.factor_carga, r.consumo_especifico,
-            r.consumo_especifico_unidad, rce.consumo AS consumo_fuente, rce.base
-       FROM recursos r
-       JOIN recurso_consumo_energia rce
-         ON rce.recurso_id = r.id AND rce.fuente_id = $2 AND rce.deleted_at IS NULL
-      WHERE r.company_id = $1 AND r.deleted_at IS NULL AND r.activo
-      ORDER BY r.codigo`,
-    [companyId, fuenteId]);
-
-  let estimadoKwh = 0;
-  const estimadoPorRecurso: any[] = [];
-
-  for (const x of recs.rows) {
-    /* Sin ordenes todavia, lo unico medible son las horas normales. Cuando la
-     * fase 4 traiga las ordenes, esto sale de las horas de cada una. */
-    if (x.base === 'HORA' && x.horas_normales_mes) {
-      const kwh = Number(x.consumo_fuente) * Number(x.horas_normales_mes);
-      estimadoKwh += kwh;
-      estimadoPorRecurso.push({
-        recurso: `${x.codigo} — ${x.nombre}`,
-        kwh: kwh.toFixed(6),
-        base: `${x.consumo_fuente} kWh/h x ${x.horas_normales_mes} h normales`,
-      });
-    } else if (x.metodo_energia === 'PLACA' && x.potencia_kw && x.factor_carga
-               && x.horas_normales_mes) {
-      const e = estimarConsumo({
-        metodo: 'PLACA', potenciaKw: String(x.potencia_kw),
-        factorCarga: String(x.factor_carga), horas: String(x.horas_normales_mes),
-      });
-      estimadoKwh += Number(e.kwh);
-      estimadoPorRecurso.push({
-        recurso: `${x.codigo} — ${x.nombre}`, kwh: e.kwh, base: e.explicacion,
-        aviso: e.aviso,
-      });
-    } else {
-      estimadoPorRecurso.push({
-        recurso: `${x.codigo} — ${x.nombre}`, kwh: null,
-        base: 'Sin método de estimación completo: no entra en el estimado.',
-      });
-    }
-  }
+  // --- Lo estimado: lo que pidieron las ordenes del mes --------------------
+  /* FASE 5. Antes se estimaba con las horas NORMALES de cada maquina, porque
+   * no habia ordenes. Eso suponia que la maquina trabajo su mes completo: la
+   * diferencia contra la factura salia chica y escondia el tiempo que estuvo
+   * prendida sin producir. Ahora es lo que las ordenes que empezaron en el mes
+   * pidieron de cada maquina, con sus tiempos estandar. */
+  const est = await kwhDeOrdenesDelMes(companyId, fuenteId, anio, mes);
+  const estimadoKwh = Number(est.kwh);
+  const estimadoPorRecurso: any[] = est.porRecurso;
 
   // --- Lo que ya se decidio, si se decidio --------------------------------
   const g = await query<any>(

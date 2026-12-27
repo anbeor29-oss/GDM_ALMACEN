@@ -23,6 +23,13 @@ jest.mock('../../config/database', () => ({
   query: jest.fn(),
   transaction: jest.fn(),
 }));
+/* FASE 5: lo estimado ya no sale de las horas normales sino de las ordenes del
+ * mes, y eso lo calcula otro servicio. Aqui se prueba lo que la conciliacion
+ * hace con ese numero; la cuenta de las ordenes tiene su propia prueba. */
+const kwhOrdenes = jest.fn();
+jest.mock('./conversion.service', () => ({
+  kwhDeOrdenesDelMes: (...a: any[]) => kwhOrdenes(...a),
+}));
 
 import { query, transaction } from '../../config/database';
 import { HOY_MX } from '../../utils/fecha-mx';
@@ -564,13 +571,13 @@ describe('LA CONCILIACION NO REPARTE SOLA (garantia G12)', () => {
       desde_iso: '2026-03-01', hasta_iso: '2026-03-31',
       desde_txt: '01/03/2026', hasta_txt: '31/03/2026',
     }));
-    // un recurso que consume por hora
-    q.mockResolvedValueOnce(fila({
-      id: RECURSO, codigo: 'EXT1', nombre: 'Extrusora', metodo_energia: 'ESPECIFICO',
-      horas_normales_mes: '100', potencia_kw: null, factor_carga: null,
-      consumo_especifico: null, consumo_especifico_unidad: null,
-      consumo_fuente: String(opciones.estimado / 100), base: 'HORA',
-    }));
+    // lo que pidieron las ordenes del mes a un recurso que consume por hora
+    kwhOrdenes.mockResolvedValueOnce({
+      kwh: String(opciones.estimado),
+      porRecurso: [{ recurso: 'EXT1 — Extrusora', kwh: String(opciones.estimado),
+                     base: `${opciones.estimado / 100} kWh/h × 100.00 h estándar de las órdenes del mes` }],
+      avisos: [],
+    });
     q.mockResolvedValueOnce(opciones.guardada ? fila(opciones.guardada) : vacio);
   }
 
@@ -663,6 +670,12 @@ describe('LA CONCILIACION NO REPARTE SOLA (garantia G12)', () => {
     expect(String(sql)).toMatch(/c\.company_id\s*=\s*\$1/);
     expect(String(sql)).toMatch(/c\.fuente_id\s*=\s*\$2/);
     expect(params.slice(0, 2)).toEqual([EMPRESA, FUENTE]);
+  });
+
+  it('LO ESTIMADO ES DE LAS ORDENES DEL MES QUE SE CONCILIA, de esa fuente y esa empresa', async () => {
+    escenario({ facturado: 4200, estimado: 3100 });
+    await conciliacionDe(EMPRESA, FUENTE, 2026, 3);
+    expect(kwhOrdenes).toHaveBeenLastCalledWith(EMPRESA, FUENTE, 2026, 3);
   });
 
   it('una fuente de otra empresa no se concilia', async () => {

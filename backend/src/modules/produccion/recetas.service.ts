@@ -130,8 +130,14 @@ export async function contenidoDeVersion(companyId: string, versionId: string) {
         ORDER BY CASE s.tipo WHEN 'PRINCIPAL' THEN 0 WHEN 'SUBPRODUCTO' THEN 1 ELSE 2 END,
                  s.orden`, [versionId]),
     query<any>(
-      `SELECT id, secuencia, nombre, minutos_maquina, minutos_hombre, centro_costo_id, notas
-         FROM receta_operaciones WHERE version_id = $1 ORDER BY secuencia`, [versionId]),
+      `SELECT op.id, op.secuencia, op.nombre, op.minutos_maquina, op.minutos_hombre,
+              op.centro_costo_id, op.recurso_id, op.notas,
+              cc.codigo AS centro_codigo, cc.nombre AS centro,
+              rc.codigo AS maquina_codigo, rc.nombre AS maquina
+         FROM receta_operaciones op
+         LEFT JOIN centros_costo cc ON cc.id = op.centro_costo_id
+         LEFT JOIN recursos rc ON rc.id = op.recurso_id
+        WHERE op.version_id = $1 ORDER BY op.secuencia`, [versionId]),
   ]);
 
   return {
@@ -165,6 +171,9 @@ export async function contenidoDeVersion(companyId: string, versionId: string) {
       minutosMaquina: String(x.minutos_maquina),
       minutosHombre: String(x.minutos_hombre),
       centroCostoId: x.centro_costo_id, notas: x.notas,
+      centro: x.centro_codigo ? `${x.centro_codigo} — ${x.centro}` : null,
+      recursoId: x.recurso_id,
+      maquina: x.maquina_codigo ? `${x.maquina_codigo} — ${x.maquina}` : null,
     })),
   };
 }
@@ -382,9 +391,40 @@ export async function guardarOperacion(
   companyId: string,
   versionId: string,
   datos: { secuencia: string | number; nombre: string;
-           minutosMaquina?: string | number; minutosHombre?: string | number; notas?: string },
+           minutosMaquina?: string | number; minutosHombre?: string | number; notas?: string;
+           centroCostoId?: string | null; recursoId?: string | null },
 ) {
   await versionEditable(companyId, versionId);
+
+  /* FASE 5. Donde se hace la etapa y en que maquina. La maquina manda: su
+   * centro es el de la etapa. Sin esto los minutos de maquina no cuestan y los
+   * de gente no entran al reparto de ningun centro. */
+  let centro: string | null = datos.centroCostoId ? String(datos.centroCostoId) : null;
+  const recurso: string | null = datos.recursoId ? String(datos.recursoId) : null;
+  if (recurso) {
+    const m = await query<any>(
+      `SELECT r.codigo, r.nombre, r.tipo, r.centro_costo_id, c.nombre AS centro
+         FROM recursos r JOIN centros_costo c ON c.id = r.centro_costo_id
+        WHERE r.id = $1 AND r.company_id = $2 AND r.deleted_at IS NULL`, [recurso, companyId]);
+    const x = m.rows[0];
+    if (!x) throw new ValidationError('Esa máquina no existe en esta empresa.');
+    if (x.tipo !== 'MAQUINA') {
+      throw new ValidationError(`${x.codigo} — ${x.nombre} no es una máquina. La gente no se asigna a una `
+        + 'etapa: sus horas se reparten del checador entre las órdenes del centro.');
+    }
+    if (centro && centro !== x.centro_costo_id) {
+      throw new ValidationError(`${x.codigo} — ${x.nombre} está en ${x.centro}: la etapa se hace ahí.`);
+    }
+    centro = x.centro_costo_id;
+  } else if (centro) {
+    const c = await query<any>(
+      `SELECT nombre, tipo FROM centros_costo
+        WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`, [centro, companyId]);
+    if (!c.rows[0]) throw new ValidationError('Ese centro de costo no existe en esta empresa.');
+    if (c.rows[0].tipo !== 'PRODUCTIVO') {
+      throw new ValidationError(`${c.rows[0].nombre} no es un centro productivo: ahí no se fabrica.`);
+    }
+  }
 
   const nombre = String(datos.nombre || '').trim();
   if (!nombre) throw new ValidationError('La operación necesita nombre: troquelado, extrusión, pegado.');
@@ -398,15 +438,19 @@ export async function guardarOperacion(
 
   const r = await query<any>(
     `INSERT INTO receta_operaciones
-       (company_id, version_id, secuencia, nombre, minutos_maquina, minutos_hombre, notas)
-     VALUES ($1,$2,$3,$4,$5,$6,$7)
+       (company_id, version_id, secuencia, nombre, minutos_maquina, minutos_hombre, notas,
+        centro_costo_id, recurso_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (version_id, secuencia) DO UPDATE
        SET nombre = EXCLUDED.nombre,
            minutos_maquina = EXCLUDED.minutos_maquina,
            minutos_hombre = EXCLUDED.minutos_hombre,
-           notas = EXCLUDED.notas
+           notas = EXCLUDED.notas,
+           centro_costo_id = EXCLUDED.centro_costo_id,
+           recurso_id = EXCLUDED.recurso_id
      RETURNING id`,
-    [companyId, versionId, Number(secuencia), nombre, maq, hom, datos.notas || null]);
+    [companyId, versionId, Number(secuencia), nombre, maq, hom, datos.notas || null,
+     centro, recurso]);
   return { id: r.rows[0].id };
 }
 
@@ -519,8 +563,10 @@ export async function nuevaVersionDesde(
          FROM receta_salidas WHERE version_id = $1`, [versionId, nuevaId]);
     await c.query(
       `INSERT INTO receta_operaciones
-         (company_id, version_id, secuencia, nombre, minutos_maquina, minutos_hombre, centro_costo_id, notas)
-       SELECT company_id, $2, secuencia, nombre, minutos_maquina, minutos_hombre, centro_costo_id, notas
+         (company_id, version_id, secuencia, nombre, minutos_maquina, minutos_hombre, centro_costo_id,
+          recurso_id, notas)
+       SELECT company_id, $2, secuencia, nombre, minutos_maquina, minutos_hombre, centro_costo_id,
+              recurso_id, notas
          FROM receta_operaciones WHERE version_id = $1`, [versionId, nuevaId]);
 
     return { versionId: nuevaId, version };

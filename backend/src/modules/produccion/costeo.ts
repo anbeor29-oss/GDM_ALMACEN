@@ -411,8 +411,9 @@ export function costearLote(
   if (receta.operaciones.length > 0) {
     avisos.push(
       `La receta declara ${aTexto(minHom, 2)} minutos de gente y ${aTexto(minMaq, 2)} `
-      + 'de máquina, pero todavía NO cuestan: falta poder decir qué máquina y qué '
-      + 'gente hace cada etapa. El costo de abajo es sólo de materiales.',
+      + 'de máquina. El costo unitario de arriba es sólo de materiales: la máquina y la '
+      + 'energía van aparte, y la gente se cobra en la orden, repartiendo las horas del '
+      + 'checador.',
     );
   } else {
     avisos.push('Solo se están contando materiales: esta receta no declara operaciones.');

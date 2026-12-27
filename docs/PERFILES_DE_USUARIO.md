@@ -50,8 +50,8 @@ aplicando los ajustes al kardex (y lo cancela). Dárselas las cuatro es el
 encargado de almacén completo; sin las dos últimas, cuenta pero no concilia.
 
 **Producción no es un área aparte: sale sola al juntar Inventario y Productos.** El
-menú **Producción** (Órdenes, Recetas y costo, Centros de costo y recursos, Energía,
-Unidades y equivalencias) aparece a quien tiene los **dos** módulos. Qué puede hacer ahí
+menú **Producción** (Órdenes, Mano de obra y capacidad, Recetas y costo, Centros de
+costo y recursos, Energía, Unidades y equivalencias) aparece a quien tiene los **dos** módulos. Qué puede hacer ahí
 lo deciden dos capacidades que ya existían:
 
 | Capacidad | En Producción sirve para | Quién la trae de base |
@@ -59,6 +59,7 @@ lo deciden dos capacidades que ya existían:
 | *ninguna* | Ver órdenes, recetas, tarifas y costos | Todos los que ven el menú |
 | `producto:manage` | Recetas, tarifas, equivalencias, y crear, autorizar, liberar o cancelar órdenes | Almacén, Ventas y Compras |
 | `inventory:adjust` | **Sacar y devolver el material de una orden** | Almacén |
+| `producto:manage` | **Mano de obra y capacidad, aun para VERLA**: enseña cuántas horas checó cada persona | Almacén, Ventas y Compras |
 
 Sacar material baja existencias, por eso pide lo mismo que un ajuste. Así, un perfil con
 base **Ventas** o **Compras** al que le agregaste Inventario puede mandar producir, pero

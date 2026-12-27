@@ -74,6 +74,7 @@ import produccionUnidadesRoutes from './modules/produccion/unidades.routes';
 import produccionRecetasRoutes from './modules/produccion/recetas.routes';
 import produccionRecursosRoutes from './modules/produccion/recursos.routes';
 import produccionOrdenesRoutes from './modules/produccion/ordenes.routes';
+import produccionManoObraRoutes from './modules/produccion/conversion.routes';
 import purchasingRoutes      from './modules/purchasing/purchasing.routes';
 import treasuryRoutes        from './modules/treasury/treasury.routes';
 import auditoriaRoutes       from './modules/auditoria/auditoria.routes';
@@ -275,6 +276,7 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/produccion/recetas`,  ...gated('products'), produccionRecetasRoutes);
   app.use(`/api/${config.apiVersion}/produccion/recursos`, ...gated('products'), produccionRecursosRoutes);
   app.use(`/api/${config.apiVersion}/produccion/ordenes`,  ...gated('products'), produccionOrdenesRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/mano-obra`, ...gated('products'), produccionManoObraRoutes);
   app.use(`/api/${config.apiVersion}/purchase-orders`, purchasingRoutes);
   app.use(`/api/${config.apiVersion}/treasury`,        treasuryRoutes);
   app.use(`/api/${config.apiVersion}/auditoria`,       ...gated('auditoria'), auditoriaRoutes);

@@ -26,6 +26,7 @@ import {
   disponibleDe,
 } from './ordenes.service';
 import { QUE_SIGNIFICA, ESTADOS } from './ordenes';
+import { conversionDeOrden } from './conversion.service';
 
 const router = Router();
 router.use(authenticateToken);
@@ -79,6 +80,13 @@ router.get('/:id',
   }));
 
 /** Lo que impediria liberar, SIN liberar. La pantalla lo ensena antes. */
+/** FASE 5. Lo que la orden lleva en gente, maquina y energia, ademas del
+ *  material. Solo lee: la maquina es estandar y se calcula cada vez. */
+router.get('/:id/conversion',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await conversionDeOrden(empresa(req), req.params.id) });
+  }));
+
 router.get('/:id/revisar-liberacion',
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await revisarLiberacion(empresa(req), req.params.id);

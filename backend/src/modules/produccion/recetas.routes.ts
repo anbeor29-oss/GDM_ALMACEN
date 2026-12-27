@@ -16,6 +16,7 @@ import {
   agregarInsumo, quitarInsumo, agregarSalida, quitarSalida,
   guardarOperacion, quitarOperacion, autorizarVersion, nuevaVersionDesde, simular,
 } from './recetas.service';
+import { conversionDeLote } from './conversion.service';
 import { exigirCantidad } from './captura';
 import { ConversionImposible } from './unidades';
 
@@ -175,7 +176,18 @@ router.post(
         companyId(req), req.params.versionId, cantidad,
         unidad ? String(unidad) : undefined,
       );
-      res.json({ success: true, data: r });
+      /* FASE 5. La maquina y la energia, aparte del costo de materiales: el
+       * unitario de arriba lo usan las sub-recetas y no se mezcla. Si no se
+       * puede calcular se dice por que, sin tumbar la simulacion. */
+      let conversion: any = null;
+      let conversionError: string | null = null;
+      try {
+        conversion = await conversionDeLote(
+          companyId(req), req.params.versionId, r.cantidadProducir, r.unidadProducir);
+      } catch (e: any) {
+        conversionError = e?.message || 'No se pudo calcular la máquina y la energía.';
+      }
+      res.json({ success: true, data: { ...r, conversion, conversionError } });
     } catch (e: any) {
       if (e instanceof ConversionImposible) {
         res.status(422).json({

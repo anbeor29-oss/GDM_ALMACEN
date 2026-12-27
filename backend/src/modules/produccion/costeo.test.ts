@@ -497,7 +497,7 @@ describe('los minutos se escalan pero todavia no cuestan', () => {
 
   it('y el aviso dice claramente que el costo es SOLO de materiales', () => {
     const s = costearLote(r, '13850', H87, 'PROMEDIO');
-    expect(s.avisos.join(' ')).toMatch(/todavía NO cuestan.*sólo de materiales/i);
+    expect(s.avisos.join(' ')).toMatch(/sólo de materiales.*la máquina y la energía van aparte/i);
   });
 
   it('sin operaciones tambien se avisa', () => {

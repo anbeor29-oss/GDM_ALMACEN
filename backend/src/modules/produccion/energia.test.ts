@@ -850,6 +850,8 @@ describe('EL COSTO DE ESTAR PARADO (garantia G3)', () => {
     const a = absorcion('160', '40', '100');
     expect(a.aviso).toMatch(/resultado del periodo/i);
     expect(a.aviso).toMatch(/NO al costo del producto/);
+    // Se lee como dinero: «$12,000.00», no «$12000» (se vio en la pantalla de capacidad).
+    expect(a.aviso).toContain('Los $12,000.00 de capacidad no usada');
   });
 
   it('a plena capacidad no sobra nada', () => {

@@ -7898,3 +7898,108 @@ cayeran: **el texto que ve el usuario es parte del contrato.**
 
 **La leccion:** cada pantalla se abre, se usa entera y se mira a dos anchos antes de
 entregarla.
+
+---
+
+## 191. `checador_resumen_dia` no lo llena nadie
+
+**Sintoma:** el plan (seccion 5.2) dibujaba la mano de obra saliendo de
+`checador_resumen_dia`. La tabla existe, con sus columnas de horas... y no hay
+una sola linea de codigo que escriba en ella. Solo aparece en un comentario.
+
+**Lo que se hizo:** las horas se calculan de `checador_evento` -las checadas
+crudas: ENTRADA, COMIDA_INICIO, COMIDA_FIN, SALIDA- en una funcion pura
+(`jornadasDe`, en `produccion/conversion.ts`). La jornada es del dia en que
+EMPEZO, en hora de Mexico: un turno de 22:00 a 06:00 es del primer dia.
+
+**Reglas que salieron al escribirla:** sin salida, el dia vale cero y se avisa
+(nunca se inventa la hora); un tramo de mas de 16 h es una checada que falta;
+salio a comer y no regreso: cuenta hasta la comida.
+
+**La leccion:** antes de construir sobre una tabla, buscar QUIEN LA ESCRIBE. Que
+exista no dice que tenga datos (#164).
+
+---
+
+## 192. Olvidar la salida de ayer tiraba tambien el dia de hoy
+
+**Sintoma (lo encontro el ensayo contra la base, no jest):** el 09/12 el operario
+checo entrada y no salida; el 10/12 checo entrada a las 22:00 y salida al otro
+dia. El 10/12 salio en CERO.
+
+**Causa:** la entrada del 10 encontraba la jornada del 9 todavia abierta y la
+trataba como «dos entradas seguidas: vale la primera». Se descartaba la buena y
+la del 9 se cerraba con la salida del 11: 46 horas, de mas de 16, cero.
+
+**Arreglo:** si la jornada abierta lleva mas de 16 h, la entrada nueva NO es una
+repetida: es que ayer no se checo la salida. El dia anterior queda en cero con
+su aviso y el de hoy cuenta. Prueba nueva: «OLVIDO CHECAR LA SALIDA AYER».
+
+**La leccion:** las fixtures de jest se escriben pensando en un dia a la vez. El
+ensayo con varios dias seguidos es el que encuentra lo que pasa entre dias (#136).
+
+---
+
+## 193. La etapa de una receta no podia decir donde se hace
+
+**Sintoma:** `receta_operaciones.centro_costo_id` tenia su llave desde la fase 3,
+pero ninguna pantalla ni servicio lo capturaba: siempre NULL. Sin el, no hay
+forma de saber que ordenes reparten las horas de que centro.
+
+**Arreglo:** la etapa lleva centro y maquina (`recurso_id`, columna nueva). La
+maquina manda su centro: si se elige una maquina, la etapa queda en el centro de
+esa maquina y se rechaza otro. Un centro de GASTO no se acepta. La version nueva
+de una receta copia las dos columnas (si no, dejaba de costear maquina sin
+avisar; hay prueba).
+
+**Intento que no bastaba:** solo la prueba de jest del `ON CONFLICT ... DO UPDATE`
+-cambiar la maquina de una etapa ya guardada- dejaba vivo el sabotaje S22. Lo
+mata el ensayo, que guarda la etapa sin maquina y luego con ella.
+
+---
+
+## 194. La conciliacion de energia estimaba con la capacidad, no con lo trabajado
+
+**Sintoma:** la fase 3 estimaba los kWh de un mes con las HORAS NORMALES de cada
+maquina: un mes parado estimaba lo mismo que uno a tope. Estaba anotado como
+pendiente hasta que hubiera ordenes.
+
+**Arreglo:** `conciliacionDe` toma ahora los kWh de las horas ESTANDAR de las
+ordenes que empezaron en el mes (`kwhDeOrdenesDelMes`). Lo que la factura trae de
+mas queda como diferencia por explicar, como siempre (G12).
+
+**Ojo, y esta en PENDIENTES:** una orden cuenta completa en el mes en que empezo,
+aunque termine el siguiente.
+
+---
+
+## 195. La capacidad ociosa cobraba una luz que ninguna orden cobro
+
+**Sintoma (lo encontro el ensayo):** la extrusora tiene $5/h de energia en su
+tarifa y ADEMAS su consumo declarado. En la orden, la energia de la tarifa se
+quita para no cobrar la luz dos veces. En la capacidad del mes, no: lo no
+absorbido salia a $45 la hora en vez de $40.
+
+**Arreglo:** la capacidad usa la misma tarifa que la orden. Sabotaje S12 lo vigila.
+
+**La leccion:** cuando dos calculos deben dar lo mismo, el ensayo tiene que pasar
+por los dos con el mismo recurso.
+
+---
+
+## 196. Cuatro sabotajes que sobrevivieron, y lo que decian
+
+De 32 sabotajes de la fase 5 (tanda S), sobrevivieron cuatro en la primera
+vuelta. Ninguno era un acierto del codigo; eran huecos de las pruebas:
+
+- **S18, peso por numero de etapas en vez de por minutos.** En el ensayo las dos
+  ordenes usaban la misma receta: cualquier peso proporcional a la escala daba el
+  mismo reparto. Prueba nueva en jest que exige `SUM(op.minutos_hombre)`.
+- **S22, cambiar la maquina de una etapa no se guardaba.** Ver #193.
+- **Dos sabotajes no se podian correr**: el laboratorio no mezcla jest y ensayo
+  en una misma prueba. Se partieron en dos.
+
+Tambien se vio en la pantalla, y ninguna prueba lo veia: el aviso de absorcion
+decia «Los $12768»; ahora «Los $12,768.00» y hay prueba.
+
+Con eso: 31 de 31 sabotajes de reglas caen, y el de control sobrevive.

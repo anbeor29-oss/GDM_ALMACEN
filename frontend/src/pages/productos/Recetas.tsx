@@ -707,7 +707,15 @@ function Operaciones({ v, recargar }: any) {
   const [nombre, setNombre] = useState('');
   const [minutosMaquina, setMinutosMaquina] = useState('0');
   const [minutosHombre, setMinutosHombre] = useState('0');
+  const [centroId, setCentroId] = useState('');
+  const [maquinaId, setMaquinaId] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const { data: cen } = useQuery({ queryKey: ['centros-costo'], queryFn: () => api.centrosCosto(), enabled: v.editable });
+  const { data: rec } = useQuery({ queryKey: ['recursos'], queryFn: () => api.recursos(), enabled: v.editable });
+  const productivos = ((cen?.data || []) as any[]).filter((c) => c.tipo === 'PRODUCTIVO');
+  /* La maquina manda su centro: con un centro elegido, solo se ofrecen las suyas. */
+  const maquinas = ((rec?.data || []) as any[])
+    .filter((r) => r.tipo === 'MAQUINA' && (!centroId || r.centroCostoId === centroId));
 
   async function guardar() {
     if (!nombre.trim()) { avisar('Ponle nombre: troquelado, extrusión, pegado.'); return; }
@@ -719,8 +727,10 @@ function Operaciones({ v, recargar }: any) {
     try {
       await api.guardarOperacionReceta(v.id, {
         secuencia, nombre: nombre.trim(), minutosMaquina, minutosHombre,
+        centroCostoId: centroId || null, recursoId: maquinaId || null,
       });
       setNombre(''); setMinutosMaquina('0'); setMinutosHombre('0'); setOrden(null);
+      setCentroId(''); setMaquinaId('');
       recargar();
     } catch (e: any) {
       avisar(e?.response?.data?.message || 'No se pudo guardar.');
@@ -739,9 +749,11 @@ function Operaciones({ v, recargar }: any) {
     <div className="space-y-3">
       <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900">
         <Clock className="w-4 h-4 inline mr-1" />
-        Los tiempos se capturan desde ya porque se saben al escribir la receta, pero
-        <strong> todavía no cuestan</strong>: falta poder decir qué máquina y qué gente
-        hace cada etapa. Mientras tanto el simulador cuenta sólo materiales.
+        Cada etapa dice <strong>dónde</strong> se hace (el centro) y <strong>en qué máquina</strong>.
+        Los minutos de máquina se cobran a la tarifa de esa máquina, con su energía. Los minutos
+        de gente no se cobran aquí: sirven para repartir las horas reales del checador entre las
+        órdenes de ese centro, en Producción → Mano de obra y capacidad. Una etapa sin centro
+        toma el de la orden.
       </div>
 
       {v.editable && (
@@ -773,6 +785,24 @@ function Operaciones({ v, recargar }: any) {
                      className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
             </div>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+            <div>
+              <label className="block text-xs font-medium mb-1">Centro (dónde se hace)</label>
+              <ComboBuscable value={centroId} placeholder="El de la orden"
+                onChange={(x) => { setCentroId(x); setMaquinaId(''); }}
+                opciones={productivos.map((c) => ({ valor: c.id, etiqueta: `${c.codigo} — ${c.nombre}` }))} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Máquina</label>
+              <ComboBuscable value={maquinaId} placeholder="Ninguna"
+                onChange={(x) => {
+                  setMaquinaId(x);
+                  const m = maquinas.find((r) => r.id === x);
+                  if (m) setCentroId(m.centroCostoId);
+                }}
+                opciones={maquinas.map((r) => ({ valor: r.id, etiqueta: `${r.codigo} — ${r.nombre}`, nota: r.centro }))} />
+            </div>
+          </div>
           <div className="flex items-center justify-between mt-2">
             <p className="text-xs text-gray-500">
               Minutos para <strong>el lote base</strong>, no por pieza. Se escalan igual
@@ -801,6 +831,8 @@ function Operaciones({ v, recargar }: any) {
               <tr>
                 <th className="text-left px-3 py-2">#</th>
                 <th className="text-left px-3 py-2">Etapa</th>
+                <th className="text-left px-3 py-2">Centro</th>
+                <th className="text-left px-3 py-2">Máquina</th>
                 <th className="text-right px-3 py-2">Min. máquina</th>
                 <th className="text-right px-3 py-2">Min. gente</th>
                 {v.editable && <th />}
@@ -811,6 +843,12 @@ function Operaciones({ v, recargar }: any) {
                 <tr key={o.id} className="border-t">
                   <td className="px-3 py-2 font-mono">{o.secuencia}</td>
                   <td className="px-3 py-2">{o.nombre}</td>
+                  <td className="px-3 py-2">{o.centro || <span className="text-gray-400">el de la orden</span>}</td>
+                  <td className="px-3 py-2">
+                    {o.maquina || (Number(o.minutosMaquina) > 0
+                      ? <span className="text-amber-700">sin máquina: no se costea</span>
+                      : <span className="text-gray-400">—</span>)}
+                  </td>
                   <td className="px-3 py-2 text-right font-mono">{Number(o.minutosMaquina)}</td>
                   <td className="px-3 py-2 text-right font-mono">{Number(o.minutosHombre)}</td>
                   {v.editable && (
@@ -945,11 +983,32 @@ function Simulador({ v }: any) {
               </div>
             </div>
 
-            {(Number(sim.minutosHombre) > 0 || Number(sim.minutosMaquina) > 0) && (
-              <div className="mt-3 pt-3 border-t text-sm text-gray-600">
-                <Clock className="w-4 h-4 inline mr-1" />
-                {n(sim.minutosHombre, 0)} minutos de gente y {n(sim.minutosMaquina, 0)} de
-                máquina, que <strong>aún no cuestan</strong>.
+            {sim.conversion && (Number(sim.conversion.horasMaquina) > 0
+              || Number(sim.conversion.horasHombreEstandar) > 0) && (
+              <div className="mt-3 pt-3 border-t text-sm">
+                <div className="flex items-center gap-1 font-medium mb-1">
+                  <Clock className="w-4 h-4" /> Máquina y energía, estándar
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <div>Máquina: {n(sim.conversion.horasMaquina, 4)} h · <strong>${n(sim.conversion.importeMaquina)}</strong></div>
+                  <div>Energía: {n(sim.conversion.kwh, 4)} kWh · <strong>${n(sim.conversion.importeEnergia)}</strong></div>
+                  <div className="text-gray-600">Gente: {n(sim.conversion.horasHombreEstandar, 4)} h estándar</div>
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  La máquina y la energía se suman al costo de la orden con las tarifas del día en que
+                  empieza. La gente no se estima aquí: la orden carga las horas reales del checador.
+                </p>
+                {sim.conversion.avisos?.length > 0 && (
+                  <ul className="text-xs text-amber-800 mt-1 space-y-0.5">
+                    {sim.conversion.avisos.map((a: string, i: number) => <li key={i}>· {a}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+            {sim.conversionError && (
+              <div className="mt-3 pt-3 border-t text-sm text-amber-800">
+                <AlertTriangle className="w-4 h-4 inline mr-1" />
+                Máquina y energía: {sim.conversionError}
               </div>
             )}
           </div>

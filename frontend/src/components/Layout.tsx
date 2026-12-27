@@ -17,7 +17,7 @@ import {
   ArrowDownToLine, ArrowRightLeft, CircleDot, ShoppingCart,
   Link2, CreditCard, DollarSign, Gift, Lock, Clock, X,
   type LucideIcon,
-  Ruler, Warehouse, ChefHat, Wrench, Zap, Globe, Percent,
+  Ruler, Warehouse, ChefHat, Wrench, Zap, Globe, Percent, Timer,
 } from 'lucide-react';
 import { usuarioVe, type ModuleKey } from '@/utils/permissions';
 import {
@@ -1053,7 +1053,7 @@ const NAV_ICON: Record<string, LucideIcon> = {
   '🎁': Gift, '🔒': Lock,
   /* Almacén y Producción. La fábrica se fue con Producción y Almacén se quedó
    * con la bodega: con el mismo dibujo no se distinguían con el menú cerrado. */
-  '🏚️': Warehouse, '🍳': ChefHat, '🔧': Wrench, '⚡': Zap, '🌐': Globe, '🔖': Percent,
+  '🏚️': Warehouse, '🍳': ChefHat, '🔧': Wrench, '⚡': Zap, '⏱️': Timer, '🌐': Globe, '🔖': Percent,
 };
 
 /** Un icono de línea (Lucide) por su emoji histórico. Se usa en todo el sidebar,

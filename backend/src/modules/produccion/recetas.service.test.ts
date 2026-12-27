@@ -234,6 +234,24 @@ describe('NO HAY DOS BORRADORES A LA VEZ', () => {
     expect(todo).toContain('INSERT INTO receta_salidas');
     expect(todo).toContain('INSERT INTO receta_operaciones');
   });
+
+  it('Y COPIA LA MAQUINA Y EL CENTRO DE CADA ETAPA: sin eso, la version nueva deja de costear maquina', async () => {
+    q.mockResolvedValueOnce({ rows: [{ receta_id: 'r1' }] });
+    q.mockResolvedValueOnce({ rows: [] });
+    const sqls: string[] = [];
+    tx.mockImplementation(async (cb: any) =>
+      cb({ query: jest.fn().mockImplementation((sql: string) => {
+        sqls.push(sql);
+        return Promise.resolve({ rows: [{ id: 'nueva', siguiente: 2 }], rowCount: 1 });
+      }) }));
+    await nuevaVersionDesde(EMPRESA, VERSION);
+    const copia = sqls.find((s) => s.includes('INSERT INTO receta_operaciones'))!;
+    const [destino, origen] = copia.split('SELECT');
+    for (const col of ['recurso_id', 'centro_costo_id']) {
+      expect(destino).toContain(col);
+      expect(origen).toContain(col);
+    }
+  });
 });
 
 describe('NO SE AUTORIZA LO QUE NO SE PUEDE COSTEAR', () => {
@@ -322,6 +340,39 @@ describe('aislamiento entre empresas', () => {
 describe('LAS ETAPAS', () => {
   const etapa = (x: any) => guardarOperacion(EMPRESA, VERSION, { secuencia: 1, nombre: 'Corte', ...x });
 
+  describe('donde se hace y en que maquina (fase 5)', () => {
+    const recurso = (x: any) => q.mockResolvedValueOnce({ rows: [{
+      codigo: 'EXT', nombre: 'Extrusora', tipo: 'MAQUINA', centro_costo_id: 'c1', centro: 'Línea 1', ...x }] });
+
+    it('LA MAQUINA MANDA SU CENTRO: la etapa queda donde esta la maquina', async () => {
+      versionBorrador(); recurso({});
+      q.mockResolvedValueOnce({ rows: [{ id: 'op1' }] });
+      await etapa({ minutosMaquina: '30', recursoId: 'm1' });
+      expect(q.mock.calls[2][1].slice(-2)).toEqual(['c1', 'm1']);
+    });
+
+    it('una persona no se asigna a una etapa: sus horas se reparten', async () => {
+      versionBorrador(); recurso({ tipo: 'PERSONA' });
+      await expect(etapa({ recursoId: 'p1' })).rejects.toThrow(/no es una máquina/);
+    });
+
+    it('la maquina de otro centro no se pone en este', async () => {
+      versionBorrador(); recurso({});
+      await expect(etapa({ recursoId: 'm1', centroCostoId: 'c2' })).rejects.toThrow(/está en Línea 1/);
+    });
+
+    it('la maquina de otra empresa no existe', async () => {
+      versionBorrador(); q.mockResolvedValueOnce({ rows: [] });
+      await expect(etapa({ recursoId: 'm1' })).rejects.toThrow(/no existe en esta empresa/);
+      expect(q.mock.calls[1][1]).toEqual(['m1', EMPRESA]);
+    });
+
+    it('en un centro que no es productivo no se fabrica', async () => {
+      versionBorrador(); q.mockResolvedValueOnce({ rows: [{ nombre: 'Oficina', tipo: 'GASTO' }] });
+      await expect(etapa({ centroCostoId: 'c9' })).rejects.toThrow(/Oficina no es un centro productivo/);
+    });
+  });
+
   it('una de una version autorizada no se quita', async () => {
     versionAutorizada();
     await expect(quitarOperacion(EMPRESA, VERSION, 'op1')).rejects.toThrow(/no se edita/i);
@@ -360,6 +411,6 @@ describe('LAS ETAPAS', () => {
     versionBorrador();
     q.mockResolvedValueOnce({ rows: [{ id: 'op1' }] });
     await etapa({ secuencia: '20', minutosMaquina: '', minutosHombre: '12.5' });
-    expect(q.mock.calls[1][1]).toEqual([EMPRESA, VERSION, 20, 'Corte', '0', '12.5', null]);
+    expect(q.mock.calls[1][1]).toEqual([EMPRESA, VERSION, 20, 'Corte', '0', '12.5', null, null, null]);
   });
 });

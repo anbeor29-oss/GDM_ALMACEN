@@ -47,7 +47,7 @@ import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { SoloConsulta } from '@/components/SoloConsulta';
 import CampoFecha from '@/components/CampoFecha';
 import { CAP, useCapacidades } from '@/utils/capacidades';
-import { rutaUnidades } from '@/utils/pantallasProduccion';
+import { PANTALLAS, rutaUnidades } from '@/utils/pantallasProduccion';
 
 const TABS = ['Órdenes', 'Nueva orden'] as const;
 type Tab = (typeof TABS)[number];
@@ -536,6 +536,7 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
         </>
       )}
 
+      {o.estado !== 'BORRADOR' && o.estado !== 'CANCELADA' && <Conversion orden={o} />}
       {o.consumos?.length > 0 && <Movimientos orden={o} />}
       {o.eventos?.length > 0 && <Bitacora orden={o} />}
     </div>
@@ -1153,6 +1154,98 @@ function CapturaMaterial({ orden, refrescar }: { orden: any; refrescar: () => Pr
 }
 
 // ---------------------------------------------------------------------------
+
+/**
+ * Lo que lleva la orden además del material (fase 5). La gente es la REAL que
+ * se le aplicó en un reparto; la máquina y la energía, las ESTÁNDAR de la receta
+ * con las tarifas del día en que empezó.
+ */
+function Conversion({ orden }: { orden: any }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['orden-conversion', orden.id, orden.estado, orden.costoMaterial],
+    queryFn: () => api.conversionOrden(orden.id),
+  });
+  const c = data?.data;
+  if (isLoading) return <Cargando que="la mano de obra y la máquina" />;
+  if (error || !c) return <NoCargo error={error} />;
+
+  return (
+    <div className="mb-5">
+      <div className="flex items-baseline justify-between mb-2">
+        <h3 className="font-semibold">Mano de obra, máquina y energía</h3>
+        <Link to={PANTALLAS.manoObra.to} className="text-sm text-sky-700 hover:underline">
+          Repartir horas del checador
+        </Link>
+      </div>
+      <div className="overflow-x-auto border rounded-lg">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-left">
+            <tr>
+              <th className="px-3 py-2">Concepto</th>
+              <th className="px-3 py-2">De dónde sale</th>
+              <th className="px-3 py-2 text-right">Cantidad</th>
+              <th className="px-3 py-2 text-right">Importe</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-t">
+              <td className="px-3 py-2">Material</td>
+              <td className="px-3 py-2 text-gray-600">lo que salió del almacén, menos lo devuelto</td>
+              <td />
+              <td className="px-3 py-2 text-right">{dinero(c.material)}</td>
+            </tr>
+            <tr className="border-t">
+              <td className="px-3 py-2">Mano de obra</td>
+              <td className="px-3 py-2 text-gray-600">
+                horas reales aplicadas (la receta pide {cifra(c.manoObra.horasEstandar)} h)
+                {c.manoObra.porPersona.map((p: any) => (
+                  <div key={p.recursoId} className="text-xs">
+                    {p.persona}: {cifra(p.horas)} h en {p.dias} día(s) · {dinero(p.importe)}
+                  </div>
+                ))}
+              </td>
+              <td className="px-3 py-2 text-right">{cifra(c.manoObra.horasAplicadas)} h</td>
+              <td className="px-3 py-2 text-right">{dinero(c.manoObra.importe)}</td>
+            </tr>
+            <tr className="border-t">
+              <td className="px-3 py-2">Máquina</td>
+              <td className="px-3 py-2 text-gray-600">
+                estándar de la receta, tarifas del {c.fechaTarifas}
+                {c.maquina.renglones.filter((r: any) => r.maquina).map((r: any) => (
+                  <div key={r.secuencia} className="text-xs">
+                    {r.secuencia}. {r.etapa} — {r.maquina}: {cifra(r.horas)} h
+                    {r.importe != null && <> × {dineroFino(r.tarifaHora)} = {dinero(r.importe)}</>}
+                  </div>
+                ))}
+              </td>
+              <td className="px-3 py-2 text-right">{cifra(c.maquina.horas)} h</td>
+              <td className="px-3 py-2 text-right">{dinero(c.maquina.importe)}</td>
+            </tr>
+            <tr className="border-t">
+              <td className="px-3 py-2">Energía</td>
+              <td className="px-3 py-2 text-gray-600">consumo declarado de cada máquina</td>
+              <td className="px-3 py-2 text-right">{cifra(c.energia.kwh)} kWh</td>
+              <td className="px-3 py-2 text-right">{dinero(c.energia.importe)}</td>
+            </tr>
+          </tbody>
+          <tfoot className="border-t bg-gray-50 font-semibold">
+            <tr>
+              <td className="px-3 py-2" colSpan={3}>Total hasta hoy</td>
+              <td className="px-3 py-2 text-right">{dinero(c.total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {c.avisos?.length > 0 && (
+        <ul className="mt-2 text-xs text-amber-800 space-y-0.5">
+          {c.avisos.map((a: string, i: number) => (
+            <li key={i} className="flex gap-1"><Info className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {a}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function Movimientos({ orden }: { orden: any }) {
   return (

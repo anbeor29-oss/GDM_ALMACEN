@@ -798,6 +798,12 @@ export interface Absorcion {
  *
  * Lo segundo es lo correcto y es lo que hace esta funcion.
  */
+/** «12768» → «12,768.00»: un importe en un aviso se lee como dinero. */
+function pesosLegibles(s: string): string {
+  const [entero, dec = ''] = s.split('.');
+  return `${entero.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${dec.padEnd(2, '0').slice(0, 2)}`;
+}
+
 export function absorcion(
   horasNormales: string, horasReales: string, tarifaHora: string,
 ): Absorcion {
@@ -825,7 +831,7 @@ export function absorcion(
 
   if (noAbsorbido > BigInt(0)) {
     r.aviso = `Se usaron ${r.horasReales} de ${r.horasNormales} horas `
-            + `(${r.ocupacionPct}%). Los $${r.noAbsorbido} de capacidad no usada `
+            + `(${r.ocupacionPct}%). Los $${pesosLegibles(r.noAbsorbido)} de capacidad no usada `
             + 'van al resultado del periodo, NO al costo del producto.';
   } else if (noAbsorbido < BigInt(0)) {
     r.aviso = `Se trabajaron ${r.horasReales} horas sobre una capacidad normal de `

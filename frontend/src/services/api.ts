@@ -5752,6 +5752,54 @@ class APIClient {
     return r.data;
   }
 
+  // --- Produccion: mano de obra, maquina y energia (fase 5) -------------------
+  /** Lo que lleva una orden: material, gente aplicada, maquina y energia estandar. */
+  async conversionOrden(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/ordenes/${id}/conversion`);
+    return r.data;
+  }
+
+  async repartosManoObra() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/mano-obra');
+    return r.data;
+  }
+
+  async repartoManoObra(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/mano-obra/${id}`);
+    return r.data;
+  }
+
+  async proponerReparto(body: { centroId: string; desde: string; hasta: string; notas?: string }) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/mano-obra', body);
+    return r.data;
+  }
+
+  async ajustarLineaReparto(id: string, body: { recursoId: string; fecha: string; ordenId: string | null; horas: string }) {
+    const r = await this.client.put<APIResponse<any>>(`/produccion/mano-obra/${id}/lineas`, body);
+    return r.data;
+  }
+
+  async aplicarReparto(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/mano-obra/${id}/aplicar`, {});
+    return r.data;
+  }
+
+  async anularReparto(id: string, motivo: string) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/mano-obra/${id}/anular`, { motivo });
+    return r.data;
+  }
+
+  async descartarReparto(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/produccion/mano-obra/${id}`);
+    return r.data;
+  }
+
+  async capacidadDelMes(anio: number, mes: number) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/mano-obra/capacidad',
+      { params: { anio, mes } });
+    return r.data;
+  }
+
   urlFotoProducto(mediaId: string, mini = false) {
     const base = import.meta.env.VITE_API_BASE
       ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`
