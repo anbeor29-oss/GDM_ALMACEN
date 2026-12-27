@@ -28,6 +28,7 @@ import logger from '../../middleware/logger';
 import { crearTrabajo } from './descarga.service';
 import { bovedaLista } from './boveda';
 import { banderaEncendida } from '../../utils/env-flag';
+import { enMexicoSinZona, HOY_MX, hoyMx } from '../../utils/fecha-mx';
 
 export interface ConfigDescarga {
   companyId: string;
@@ -113,7 +114,7 @@ export interface Presupuesto {
 export async function presupuestoDeHoy(companyId: string): Promise<Presupuesto> {
   const cfg = await configDe(companyId);
   const r = await query<any>(
-    `SELECT * FROM sat_consumo_diario WHERE company_id=$1 AND fecha = CURRENT_DATE`,
+    `SELECT * FROM sat_consumo_diario WHERE company_id=$1 AND fecha = ${HOY_MX}`,
     [companyId]);
   const c = r.rows[0] ?? { solicitudes: 0, xml: 0, paquetes: 0 };
 
@@ -121,7 +122,7 @@ export async function presupuestoDeHoy(companyId: string): Promise<Presupuesto> 
   const quedanXml = Math.max(0, cfg.xmlPorDia - c.xml);
 
   return {
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: hoyMx(),
     solicitudes: c.solicitudes, solicitudesTope: cfg.solicitudesPorDia,
     xml: c.xml, xmlTope: cfg.xmlPorDia,
     paquetes: c.paquetes,
@@ -138,7 +139,7 @@ export async function consumir(
 ): Promise<void> {
   await query(
     `INSERT INTO sat_consumo_diario (company_id, fecha, solicitudes, xml, paquetes)
-     VALUES ($1, CURRENT_DATE, $2, $3, $4)
+     VALUES ($1, ${HOY_MX}, $2, $3, $4)
      ON CONFLICT (company_id, fecha) DO UPDATE SET
        solicitudes = sat_consumo_diario.solicitudes + EXCLUDED.solicitudes,
        xml = sat_consumo_diario.xml + EXCLUDED.xml,
@@ -188,7 +189,7 @@ export async function crearTrabajoDiario(
   const yaHoy = await query<any>(
     `SELECT 1 FROM sat_trabajos
       WHERE company_id = $1 AND origen = 'DIARIO'
-        AND created_at::date = CURRENT_DATE
+        AND (${enMexicoSinZona('created_at')})::date = ${HOY_MX}
       LIMIT 1`, [companyId]);
   if (yaHoy.rows.length) {
     out.omitidos.push('El trabajo de hoy ya se creó.');
@@ -200,30 +201,31 @@ export async function crearTrabajoDiario(
   // publica tarde (el índice descarta lo repetido por UUID). El RESPALDO a «un día»
   // es automático: el motor parte la solicitud al 5003 del SAT (estado DIVIDIDA) y
   // cada partición se vuelve a pedir por su cuenta, hasta por día si hace falta.
-  const hoy = new Date();
-  const hasta = new Date(hoy);                   // incluye HOY
-  const desde = new Date(hoy);
-  desde.setDate(desde.getDate() - cfg.diasAtras);
-
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  //
+  // HOY es el de México, igual que en la comprobación de arriba. Con el de UTC el
+  // trabajo del día se creaba a las 18:00 del anterior y pedía hasta mañana.
+  const hasta = hoyMx();                         // incluye HOY
+  const inicio = new Date(`${hasta}T00:00:00Z`);
+  inicio.setUTCDate(inicio.getUTCDate() - cfg.diasAtras);
+  const desde = inicio.toISOString().slice(0, 10);
   const direcciones: Array<'recibidos' | 'emitidos'> = [];
   if (cfg.diariaRecibidos) direcciones.push('recibidos');
   if (cfg.diariaEmitidos) direcciones.push('emitidos');
 
   for (const direccion of direcciones) {
     for (const tipo of TIPOS_DIARIO[direccion]) {
-      if (await trabajoVivoEn(companyId, iso(desde), iso(hasta), direccion, tipo)) {
+      if (await trabajoVivoEn(companyId, desde, hasta, direccion, tipo)) {
         out.omitidos.push(
-          `${direccion}·${tipo}: ya hay un trabajo vivo sobre ${iso(desde)} → ${iso(hasta)}.`);
+          `${direccion}·${tipo}: ya hay un trabajo vivo sobre ${desde} → ${hasta}.`);
         continue;
       }
       try {
         const t = await crearTrabajo(
           companyId,
-          { desde: iso(desde), hasta: iso(hasta), direccion, tipo },
+          { desde, hasta, direccion, tipo },
           userId,
           { origen: 'DIARIO' });
-        out.creados.push({ direccion, desde: iso(desde), hasta: iso(hasta), trabajoId: t.id });
+        out.creados.push({ direccion, desde, hasta, trabajoId: t.id });
       } catch (e: any) {
         out.omitidos.push(`${direccion}·${tipo}: ${e.message}`);
       }
@@ -540,9 +542,8 @@ export async function coberturaDelAnio(
   }
 
   // 3. Un renglón por día, hasta hoy (del año en curso) o 31-dic (años pasados).
-  const hoy = new Date();
-  const hoyIso = hoy.toISOString().slice(0, 10);
-  const ultimo = anio >= hoy.getUTCFullYear()
+  const hoyIso = hoyMx();
+  const ultimo = anio >= Number(hoyIso.slice(0, 4))
     ? new Date(`${hoyIso}T00:00:00Z`)
     : new Date(Date.UTC(anio, 11, 31));
   const dias: DiaCobertura[] = [];
@@ -653,7 +654,7 @@ export async function estadoAutomatizacion(companyId: string) {
     && (!cred.vigencia_hasta || cred.vigencia_hasta >= hoy);
 
   const ultimoDiario = (await query<any>(
-    `SELECT TO_CHAR(created_at,'YYYY-MM-DD HH24:MI') AS cuando, estado,
+    `SELECT TO_CHAR(${enMexicoSinZona('created_at')},'YYYY-MM-DD HH24:MI') AS cuando, estado,
             fecha_desde::date AS desde, fecha_hasta::date AS hasta
        FROM sat_trabajos WHERE company_id=$1 AND origen='DIARIO'
       ORDER BY created_at DESC LIMIT 1`, [companyId])).rows[0] || null;

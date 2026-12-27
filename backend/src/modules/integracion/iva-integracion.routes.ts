@@ -25,6 +25,7 @@ import { query } from '../../config/database';
 import { validateRFC } from '../auth/auth.service';
 import { notificarRegistro } from '../onboarding/onboarding.service';
 import logger from '../../middleware/logger';
+import { HOY_MX } from '../../utils/fecha-mx';
 
 const router = Router();
 
@@ -80,7 +81,7 @@ router.post('/cliente', asyncHandler(async (req: Request, res: Response) => {
   }
   if (vigenciaFin) {
     await query(
-      `UPDATE companies SET iva_vigencia_fin = $2, iva_pagado_desde = COALESCE($3, iva_pagado_desde, CURRENT_DATE),
+      `UPDATE companies SET iva_vigencia_fin = $2, iva_pagado_desde = COALESCE($3, iva_pagado_desde, ${HOY_MX}),
               updated_at = NOW() WHERE id = $1`, [companyId, vigenciaFin, pagadoDesde]);
   }
   logger.info(`[integracion-iva] ${creada ? 'alta' : 'actualiza'} ${rfc} (${d.motivo || 'REGISTRO'}) → ${companyId}`);

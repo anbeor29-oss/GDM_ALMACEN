@@ -22,6 +22,7 @@
 import { query, transaction, transactionQuery } from '../../config/database';
 import { conceptosDeXml } from './ventas-cuentas.service';
 import { mapaProductoCuentaCompra } from './compras-cuentas.service';
+import { enMexicoSinZona } from '../../utils/fecha-mx';
 
 type Direccion = 'compras';
 export type Nivel = 'ALTO' | 'MEDIO' | 'BAJO' | 'SIN_EVIDENCIA';
@@ -729,8 +730,8 @@ export async function listarReglas(companyId: string, estado?: string) {
     `SELECT r.id, r.rfc, r.nombre, r.clave, r.cuenta_codigo, a.nombre AS cuenta_nombre, r.estado, r.origen,
             r.muestras, r.consistencia::float AS consistencia, TO_CHAR(r.primera,'YYYY-MM-DD') AS primera,
             TO_CHAR(r.ultima,'YYYY-MM-DD') AS ultima, r.version, r.motivo, r.evidencia,
-            TO_CHAR(r.aprobado_at,'YYYY-MM-DD HH24:MI') AS aprobado_at, u.email AS aprobado_por,
-            TO_CHAR(r.created_at,'YYYY-MM-DD HH24:MI') AS creada
+            TO_CHAR(${enMexicoSinZona('r.aprobado_at')},'YYYY-MM-DD HH24:MI') AS aprobado_at, u.email AS aprobado_por,
+            TO_CHAR(${enMexicoSinZona('r.created_at')},'YYYY-MM-DD HH24:MI') AS creada
        FROM cod_reglas r
        LEFT JOIN accounting_accounts a ON a.company_id=r.company_id AND a.codigo=r.cuenta_codigo
        LEFT JOIN users u ON u.id=r.aprobado_por
@@ -819,12 +820,12 @@ export async function resumen(companyId: string) {
     query<any>(
       `SELECT nivel, COUNT(*)::int AS n,
               COUNT(*) FILTER (WHERE jsonb_array_length(distribucion) > 1 AND consistencia < 0.9)::int AS contradicciones,
-              TO_CHAR(MAX(created_at),'YYYY-MM-DD HH24:MI') AS aprendido
+              TO_CHAR(${enMexicoSinZona('MAX(created_at)')},'YYYY-MM-DD HH24:MI') AS aprendido
          FROM cod_patrones WHERE company_id=$1 AND direccion='compras' GROUP BY nivel`, [companyId]),
     query<any>(`SELECT estado, COUNT(*)::int AS n FROM cod_reglas WHERE company_id=$1 AND direccion='compras' GROUP BY estado`, [companyId]),
     query<any>(
       `SELECT a.accion, a.uuid, a.cuenta_sugerida, a.cuenta_final, a.confianza, a.motivo,
-              TO_CHAR(a.created_at,'YYYY-MM-DD HH24:MI') AS fecha, u.email AS usuario
+              TO_CHAR(${enMexicoSinZona('a.created_at')},'YYYY-MM-DD HH24:MI') AS fecha, u.email AS usuario
          FROM cod_auditoria a LEFT JOIN users u ON u.id=a.user_id
         WHERE a.company_id=$1 ORDER BY a.created_at DESC LIMIT 30`, [companyId]),
   ]);

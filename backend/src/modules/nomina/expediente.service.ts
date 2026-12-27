@@ -25,6 +25,7 @@
 
 import { query } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
+import { HOY_MX } from '../../utils/fecha-mx';
 
 export const TIPOS_BITACORA = ['LOGRO', 'SANCION', 'INCIDENCIA', 'NOTA'] as const;
 export const TIPOS_ENTREGA = ['UNIFORME', 'EPP', 'HERRAMIENTA', 'OTRO'] as const;
@@ -177,7 +178,7 @@ export async function listarEntregas(companyId: string, empleadoId: string) {
             /* Cuándo toca reponerlo, mirado desde hoy: unas botas de seguridad
              * llevan tres años puestas y nadie se entera si no se dice. */
             (e.fecha_reposicion IS NOT NULL AND NOT e.devuelto
-             AND e.fecha_reposicion <= CURRENT_DATE) AS vencido,
+             AND e.fecha_reposicion <= ${HOY_MX}) AS vencido,
             (e.foto IS NOT NULL) AS tiene_foto
        FROM nomina_entregas e
        LEFT JOIN users u ON u.id = e.entregado_por

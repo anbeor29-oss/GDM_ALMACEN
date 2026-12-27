@@ -17,6 +17,7 @@ import { EphemeralCredentialContext } from './credential-context';
 import { getProvider } from './providers';
 import { calcularProxima } from './programacion';
 import type { ComplianceResult, CredContext, Disparo, OrganismoTipo } from './types';
+import { enMexico } from '../../utils/fecha-mx';
 
 const TIPOS: OrganismoTipo[] = ['SAT', 'IMSS', 'INFONAVIT', 'CSF'];
 
@@ -119,7 +120,7 @@ export async function bitacora(companyId: string, limite = 50) {
   const r = await query<any>(
     `SELECT id, tipo, disparo, metodo, estado, http_status, mensaje,
             (resultado_id IS NOT NULL) AS con_evidencia, duracion_ms,
-            TO_CHAR(iniciado_at,'YYYY-MM-DD HH24:MI:SS') AS iniciado
+            TO_CHAR(${enMexico('iniciado_at')},'YYYY-MM-DD HH24:MI:SS') AS iniciado
        FROM compliance_execution
       WHERE company_id=$1 ORDER BY iniciado_at DESC LIMIT $2`,
     [companyId, Math.min(Math.max(limite, 1), 200)]);

@@ -16,6 +16,7 @@ import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import * as invoicesService from '../invoices/invoices.service';
 import type { PoolClient } from 'pg';
+import { HOY_MX } from '../../utils/fecha-mx';
 
 const r2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const txt = (v: any, max: number): string | null => {
@@ -335,7 +336,7 @@ export async function guardar(companyId: string, d: any, userId?: string) {
            (company_id, serie, folio, fecha, customer_id, cliente_nombre, cliente_calle,
             cliente_colonia, cliente_cp, cliente_ciudad, vigencia, condiciones, vendedor,
             moneda, iva_tasa, subtotal, iva, total, notas, created_by)
-         VALUES ($1,$2,$3,COALESCE($4::date, CURRENT_DATE),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+         VALUES ($1,$2,$3,COALESCE($4::date, ${HOY_MX}),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
          RETURNING id`,
         [companyId, serie, folio, d?.fecha || null, d?.customerId || null, nombre,
          txt(d?.clienteCalle, 255), txt(d?.clienteColonia, 255), txt(d?.clienteCp, 10),

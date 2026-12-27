@@ -17,7 +17,7 @@ const q = query as unknown as jest.Mock;
 const ORDEN = '22222222-2222-2222-2222-222222222222';
 
 const mov = (x: any) => ({
-  created_at: '2026-12-26T10:00:00Z', movement_type: 'PRODUCTION_OUT', quantity: '20.000000',
+  fecha: '2026-12-26 10:00', movement_type: 'PRODUCTION_OUT', quantity: '20.000000',
   unit_cost: '38.000000', reference_type: 'orden_produccion', reference_id: ORDEN,
   reason: 'Orden OP-000002', user_email: 'quien@taller', almacen_code: 'GEN', almacen_name: 'General',
   inv_serie: null, inv_folio: null, proveedor: null, compra_uuid: null, orden_folio: 'OP-000002', ...x,

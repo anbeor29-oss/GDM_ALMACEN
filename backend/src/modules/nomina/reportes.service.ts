@@ -23,12 +23,13 @@
  */
 
 import { query } from '../../config/database';
-import { fechaHoraMx } from '../../utils/fecha-mx';
+import { fechaHoraMx, enMexicoSinZona } from '../../utils/fecha-mx';
 import { ValidationError } from '../../middleware/errorHandler';
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
 import { MAXIMO_POR_TIPO, TipoPeriodo } from './calendario';
 import * as patronal from './imss-patronal.service';
 import * as ejercicios from './ejercicios.service';
+import { TIMBRADO_MX } from './timbrado-mx';
 
 export type TipoReporte = 'prenomina' | 'cfdi' | 'isr' | 'imss';
 
@@ -195,9 +196,9 @@ export async function cfdi(companyId: string, f: Filtro) {
             TO_CHAR(p.fecha_fin,'YYYY-MM-DD')    AS fecha_fin,
             r.num_empleado, r.nombre, r.rfc, r.neto,
             r.estatus, r.uuid,
-            TO_CHAR(r.timbrado_at, 'DD/MM/YYYY HH24:MI') AS timbrado_at,
+            TO_CHAR(${TIMBRADO_MX}, 'DD/MM/YYYY HH24:MI') AS timbrado_at,
             r.enviar_por_correo,
-            TO_CHAR(r.enviado_at, 'DD/MM/YYYY HH24:MI')  AS enviado_at
+            TO_CHAR(${enMexicoSinZona('r.enviado_at')}, 'DD/MM/YYYY HH24:MI') AS enviado_at
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
       WHERE ${cond}

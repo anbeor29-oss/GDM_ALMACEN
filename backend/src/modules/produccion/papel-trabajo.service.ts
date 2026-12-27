@@ -13,7 +13,7 @@
  */
 import { query } from '../../config/database';
 import { ValidationError } from '../../middleware/errorHandler';
-import { enMexico, fechaHoraMx } from '../../utils/fecha-mx';
+import { enMexico, enMexicoSinZona, inicioEnMexico, fechaHoraMx } from '../../utils/fecha-mx';
 import { ExcelJS, C, titulo, dato, encabezado, celda, anchos, aBuffer } from '../nomina/estilo-excel';
 import { conciliacionDelMes, cuadreDelMes, costoVentasDelMes } from './contabilidad.service';
 
@@ -114,15 +114,15 @@ export async function papelDeTrabajoExcel(companyId: string, anio: number, mes: 
           AND e.fecha >= make_date($2, $3, 1) AND e.fecha < (make_date($2, $3, 1) + INTERVAL '1 month')
         ORDER BY e.fecha, e.folio, l.cargo DESC`, p),
     query<any>(
-      /* La fecha del kardex va SIN convertir, igual que el corte del mes del
-       * kardex y del costo de ventas (created_at es sin zona): asi ningun
-       * renglon de esta hoja dice un dia de otro mes. Es la limitacion anotada
-       * en PENDIENTES; si el kardex cambia de corte, cambiar aqui tambien. */
-      `SELECT TO_CHAR(DATE(m.created_at), 'DD/MM/YYYY') AS fecha, pr.sku || ' — ' || pr.name AS producto,
+      /* El dia y el corte del mes son los de Mexico, igual que en el kardex y en
+       * el costo de ventas: asi ningun renglon de esta hoja dice un dia de otro
+       * mes. Si el kardex cambia de corte, cambiar aqui tambien (ERRORES #210). */
+      `SELECT TO_CHAR(${enMexicoSinZona('m.created_at')}, 'DD/MM/YYYY') AS fecha, pr.sku || ' — ' || pr.name AS producto,
               m.movement_type, m.quantity::text, COALESCE(m.unit_cost, 0)::text AS unit_cost
          FROM inventory_movements m JOIN products pr ON pr.id = m.product_id
         WHERE m.company_id = $1
-          AND m.created_at >= make_date($2, $3, 1) AND m.created_at < (make_date($2, $3, 1) + INTERVAL '1 month')
+          AND m.created_at >= ${inicioEnMexico('make_date($2, $3, 1)')}
+          AND m.created_at < ${inicioEnMexico("make_date($2, $3, 1) + INTERVAL '1 month'")}
           AND m.product_id IN (SELECT r.product_id FROM recetas r WHERE r.company_id = $1
                                UNION SELECT s.product_id FROM receta_salidas s WHERE s.company_id = $1)
         ORDER BY m.created_at, pr.sku`, p),

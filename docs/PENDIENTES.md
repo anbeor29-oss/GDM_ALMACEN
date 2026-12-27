@@ -22,8 +22,9 @@
 4. Lo que se dejó fuera a propósito: el costo de ventas de la mercancía de
    **reventa** sigue como hoy; una compra de un producto que también se fabrica
    entra por la póliza de compras, no por producción. El mes del costo de ventas y
-   del papel de trabajo se corta como el kardex (hora de la base); si el kardex
-   cambia de corte, cambiar los tres.
+   del papel de trabajo se corta como el kardex, a la medianoche de México desde el
+   28/12/2026 (ERRORES #210); si uno cambia de corte, cambiar los tres. Una póliza de
+   costo de ventas asentada antes de esa fecha no se recalcula sola.
 5. A4 y A5 son aritmética, sin modelo de lenguaje; si algún día se quiere la
    explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
 
@@ -2304,23 +2305,35 @@ Lo que esta fase deja pendiente, sabiendolo:
 
 ---
 
-## Horas y dias en UTC fuera de Produccion (26/12/2026)
+## Dias y meses en UTC: lo que falta (27/12/2026)
 
-En Produccion y en el impuesto sobre nomina ya se corrigio (ERRORES #183). Queda:
+El Kardex, los `CURRENT_DATE` y las horas de las bitacoras ya se corrigieron (ERRORES #183 y
+#210). Al buscarlos salieron otras formas del mismo error, que la guardia
+(`src/hora-mexico.test.ts`) todavia no vigila:
 
-- **Kardex:** la hora sale adelantada, el corte de mes se hace en UTC y la fecha se ve
-  AAAA-MM-DD en su pantalla. Sus columnas son `timestamp` **sin** zona: ahi `enMexico()`
-  hace la cuenta al reves; es `columna AT TIME ZONE 'UTC' AT TIME ZONE
-  'America/Mexico_City'`, y en local la base ya guarda hora de Mexico, asi que se prueba
-  con `PGOPTIONS='-c TimeZone=UTC'`.
-- **`CURRENT_DATE`:** 22 usos en diez archivos. Los que mas importan son los 8 de
-  Tesoreria: despues de las 18:00, lo que vence hoy ya sale «vencido».
-- **Unas 19 horas escritas con `TO_CHAR(..., 'HH24:MI')`** en contabilidad, nomina, alta
-  de empresas, SUA, IDSE, PLD y SatGo.
+- **El corte del punto de venta, lo primero.** Compara `sold_at::date` (sin zona, lo llena
+  `NOW()`) con el dia de Mexico. En Render, lo que se vende despues de las 18:00 no sale en
+  las ventas de hoy ni entra en la factura global del dia: cae en el corte de manana. Esta en
+  `pos.routes.ts`, en `closeDay` de `pos.service.ts` y, para las devoluciones, en
+  `pos-cambios.service.ts`.
+- **Ahi mismo, y en cualquier zona:** el aviso de una venta sin facturar dice «Venta del
+  27/ec/Sun» y nunca reconoce una de hoy. `estadoDeVenta` le hace `String()` a un `Date`, que
+  no da AAAA-MM-DD.
+- **Horas que la pantalla toma crudas,** como `horaMx(s.sold_at)`: salen en UTC en el punto
+  de venta, conteos fisicos, mensajes, contrato, manifiesto, ordenes de compra y pagos. El
+  #55 las dio por hora de pared, y en Render lo que guarda `NOW()` es la de UTC.
+- **El mes en curso,** la ultima noche de cada mes: `date_trunc('month', NOW())` y
+  `TO_CHAR(..., 'YYYY-MM')` en `admin-companies`, `admin-prepaid`, `timbres-inventario`,
+  `archive`, `billing`, `prueba-y-prorrateo` y la vista `v_stamp_usage_current`. En
+  JavaScript, `monthStart()` de «Congelar mes» y `mesesDelEjercicio()` de la descarga del SAT.
+- **«Hoy» con `new Date().toISOString().slice(0, 10)`:** 25 lugares del backend y 27 del
+  frontend. Es el dia en UTC en cualquier maquina, asi que esto tambien se ve en local.
+- **Reportes de ecommerce y actividad del equipo:** cortan por el dia de la base.
+- **Fechas sin hora:** cuando se pauso una empresa, cuando se pago una mensualidad, y las listas
+  de carta porte y de tiendas.
+- **AAAA-MM-DD a la vista** en Solicitudes de demo, Declaraciones y Programacion del SAT.
 
-Hay que mirar el tipo de **cada** columna antes de tocarla: la base tiene 213 marcas de
-tiempo con zona y 192 sin zona. Y en las que no la llevan, **quien la escribe**:
-`nomina_recibos.timbrado_at` puede traer ya la hora de Mexico que contesta el PAC.
+Antes de tocar cada una, lo mismo que en el #210: el tipo de la columna y quien la escribe.
 
 ---
 

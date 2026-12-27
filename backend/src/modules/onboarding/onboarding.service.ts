@@ -15,6 +15,7 @@ import { ValidationError, ConflictError } from '../../middleware/errorHandler';
 import { hashPassword, validateRFC } from '../auth/auth.service';
 import * as mailer from '../mailer/mailer.service';
 import logger from '../../middleware/logger';
+import { enMexico } from '../../utils/fecha-mx';
 
 /** A quién se avisa de cada registro nuevo (NEXO o IVA). Configurable por env. */
 const ALERTA_REGISTRO_EMAIL = process.env.ALERTA_REGISTRO_EMAIL || 'anbeor@hotmail.com';
@@ -186,7 +187,7 @@ export async function solicitarDemo(companyId: string, d: { contacto?: string; c
 export async function listarDemos(soloPendientes = false) {
   const r = await query<any>(
     `SELECT d.id, d.rfc, c.business_name, d.contacto, d.correo, d.telefono, d.mensaje, d.estado,
-            TO_CHAR(d.created_at,'YYYY-MM-DD HH24:MI') AS creado
+            TO_CHAR(${enMexico('d.created_at')},'YYYY-MM-DD HH24:MI') AS creado
        FROM demo_requests d LEFT JOIN companies c ON c.id = d.company_id
       ${soloPendientes ? `WHERE d.estado = 'PENDIENTE'` : ''}
       ORDER BY d.created_at DESC LIMIT 200`);
@@ -203,7 +204,7 @@ export async function atenderDemo(id: string) {
 export async function listarFirmas(soloPendientes = false) {
   const r = await query<any>(
     `SELECT f.id, f.rfc, f.business_name, f.estado,
-            TO_CHAR(f.signed_at,'YYYY-MM-DD HH24:MI') AS firmado,
+            TO_CHAR(${enMexico('f.signed_at')},'YYYY-MM-DD HH24:MI') AS firmado,
             c.email, c.timbrado_ambiente,
             c.id AS company_id, c.empresa_cobro_id, COALESCE(c.es_emisor_cobro,false) AS es_emisor_cobro,
             COALESCE(ec.business_name, CASE WHEN c.es_emisor_cobro THEN c.business_name END, pred.business_name) AS despacho_nombre,

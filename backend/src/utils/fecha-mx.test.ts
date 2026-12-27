@@ -7,7 +7,9 @@
  * Estas pruebas fijan la hora de México con instantes exactos, no con «ahora»:
  * una prueba que depende del reloj de la máquina sólo falla cuando se viaja.
  */
-import { fechaHoraMx, fechaMx } from './fecha-mx';
+import {
+  fechaHoraMx, fechaMx, hoyMx, enMexico, enMexicoSinZona, inicioEnMexico, HOY_MX,
+} from './fecha-mx';
 
 describe('fechaHoraMx', () => {
   it('convierte la hora del servidor (UTC) a la de México', () => {
@@ -28,6 +30,39 @@ describe('fechaHoraMx', () => {
 
   it('sale en DD/MM/AAAA HH:MM, sin «a. m.» ni nombres de mes', () => {
     expect(fechaHoraMx(new Date('2026-01-05T14:03:00Z'))).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/);
+  });
+});
+
+describe('hoyMx', () => {
+  it('a las 19:30 en México sigue siendo hoy, aunque en UTC ya sea mañana', () => {
+    const d = new Date('2026-12-27T01:30:00Z');
+    expect(d.toISOString().slice(0, 10)).toBe('2026-12-27');   // lo que se hacía
+    expect(hoyMx(d)).toBe('2026-12-26');
+  });
+
+  it('cambia a la medianoche de México, también al cruzar el año', () => {
+    expect(hoyMx(new Date('2027-01-01T05:59:59Z'))).toBe('2026-12-31');
+    expect(hoyMx(new Date('2027-01-01T06:00:00Z'))).toBe('2027-01-01');
+  });
+});
+
+/* Que la cuenta salga bien sólo lo dice Postgres: está en
+ * `scripts/ensayo/hora-mexico.ts`, con la base en UTC. Aquí se cuida lo que se
+ * podría «simplificar» sin que nada truene. */
+describe('las piezas de SQL', () => {
+  it('una columna sin zona pasa por la de la sesión, y una con zona no lo necesita', () => {
+    expect(enMexicoSinZona('m.created_at'))
+      .toBe(`m.created_at::timestamptz AT TIME ZONE 'America/Mexico_City'`);
+    expect(enMexico('m.created_at')).toBe(`m.created_at AT TIME ZONE 'America/Mexico_City'`);
+  });
+
+  it('EL CORTE LLEVA ::timestamp: con un date a secas, la cuenta sale al revés', () => {
+    expect(inicioEnMexico('$3::date'))
+      .toBe(`(($3::date)::timestamp AT TIME ZONE 'America/Mexico_City')`);
+  });
+
+  it('hoy es el de México, no el de la base', () => {
+    expect(HOY_MX).toBe(`(NOW() AT TIME ZONE 'America/Mexico_City')::date`);
   });
 });
 

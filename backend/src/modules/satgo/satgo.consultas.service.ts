@@ -15,6 +15,7 @@ import { EphemeralCredentialContext } from '../compliance/credential-context';
 import { extraerBinarios, ZipSospechoso } from '../sat-descarga/zip-seguro';
 import { credencialUsable } from '../sat-descarga/descarga.service';
 import * as satgo from './satgo.service';
+import { enMexicoSinZona } from '../../utils/fecha-mx';
 
 import {
   documentosDeComunicado, documentosDeNotificacion, motivoSinDocumento, enlaceDelSat, enlaceCrudo,
@@ -125,7 +126,7 @@ export async function declaraciones(companyId: string, ejercicio: number, mes = 
 
 async function zipGuardado(companyId: string, ejercicio: number): Promise<{ buf: Buffer; descargadoAt: string } | null> {
   const r = await query<any>(
-    `SELECT zip, TO_CHAR(descargado_at,'YYYY-MM-DD HH24:MI') AS descargado_at
+    `SELECT zip, TO_CHAR(${enMexicoSinZona('descargado_at')},'YYYY-MM-DD HH24:MI') AS descargado_at
        FROM satgo_declaraciones_zip WHERE company_id = $1 AND ejercicio = $2`,
     [companyId, ejercicio]);
   if (!r.rows[0]?.zip) return null;
@@ -229,7 +230,7 @@ export async function declaracionesContenido(companyId: string, ejercicio: numbe
 export async function declaracionesResumen(companyId: string) {
   const rfc = await rfcDe(companyId).catch(() => '');
   const r = await query<any>(
-    `SELECT ejercicio, bytes, TO_CHAR(descargado_at,'YYYY-MM-DD HH24:MI') AS descargado_at, zip
+    `SELECT ejercicio, bytes, TO_CHAR(${enMexicoSinZona('descargado_at')},'YYYY-MM-DD HH24:MI') AS descargado_at, zip
        FROM satgo_declaraciones_zip WHERE company_id = $1 ORDER BY ejercicio DESC`,
     [companyId]);
   const anios = r.rows.map((row: any) => {

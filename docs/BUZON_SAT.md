@@ -100,7 +100,8 @@ quedaría otros dos. Lo que no trae fecha se mide por cuándo se vio por primera
 vez, que es lo más parecido que hay:
 
 ```sql
-COALESCE(fecha, visto_primera::date) < (CURRENT_DATE - '24 months'::interval)
+COALESCE(fecha, (visto_primera AT TIME ZONE 'America/Mexico_City')::date)
+  < ((NOW() AT TIME ZONE 'America/Mexico_City')::date - '24 months'::interval)
 ```
 
 Hace Seq Scan —el índice de `fecha` no sirve con el `COALESCE`— y está bien: la

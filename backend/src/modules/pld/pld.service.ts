@@ -11,6 +11,7 @@
  * se arma el expediente y (fase siguiente) se generará el XML. No hay API de avisos.
  */
 import { query } from '../../config/database';
+import { enMexicoSinZona } from '../../utils/fecha-mx';
 
 /* ── Catálogo de Actividades Vulnerables (Art. 17) con umbrales en UMA ──
  * identificacion/aviso: monto en VECES la UMA diaria. 0 = siempre (identificar
@@ -302,7 +303,7 @@ export function completitud(tipo: string, datos: any): { requeridos: number; lle
 export async function listarExpedientes(companyId: string) {
   const r = await query<any>(
     `SELECT e.id, e.rfc, e.nombre, e.tipo_persona, e.completo, e.beneficiario_controlador, e.datos,
-            TO_CHAR(e.actualizado_at,'YYYY-MM-DD HH24:MI') AS actualizado
+            TO_CHAR(${enMexicoSinZona('e.actualizado_at')},'YYYY-MM-DD HH24:MI') AS actualizado
        FROM pld_expediente e WHERE e.company_id = $1 ORDER BY e.nombre`, [companyId]);
   return r.rows;
 }

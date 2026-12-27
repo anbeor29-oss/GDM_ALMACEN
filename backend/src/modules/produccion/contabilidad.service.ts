@@ -18,7 +18,7 @@
 import { PoolClient } from 'pg';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
-import { HOY_MX, enMexico } from '../../utils/fecha-mx';
+import { HOY_MX, enMexico, inicioEnMexico } from '../../utils/fecha-mx';
 import {
   Rol, ROLES, Renglon, FotoCosto, Puente, ROLES_PUENTE, asientoDeCierre, asientoCostoVentas,
   asientoSaldarPuente, exigirCuadre, rolesQueFaltan, nombreRol, centavos, pesos, totales,
@@ -252,8 +252,8 @@ const SQL_FABRICADOS = `
   UNION SELECT s.product_id FROM receta_salidas s WHERE s.company_id = $1
   UNION SELECT e.product_id FROM orden_entregas e WHERE e.company_id = $1 AND e.tipo <> 'MERMA'`;
 
-/* El mes se corta igual que el kardex (kardex.service): asi los dos dicen lo
- * mismo del mismo mes. */
+/* El mes se corta igual que el kardex (kardex.service), a la medianoche de
+ * Mexico: asi los dos dicen lo mismo del mismo mes. */
 export async function costoVentasDelMes(companyId: string, anio: number, mes: number) {
   const ini = inicioMes(anio, mes);
   const r = await query<any>(
@@ -271,7 +271,8 @@ export async function costoVentasDelMes(companyId: string, anio: number, mes: nu
        JOIN products p ON p.id = m.product_id
       WHERE m.company_id = $1
         AND m.movement_type IN ('SALE_OUT', 'CUSTOMER_RETURN', 'ADJUSTMENT_IN', ${SALIDAS_AJUSTE})
-        AND m.created_at >= $2::date AND m.created_at < ($2::date + INTERVAL '1 month')
+        AND m.created_at >= ${inicioEnMexico('$2::date')}
+        AND m.created_at < ${inicioEnMexico("$2::date + INTERVAL '1 month'")}
         AND m.product_id IN (${SQL_FABRICADOS})
       GROUP BY m.product_id, p.sku, p.name
       ORDER BY p.sku`, [companyId, ini]);
@@ -512,7 +513,7 @@ export async function cuadreDelMes(companyId: string, anio: number, mes: number)
             SUM(CASE WHEN c.tipo = 'CONSUMO' THEN c.costo_total ELSE -c.costo_total END)::text AS material
        FROM ordenes_produccion o JOIN orden_consumos c ON c.orden_id = o.id AND c.deleted_at IS NULL
       WHERE o.company_id = $1 AND o.estado <> 'CERRADA' AND o.deleted_at IS NULL
-        AND c.created_at < ($2::date + INTERVAL '1 day')
+        AND c.created_at < ${inicioEnMexico("$2::date + INTERVAL '1 day'")}
       GROUP BY o.folio, o.estado
      HAVING SUM(CASE WHEN c.tipo = 'CONSUMO' THEN c.costo_total ELSE -c.costo_total END) <> 0
       ORDER BY o.folio`, [companyId, fin]);

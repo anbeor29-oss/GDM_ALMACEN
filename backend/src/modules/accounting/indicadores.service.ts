@@ -22,13 +22,14 @@ import { query } from '../../config/database';
 import { ValidationError } from '../../middleware/errorHandler';
 import { ExcelJS } from '../nomina/estilo-excel';
 import { tokenBanxico } from '../exchange-rates/banxico-token.service';
+import { enMexico } from '../../utils/fecha-mx';
 
 /* ── INPC almacenado ──────────────────────────────────────────────────────── */
 
 export async function serieInpc(limite = 36) {
   const r = await query<any>(
     `SELECT anio, mes, valor::float, base, fuente,
-            TO_CHAR(updated_at, 'YYYY-MM-DD HH24:MI') AS actualizado
+            TO_CHAR(${enMexico('updated_at')}, 'YYYY-MM-DD HH24:MI') AS actualizado
        FROM fiscal_inpc ORDER BY anio DESC, mes DESC LIMIT $1`, [limite]);
   return r.rows;
 }

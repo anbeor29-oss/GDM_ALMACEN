@@ -23,6 +23,7 @@ import { PoolClient } from 'pg';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
+import { HOY_MX } from '../../utils/fecha-mx';
 
 export type EstadoRemesa = 'DRAFT' | 'AUTHORIZED' | 'PAID' | 'CANCELLED';
 
@@ -227,7 +228,7 @@ export async function detalleRemesa(companyId: string, runId: string): Promise<a
   const renglones = await query<any>(
     `SELECT sp.id, sp.invoice_number, sp.subtotal, sp.tax_rate, sp.amount,
             sp.due_date, sp.status, sp.notes,
-            (sp.due_date < CURRENT_DATE) AS vencida,
+            (sp.due_date < ${HOY_MX}) AS vencida,
             c.id AS supplier_id, c.business_name AS supplier_name, c.rfc AS supplier_rfc,
             c.bank_name, c.bank_clabe, c.bank_account, c.bank_account_holder,
             po.folio AS orden_folio

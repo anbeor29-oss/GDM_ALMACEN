@@ -30,8 +30,41 @@ export function fechaMx(v: any): string {
  */
 export const enMexico = (columna: string) => `${columna} AT TIME ZONE 'America/Mexico_City'`;
 
+/**
+ * Y para las columnas `timestamp` SIN zona. Guardan el reloj de pared de la SESIÓN
+ * que las escribió: primero se les devuelve esa zona y luego se pasan a México. Con
+ * la base en UTC —Render— es exactamente
+ * `col AT TIME ZONE 'UTC' AT TIME ZONE 'America/Mexico_City'`; no se escribe así
+ * porque la base local ya corre en hora de México, y ahí le quitaría seis de más.
+ *
+ * SÓLO si la escribe `NOW()`. Una fecha que vino de un archivo o de un tercero —el
+ * timbre que se importa de CONTPAQ— ya es la de México, y se iría al día anterior.
+ */
+export const enMexicoSinZona = (columna: string) =>
+  `${columna}::timestamptz AT TIME ZONE 'America/Mexico_City'`;
+
 /** El día de HOY en México. `CURRENT_DATE` es el de la base, que se adelanta a las 18:00. */
 export const HOY_MX = `(NOW() AT TIME ZONE 'America/Mexico_City')::date`;
+
+/**
+ * El instante en que ese día EMPIEZA en México, para cortar por rango. Se compara
+ * contra la columna a secas, tenga zona o no, y así el índice sigue sirviendo.
+ *
+ * `dia` es una expresión SQL: `'$3::date'`, `"$3::date + INTERVAL '1 month'"`. El
+ * `::timestamp` no sobra: `date AT TIME ZONE …` hace la cuenta al revés.
+ */
+export const inicioEnMexico = (dia: string) =>
+  `((${dia})::timestamp AT TIME ZONE 'America/Mexico_City')`;
+
+/**
+ * HOY en México, 'AAAA-MM-DD', cuando la cuenta se hace en JavaScript.
+ * `new Date().toISOString().slice(0, 10)` es el día en UTC: el mismo error que
+ * `CURRENT_DATE`, y ése se ve también en local.
+ */
+export function hoyMx(d: Date = new Date()): string {
+  const [dia, mes, anio] = fechaHoraMx(d).slice(0, 10).split('/');
+  return `${anio}-${mes}-${dia}`;
+}
 
 /**
  * Fecha y hora de generación del reporte, en mexicano: 'DD/MM/AAAA HH:MM'.

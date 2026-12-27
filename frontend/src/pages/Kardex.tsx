@@ -19,6 +19,7 @@ import { ComboProductoId } from '@/components/ComboCatalogo';
 import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { useVeModulo } from '@/hooks/useVeModulo';
 import { PANTALLAS, rutaOrden } from '@/utils/pantallasProduccion';
+import { fechaMx } from '@/utils/fecha';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -164,7 +165,7 @@ export function KardexPage() {
                       primera fila hasta la última. */}
                   <tr className="border-t border-slate-100 bg-slate-50/60">
                     <td className="px-3 py-2 text-slate-500" colSpan={4}>
-                      Existencia al {k.periodo.desde}
+                      Existencia al {fechaMx(k.periodo.desde)}
                     </td>
                     <td className="px-3 py-2"></td>
                     <td className="px-3 py-2"></td>
@@ -178,7 +179,7 @@ export function KardexPage() {
                     </td></tr>
                   ) : k.movimientos.map((m: any, i: number) => (
                     <tr key={i} className="border-t border-slate-100">
-                      <td className="px-3 py-2 whitespace-nowrap text-slate-600">{String(m.fecha).slice(0, 10)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap text-slate-600">{fechaMx(m.fecha)}</td>
                       <td className="px-3 py-2">
                         <span className={`inline-flex items-center gap-1 ${m.esEntrada ? 'text-emerald-700' : 'text-rose-700'}`}>
                           {m.esEntrada ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}

@@ -13,6 +13,7 @@
 
 import { query, transaction } from '../../config/database';
 import { ValidationError } from '../../middleware/errorHandler';
+import { enMexicoSinZona } from '../../utils/fecha-mx';
 import {
   generarArchivoIdse, generarArchivoMixto, MovimientoIdse, MovimientoMixto,
   TipoIdse, ConfigIdse, CAUSAS_BAJA,
@@ -288,7 +289,8 @@ export async function descartarPendiente(companyId: string, id: string): Promise
 /** Los que ya se confirmaron en el IDSE (la segunda lista). */
 export async function listarEnviados(companyId: string): Promise<any[]> {
   const r = await query<any>(
-    `SELECT p.id, p.tipo, TO_CHAR(p.fecha, 'YYYY-MM-DD') AS fecha, TO_CHAR(p.generado_at, 'YYYY-MM-DD') AS enviado,
+    `SELECT p.id, p.tipo, TO_CHAR(p.fecha, 'YYYY-MM-DD') AS fecha,
+            TO_CHAR(${enMexicoSinZona('p.generado_at')}, 'YYYY-MM-DD') AS enviado,
             e.num_empleado,
             TRIM(e.nombre || ' ' || e.apellido_pat || ' ' || COALESCE(e.apellido_mat,'')) AS nombre_completo
        FROM nomina_idse_pendientes p
@@ -433,9 +435,9 @@ export async function registrarLote(
 export async function listarLotes(companyId: string): Promise<any[]> {
   const r = await query<any>(
     `SELECT l.id, l.nombre_archivo, l.num_movimientos, l.registro_patronal,
-            TO_CHAR(l.created_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
+            TO_CHAR(${enMexicoSinZona('l.created_at')}, 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
             (l.acuse_pdf IS NOT NULL) AS tiene_acuse, l.acuse_nombre,
-            TO_CHAR(l.acuse_subido_at, 'YYYY-MM-DD') AS acuse_subido,
+            TO_CHAR(${enMexicoSinZona('l.acuse_subido_at')}, 'YYYY-MM-DD') AS acuse_subido,
             COALESCE(json_agg(json_build_object(
               'tipo', m.tipo, 'nombre', m.nombre_completo, 'nss', m.nss,
               'num_empleado', m.num_empleado, 'fecha', TO_CHAR(m.fecha,'YYYY-MM-DD'),

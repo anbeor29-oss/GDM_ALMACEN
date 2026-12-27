@@ -22,7 +22,7 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
 import { sendInvoiceMail, explicarErrorSmtp } from '../mailer/mailer.service';
 import { revisarDireccion } from '../mailer/direccion-correo';
-import { fechaMx } from '../../utils/fecha-mx';
+import { fechaMx, enMexicoSinZona } from '../../utils/fecha-mx';
 
 const CORREO_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -66,7 +66,7 @@ export async function listaDeEnvio(companyId: string, periodoId?: string): Promi
     `SELECT r.id, r.num_empleado, r.nombre, r.rfc, r.neto, r.uuid,
             r.correo, e.email AS correo_expediente,
             r.enviar_por_correo, r.enviado_error,
-            TO_CHAR(r.enviado_at, 'YYYY-MM-DD HH24:MI') AS enviado_at,
+            TO_CHAR(${enMexicoSinZona('r.enviado_at')}, 'YYYY-MM-DD HH24:MI') AS enviado_at,
             p.tipo, p.numero, p.anio, p.concepto,
             TO_CHAR(p.fecha_inicio,'YYYY-MM-DD') AS fecha_inicio,
             TO_CHAR(p.fecha_fin,'YYYY-MM-DD')    AS fecha_fin

@@ -7,15 +7,17 @@
  */
 import { query } from '../../config/database';
 import type { OrganismoTipo } from './types';
+import { hoyMx } from '../../utils/fecha-mx';
 
 interface ProgCfg { modo?: string }
 
-/** El próximo domingo ~22:00 (hora del servidor). */
+/** El próximo domingo ~22:00, hora de México: las 22:00 del servidor, en UTC, son las 16:00. */
 export function proximoDomingoNoche(desde = new Date()): Date {
-  const d = new Date(desde);
-  d.setDate(d.getDate() + ((7 - d.getDay()) % 7));   // avanza al domingo (getDay 0)
-  d.setHours(22, 0, 0, 0);
-  if (d <= desde) d.setDate(d.getDate() + 7);
+  const hoy = hoyMx(desde);
+  const diaSemana = new Date(`${hoy}T00:00:00Z`).getUTCDay();   // 0 = domingo
+  const d = new Date(`${hoy}T22:00:00-06:00`);
+  d.setUTCDate(d.getUTCDate() + ((7 - diaSemana) % 7));
+  if (d <= desde) d.setUTCDate(d.getUTCDate() + 7);
   return d;
 }
 

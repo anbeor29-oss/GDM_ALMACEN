@@ -23,6 +23,7 @@ import {
   guardarEntradas, guardarDocumento, purgarAntiguos, listarGuardado,
   resumenGuardado, RETENCION_MESES, guardarTextoDePortal,
 } from './buzon-archivo.service';
+import { enMexico } from '../../utils/fecha-mx';
 
 const q = query as unknown as jest.Mock;
 const tx = transaction as unknown as jest.Mock;
@@ -193,18 +194,21 @@ describe('se conserva el historial y solo despues se borra', () => {
     expect(RETENCION_MESES).toBeGreaterThan(24);
   });
 
+  /* La fecha del acto y, si no trae, el dia en que se vio: el de Mexico (#210). */
+  const EDAD = `COALESCE(fecha, (${enMexico('visto_primera')})::date)`;
+
   it('mide por la fecha del ACTO, no por cuando se guardo', async () => {
     /* Si midiera por `visto_primera`, un requerimiento de hace tres anos que se
      * sincronizo ayer se quedaria otros dos. */
     await purgarAntiguos();
 
-    const sql = String(q.mock.calls[0][0]);
-    expect(sql).toMatch(/COALESCE\(fecha, visto_primera::date\)\s*</);
+    const sql = String(q.mock.calls[0][0]).replace(/\s+/g, ' ');
+    expect(sql).toContain(`${EDAD} <`);
   });
 
   it('lo que no trae fecha se mide por cuando se vio por primera vez', async () => {
     await purgarAntiguos();
-    expect(String(q.mock.calls[0][0])).toMatch(/COALESCE\(fecha, visto_primera::date\)/);
+    expect(String(q.mock.calls[0][0])).toContain(EDAD);
   });
 
   it('se puede purgar una sola empresa sin tocar a las demas', async () => {

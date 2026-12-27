@@ -13,6 +13,7 @@
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
+import { HOY_MX, hoyMx } from '../../utils/fecha-mx';
 
 export interface PaymentFilters {
   status?: 'PENDING' | 'PAID' | 'CANCELLED';
@@ -56,14 +57,15 @@ export async function listPayments(companyId: string, filters: PaymentFilters = 
             pr.folio AS remesa_folio, pr.payment_date AS remesa_fecha, pr.status AS remesa_status,
             c.id AS supplier_id, c.business_name AS supplier_name, c.rfc AS supplier_rfc,
             c.credit_days, c.credit_line, c.credit_used,
-            -- Semáforo temporal: vencido / esta semana / próximo
+            -- Semáforo temporal: vencido / esta semana / próximo. El día es el de
+            -- MÉXICO: con el de la base, lo que vence hoy salía vencido a las 18:00.
             CASE
               WHEN sp.status != 'PENDING'                       THEN 'DONE'
-              WHEN sp.due_date < CURRENT_DATE                   THEN 'OVERDUE'
-              WHEN sp.due_date <= CURRENT_DATE + 7              THEN 'THIS_WEEK'
+              WHEN sp.due_date < ${HOY_MX}                      THEN 'OVERDUE'
+              WHEN sp.due_date <= ${HOY_MX} + 7                 THEN 'THIS_WEEK'
               ELSE 'UPCOMING'
             END AS bucket,
-            (sp.due_date - CURRENT_DATE) AS days_to_due
+            (sp.due_date - ${HOY_MX}) AS days_to_due
        FROM supplier_payments_schedule sp
        JOIN customers c ON c.id = sp.supplier_id
        LEFT JOIN payment_runs pr ON pr.id = sp.payment_run_id
@@ -78,10 +80,10 @@ export async function listPayments(companyId: string, filters: PaymentFilters = 
 export async function getSummary(companyId: string) {
   const r = await query<any>(
     `SELECT
-       COALESCE(SUM(amount) FILTER (WHERE status='PENDING' AND due_date < CURRENT_DATE), 0)        AS overdue_amount,
-       COUNT(*)      FILTER (WHERE status='PENDING' AND due_date < CURRENT_DATE)                    AS overdue_count,
-       COALESCE(SUM(amount) FILTER (WHERE status='PENDING' AND due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7), 0) AS week_amount,
-       COUNT(*)      FILTER (WHERE status='PENDING' AND due_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7)            AS week_count,
+       COALESCE(SUM(amount) FILTER (WHERE status='PENDING' AND due_date < ${HOY_MX}), 0)           AS overdue_amount,
+       COUNT(*)      FILTER (WHERE status='PENDING' AND due_date < ${HOY_MX})                       AS overdue_count,
+       COALESCE(SUM(amount) FILTER (WHERE status='PENDING' AND due_date BETWEEN ${HOY_MX} AND ${HOY_MX} + 7), 0) AS week_amount,
+       COUNT(*)      FILTER (WHERE status='PENDING' AND due_date BETWEEN ${HOY_MX} AND ${HOY_MX} + 7)            AS week_count,
        COALESCE(SUM(amount) FILTER (WHERE status='PENDING'), 0)                                     AS pending_total,
        COUNT(*)      FILTER (WHERE status='PENDING')                                                AS pending_count
      FROM supplier_payments_schedule
@@ -169,7 +171,7 @@ export async function cancelPayment(companyId: string, paymentId: string, motivo
               notes = COALESCE(notes, '') || $1
         WHERE id = $2
         RETURNING id, status`,
-      [`\n[Cancelado ${new Date().toISOString().slice(0, 10)}]${motivo ? ' — ' + motivo : ''}`, paymentId]
+      [`\n[Cancelado ${hoyMx()}]${motivo ? ' — ' + motivo : ''}`, paymentId]
     );
     await transactionQuery(
       client,

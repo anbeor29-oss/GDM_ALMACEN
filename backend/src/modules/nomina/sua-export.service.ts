@@ -20,6 +20,7 @@
 
 import { query, transaction } from '../../config/database';
 import { ValidationError } from '../../middleware/errorHandler';
+import { enMexicoSinZona } from '../../utils/fecha-mx';
 import {
   generarAltas, generarMovimientos, generarCreditos,
   ArchivoSua, ConfigSua, TrabajadorSua, MovimientoSua, CreditoSua,
@@ -242,7 +243,7 @@ async function enviosPrevios(companyId: string, empleadoIds: string[]): Promise<
             ARRAY_AGG(DISTINCT TO_CHAR(r.fecha,'YYYY-MM-DD')) AS fechas,
             (ARRAY_AGG(r.tipo ORDER BY l.created_at DESC, r.orden DESC))[1] AS ultimo_tipo,
             (ARRAY_AGG(TO_CHAR(r.fecha,'YYYY-MM-DD') ORDER BY l.created_at DESC, r.orden DESC))[1] AS ultima_fecha,
-            TO_CHAR(MAX(l.created_at), 'YYYY-MM-DD') AS ultimo_envio
+            TO_CHAR(${enMexicoSinZona('MAX(l.created_at)')}, 'YYYY-MM-DD') AS ultimo_envio
        FROM nomina_sua_lote_renglones r
        JOIN nomina_sua_lotes l ON l.id = r.lote_id
       WHERE l.company_id = $1
@@ -850,8 +851,8 @@ export async function listarLotes(companyId: string): Promise<any[]> {
     `SELECT l.id, l.paso, l.archivos, l.num_renglones, l.registro_patronal,
             l.resultado, l.notas,
             (l.errores_txt IS NOT NULL) AS tiene_errores_txt,
-            TO_CHAR(l.created_at,   'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
-            TO_CHAR(l.resultado_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS resultado_at,
+            TO_CHAR(${enMexicoSinZona('l.created_at')},   'YYYY-MM-DD"T"HH24:MI:SS') AS created_at,
+            TO_CHAR(${enMexicoSinZona('l.resultado_at')}, 'YYYY-MM-DD"T"HH24:MI:SS') AS resultado_at,
             NULLIF(TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')), '') AS creado_por,
             COALESCE(json_agg(json_build_object(
               'tipo', r.tipo, 'nombre', r.nombre_completo, 'nss', r.nss,

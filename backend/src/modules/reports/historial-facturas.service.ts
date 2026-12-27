@@ -9,7 +9,7 @@
  * de crédito (no canceladas). Ver [[pue-ppd-cobranza-regla]]: una PUE ya está pagada.
  */
 import { query } from '../../config/database';
-import { fechaHoraMx } from '../../utils/fecha-mx';
+import { fechaHoraMx, HOY_MX } from '../../utils/fecha-mx';
 import { C, titulo, dato, encabezado, celda, totales, anchos, aBuffer, ExcelJS } from '../nomina/estilo-excel';
 
 export interface FilaHistorial {
@@ -41,7 +41,8 @@ export async function historialFacturas(
             COALESCE(i.payment_method,'') AS metodo,
             ${SUB_PAGOS}::numeric AS pagado,
             GREATEST(0, i.total - ${SUB_PAGOS} - ${SUB_NC})::numeric AS saldo,
-            GREATEST(0, (CURRENT_DATE - i.date_issued::date))::int AS dias
+            /* Sólo se convierte «hoy»: la fecha del CFDI ya es la de México. */
+            GREATEST(0, (${HOY_MX} - i.date_issued::date))::int AS dias
        FROM invoices i JOIN customers c ON c.id = i.customer_id
       WHERE ${conds.join(' AND ')}
       ORDER BY c.business_name, i.date_issued, i.folio`, params);

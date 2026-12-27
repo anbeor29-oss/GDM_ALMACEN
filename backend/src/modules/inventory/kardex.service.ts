@@ -22,6 +22,7 @@
 
 import { query } from '../../config/database';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
+import { enMexicoSinZona, inicioEnMexico } from '../../utils/fecha-mx';
 
 /* Qué tipos suman y cuáles restan.
  *
@@ -52,6 +53,7 @@ export const NOMBRE: Record<string, string> = {
 };
 
 export interface MovimientoKardex {
+  /** 'AAAA-MM-DD HH:MM', ya en hora de México. */
   fecha: string;
   tipo: string;
   tipoNombre: string;
@@ -113,11 +115,12 @@ export async function kardexDeProducto(opts: {
   if (prodR.rows.length === 0) throw new NotFoundError('Producto no encontrado');
   const producto = prodR.rows[0];
 
-  /* Los límites del mes se arman en SQL con make_date para que el corte lo
-   * decida la BASE y no la zona horaria del servidor. Render corre en UTC: un
-   * movimiento del 31 a las 19:00 hora de México es del día 1 en UTC, y con un
-   * corte hecho en JavaScript se iría al mes siguiente. */
+  /* El mes se corta EN MÉXICO. Ni en JavaScript ni con el día de la base: en
+   * Render las dos corren en UTC, y un movimiento del 31 a las 19:00 se iba al
+   * mes siguiente y faltaba en el saldo con que cierra el suyo (ERRORES #210). */
   const desde = `${anio}-${String(mes).padStart(2, '0')}-01`;
+  const empieza = inicioEnMexico('$3::date');
+  const termina = inicioEnMexico("$3::date + INTERVAL '1 month'");
 
   const filtroAlmacen = warehouseId
     ? `AND (m.warehouse_from_id = $4 OR m.warehouse_to_id = $4)`
@@ -134,7 +137,7 @@ export async function kardexDeProducto(opts: {
                    THEN m.quantity ELSE -m.quantity END), 0)::text AS saldo
        FROM inventory_movements m
       WHERE m.company_id = $1 AND m.product_id = $2
-        AND m.created_at < $3::date
+        AND m.created_at < ${empieza}
         ${filtroAlmacen}`,
     params
   );
@@ -142,7 +145,8 @@ export async function kardexDeProducto(opts: {
 
   /* ── Movimientos del mes ─────────────────────────────────────────────── */
   const movR = await query<any>(
-    `SELECT m.created_at, m.movement_type, m.quantity, m.unit_cost,
+    `SELECT TO_CHAR(${enMexicoSinZona('m.created_at')}, 'YYYY-MM-DD HH24:MI') AS fecha,
+            m.movement_type, m.quantity, m.unit_cost,
             m.reference_type, m.reference_id, m.reason, m.user_email,
             COALESCE(wt.code, wf.code)            AS almacen_code,
             COALESCE(wt.name, wf.name)            AS almacen_name,
@@ -165,8 +169,8 @@ export async function kardexDeProducto(opts: {
               ON m.reference_type = 'orden_produccion' AND op.id = m.reference_id
              AND op.company_id = m.company_id
       WHERE m.company_id = $1 AND m.product_id = $2
-        AND m.created_at >= $3::date
-        AND m.created_at <  ($3::date + INTERVAL '1 month')
+        AND m.created_at >= ${empieza}
+        AND m.created_at <  ${termina}
         ${filtroAlmacen}
       ORDER BY m.created_at ASC, m.id ASC`,
     params
@@ -198,7 +202,7 @@ export async function kardexDeProducto(opts: {
     }
 
     return {
-      fecha: r.created_at,
+      fecha: r.fecha,
       tipo: r.movement_type,
       tipoNombre: NOMBRE[r.movement_type] || r.movement_type,
       esEntrada,

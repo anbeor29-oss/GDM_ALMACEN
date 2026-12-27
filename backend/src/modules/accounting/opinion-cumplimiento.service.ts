@@ -12,6 +12,7 @@ import * as motor from '../compliance/compliance.service';
 import { proximaFecha } from '../compliance/programacion';
 import { mapearSentido } from '../compliance/sat-parse';
 import type { OrganismoTipo } from '../compliance/types';
+import { enMexico } from '../../utils/fecha-mx';
 
 export const TIPOS = ['SAT', 'IMSS', 'INFONAVIT', 'CSF'] as const;
 export const SENTIDOS = ['POSITIVA', 'NEGATIVA', 'SIN_ADEUDOS', 'SUSPENDIDA', 'VIGENTE', 'OTRO'] as const;
@@ -41,7 +42,7 @@ export async function historial(companyId: string, tipo?: string) {
   const r = await query<any>(
     `SELECT id, tipo, sentido, TO_CHAR(fecha_opinion,'YYYY-MM-DD') AS fecha_opinion,
             folio, observaciones, (pdf IS NOT NULL) AS tiene_pdf,
-            TO_CHAR(created_at,'YYYY-MM-DD HH24:MI') AS registrado
+            TO_CHAR(${enMexico('created_at')},'YYYY-MM-DD HH24:MI') AS registrado
        FROM opinion_cumplimiento
       WHERE ${cond.join(' AND ')}
       ORDER BY fecha_opinion DESC, created_at DESC`,
@@ -128,8 +129,8 @@ export async function getConfig(companyId: string, tipo: string) {
   const r = await query<any>(
     `SELECT metodo, base_url, usuario, extra, activo,
             modo, dia_mes, frecuencia_dias, ultimo_estado,
-            TO_CHAR(ultima_ejecucion,'YYYY-MM-DD HH24:MI')  AS ultima_ejecucion,
-            TO_CHAR(proxima_ejecucion,'YYYY-MM-DD HH24:MI') AS proxima_ejecucion,
+            TO_CHAR(${enMexico('ultima_ejecucion')},'YYYY-MM-DD HH24:MI')  AS ultima_ejecucion,
+            TO_CHAR(${enMexico('proxima_ejecucion')},'YYYY-MM-DD HH24:MI') AS proxima_ejecucion,
             (credencial IS NOT NULL) AS tiene_credencial,
             (token IS NOT NULL)      AS tiene_token
        FROM cumplimiento_config WHERE company_id=$1 AND tipo=$2`,

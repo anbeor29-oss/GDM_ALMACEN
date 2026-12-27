@@ -23,6 +23,7 @@ import { conceptosConCuenta } from './conceptos-cuenta.service';
 import { claveDeConcepto, CONCEPTO_RESPALDO } from './nomina-conceptos.data';
 import * as isnSvc from './isn.service';
 import { ResultadoIsn, conceptoDePoliza } from './isn';
+import { TIMBRADO_MX } from './timbrado-mx';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 
 const round2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
@@ -79,7 +80,7 @@ export async function finiquitosTimbrados(companyId: string) {
     `SELECT r.id AS recibo_id, r.uuid, r.nombre, r.num_empleado, r.neto,
             p.numero AS periodo_numero, p.finiquito_tipo,
             TO_CHAR(p.fecha_fin,'YYYY-MM-DD') AS fecha_baja,
-            TO_CHAR(r.timbrado_at,'YYYY-MM-DD HH24:MI') AS timbrado_at,
+            TO_CHAR(${TIMBRADO_MX},'YYYY-MM-DD HH24:MI') AS timbrado_at,
             EXISTS (SELECT 1 FROM journal_entries e
                      WHERE e.company_id = r.company_id AND e.origen_uuid = r.uuid) AS con_poliza
        FROM nomina_recibos r

@@ -28,6 +28,7 @@
  */
 import { query, transaction } from '../../config/database';
 import { textoDePdf } from './buzon-texto.service';
+import { enMexico, HOY_MX } from '../../utils/fecha-mx';
 
 /**
  * Veinte años, que en la práctica es «todo»: el buzón tributario existe desde
@@ -301,7 +302,7 @@ export async function listarGuardado(
   if (opciones.desde) { ps.push(opciones.desde); w += ` AND fecha >= $${ps.length}::date`; }
   else if (opciones.meses) {
     ps.push(String(opciones.meses));
-    w += ` AND fecha >= (CURRENT_DATE - ($${ps.length} || ' months')::interval)`;
+    w += ` AND fecha >= (${HOY_MX} - ($${ps.length} || ' months')::interval)`;
   }
 
   return (await query<any>(
@@ -382,7 +383,8 @@ export async function purgarAntiguos(
 ): Promise<number> {
   const meses = Math.max(1, Number(opciones.meses) || RETENCION_MESES);
   const ps: any[] = [String(meses)];
-  let w = `(COALESCE(fecha, visto_primera::date) < (CURRENT_DATE - ($1 || ' months')::interval))`;
+  let w = `(COALESCE(fecha, (${enMexico('visto_primera')})::date)
+             < (${HOY_MX} - ($1 || ' months')::interval))`;
   if (opciones.companyId) { ps.push(opciones.companyId); w += ` AND company_id=$${ps.length}`; }
 
   const r = await query(`DELETE FROM sat_buzon WHERE ${w}`, ps);
@@ -457,7 +459,8 @@ export async function requerimientosSinLeer(
   let w = '';
   if (opciones.dias && opciones.dias > 0) {
     ps.push(String(Math.floor(opciones.dias)));
-    w = ` AND COALESCE(b.fecha, b.visto_primera::date) >= (CURRENT_DATE - ($2 || ' days')::interval)`;
+    w = ` AND COALESCE(b.fecha, (${enMexico('b.visto_primera')})::date)
+              >= (${HOY_MX} - ($2 || ' days')::interval)`;
   }
 
   const r = await query<any>(

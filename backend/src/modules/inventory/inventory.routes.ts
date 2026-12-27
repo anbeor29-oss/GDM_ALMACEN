@@ -11,6 +11,7 @@ import { authenticateToken, requireCapability, requireAnyCapability } from '../.
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { query } from '../../config/database';
 import { applyMovement, transferStock, MovementType } from './inventory.service';
+import { enMexicoSinZona, inicioEnMexico } from '../../utils/fecha-mx';
 
 const router = Router();
 router.use(authenticateToken);
@@ -96,6 +97,10 @@ router.get(
 /**
  * GET /inventory/kardex — bitácora de movimientos (§10).
  * Filtros: productId, warehouseId, type, from, to.
+ *
+ * `from` y `to` son días de México, y `created_at` sale escrito en su hora:
+ * 'AAAA-MM-DD HH:MM'. Es hora de pared: en pantalla va con `fechaHoraMx`, no con
+ * `momentoMx`, que le quitaría seis horas otra vez.
  */
 router.get(
   '/kardex',
@@ -117,11 +122,12 @@ router.get(
     }
     if (req.query.from) {
       params.push(String(req.query.from));
-      filters.push(`m.created_at >= $${params.length}::timestamp`);
+      filters.push(`m.created_at >= ${inicioEnMexico(`$${params.length}`)}`);
     }
     if (req.query.to) {
       params.push(String(req.query.to));
-      filters.push(`m.created_at < ($${params.length}::timestamp + INTERVAL '1 day')`);
+      filters.push(
+        `m.created_at < ${inicioEnMexico(`$${params.length}::timestamp + INTERVAL '1 day'`)}`);
     }
 
     const limit  = Math.min(500, Math.max(1, parseInt(String(req.query.limit  || '100'), 10)));
@@ -130,7 +136,8 @@ router.get(
 
     const r = await query<any>(
       `SELECT m.id, m.movement_type, m.quantity, m.unit_cost, m.reference_type,
-              m.reference_id, m.transfer_group, m.reason, m.user_email, m.created_at,
+              m.reference_id, m.transfer_group, m.reason, m.user_email,
+              TO_CHAR(${enMexicoSinZona('m.created_at')}, 'YYYY-MM-DD HH24:MI') AS created_at,
               p.sku, p.name AS product_name,
               wf.code AS warehouse_from_code, wf.name AS warehouse_from_name,
               wt.code AS warehouse_to_code,   wt.name AS warehouse_to_name

@@ -7704,7 +7704,7 @@ Ninguna prueba podia verlo: donde corren, las dos zonas son la misma.
 - `hora-mexico.test.ts` no deja entrar otra marca de tiempo sin convertir.
 
 `enMexico` es SOLO para `timestamptz`. En un `timestamp` sin zona hace la cuenta al
-reves; por eso el Kardex, que usa ese tipo, **no se arreglo aqui** (ver PENDIENTES).
+reves; por eso el Kardex, que usa ese tipo, **no se arreglo aqui**: va en el #210.
 
 **La leccion:** lo que depende de la zona del servidor no se puede probar en una
 maquina que esta en la misma zona. El ensayo corre como corre produccion.
@@ -8239,3 +8239,60 @@ y además `&aacute;` e `&iacute;`. Lo detectó la prueba unitaria antes del comm
 
 **Lección:** cuando se busca texto con acentos dentro de un XML, decodificar las
 entidades en general, no sólo las que trae el ejemplo que uno tiene a la mano.
+
+---
+
+## 210. El Kardex, lo vencido y las bitacoras: la hora de UTC en el resto del sistema
+
+**Sintoma:** en local, ninguno. En Render:
+
+- Un movimiento del 31 a las 19:00 salia en el Kardex del mes siguiente, con fecha del dia
+  1, y faltaba en el saldo con que cierra el suyo.
+- Desde las 18:00, lo que vence hoy ya salia «vencido» en Tesoreria, en la remesa y en el
+  reporte de pagos programados.
+- Las bitacoras de contabilidad, nomina, SUA, IDSE, PLD, altas y SatGo se leian seis horas
+  adelante, a cualquier hora.
+
+Es el #183 fuera de Produccion: 22 `CURRENT_DATE` en diez archivos y otras 22 horas
+escritas con `TO_CHAR`.
+
+**Lo que se hizo,** con tres ayudantes mas en `utils/fecha-mx.ts`:
+
+- `enMexicoSinZona(columna)`, para el `timestamp` sin zona que llena `NOW()`. Con la base en
+  UTC es lo mismo que `AT TIME ZONE 'UTC' AT TIME ZONE 'America/Mexico_City'`. Se escribe
+  pasando por la zona de la sesion porque en local la columna ya guarda la hora de Mexico, y
+  la otra forma le quitaria seis horas.
+- `inicioEnMexico(dia)`, el instante en que empieza un dia. El corte se compara con la
+  columna a secas y asi el indice sigue sirviendo. Su `::timestamp` no sobra: con un `date`
+  la cuenta sale al reves.
+- `hoyMx()`, el `HOY_MX` de JavaScript.
+
+El Kardex tiene **tres puertas** (su pantalla, la pestana de Inventario y el Excel o PDF) y
+cada una cortaba el mes por su cuenta. Ahora cortan igual, y las fechas se ven DD/MM/AAAA.
+Con el se movio lo que Produccion saca del kardex y tiene que cuadrar con el: el costo de
+ventas del mes, el material en ordenes abiertas y la hoja Kardex del papel de trabajo.
+
+**Dos columnas que enganan:**
+
+- `nomina_recibos.timbrado_at` **la escriben dos.** El cierre de NEXO le pone `NOW()`, no la
+  hora que contesta el PAC, asi que se convierte. La importacion de CONTPAQ le pone la fecha
+  del CFDI, sin hora: esa ya es la de Mexico, y convertida se iria al dia anterior. Las
+  distingue `origen` (`nomina/timbrado-mx.ts`).
+- `cumplimiento_config.proxima_ejecucion` **se veia bien y estaba mal.** Se anotaban las
+  22:00 de UTC y se leian en UTC: dos errores iguales se tapan. Al corregir la lectura hubo
+  que corregir tambien a quien la escribe.
+
+**Lo que cambia de horario:** el trabajo diario de descarga del SAT se crea al empezar el dia
+en Mexico. Antes se creaba a las 18:00 de la vispera y pedia hasta manana.
+
+**No se tocaron** las fechas de los CFDI, los periodos ni los archivos del IDSE y del SUA.
+
+**Como se probo:** `scripts/ensayo/hora-mexico.ts` corre los servicios de verdad con la base
+en UTC y el reloj parado en el 26/12/2026 a las 19:30, con un `now()` propio que esa conexion
+encuentra antes que el de Postgres. `CURRENT_DATE` no obedece a ese reloj, asi que uno que se
+cuele se delata solo. Da 54 de 54; con el codigo de antes fallan 47, y las siete que pasan son
+las de los ayudantes y la limpieza.
+
+**La leccion:** la guardia del #183 solo miraba Produccion, y el mismo error seguia en 26
+archivos mas. Cuando algo falla por la zona del servidor, falla en todos lados: se busca en
+todo el codigo y la guardia lo vigila completo (`src/hora-mexico.test.ts`).

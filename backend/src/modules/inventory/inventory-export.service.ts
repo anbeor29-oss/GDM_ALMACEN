@@ -13,7 +13,9 @@ import { query } from '../../config/database';
 import { ValidationError } from '../../middleware/errorHandler';
 import * as companiesService from '../companies/companies.service';
 import { drawPageNumbers, fmtMoney, PAGE_TOP } from '../cfdi/pdf-helpers';
-import { fechaMx, fechaHoraMx } from '../../utils/fecha-mx';
+import {
+  fechaMx, fechaHoraMx, enMexicoSinZona, inicioEnMexico, HOY_MX,
+} from '../../utils/fecha-mx';
 import { pieNexoEnTodasLasPaginas, logoEmpresaPdf } from '../../utils/pie-nexo';
 import { logoDeEmpresa } from '../../utils/logo-empresa';
 
@@ -164,7 +166,8 @@ const REPORTS: Record<string, ReportDef> = {
       { key: 'reason', label: 'Motivo', width: 2.5 },
     ],
     fetch: async (companyId, p) => (await query(
-      `SELECT m.created_at, m.movement_type, p.sku, p.name AS product_name, m.quantity,
+      `SELECT TO_CHAR(${enMexicoSinZona('m.created_at')}, 'YYYY-MM-DD') AS created_at,
+              m.movement_type, p.sku, p.name AS product_name, m.quantity,
               COALESCE(wf.code,'—') || '→' || COALESCE(wt.code,'—') AS route,
               m.reason
          FROM inventory_movements m
@@ -172,8 +175,8 @@ const REPORTS: Record<string, ReportDef> = {
          LEFT JOIN warehouses wf ON wf.id = m.warehouse_from_id
          LEFT JOIN warehouses wt ON wt.id = m.warehouse_to_id
         WHERE m.company_id = $1
-          AND ($2::date IS NULL OR m.created_at >= $2::date)
-          AND ($3::date IS NULL OR m.created_at < ($3::date + INTERVAL '1 day'))
+          AND ($2::date IS NULL OR m.created_at >= ${inicioEnMexico('$2::date')})
+          AND ($3::date IS NULL OR m.created_at < ${inicioEnMexico("$3::date + INTERVAL '1 day'")})
         ORDER BY m.created_at DESC
         LIMIT 5000`,
       [companyId, p.from || null, p.to || null])).rows,
@@ -245,8 +248,8 @@ const REPORTS: Record<string, ReportDef> = {
     ],
     fetch: async (companyId) => (await query(
       `SELECT sp.due_date, c.business_name AS supplier_name, c.rfc AS supplier_rfc, sp.amount,
-              CASE WHEN sp.due_date < CURRENT_DATE THEN 'VENCIDO'
-                   WHEN sp.due_date <= CURRENT_DATE + 7 THEN 'ESTA SEMANA'
+              CASE WHEN sp.due_date < ${HOY_MX} THEN 'VENCIDO'
+                   WHEN sp.due_date <= ${HOY_MX} + 7 THEN 'ESTA SEMANA'
                    ELSE 'PROXIMO' END AS bucket
          FROM supplier_payments_schedule sp
          JOIN customers c ON c.id = sp.supplier_id

@@ -14,7 +14,7 @@
 import * as XLSX from 'xlsx';
 import { query } from '../../config/database';
 import { reporteTablaPdf } from '../../utils/reporte-pdf';
-import { fechaMx } from '../../utils/fecha-mx';
+import { fechaMx, HOY_MX } from '../../utils/fecha-mx';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 
 /* ── Config por empresa ──────────────────────────────────────────────────── */
@@ -325,7 +325,7 @@ export async function setConsentimiento(companyId: string, empleadoId: string, d
       await query(
         `UPDATE checador_consentimiento
             SET documento = $3, documento_at = NOW(), aceptado = true, metodo = 'FIRMA_FISICA',
-                fecha = COALESCE($4::date, fecha, CURRENT_DATE) ${donde}`,
+                fecha = COALESCE($4::date, fecha, ${HOY_MX}) ${donde}`,
         [...args, doc, d?.fecha || null]);
     }
   } else if (d?.aceptado !== undefined) {
@@ -338,7 +338,7 @@ export async function setConsentimiento(companyId: string, empleadoId: string, d
       }
       await query(
         `UPDATE checador_consentimiento
-            SET aceptado = true, fecha = COALESCE(fecha, CURRENT_DATE) ${donde}`, args);
+            SET aceptado = true, fecha = COALESCE(fecha, ${HOY_MX}) ${donde}`, args);
     } else {
       // Revocación: es un derecho del trabajador y no necesita nada más.
       await query(`UPDATE checador_consentimiento SET aceptado = false ${donde}`, args);

@@ -15,6 +15,7 @@ import {
 } from './inventory-reports.service';
 import { listReports, toExcel, toPdf } from './inventory-export.service';
 import { kardexDeProducto } from './kardex.service';
+import { hoyMx } from '../../utils/fecha-mx';
 
 const router = Router();
 router.use(authenticateToken);
@@ -138,7 +139,7 @@ router.get(
       to: req.query.to ? String(req.query.to) : undefined,
       warehouseId: req.query.warehouseId ? String(req.query.warehouseId) : undefined,
     };
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = hoyMx();
 
     if (format === 'pdf') {
       const buf = await toPdf(reportKey, companyId(req), params);
@@ -170,12 +171,12 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const productId = String(req.query.productId || '');
     if (!productId) throw new ValidationError('Falta productId');
-    const hoy = new Date();
+    const [anioHoy, mesHoy] = hoyMx().split('-').map(Number);
     const data = await kardexDeProducto({
       companyId: companyId(req),
       productId,
-      anio: Number(req.query.anio) || hoy.getFullYear(),
-      mes:  Number(req.query.mes)  || hoy.getMonth() + 1,
+      anio: Number(req.query.anio) || anioHoy,
+      mes:  Number(req.query.mes)  || mesHoy,
       warehouseId: req.query.warehouseId ? String(req.query.warehouseId) : undefined,
     });
     res.json({ success: true, data });
