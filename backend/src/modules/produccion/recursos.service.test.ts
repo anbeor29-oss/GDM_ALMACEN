@@ -82,10 +82,10 @@ describe('CENTROS DE COSTO', () => {
   });
 
   it('el error del tipo explica QUE HACE cada uno, no solo los lista', async () => {
+    expect.hasAssertions();
     try {
       await guardarCentro(EMPRESA, USUARIO,
         { codigo: 'L1', nombre: 'Linea', tipo: 'X' });
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/GASTO no entra al inventario/i);
     }
@@ -143,9 +143,9 @@ describe('CENTROS DE COSTO', () => {
 
   it('y el mensaje dice que hay que mover los recursos primero', async () => {
     q.mockResolvedValueOnce(fila({ n: '3' }));
+    expect.hasAssertions();
     try {
       await borrarCentro(EMPRESA, CENTRO);
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/recurso/i);
     }
@@ -200,11 +200,11 @@ describe('RECURSOS', () => {
 
   it('y el mensaje explica POR QUE, no solo que falta', async () => {
     centroOk();
+    expect.hasAssertions();
     try {
       await guardarRecurso(EMPRESA, USUARIO, {
         codigo: 'EXT1', nombre: 'Extrusora', tipo: 'MAQUINA', centroCostoId: CENTRO,
       });
-      fail('deberia haber fallado');
     } catch (e: any) {
       // tiene que hablar de que dividir entre lo real distorsiona el costo
       expect(e.message).toMatch(/real|parad|ociosa/i);
@@ -283,9 +283,9 @@ describe('TARIFAS', () => {
 
   it('y el mensaje dice que deja el costo de conversion fuera del producto', async () => {
     recursoMaquina();
+    expect.hasAssertions();
     try {
       await guardarTarifa(EMPRESA, USUARIO, RECURSO, {});
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/fuera del producto/i);
     }
@@ -523,12 +523,12 @@ describe('FACTURAS DE ENERGIA', () => {
 
   it('y el mensaje dice por que hacen falta', async () => {
     fuenteOk();
+    expect.hasAssertions();
     try {
       await guardarConsumo(EMPRESA, USUARIO, {
         fuenteId: FUENTE, periodoDesde: '2026-02-15', periodoHasta: '2026-03-15',
         cantidad: '4200', importeEnergia: '10290', importeDemanda: '3610',
       });
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/capacidad instalada|por consumo/i);
     }

@@ -113,9 +113,9 @@ describe('conversion dentro de una magnitud (no pide nada del producto)', () => 
 
   it('NO convierte entre magnitudes distintas, y dice que falta', () => {
     expect(() => convertirMismaMagnitud('50', KGM, H87)).toThrow(ConversionImposible);
+    expect.hasAssertions();
     try {
       convertirMismaMagnitud('50', KGM, H87);
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.faltaEquivalencia).toEqual({ de: 'MASA', a: 'PIEZA' });
       expect(e.message).toContain('factor del producto');
@@ -205,9 +205,9 @@ describe('cuando falta el factor, el motor SE DETIENE', () => {
   });
 
   it('dice exactamente que capturar', () => {
+    expect.hasAssertions();
     try {
       convertir('50', KGM, H87, []);
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.faltaEquivalencia).toEqual({ de: 'MASA', a: 'PIEZA' });
       expect(e.message).toContain('Pieza');
@@ -225,9 +225,9 @@ describe('cuando falta el factor, el motor SE DETIENE', () => {
      * seguia lanzando -la validacion de abajo lo frena-, pero el mensaje
      * hablaba de un factor que el usuario no pidio. La pantalla usa este texto
      * para ofrecer capturar lo que falta, asi que importa cual es. */
+    expect.hasAssertions();
     try {
       convertir('50', KGM, H87, [DENSIDAD_RESINA, PESO_LINEAL]);
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toContain('Pieza');
       expect(e.message).toContain('Captura');

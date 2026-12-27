@@ -5635,6 +5635,95 @@ class APIClient {
     return r.data;
   }
 
+  // ===================================================================
+  // PRODUCCION — FASE 4: ordenes, reservas y consumos
+  // ===================================================================
+
+  async ordenesProduccion(p: { estado?: string; productId?: string; desde?: string } = {}) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/ordenes', { params: p });
+    return r.data;
+  }
+
+  /** Que significa cada estado. La pantalla lo usa para explicarse sola. */
+  async estadosOrden() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/ordenes/estados');
+    return r.data;
+  }
+
+  async ordenProduccion(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/ordenes/${id}`);
+    return r.data;
+  }
+
+  /** Lo disponible de un producto: fisico menos lo apartado por otras ordenes
+   *  y por la tienda. */
+  async disponibleProducto(p: { warehouseId: string; productId: string; pedido?: string }) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/ordenes/disponible',
+      { params: p });
+    return r.data;
+  }
+
+  /** El repaso ANTES de liberar: que conversiones faltan y que material no
+   *  alcanza. Se enseña en la pantalla para que el boton no sea una sorpresa. */
+  async revisarLiberacionOrden(id: string) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/ordenes/${id}/revisar-liberacion`);
+    return r.data;
+  }
+
+  async crearOrdenProduccion(body: any) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/ordenes', body);
+    return r.data;
+  }
+
+  async editarOrdenProduccion(id: string, body: any) {
+    const r = await this.client.put<APIResponse<any>>(`/produccion/ordenes/${id}`, body);
+    return r.data;
+  }
+
+  async autorizarOrdenProduccion(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/ordenes/${id}/autorizar`, {});
+    return r.data;
+  }
+
+  async regresarOrdenABorrador(id: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/ordenes/${id}/regresar-borrador`, {});
+    return r.data;
+  }
+
+  async liberarOrdenProduccion(id: string, aunqueFalteMaterial = false) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/ordenes/${id}/liberar`, { aunqueFalteMaterial });
+    return r.data;
+  }
+
+  async cancelarOrdenProduccion(id: string, motivo: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/ordenes/${id}/cancelar`, { motivo });
+    return r.data;
+  }
+
+  /** OJO: `clave` es lo que impide que reintentar duplique el consumo. La
+   *  pantalla la genera UNA vez por captura y la reenvia igual si falla. */
+  async consumirEnOrden(id: string, lineas: any[], clave: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/ordenes/${id}/consumir`, { lineas, clave });
+    return r.data;
+  }
+
+  async devolverDeOrden(id: string, lineas: any[], clave: string) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/ordenes/${id}/devolver`, { lineas, clave });
+    return r.data;
+  }
+
+  async soltarReservaOrden(reservaId: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/ordenes/reservas/${reservaId}`);
+    return r.data;
+  }
+
   urlFotoProducto(mediaId: string, mini = false) {
     const base = import.meta.env.VITE_API_BASE
       ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`

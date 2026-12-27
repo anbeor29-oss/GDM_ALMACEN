@@ -29,21 +29,26 @@ import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
  * de movimiento hay que decidir de qué lado cae, y esa decisión debe estar en
  * un solo lugar visible. Un tipo que se olvide no rompe nada: simplemente
  * dejaría de contarse, y el saldo saldría mal sin avisar. */
-const ENTRADAS = [
+export const ENTRADAS = [
   'PURCHASE_IN', 'CUSTOMER_RETURN', 'TRANSFER_IN', 'ADJUSTMENT_IN', 'INITIAL',
+  'PRODUCTION_RETURN', 'PRODUCTION_IN',
 ] as const;
-const SALIDAS = [
+export const SALIDAS = [
   'SALE_OUT', 'SUPPLIER_RETURN', 'TRANSFER_OUT', 'ADJUSTMENT_OUT',
   'SHRINKAGE', 'THEFT', 'DAMAGED',
+  'PRODUCTION_OUT',
 ] as const;
 
 /** Nombre legible de cada tipo. El reporte lo lee gente de almacén, no de TI. */
-const NOMBRE: Record<string, string> = {
+export const NOMBRE: Record<string, string> = {
   PURCHASE_IN: 'Compra', SALE_OUT: 'Venta', CUSTOMER_RETURN: 'Devolución de cliente',
   SUPPLIER_RETURN: 'Devolución a proveedor', TRANSFER_IN: 'Traspaso recibido',
   TRANSFER_OUT: 'Traspaso enviado', ADJUSTMENT_IN: 'Ajuste (+)',
   ADJUSTMENT_OUT: 'Ajuste (−)', SHRINKAGE: 'Merma', THEFT: 'Robo o pérdida',
   DAMAGED: 'Dañado', INITIAL: 'Carga inicial',
+  PRODUCTION_OUT: 'Consumo a producción',
+  PRODUCTION_RETURN: 'Devolución de producción',
+  PRODUCTION_IN: 'Entrada de producción',
 };
 
 export interface MovimientoKardex {

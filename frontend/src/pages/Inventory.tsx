@@ -73,6 +73,11 @@ const MOVEMENT_LABEL: Record<string, { label: string; cls: string }> = {
   THEFT:           { label: 'Robo/pérdida',        cls: 'bg-rose-100 text-rose-700' },
   DAMAGED:         { label: 'Dañado',              cls: 'bg-rose-100 text-rose-700' },
   INITIAL:         { label: 'Carga inicial',       cls: 'bg-gray-200 text-gray-600' },
+  // Producción (fase 4 del motor de producción). Ámbar para que se distingan de
+  // un ajuste: un consumo de producción no es «conté y había otra cosa».
+  PRODUCTION_OUT:    { label: 'Consumo producción', cls: 'bg-amber-100 text-amber-800' },
+  PRODUCTION_RETURN: { label: 'Devolución prod.',   cls: 'bg-amber-100 text-amber-800' },
+  PRODUCTION_IN:     { label: 'Entrada producción', cls: 'bg-amber-100 text-amber-800' },
 };
 
 const money = (n: number) =>

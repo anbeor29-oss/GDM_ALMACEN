@@ -1,0 +1,235 @@
+/**
+ * Rutas de las ordenes de produccion (fase 4).
+ *
+ * La capacidad es `producto:manage`, la misma que las recetas: quien define
+ * que lleva un producto es quien manda producirlo.
+ *
+ * Todo lo que mueve existencias queda auditado. No por tramite: un consumo mal
+ * capturado deja el almacen mal y hay que poder reconstruir quien lo metio.
+ */
+
+import { Router, Request, Response } from 'express';
+import { authenticateToken, requireCapability } from '../../middleware/authentication';
+import { asyncHandler } from '../../middleware/errorHandler';
+import { audit } from '../admin/admin.middleware';
+import {
+  ordenesDe, ordenDe, crearOrden, editarOrden,
+  revisarLiberacion, liberarOrden, consumir, devolver,
+  autorizarOrden, regresarABorrador, cancelarOrden, soltarReserva,
+  disponibleDe,
+} from './ordenes.service';
+import { QUE_SIGNIFICA, ESTADOS } from './ordenes';
+
+const router = Router();
+router.use(authenticateToken);
+
+const empresa = (req: Request): string => {
+  const id = req.user?.companyId;
+  if (!id) throw new Error('No hay empresa en la sesion');
+  return id;
+};
+
+// ---------------------------------------------------------------------------
+// Consultas
+// ---------------------------------------------------------------------------
+
+router.get('/', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await ordenesDe(empresa(req), {
+        estado: req.query.estado as string | undefined,
+        productId: req.query.productId as string | undefined,
+        desde: req.query.desde as string | undefined,
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+/** Que significa cada estado. Lo usa la pantalla para explicarse sola. */
+router.get('/estados', requireCapability('producto:manage'),
+  asyncHandler(async (_req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: ESTADOS.map((e) => ({ estado: e, queSignifica: QUE_SIGNIFICA[e] })),
+    });
+  }));
+
+router.get('/disponible', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { warehouseId, productId, pedido } = req.query as any;
+    if (!warehouseId || !productId) {
+        res.status(400).json({
+          success: false,
+          message: 'Hacen falta el almacen y el producto.',
+        });
+        return;
+    }
+    const datos = await disponibleDe(empresa(req), warehouseId, productId, pedido);
+    res.json({ success: true, data: datos });
+  }));
+
+router.get('/:id', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await ordenDe(empresa(req), req.params.id);
+    res.json({ success: true, data: datos });
+  }));
+
+/** Lo que impediria liberar, SIN liberar. La pantalla lo ensena antes. */
+router.get('/:id/revisar-liberacion', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await revisarLiberacion(empresa(req), req.params.id);
+    res.json({ success: true, data: datos });
+  }));
+
+// ---------------------------------------------------------------------------
+// Alta y edicion
+// ---------------------------------------------------------------------------
+
+router.post('/', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await crearOrden(empresa(req), req.user?.userId, req.body);
+    await audit(req, {
+        action: 'PRODUCCION_ORDEN_ALTA',
+        targetKind: 'orden_produccion',
+        targetId: datos.id,
+        payload: { folio: datos.folio, versionId: req.body.versionId,
+                   cantidad: req.body.cantidad },
+    });
+    res.status(201).json({ success: true, data: datos });
+  }));
+
+router.put('/:id', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await editarOrden(
+        empresa(req), req.user?.userId, req.params.id, req.body);
+    await audit(req, {
+        action: 'PRODUCCION_ORDEN_EDITA',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: req.body,
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+// ---------------------------------------------------------------------------
+// Cambios de estado
+// ---------------------------------------------------------------------------
+
+router.post('/:id/autorizar', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await autorizarOrden(empresa(req), req.user?.userId, req.params.id);
+    await audit(req, {
+        action: 'PRODUCCION_ORDEN_AUTORIZA',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: {},
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+router.post('/:id/regresar-borrador', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await regresarABorrador(empresa(req), req.user?.userId, req.params.id);
+    await audit(req, {
+        action: 'PRODUCCION_ORDEN_DESAUTORIZA',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: {},
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+/**
+ * Liberar: congela la receta y aparta el material.
+ *
+ * `aunqueFalteMaterial` existe porque faltar material al liberar es normal — el
+ * proveedor entrega el lunes y la orden se prepara el viernes. Lo que no es
+ * normal es que el sistema lo deje pasar sin que nadie lo haya visto, asi que
+ * hay que pedirlo a proposito.
+ */
+router.post('/:id/liberar', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await liberarOrden(
+        empresa(req), req.user?.userId, req.params.id,
+        { aunqueFalteMaterial: req.body?.aunqueFalteMaterial === true });
+    await audit(req, {
+        action: 'PRODUCCION_ORDEN_LIBERA',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: { insumosCongelados: datos.insumosCongelados,
+                   faltantes: datos.faltantes,
+                   aunqueFalteMaterial: req.body?.aunqueFalteMaterial === true },
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+router.post('/:id/cancelar', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await cancelarOrden(
+        empresa(req), req.user?.userId, req.params.id, req.body?.motivo);
+    await audit(req, {
+        action: 'PRODUCCION_ORDEN_CANCELA',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: { motivo: req.body?.motivo,
+                   reservasSoltadas: datos.reservasSoltadas },
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+// ---------------------------------------------------------------------------
+// Consumos — lo que mueve el almacen
+// ---------------------------------------------------------------------------
+
+/**
+ * Consumir material.
+ *
+ * `claveEvento` es obligatoria y la manda el cliente: es lo que hace que
+ * reintentar no duplique. La pantalla genera una por captura y la reenvia tal
+ * cual si hay que reintentar.
+ */
+router.post('/:id/consumir', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await consumir(
+        empresa(req), req.user?.userId, req.user?.email,
+        req.params.id, req.body?.lineas, req.body?.claveEvento);
+
+      /* Un reintento tambien se audita, marcado como tal: si no, la bitacora
+       * diria que hubo un solo intento cuando hubo tres, y eso es justo lo que
+       * hay que poder ver cuando alguien pregunta que paso. */
+    await audit(req, {
+        action: datos.yaEstaba ? 'PRODUCCION_CONSUMO_REINTENTO' : 'PRODUCCION_CONSUMO',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: { clave: datos.clave, movimientos: datos.movimientos.length,
+                   yaEstaba: datos.yaEstaba },
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+router.post('/:id/devolver', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await devolver(
+        empresa(req), req.user?.userId, req.user?.email,
+        req.params.id, req.body?.lineas, req.body?.claveEvento);
+    await audit(req, {
+        action: datos.yaEstaba ? 'PRODUCCION_DEVOLUCION_REINTENTO' : 'PRODUCCION_DEVOLUCION',
+        targetKind: 'orden_produccion',
+        targetId: req.params.id,
+        payload: { clave: datos.clave, movimientos: datos.movimientos.length,
+                   yaEstaba: datos.yaEstaba },
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+router.delete('/reservas/:id', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await soltarReserva(empresa(req), req.user?.userId, req.params.id);
+    await audit(req, {
+        action: 'PRODUCCION_RESERVA_SUELTA',
+        targetKind: 'orden_reserva',
+        targetId: req.params.id,
+        payload: {},
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+export default router;

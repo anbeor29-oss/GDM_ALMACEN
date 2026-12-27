@@ -107,6 +107,7 @@ import { UnidadesEquivalenciasPage } from '@/pages/productos/UnidadesEquivalenci
 import { RecetasPage } from '@/pages/productos/Recetas';
 import { CentrosYRecursosPage } from '@/pages/productos/CentrosYRecursos';
 import { EnergiaPage } from '@/pages/productos/Energia';
+import { OrdenesProduccionPage } from '@/pages/productos/OrdenesProduccion';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
 import { CedulasFiscalesPage } from '@/pages/contabilidad/CedulasFiscales';
@@ -230,6 +231,7 @@ export default function ErpPrivado() {
         <Route path="products/recetas"              element={<ModuleRoute module="products"><RecetasPage /></ModuleRoute>} />
         <Route path="products/recursos"             element={<ModuleRoute module="products"><CentrosYRecursosPage /></ModuleRoute>} />
         <Route path="products/energia"              element={<ModuleRoute module="products"><EnergiaPage /></ModuleRoute>} />
+        <Route path="products/ordenes"              element={<ModuleRoute module="products"><OrdenesProduccionPage /></ModuleRoute>} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />

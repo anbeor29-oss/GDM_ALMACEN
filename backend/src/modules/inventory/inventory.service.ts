@@ -30,12 +30,25 @@ export type MovementType =
   | 'SHRINKAGE'
   | 'THEFT'
   | 'DAMAGED'
-  | 'INITIAL';
+  | 'INITIAL'
+  /* PRODUCCION (fase 4 del motor de produccion). Un consumo de produccion sale
+   * en el kardex junto a todo lo demas: si tuviera su propia tabla de
+   * movimientos, el kardex mentiria sobre por que bajo la existencia.
+   *
+   * No se reusaron ADJUSTMENT_OUT/IN a proposito. Un ajuste es "conte y habia
+   * otra cosa"; un consumo de produccion es "me lo lleve para fabricar". Darles
+   * el mismo nombre haria imposible separarlos en el kardex y en la poliza, que
+   * van a cuentas distintas (fase 7). */
+  | 'PRODUCTION_OUT'
+  | 'PRODUCTION_RETURN'
+  | 'PRODUCTION_IN';
 
 /** Tipos que AUMENTAN existencia (requieren warehouseToId) */
-const IN_TYPES: MovementType[] = ['PURCHASE_IN', 'CUSTOMER_RETURN', 'TRANSFER_IN', 'ADJUSTMENT_IN', 'INITIAL'];
+export const IN_TYPES: MovementType[] = ['PURCHASE_IN', 'CUSTOMER_RETURN', 'TRANSFER_IN', 'ADJUSTMENT_IN', 'INITIAL',
+  'PRODUCTION_RETURN', 'PRODUCTION_IN'];
 /** Tipos que DISMINUYEN existencia (requieren warehouseFromId) */
-const OUT_TYPES: MovementType[] = ['SALE_OUT', 'SUPPLIER_RETURN', 'TRANSFER_OUT', 'ADJUSTMENT_OUT', 'SHRINKAGE', 'THEFT', 'DAMAGED'];
+export const OUT_TYPES: MovementType[] = ['SALE_OUT', 'SUPPLIER_RETURN', 'TRANSFER_OUT', 'ADJUSTMENT_OUT', 'SHRINKAGE', 'THEFT', 'DAMAGED',
+  'PRODUCTION_OUT'];
 
 /** Política de costos (requerimiento del usuario — ver migración zz_inventory_costing):
  *  PROMEDIO = prorratear (ponderado) · ULTIMO = revaluar todo al costo nuevo ·

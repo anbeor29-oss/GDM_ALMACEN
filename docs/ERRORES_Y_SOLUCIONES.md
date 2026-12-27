@@ -7404,3 +7404,186 @@ fraccion se escriben igual en TypeScript —`number`— y el tipo no distingue. 
 unico que lo dice es el esquema. Y cuando ya hay codigo que calcula lo mismo,
 ese codigo manda: dos formulas distintas para la misma cifra es un descuadre
 esperando su turno, no una diferencia de criterio.
+
+---
+
+## 175. Los tipos de movimiento de inventario viven en CUATRO sitios, y olvidar uno hace que el saldo salga mal EN SILENCIO
+
+**Sintoma:** ninguno. Ese es el problema.
+
+Al anadir los tres tipos de movimiento de produccion (`PRODUCTION_OUT`,
+`PRODUCTION_RETURN`, `PRODUCTION_IN`) se toco el union `MovementType` de
+`inventory.service.ts` y se dio por hecho que con eso bastaba, porque
+TypeScript compilaba y `applyMovement` aceptaba el tipo nuevo.
+
+No bastaba. La lista de tipos esta repartida en cuatro sitios:
+
+1. El CHECK `inventory_movements_movement_type_check` en la base, que es una
+   lista cerrada: sin ampliarlo, el INSERT revienta.
+2. El union `MovementType` y los arreglos `IN_TYPES` / `OUT_TYPES` de
+   `inventory.service.ts`, que deciden el signo del movimiento.
+3. Los arreglos `ENTRADAS` / `SALIDAS` y el mapa `NOMBRE` de
+   `kardex.service.ts`, que deciden si el movimiento **se cuenta** en el saldo.
+4. El mapa `MOVEMENT_LABEL` de `Inventory.tsx`, que decide como se ve.
+
+El tercero es el que muerde. El propio `kardex.service.ts` lo avisa en su
+comentario: *«Un tipo que se olvide no rompe nada: simplemente dejaria de
+contarse, y el saldo saldria mal sin avisar»*. Sin `PRODUCTION_OUT` en
+`SALIDAS`, el kardex habria registrado el movimiento pero no lo habria restado:
+el almacen con menos material del que dice el kardex, sin un solo error en
+ningun lado. Eso rompe el criterio de aceptacion #10 (kardex, produccion en
+proceso, terminados y balanza concilian) de la forma mas cara posible, porque
+el descuadre aparece semanas despues y no apunta a su causa.
+
+**Lo que se hizo:** los tres sitios de codigo actualizados y un archivo de
+prueba nuevo, `tipos-movimiento.test.ts`, que **no comprueba que esten los
+tipos nuevos** —eso solo protege de este olvido, no del siguiente— sino que
+`IN_TYPES ∪ OUT_TYPES` sea exactamente igual a `ENTRADAS ∪ SALIDAS`, que
+ninguno este en las dos listas, y que todos tengan nombre legible. Verificado
+quitando `PRODUCTION_OUT` del kardex: dos pruebas se ponen rojas.
+
+**La leccion:** cuando una lista de constantes esta repetida en varios
+archivos, la prueba que hace falta no es «estan los que acabo de anadir» sino
+«las listas coinciden entre si». La primera caza el error de hoy; la segunda
+caza el de dentro de seis meses. Y antes de anadir un valor a un enum que
+circula por varios modulos, hay que buscar el valor viejo en TODO el codigo,
+no solo donde se declara.
+
+---
+
+## 176. Una bateria de CHECKs que inserta cero filas no prueba nada, y lo dice todo en verde
+
+**Sintoma:** la bateria de pruebas de las restricciones de `ordenes_produccion`
+dio «MAL PASO» en los cinco casos, es decir, parecia que ningun CHECK
+funcionaba.
+
+**La causa (en tres capas, cada una tapando la siguiente):**
+
+1. Los `INSERT ... SELECT` sembraban desde `recetas`, y en la base local hay
+   **cero recetas**. Un `INSERT ... SELECT` sin filas inserta cero filas, y un
+   INSERT de cero filas **no evalua ningun CHECK**: no falla, pero tampoco
+   prueba. Los cinco casos «pasaban» porque no pasaba nada.
+2. Al anadir un **control positivo** —un caso valido que TIENE que entrar, sin
+   el cual la bateria no prueba nada— salto el error real: `no existe la
+   columna «numero» en la relacion «receta_versiones»`. La columna es
+   `version`. Los cuatro «OK rechaza» estaban contaminados: fallaban todos por
+   la misma razon, que no era el CHECK que decian estar probando (ERRORES #149).
+3. Corregido el nombre, fallo de nuevo, ahora contra un CHECK **de la fase 2**:
+   `version_autorizada_completa` exige `vigente_desde` y `autorizada_at` cuando
+   el estado es AUTORIZADA. La semilla pasaba a BORRADOR.
+
+**Resultado final:** 8 restricciones verificadas, cada una nombrando la suya,
+mas dos controles positivos que aceptan.
+
+**La leccion:** toda bateria que comprueba rechazos necesita un control
+positivo. Sin el, «nada entro» y «todo se rechazo correctamente» son
+indistinguibles, y es facil que lo primero se lea como lo segundo. Y el nombre
+de una columna se lee del esquema, siempre (ERRORES #164).
+
+---
+
+## 177. Una comprobacion de decimales que compara dos redondeos no detecta nada
+
+**Sintoma:** `aCantidadDeInventario('1.0000005')` no lanzaba, aunque la funcion
+existe justamente para frenar las cantidades que el inventario no puede
+guardar: la columna es `NUMERIC(15,6)`.
+
+**La causa:** la comprobacion decia, en esencia:
+
+```ts
+if (aTexto(aEntero(cantidad), 6) !== aTexto(aEntero(n.toFixed(6)), 6)) { ... }
+```
+
+Los dos lados redondean a 6 decimales. `1.0000005` redondeado a 6 da
+`1.000001` por los dos caminos, asi que la comparacion siempre era igual y la
+guarda nunca disparaba. La funcion parecia estar haciendo su trabajo y no
+hacia ninguno.
+
+**Lo que se hizo:** contar los decimales **del texto de entrada**, que es el
+dato que de verdad dice si se va a perder exactitud:
+
+```ts
+const punto = cantidad.indexOf('.');
+const decimales = punto < 0 ? 0 : cantidad.trim().length - punto - 1;
+if (decimales > 6) { ... }
+```
+
+Y el mensaje dice en que quedaria la cifra, para que quien captura entienda
+que no es un capricho: *«La cantidad 1.0000005 trae 7 decimales y el inventario
+guarda 6: moverla perderia exactitud (quedaria 1.000001)»*.
+
+**La leccion:** una comprobacion que pasa el dato y el patron por la misma
+transformacion antes de compararlos no comprueba nada. Es la version numerica
+de ERRORES #153: hay que comparar contra lo que entro, no contra otra copia de
+lo que salio.
+
+---
+
+## 178. Un SQL armado con plantilla que pasa siempre los mismos parametros revienta cuando una rama no usa alguno
+
+**Sintoma:** ninguno todavia. Se encontro leyendo el propio codigo antes de
+entregarlo, y habria reventado en la primera cancelacion desde la pantalla.
+
+`cambiarEstado` armaba una sola plantilla de `UPDATE` y le pasaba siempre
+cuatro parametros, aunque la rama de `BORRADOR` solo usa tres. **Postgres
+rechaza una consulta que recibe un parametro de mas**, asi que esa rama habria
+fallado siempre. Encima, el intento de arreglarlo con un `.replace('$3','$3')`
+no hacia nada: sustituia el texto por si mismo.
+
+**Lo que se hizo:** cada rama escribe su propio SQL con sus propios parametros.
+Mas largo y sin trucos.
+
+**La leccion, y es la que importa:** **jest no lo habria visto.** El mock de la
+base se traga cualquier consulta con cualquier numero de parametros y contesta
+lo que se le diga. Esto solo aparece contra Postgres de verdad, o leyendo el
+codigo. Por eso cada fase que toca la base lleva un `scripts/ensayo/*.ts`
+ademas de las pruebas con mock: no son lo mismo ni prueban lo mismo
+(ERRORES #136).
+
+---
+
+## 179. Buscar «el ultimo folio» por fecha de alta parte la numeracion en dos
+
+**Sintoma:** ninguno en las pruebas. Salio del `EXPLAIN`.
+
+La consulta que calcula el folio siguiente de una orden decia:
+
+```sql
+SELECT folio FROM ordenes_produccion
+ WHERE company_id = $1 AND deleted_at IS NULL
+ ORDER BY created_at DESC LIMIT 1
+```
+
+Dos problemas, y el de fondo no es el rendimiento:
+
+**El de fondo.** Tomaba de base el ultimo folio **creado**, fuera de la serie
+que fuera. El sistema permite capturar un folio a mano a proposito —para que
+una linea o una planta lleve su propia numeracion—, asi que si alguien daba de
+alta `LINEA1-0001`, la siguiente orden automatica salia `LINEA1-0002` en vez de
+`OP-000002`. La serie de la empresa se partia en dos y nadie se enteraba hasta
+que los folios dejaban de tener sentido.
+
+**El de forma.** `created_at` no tenia indice, asi que era un **Seq Scan de la
+tabla entera** y corria con el renglon de la empresa **bloqueado** (`SELECT ...
+FROM companies FOR UPDATE`), que es lo que impide que dos altas simultaneas
+saquen el mismo numero. Medido con 20,000 ordenes sembradas:
+
+| Consulta | Plan | Tiempo |
+|---|---|---|
+| `ORDER BY created_at DESC` | Seq Scan de 20,002 filas | **6.26 ms** |
+| `folio LIKE 'OP-%' ORDER BY folio DESC` | Index Only Scan Backward sobre `idx_orden_folio_unico` | **0.11 ms** |
+
+Y el Seq Scan crece con la tabla; el otro no. Seis milisegundos de bloqueo por
+alta no se notan con una empresa pequena, pero el plan es el que es.
+
+**Lo que se hizo:** filtrar por el prefijo de la serie y ordenar **por folio**,
+que es lo que el indice unico `(company_id, folio)` ya resuelve sin indice
+nuevo. El prefijo se saco a una constante, `PREFIJO_FOLIO`, en el archivo de
+reglas puras, precisamente para que la consulta y `folioSiguiente` no puedan
+quedar hablando de series distintas. Mas el indice `idx_orden_fecha` para la
+lista de la pantalla, que si ordena por fecha.
+
+**La leccion:** «el ultimo» de una serie se busca **por el criterio de la
+serie**, no por la hora a la que se creo. Y cuando una consulta corre dentro de
+un lock, su plan deja de ser una cuestion de velocidad y pasa a ser una de
+concurrencia: mientras recorre la tabla, nadie mas puede dar de alta.

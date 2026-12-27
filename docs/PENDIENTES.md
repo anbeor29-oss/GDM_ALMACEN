@@ -2164,3 +2164,42 @@ Lo que esta fase deja pendiente, sabiendolo:
   distingue los tres tipos y la pantalla avisa de que el de GASTO no entra al
   inventario, pero el reparto de mantenimiento o calidad a las lineas es de la
   fase 5.
+
+## Fase 4 de produccion: lo que quedo fuera a proposito
+
+- **El e-commerce NO ve las reservas de produccion.** Produccion si ve las de la
+  tienda: `disponibleDe` resta las dos. Pero el storefront calcula su
+  disponible como `SUM(warehouse_stock) − SUM(reservas ACTIVAS del
+  e-commerce)`, sin mirar `orden_reservas`. Asi que una orden liberada puede
+  apartar material que la tienda sigue ofreciendo como disponible. **No se
+  toco el e-commerce a proposito**, porque cambiar su calculo de disponible es
+  tocar una pantalla que ya esta vendiendo. Si el mismo almacen surte tienda y
+  produccion, hay que hacerlo.
+
+- **La lista de tipos de movimiento deberia vivir en un solo sitio.** Hoy esta
+  en cuatro (ver ERRORES #175). La prueba `tipos-movimiento.test.ts` impide que
+  se descuadren, pero la solucion de verdad es un solo modulo que las declare y
+  que los demas importen.
+
+- **Una orden no se cierra sola.** Llega hasta EN PROCESO. Darle entrada al
+  producto terminado es la fase 5 y la poliza es la fase 7; por eso
+  `PRODUCTION_IN` ya existe como tipo de movimiento pero todavia no lo usa
+  nadie.
+
+- **Cancelar una orden EN PROCESO no devuelve el material.** Suelta lo apartado
+  y avisa con todas sus letras de que lo consumido sigue fuera del almacen,
+  pero la devolucion se captura a mano. Es deliberado: devolver automaticamente
+  supondria que el material volvio entero, y despues de pasar por produccion
+  casi nunca vuelve entero.
+
+- **Las reservas no caducan.** Las del e-commerce si tienen `expira_at` porque
+  un carrito abandonado no puede apartar stock para siempre. Las de produccion
+  no: una orden liberada que lleva tres semanas parada sigue necesitando su
+  material, y soltarlo sola dejaria al taller sin con que trabajar el dia que
+  arranque. Se sueltan al cancelar o a mano.
+
+- **El consumo no valida contra lo que la orden pide.** Si la orden pide 50 kg
+  y se capturan 80, se aplica: el avance lo marca como excedido y se ve en la
+  pantalla, pero no se frena. Es a proposito —en un taller se pasa material y
+  hay que poder registrarlo— pero conviene vigilar que no se vuelva la via de
+  escape para sacar material sin justificar.

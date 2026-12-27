@@ -50,9 +50,9 @@ describe('CUANTA ENERGIA TRAE UN LITRO', () => {
   });
 
   it('y el mensaje dice POR QUE hace falta', () => {
+    expect.hasAssertions();
     try {
       kwhPorUnidadCompra('0.54', '0');
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/no sirve para comparar/i);
     }
@@ -174,10 +174,10 @@ describe('LOS DOS METODOS DE ESTIMAR, QUE NO DAN LO MISMO', () => {
     });
 
     it('y el mensaje ensena como se captura', () => {
+      expect.hasAssertions();
       try {
         estimarConsumo({ metodo: 'PLACA', potenciaKw: '37', factorCarga: '70', horas: '6' });
-        fail('deberia haber fallado');
-      } catch (e: any) {
+        } catch (e: any) {
         expect(e.message).toMatch(/0\.70, no como 70/);
       }
     });
@@ -307,10 +307,10 @@ describe('QUE PARTE DE LA FACTURA LE TOCA AL LOTE', () => {
     });
 
     it('y el mensaje dice por que NO se reparte por consumo', () => {
+      expect.hasAssertions();
       try {
         repartirFactura({ ...factura, horasDelLote: undefined });
-        fail('deberia haber fallado');
-      } catch (e: any) {
+        } catch (e: any) {
         expect(e.message).toMatch(/no se reparte por consumo/i);
         expect(e.message).toMatch(/conectada, no de usarla/i);
       }
@@ -579,11 +579,11 @@ describe('LA CONCILIACION: lo que NO se reparte solo', () => {
       });
 
       it('y el mensaje dice cuanto sobra, para poder corregirlo', () => {
+        expect.hasAssertions();
         try {
           conciliar('3100', '4200',
             { aIndirectos: '550', aGasto: '330', aOciosa: '200' });
-          fail('deberia haber fallado');
-        } catch (e: any) {
+            } catch (e: any) {
           expect(e.message).toMatch(/sobran 20/);
         }
       });
@@ -606,10 +606,10 @@ describe('LA CONCILIACION: lo que NO se reparte solo', () => {
       });
 
       it('y el mensaje manda a buscar la factura que falta', () => {
+        expect.hasAssertions();
         try {
           conciliar('5000', '4200', { aIndirectos: '0', aGasto: '0', aOciosa: '-800' });
-          fail('deberia haber fallado');
-        } catch (e: any) {
+            } catch (e: any) {
           expect(e.message).toMatch(/falta capturar alguna factura/i);
           expect(e.message).toMatch(/800/);
         }
@@ -625,11 +625,11 @@ describe('LA CONCILIACION: lo que NO se reparte solo', () => {
       });
 
       it('y el mensaje dice CUAL parte', () => {
+        expect.hasAssertions();
         try {
           conciliar('3100', '4200',
             { aIndirectos: '1200', aGasto: '-100', aOciosa: '0' });
-          fail('deberia haber fallado');
-        } catch (e: any) {
+            } catch (e: any) {
           expect(e.message).toMatch(/gasto del periodo/i);
           expect(e.message).toMatch(/-100/);
         }
@@ -649,10 +649,10 @@ describe('LA CONCILIACION: lo que NO se reparte solo', () => {
     });
 
     it('y el mensaje dice que pasa si no cuadra', () => {
+      expect.hasAssertions();
       try {
         conciliar('3100', '4200', { aIndirectos: '1', aGasto: '1', aOciosa: '1' });
-        fail('deberia haber fallado');
-      } catch (e: any) {
+        } catch (e: any) {
         expect(e.message).toMatch(/sin explicar o explicados dos veces/i);
       }
     });
@@ -773,9 +773,9 @@ describe('LA DEPRECIACION POR HORA', () => {
   });
 
   it('y el mensaje dice que pasaria si se aceptara', () => {
+    expect.hasAssertions();
     try {
       depreciacionPorHora('400000', '10', '160');
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/0\.10 para el 10%, no 10/);
       expect(e.message).toMatch(/varias veces en un ano/i);
@@ -788,9 +788,9 @@ describe('LA DEPRECIACION POR HORA', () => {
   });
 
   it('SIN HORAS NORMALES se detiene y explica por que', () => {
+    expect.hasAssertions();
     try {
       depreciacionPorHora('400000', '0.10', '0');
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/no se usan las horas reales/i);
       expect(e.message).toMatch(/estar parada dentro del producto/i);
@@ -893,9 +893,9 @@ describe('LA HERRAMIENTA QUE SE GASTA POR USO', () => {
   });
 
   it('SIN VIDA UTIL se detiene y dice que pasaria', () => {
+    expect.hasAssertions();
     try {
       costoPorPiezaHerramienta('85000', '0');
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/encarece ese lote y abarata los demas/i);
     }

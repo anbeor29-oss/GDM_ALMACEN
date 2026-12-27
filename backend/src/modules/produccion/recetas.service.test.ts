@@ -79,9 +79,9 @@ describe('UNA VERSION AUTORIZADA NO SE EDITA', () => {
 
   it('y el mensaje explica POR QUE, no solo que no', async () => {
     versionAutorizada();
+    expect.hasAssertions();
     try {
       await agregarInsumo(EMPRESA, VERSION, { productId: PRODUCTO, cantidad: 1, unidad: 'KGM' });
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/version nueva/i);
       expect(e.message).toMatch(/defenderse|costearon/i);
@@ -99,10 +99,10 @@ describe('UNA VERSION AUTORIZADA NO SE EDITA', () => {
 describe('la merma se valida al capturar', () => {
   it('97 por ciento se rechaza y nombra el error tipico', async () => {
     versionBorrador();
+    expect.hasAssertions();
     try {
       await agregarInsumo(EMPRESA, VERSION,
         { productId: PRODUCTO, cantidad: 1, unidad: 'KGM', mermaPct: 97 });
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/RENDIMIENTO/);
       expect(e.message).toMatch(/0 a 95/);
@@ -151,10 +151,10 @@ describe('cantidades', () => {
   });
 
   it('y el mensaje dice para que sirve el lote base', async () => {
+    expect.hasAssertions();
     try {
       await crearReceta(EMPRESA,
         { productId: PRODUCTO, nombre: 'X', cantidadBase: -5, unidadBase: 'H87' });
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toMatch(/sobre la que se escriben los insumos/i);
     }
@@ -200,9 +200,9 @@ describe('NO HAY DOS BORRADORES A LA VEZ', () => {
   it('y dice cual es, para poder ir a el', async () => {
     q.mockResolvedValueOnce({ rows: [{ receta_id: 'r1' }] });
     q.mockResolvedValueOnce({ rows: [{ id: 'v9', version: 3 }] });
+    expect.hasAssertions();
     try {
       await nuevaVersionDesde(EMPRESA, VERSION);
-      fail('deberia haber fallado');
     } catch (e: any) {
       expect(e.message).toContain('version 3');
     }

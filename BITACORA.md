@@ -13403,3 +13403,57 @@ mal escritos por mi.
 
 Pantallas en **Productos -> Centros de costo y recursos** y
 **Productos -> Energia**.
+
+---
+
+## 26/12/2026 — Fase 4 del motor de produccion: ordenes, reservas y consumos
+
+**La primera fase que mueve el almacen de verdad.** Hasta la 3 todo era
+calculo. Aqui se baja material.
+
+**Lo que se entrego**
+
+- `2026-12-26e_ordenes_produccion.sql`: cinco tablas (`ordenes_produccion`,
+  `orden_insumos`, `orden_reservas`, `orden_consumos`, `orden_eventos`) y la
+  **ampliacion del CHECK de `inventory_movements`** con los tres tipos de
+  produccion. Corrida dos veces: idempotente. 8 restricciones verificadas con
+  INSERT y control positivo.
+- `ordenes.ts`: las reglas puras. Maquina de estados de los 7 estados, calculo
+  de lo disponible restando las dos clases de reserva, clave de idempotencia,
+  folio, avance por insumo y la frontera con `applyMovement`.
+- `ordenes.service.ts`, `ordenes.routes.ts` y la pantalla
+  `OrdenesProduccion.tsx`, en el menu como **Ordenes de produccion**.
+- `tipos-movimiento.test.ts`: la prueba que impide que la lista de tipos vuelva
+  a descuadrarse entre los cuatro sitios donde vive.
+
+**Como se verifico**
+
+| Que | Resultado |
+|---|---|
+| `ordenes.test.ts` (reglas puras) | 57 verdes |
+| `ordenes.service.test.ts` (mock de BD) | 64 verdes |
+| `tipos-movimiento.test.ts` | 10 verdes |
+| Modulo produccion + inventory | **478 verdes** |
+| `scripts/ensayo/ordenes.ts` contra Postgres | **78 comprobaciones, todo bien** |
+| Tanda O de sabotajes | **42 de 42 tumbados** |
+| `EXPLAIN` con 20,000 ordenes | folio por Index Only Scan Backward |
+
+**Lo que el inventario garantiza ahora, probado contra la base**
+
+- El consumo **baja el stock de verdad** y sale en el kardex como
+  `PRODUCTION_OUT`, no como un ajuste.
+- **Reintentar con la misma clave no duplica**: devuelve lo que ya paso, sin
+  error y sin volver a mover nada (G6).
+- **Dos ordenes no apartan el mismo kilo**: lo disponible resta lo apartado por
+  otras ordenes y por la tienda (G7).
+- **Sin la equivalencia no se libera**, y al fallar no se aparta nada
+  (G1, criterio #4).
+- **Una empresa no ve ordenes de otra** (G10).
+
+**Cinco cosas que salieron mal y quedaron documentadas**
+
+ERRORES #175 (los tipos de movimiento en cuatro sitios: el saldo habria salido
+mal en silencio), #176 (una bateria de CHECKs sin control positivo no prueba
+nada), #177 (una comprobacion de decimales que comparaba dos redondeos), #178
+(un parametro de mas que jest no podia ver) y #179 (buscar el ultimo folio por
+fecha parte la numeracion de la empresa en dos).
