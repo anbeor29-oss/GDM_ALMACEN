@@ -13542,6 +13542,9 @@ de las horas del checador; las horas de maquina son **solo estandar**.
   esto el reparto no tenia de donde leer horas).
 - Recursos: boton «Consumo» en cada maquina para declarar lo que gasta de cada
   fuente; existia en el servidor desde la fase 3 sin pantalla.
+- docs/MAPA_PRODUCCION.pdf: mapa de flujo y funcionamiento del modulo (10 paginas,
+  con guion de prueba de 36 pasos). Se regenera con
+  `python docs/mapa_produccion_pdf.py docs/MAPA_PRODUCCION.pdf`.
 
 **Verificado:** ensayo contra la base en UTC (57 comprobaciones), EXPLAIN de sus
 150 consultas, suite completa del backend, tanda S de sabotajes (31 de 31 caen),
