@@ -346,7 +346,7 @@ export async function proponerReparto(
   }
   for (const p of per.rows.filter((x) => !x.empleado_id)) {
     avisos.push(`${p.codigo} — ${p.nombre} no está ligada a un trabajador de nómina: no se pueden `
-      + 'leer sus checadas.');
+      + 'leer sus checadas. Se liga en Producción → Centros de costo y recursos, en su renglón.');
   }
   const conEmpleado = per.rows.filter((x) => x.empleado_id);
 

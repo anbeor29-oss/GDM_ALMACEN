@@ -13538,8 +13538,10 @@ de las horas del checador; las horas de maquina son **solo estandar**.
 - Orden: seccion «Mano de obra, maquina y energia» con el total hasta hoy.
 - Pantalla nueva **Produccion → Mano de obra y capacidad** (reparto y capacidad).
 - La conciliacion de energia estima con las ordenes del mes, no con la capacidad.
+- Recursos: cada persona se liga a su trabajador de nomina (ERRORES #197; sin
+  esto el reparto no tenia de donde leer horas).
 
-**Verificado:** ensayo contra la base en UTC (54 comprobaciones), EXPLAIN de sus
+**Verificado:** ensayo contra la base en UTC (57 comprobaciones), EXPLAIN de sus
 150 consultas, suite completa del backend, tanda S de sabotajes (31 de 31 caen),
 las cuatro pantallas recorridas con un reparto propuesto, corregido, aplicado y
 anulado. ERRORES #191 a #196.

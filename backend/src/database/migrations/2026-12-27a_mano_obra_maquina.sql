@@ -139,4 +139,21 @@ CREATE INDEX IF NOT EXISTS idx_orden_fecha_inicio
   ON ordenes_produccion (company_id, fecha_inicio)
   WHERE deleted_at IS NULL AND fecha_inicio IS NOT NULL;
 
+-- Un trabajador de nomina es UNA persona de produccion. Ligado a dos, el reparto
+-- leeria sus checadas dos veces y le cobraria a las ordenes el doble de horas.
+-- Hasta hoy ninguna pantalla capturaba el enlace, asi que no deberia haber
+-- repetidos; si los hubiera, el indice no se crea y lo dice (no rompe el arranque).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM recursos
+              WHERE empleado_id IS NOT NULL AND deleted_at IS NULL
+              GROUP BY empleado_id HAVING COUNT(*) > 1) THEN
+    RAISE NOTICE 'Hay trabajadores ligados a dos recursos: idx_recurso_empleado_unico no se creo.';
+  ELSE
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_recurso_empleado_unico
+      ON recursos (empleado_id)
+      WHERE empleado_id IS NOT NULL AND deleted_at IS NULL;
+  END IF;
+END $$;
+
 -- SEMILLA: ninguna. Un reparto es un hecho de la empresa.

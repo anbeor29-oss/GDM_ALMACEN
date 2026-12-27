@@ -28,6 +28,7 @@ import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { SoloConsulta } from '@/components/SoloConsulta';
+import { CAP, useCapacidades } from '@/utils/capacidades';
 
 const TABS = ['Centros de costo', 'Recursos', 'Capacidad usada'] as const;
 type Tab = (typeof TABS)[number];
@@ -245,10 +246,27 @@ function Recursos() {
     codigo: '', nombre: '', tipo: 'MAQUINA', centroCostoId: '',
     horasNormalesMes: '', vidaUtilPiezas: '',
     potenciaKw: '', factorCarga: '', consumoEspecifico: '',
-    consumoEspecificoUnidad: 'KGM', metodoEnergia: 'NINGUNO',
+    consumoEspecificoUnidad: 'KGM', metodoEnergia: 'NINGUNO', empleadoId: '',
   });
   const [guardando, setGuardando] = useState(false);
   const [verTarifa, setVerTarifa] = useState<any>(null);
+  /* El trabajador de nomina de cada persona: sin el, el reparto de mano de obra
+   * no puede leer sus checadas. La lista pide producto:manage. */
+  const { puede } = useCapacidades();
+  const puedeLigar = puede(CAP.producto);
+  const { data: emp, refetch: recargarEmpleados } = useQuery({
+    queryKey: ['empleados-para-recurso'], queryFn: () => api.empleadosParaRecurso(), enabled: puedeLigar,
+  });
+  const empleados: any[] = emp?.data || [];
+
+  async function ligar(r: any, empleadoId: string) {
+    try {
+      await api.ligarEmpleadoRecurso(r.id, empleadoId || null);
+      refetch(); recargarEmpleados();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo ligar.');
+    }
+  }
 
   const centros: any[] = cen?.data || [];
   const recursos: any[] = data?.data || [];
@@ -277,11 +295,14 @@ function Recursos() {
         potenciaKw: form.potenciaKw || null,
         factorCarga: form.factorCarga || null,
         consumoEspecifico: form.consumoEspecifico || null,
+        empleadoId: form.tipo === 'PERSONA' ? (form.empleadoId || null) : null,
       });
+      recargarEmpleados();
       setForm({
         codigo: '', nombre: '', tipo: 'MAQUINA', centroCostoId: form.centroCostoId,
         horasNormalesMes: '', vidaUtilPiezas: '', potenciaKw: '', factorCarga: '',
         consumoEspecifico: '', consumoEspecificoUnidad: 'KGM', metodoEnergia: 'NINGUNO',
+        empleadoId: '',
       });
       refetch();
     } catch (e: any) {
@@ -345,6 +366,24 @@ function Recursos() {
             </select>
           </div>
         </div>
+
+        {form.tipo === 'PERSONA' && (
+          <div className="mt-2 max-w-md">
+            <label className="block text-xs font-medium mb-1">Trabajador de nómina</label>
+            <select value={form.empleadoId} onChange={(e) => set('empleadoId', e.target.value)}
+                    className="w-full border rounded px-2 py-1.5 text-sm">
+              <option value="">— sin ligar —</option>
+              {empleados.map((x) => (
+                <option key={x.id} value={x.id} disabled={!!x.ligadoA}>
+                  {x.nombre}{x.ligadoA ? ` (ya es ${x.ligadoA})` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-500 mt-1">
+              De aquí salen sus horas: el reparto de mano de obra lee las checadas de ese trabajador.
+            </p>
+          </div>
+        )}
 
         {esHerramienta ? (
           <div className="mt-2 max-w-xs">
@@ -495,6 +534,23 @@ function Recursos() {
                           <span className="text-xs text-gray-500 block">{r.codigo}</span>
                         </span>
                       </span>
+                      {r.tipo === 'PERSONA' && (puedeLigar ? (
+                        <select value={r.empleadoId || ''} onChange={(e) => ligar(r, e.target.value)}
+                                title="El trabajador de nómina de quien se leen las checadas"
+                                className={`mt-1 block w-56 border rounded px-1 py-0.5 text-xs ${
+                                  r.empleadoId ? '' : 'border-amber-400 text-amber-800'}`}>
+                          <option value="">sin trabajador: no entra al reparto</option>
+                          {empleados.map((x) => (
+                            <option key={x.id} value={x.id} disabled={!!x.ligadoA && x.ligadoA !== r.codigo}>
+                              {x.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className={`text-xs block mt-1 ${r.empleado ? 'text-gray-500' : 'text-amber-700'}`}>
+                          {r.empleado ? `Trabajador: ${r.empleado}` : 'Sin trabajador de nómina ligado'}
+                        </span>
+                      ))}
                     </td>
                     <td className="px-3 py-2 text-gray-600">
                       {r.centro}

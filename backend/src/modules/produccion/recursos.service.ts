@@ -255,6 +255,8 @@ export async function guardarRecurso(
     }
   }
 
+  if (d.empleadoId) await validarEmpleado(companyId, String(d.empleadoId), tipo, d.id || null);
+
   const campos = [
     companyId, d.centroCostoId, codigo, nombre, tipo,
     horas, vida, potencia, carga,
@@ -295,6 +297,72 @@ export async function guardarRecurso(
     }
     throw e;
   }
+}
+
+/**
+ * El trabajador de nomina de una PERSONA de produccion. Sin este enlace el
+ * reparto de mano de obra no puede leer sus checadas (fase 5).
+ *
+ * Tres reglas: solo una persona lleva trabajador; el trabajador es de ESTA
+ * empresa; y es de una sola persona -ligado a dos, sus horas se repartirian
+ * dos veces-. La base lo respalda con idx_recurso_empleado_unico.
+ */
+async function validarEmpleado(
+  companyId: string, empleadoId: string, tipo: string, recursoId: string | null,
+) {
+  if (tipo !== 'PERSONA') {
+    throw new ValidationError('Sólo una persona se liga a un trabajador de nómina: una máquina no checa.');
+  }
+  const e = await query<any>(
+    `SELECT num_empleado, nombre, apellido_pat FROM nomina_empleados
+      WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`, [empleadoId, companyId]);
+  if (!e.rows[0]) throw new NotFoundError('Ese trabajador no existe en esta empresa.');
+  const otro = await query<any>(
+    `SELECT codigo, nombre FROM recursos
+      WHERE company_id = $1 AND empleado_id = $2 AND deleted_at IS NULL
+        AND ($3::uuid IS NULL OR id <> $3::uuid)`, [companyId, empleadoId, recursoId]);
+  if (otro.rows[0]) {
+    const x = e.rows[0];
+    throw new ConflictError(
+      `${x.num_empleado} — ${x.nombre} ${x.apellido_pat} ya es la persona ${otro.rows[0].codigo} — `
+      + `${otro.rows[0].nombre}. Ligado a dos, sus horas se repartirían dos veces.`);
+  }
+}
+
+/** Liga (o desliga, con null) una persona de produccion a su trabajador de nomina. */
+export async function ligarEmpleado(companyId: string, recursoId: string, empleadoId: string | null) {
+  const r = await query<any>(
+    `SELECT tipo FROM recursos WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
+    [recursoId, companyId]);
+  if (!r.rows[0]) throw new NotFoundError('Ese recurso no existe en esta empresa.');
+  if (empleadoId) await validarEmpleado(companyId, empleadoId, r.rows[0].tipo, recursoId);
+  try {
+    await query(
+      `UPDATE recursos SET empleado_id = $3, updated_at = NOW() WHERE id = $1 AND company_id = $2`,
+      [recursoId, companyId, empleadoId || null]);
+  } catch (e: any) {
+    if (e.code === '23505') {
+      throw new ConflictError('Ese trabajador ya está ligado a otra persona: sus horas se repartirían dos veces.');
+    }
+    throw e;
+  }
+  return { id: recursoId, empleadoId: empleadoId || null };
+}
+
+/** Los trabajadores que se pueden ligar: solo numero y nombre, nada de su expediente. */
+export async function empleadosParaLigar(companyId: string) {
+  const r = await query<any>(
+    `SELECT e.id, e.num_empleado, e.nombre, e.apellido_pat, e.apellido_mat,
+            rc.codigo AS recurso
+       FROM nomina_empleados e
+       LEFT JOIN recursos rc ON rc.empleado_id = e.id AND rc.deleted_at IS NULL
+      WHERE e.company_id = $1 AND e.deleted_at IS NULL AND e.activo
+      ORDER BY e.num_empleado`, [companyId]);
+  return r.rows.map((x) => ({
+    id: x.id,
+    nombre: `${x.num_empleado} — ${[x.nombre, x.apellido_pat, x.apellido_mat].filter(Boolean).join(' ')}`,
+    ligadoA: x.recurso,
+  }));
 }
 
 export async function borrarRecurso(companyId: string, id: string) {

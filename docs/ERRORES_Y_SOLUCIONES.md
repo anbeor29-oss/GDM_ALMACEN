@@ -8003,3 +8003,28 @@ Tambien se vio en la pantalla, y ninguna prueba lo veia: el aviso de absorcion
 decia «Los $12768»; ahora «Los $12,768.00» y hay prueba.
 
 Con eso: 31 de 31 sabotajes de reglas caen, y el de control sobrevive.
+
+---
+
+## 197. Ninguna pantalla ligaba una persona a su trabajador de nomina
+
+**Sintoma (salio al escribir el guion de prueba del mapa de produccion, despues
+del commit de la fase 5):** el reparto de mano de obra lee las checadas del
+trabajador ligado a cada persona (`recursos.empleado_id`). El servidor guardaba
+el campo... y la pantalla de Recursos nunca lo mandaba. El ensayo lo llenaba con
+un INSERT directo, asi que todo salia verde. En la vida real, ninguna persona
+entraba nunca al reparto.
+
+**Arreglo:** el alta de una persona pide su trabajador, y cada renglon de persona
+trae un selector para ligarlo despues (`PUT /produccion/recursos/:id/empleado`).
+La lista de trabajadores sale de produccion (`GET /produccion/recursos/empleados`,
+solo numero y nombre, pide `producto:manage`), porque la de nomina pide ese modulo.
+Reglas nuevas, con prueba y sabotaje (tanda S2, 6 de 6): solo una PERSONA lleva
+trabajador; el trabajador es de la misma empresa (antes no se validaba); y un
+trabajador es de una sola persona -ligado a dos, sus horas se repartirian dos
+veces-, respaldado por `idx_recurso_empleado_unico`. El ensayo ahora liga por la
+funcion de la pantalla, contra el indice real.
+
+**La leccion:** un ensayo que siembra con INSERT lo que en la vida real captura
+una pantalla prueba el motor, no el camino. Para cada dato que el motor necesita,
+preguntar: ¿que pantalla lo captura? Si ninguna, no esta hecho.

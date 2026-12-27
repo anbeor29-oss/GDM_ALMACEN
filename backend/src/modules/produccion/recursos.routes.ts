@@ -13,7 +13,7 @@ import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { audit } from '../admin/admin.middleware';
 import {
   centrosDe, guardarCentro, borrarCentro,
-  recursosDe, guardarRecurso, borrarRecurso, depreciacionSugerida,
+  recursosDe, guardarRecurso, borrarRecurso, depreciacionSugerida, ligarEmpleado, empleadosParaLigar,
   tarifasDe, guardarTarifa, absorcionDe,
   fuentesDe, guardarFuente, guardarTarifaEnergia, compararFuentesDe,
   consumosDe, guardarConsumo, borrarConsumo,
@@ -85,6 +85,24 @@ router.get('/', asyncHandler(async (req: Request, res: Response) => {
   const centro = typeof req.query.centroId === 'string' ? req.query.centroId : undefined;
   res.json({ success: true, data: await recursosDe(companyId(req), centro) });
 }));
+
+/** Para ligar una persona a su trabajador de nomina. Pide producto:manage:
+ *  no es la lista de nomina, pero dice quien trabaja aqui. */
+router.get('/empleados', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await empleadosParaLigar(companyId(req)) });
+  }));
+
+router.put('/:id/empleado', requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await ligarEmpleado(companyId(req), req.params.id, req.body?.empleadoId || null);
+    audit(req, {
+      action: 'PRODUCCION_RECURSO_LIGA_EMPLEADO',
+      targetKind: 'recurso', targetId: req.params.id,
+      payload: { empleadoId: r.empleadoId },
+    });
+    res.json({ success: true, data: r });
+  }));
 
 router.post('/', requireCapability('producto:manage'),
   asyncHandler(async (req: Request, res: Response) => {

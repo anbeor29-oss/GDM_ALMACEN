@@ -5542,6 +5542,17 @@ class APIClient {
     return r.data;
   }
 
+  /** Trabajadores de nomina que se pueden ligar a una persona de produccion. */
+  async empleadosParaRecurso() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/recursos/empleados');
+    return r.data;
+  }
+
+  async ligarEmpleadoRecurso(recursoId: string, empleadoId: string | null) {
+    const r = await this.client.put<APIResponse<any>>(`/produccion/recursos/${recursoId}/empleado`, { empleadoId });
+    return r.data;
+  }
+
   async borrarRecurso(id: string) {
     const r = await this.client.delete<APIResponse<any>>(`/produccion/recursos/${id}`);
     return r.data;

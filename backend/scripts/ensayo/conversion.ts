@@ -27,7 +27,7 @@ import {
   crearOrden, autorizarOrden, liberarOrden, consumir, cancelarOrden, ordenDe,
 } from '../../src/modules/produccion/ordenes.service';
 import { guardarOperacion, autorizarVersion } from '../../src/modules/produccion/recetas.service';
-import { conciliacionDe } from '../../src/modules/produccion/recursos.service';
+import { conciliacionDe, ligarEmpleado } from '../../src/modules/produccion/recursos.service';
 import {
   proponerReparto, ajustarLinea, aplicarReparto, anularReparto, descartarReparto,
   repartoDe, repartosDe, conversionDeOrden, conversionDeLote, capacidadDelMes,
@@ -127,9 +127,17 @@ async function ensayar(companyId: string, userId: string, almacenId: string) {
   await query(
     `INSERT INTO recursos (id, company_id, centro_costo_id, codigo, nombre, tipo, horas_normales_mes, empleado_id) VALUES
        ($1,$4,$5,'ENS-CV-M1','Extrusora ENSAYO','MAQUINA',100,NULL),
-       ($2,$4,$5,'ENS-CV-P1','Operario ENSAYO','PERSONA',200,$6),
+       ($2,$4,$5,'ENS-CV-P1','Operario ENSAYO','PERSONA',200,NULL),
        ($3,$4,$5,'ENS-CV-P2','Ayudante sin expediente ENSAYO','PERSONA',200,NULL)`,
-    [M1, P1, P2, companyId, L1, EMPLEADO]);
+    [M1, P1, P2, companyId, L1]);
+  /* El enlace por la funcion de la pantalla, contra el indice unico de verdad. */
+  await ligarEmpleado(companyId, P1, EMPLEADO);
+  check('una maquina no se liga a un trabajador',
+    /una máquina no checa/.test(await queDice(() => ligarEmpleado(companyId, M1, EMPLEADO))));
+  check('UN TRABAJADOR, UNA PERSONA: no se liga a otra',
+    /ya es la persona ENS-CV-P1/.test(await queDice(() => ligarEmpleado(companyId, P2, EMPLEADO))));
+  const ligado = (await query<any>(`SELECT empleado_id FROM recursos WHERE id = $1`, [P1])).rows[0];
+  check('el operario quedo ligado a su trabajador', ligado.empleado_id === EMPLEADO);
   /* Vigentes desde antes de los dias del ensayo. La de la maquina trae ADEMAS
    * $5/h de energia: como tambien tiene consumo declarado, esa se tiene que
    * quitar para no cobrar la luz dos veces. */

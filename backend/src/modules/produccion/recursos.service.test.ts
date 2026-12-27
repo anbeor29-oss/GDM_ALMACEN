@@ -36,7 +36,7 @@ import { HOY_MX } from '../../utils/fecha-mx';
 import {
   guardarCentro, borrarCentro, guardarRecurso, guardarTarifa,
   guardarFuente, guardarConsumo, conciliacionDe, centrosDe,
-  depreciacionSugerida, REFERENCIAS_FUENTE,
+  depreciacionSugerida, REFERENCIAS_FUENTE, ligarEmpleado,
 } from './recursos.service';
 
 const q = query as unknown as jest.Mock;
@@ -271,6 +271,61 @@ describe('RECURSOS', () => {
 });
 
 // ===========================================================================
+describe('LA PERSONA Y SU TRABAJADOR DE NOMINA (fase 5)', () => {
+  const EMPLEADO = '77777777-7777-7777-7777-777777777777';
+  const persona = { codigo: 'OP1', nombre: 'Operario', tipo: 'PERSONA', centroCostoId: CENTRO, horasNormalesMes: '192' };
+  const juan = fila({ num_empleado: '007', nombre: 'Juan', apellido_pat: 'Pérez' });
+
+  it('SIN ESTE ENLACE EL REPARTO NO LEE SUS CHECADAS: el alta lo guarda', async () => {
+    q.mockResolvedValueOnce(fila({ id: CENTRO })).mockResolvedValueOnce(juan)
+      .mockResolvedValueOnce(vacio).mockResolvedValueOnce(fila({ id: RECURSO }));
+    await guardarRecurso(EMPRESA, USUARIO, { ...persona, empleadoId: EMPLEADO });
+    const [sql, p] = q.mock.calls[3];
+    expect(sql).toMatch(/INSERT INTO recursos/);
+    expect(p[13]).toBe(EMPLEADO);
+  });
+
+  it('el trabajador tiene que ser de ESTA empresa', async () => {
+    q.mockResolvedValueOnce(fila({ id: CENTRO })).mockResolvedValueOnce(vacio);
+    await expect(guardarRecurso(EMPRESA, USUARIO, { ...persona, empleadoId: EMPLEADO }))
+      .rejects.toThrow(/no existe en esta empresa/);
+    expect(q.mock.calls[1][1]).toEqual([EMPLEADO, EMPRESA]);
+  });
+
+  it('UN TRABAJADOR, UNA PERSONA: ligado a dos, sus horas se repartirian dos veces', async () => {
+    q.mockResolvedValueOnce(fila({ id: CENTRO })).mockResolvedValueOnce(juan)
+      .mockResolvedValueOnce(fila({ codigo: 'OP9', nombre: 'Otro' }));
+    await expect(guardarRecurso(EMPRESA, USUARIO, { ...persona, empleadoId: EMPLEADO }))
+      .rejects.toThrow(/007 — Juan Pérez ya es la persona OP9/);
+  });
+
+  it('una maquina no se liga a un trabajador', async () => {
+    q.mockResolvedValueOnce(fila({ id: CENTRO }));
+    await expect(guardarRecurso(EMPRESA, USUARIO, { ...persona, tipo: 'MAQUINA', empleadoId: EMPLEADO }))
+      .rejects.toThrow(/una máquina no checa/);
+  });
+
+  it('ligar despues: la persona ya existente, sin contarse a si misma como repetida', async () => {
+    q.mockResolvedValueOnce(fila({ tipo: 'PERSONA' })).mockResolvedValueOnce(juan)
+      .mockResolvedValueOnce(vacio).mockResolvedValueOnce(fila({}));
+    expect(await ligarEmpleado(EMPRESA, RECURSO, EMPLEADO)).toEqual({ id: RECURSO, empleadoId: EMPLEADO });
+    expect(q.mock.calls[2][1]).toEqual([EMPRESA, EMPLEADO, RECURSO]);
+    expect(q.mock.calls[3][0]).toMatch(/UPDATE recursos SET empleado_id = \$3/);
+    expect(q.mock.calls[3][1]).toEqual([RECURSO, EMPRESA, EMPLEADO]);
+  });
+
+  it('y desligar no valida nada: deja de leer sus checadas', async () => {
+    q.mockResolvedValueOnce(fila({ tipo: 'PERSONA' })).mockResolvedValueOnce(fila({}));
+    await ligarEmpleado(EMPRESA, RECURSO, null);
+    expect(q.mock.calls[1][1]).toEqual([RECURSO, EMPRESA, null]);
+  });
+
+  it('el recurso de otra empresa no existe', async () => {
+    q.mockResolvedValueOnce(vacio);
+    await expect(ligarEmpleado(OTRA, RECURSO, EMPLEADO)).rejects.toThrow(/no existe en esta empresa/);
+  });
+});
+
 describe('TARIFAS', () => {
   const recursoMaquina = () =>
     q.mockResolvedValueOnce(fila({ id: RECURSO, nombre: 'Extrusora', tipo: 'MAQUINA' }));

@@ -40,8 +40,10 @@ const TODAS = [
   ...rutasDe(manoObra).map(([r, c]) => [`mano-obra ${r}`, c] as const),
 ];
 /* La unica parte donde VER tambien pide capacidad: un reparto ensena a que hora
- * entro y salio cada trabajador y cuanto cuesta su hora. */
-const VEN_ASISTENCIA = ['mano-obra GET /', 'mano-obra GET /capacidad', 'mano-obra GET /:id'];
+ * entro y salio cada trabajador y cuanto cuesta su hora; la lista de
+ * trabajadores para ligar dice quien trabaja en la empresa. */
+const VEN_ASISTENCIA = ['mano-obra GET /', 'mano-obra GET /capacidad', 'mano-obra GET /:id',
+  'recursos GET /empleados'];
 const MUEVEN_EL_ALMACEN = ['ordenes POST /:id/consumir', 'ordenes POST /:id/devolver'];
 /** Son POST porque llevan datos, pero solo calculan: no escriben nada. */
 const SOLO_CALCULAN = [
@@ -71,7 +73,7 @@ describe('LO QUE PIDE CADA RUTA', () => {
 
   it('LA ASISTENCIA DE LA GENTE NO LA VE CUALQUIERA: el reparto pide producto:manage tambien para ver', () => {
     expect(TODAS.filter(([r]) => VEN_ASISTENCIA.includes(r)).map(([, c]) => c))
-      .toEqual(['producto:manage', 'producto:manage', 'producto:manage']);
+      .toEqual(['producto:manage', 'producto:manage', 'producto:manage', 'producto:manage']);
   });
 
   it('y lo demas que solo se ve no pide capacidad: la puerta es el modulo Productos', () => {
