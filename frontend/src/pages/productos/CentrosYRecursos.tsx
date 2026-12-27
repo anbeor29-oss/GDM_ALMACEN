@@ -250,6 +250,7 @@ function Recursos() {
   });
   const [guardando, setGuardando] = useState(false);
   const [verTarifa, setVerTarifa] = useState<any>(null);
+  const [verConsumo, setVerConsumo] = useState<any>(null);
   /* El trabajador de nomina de cada persona: sin el, el reparto de mano de obra
    * no puede leer sus checadas. La lista pide producto:manage. */
   const { puede } = useCapacidades();
@@ -579,6 +580,13 @@ function Recursos() {
                               className="text-blue-600 text-xs mr-2">
                         Tarifa
                       </button>
+                      {r.tipo === 'MAQUINA' && (
+                        <button onClick={() => setVerConsumo(r)}
+                                title="Cuánta energía gasta por hora: es lo que se cobra a la orden"
+                                className="text-blue-600 text-xs mr-2">
+                          Consumo
+                        </button>
+                      )}
                       <button onClick={() => borrar(r)} className="text-red-600">
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -594,11 +602,142 @@ function Recursos() {
       {verTarifa && (
         <Tarifa recurso={verTarifa} cerrar={() => setVerTarifa(null)} />
       )}
+      {verConsumo && (
+        <ConsumoEnergia recurso={verConsumo} cerrar={() => setVerConsumo(null)} />
+      )}
     </div>
   );
 }
 
 // ===========================================================================
+
+/**
+ * Lo que la máquina gasta de cada fuente. La orden cobra la energía con esto:
+ * horas estándar × consumo, llevado a kWh y a pesos con la tarifa vigente de
+ * la fuente. Si la tarifa por hora de la máquina ya traía energía, al haber
+ * consumo declarado ésa se deja de cobrar (no se paga la luz dos veces).
+ */
+function ConsumoEnergia({ recurso, cerrar }: any) {
+  const { data, refetch } = useQuery({
+    queryKey: ['energia-recurso', recurso.id], queryFn: () => api.energiaDeRecurso(recurso.id),
+  });
+  const { data: fue } = useQuery({ queryKey: ['fuentes-energia'], queryFn: () => api.fuentesEnergia() });
+  const [f, setF] = useState<any>({ fuenteId: '', consumo: '', base: 'HORA', nota: '' });
+  const [guardando, setGuardando] = useState(false);
+  const renglones: any[] = data?.data || [];
+  const fuentes: any[] = fue?.data || [];
+  const elegida = fuentes.find((x) => x.id === f.fuenteId);
+
+  async function guardar() {
+    if (!f.fuenteId || !f.consumo.trim()) { avisar('Elige la fuente y escribe el consumo.'); return; }
+    setGuardando(true);
+    try {
+      await api.guardarEnergiaDeRecurso(recurso.id, f);
+      setF({ fuenteId: '', consumo: '', base: 'HORA', nota: '' });
+      refetch();
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo guardar.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function quitar(x: any) {
+    if (!(await confirmar(`¿Quito el consumo de ${x.nombre}?`))) return;
+    try { await api.borrarEnergiaDeRecurso(x.id); refetch(); }
+    catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo quitar.'); }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg max-w-2xl w-full p-4 max-h-[90vh] overflow-auto">
+        <div className="flex items-start justify-between mb-3">
+          <div>
+            <h2 className="font-medium">Consumo de energía — {recurso.nombre}</h2>
+            <p className="text-xs text-gray-500">
+              {recurso.codigo} · se cobra a cada orden por sus horas de máquina estándar
+            </p>
+          </div>
+          <button onClick={cerrar} className="text-gray-400 text-xl leading-none">×</button>
+        </div>
+
+        {fuentes.length === 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded p-3 mb-3 text-sm text-amber-900">
+            <AlertTriangle className="w-4 h-4 inline mr-1" />
+            Primero da de alta la fuente (luz, gas…) y su precio en Producción → Energía.
+          </div>
+        )}
+
+        <table className="w-full text-sm mb-3">
+          <thead className="bg-gray-50 text-gray-600 text-xs">
+            <tr>
+              <th className="text-left px-2 py-1.5">Fuente</th>
+              <th className="text-right px-2 py-1.5">Consumo</th>
+              <th className="text-left px-2 py-1.5">Por</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {renglones.length === 0 && (
+              <tr><td colSpan={4} className="px-2 py-3 text-gray-500 text-xs">
+                Sin consumo declarado: la orden no le cobra energía a esta máquina, salvo la que
+                traiga su tarifa por hora.
+              </td></tr>
+            )}
+            {renglones.map((x) => (
+              <tr key={x.id} className="border-t">
+                <td className="px-2 py-1.5">{x.codigo} — {x.nombre}</td>
+                <td className="px-2 py-1.5 text-right font-mono">{Number(x.consumo)} {x.unidadCompra}</td>
+                <td className="px-2 py-1.5">{x.base === 'HORA' ? 'hora de máquina' : 'unidad producida'}</td>
+                <td className="px-2 py-1.5 text-right">
+                  <button onClick={() => quitar(x)} className="text-red-600"><Trash2 className="w-4 h-4" /></button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium mb-1">Fuente</label>
+            <select value={f.fuenteId} onChange={(e) => setF({ ...f, fuenteId: e.target.value })}
+                    className="w-full border rounded px-2 py-1.5 text-sm">
+              <option value="">— elige —</option>
+              {fuentes.map((x) => <option key={x.id} value={x.id}>{x.codigo} — {x.nombre}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">
+              Consumo{elegida ? ` (${elegida.unidadCompra})` : ''}
+            </label>
+            <input value={f.consumo} onChange={(e) => setF({ ...f, consumo: e.target.value })}
+                   inputMode="decimal" placeholder="10"
+                   className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Por</label>
+            <select value={f.base} onChange={(e) => setF({ ...f, base: e.target.value })}
+                    className="w-full border rounded px-2 py-1.5 text-sm">
+              <option value="HORA">hora de máquina</option>
+              <option value="UNIDAD">unidad producida</option>
+            </select>
+          </div>
+        </div>
+        <div className="flex items-center justify-between mt-2">
+          <p className="text-xs text-gray-500">
+            En la unidad en que se COMPRA la fuente (kWh, litros…). NEXO la lleva a kWh con los
+            datos de la fuente. Guardar otra vez la misma fuente la reemplaza.
+          </p>
+          <button onClick={guardar} disabled={guardando}
+                  className="inline-flex items-center gap-1 bg-blue-600 text-white px-3 py-1.5 rounded text-sm disabled:opacity-50">
+            {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            Guardar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function Tarifa({ recurso, cerrar }: any) {
   const { data, refetch } = useQuery({

@@ -8028,3 +8028,8 @@ funcion de la pantalla, contra el indice real.
 **La leccion:** un ensayo que siembra con INSERT lo que en la vida real captura
 una pantalla prueba el motor, no el camino. Para cada dato que el motor necesita,
 preguntar: ¿que pantalla lo captura? Si ninguna, no esta hecho.
+
+**Y el mismo hueco una vez mas:** el consumo declarado de energia de cada
+maquina (`recurso_consumo_energia`), con el que la orden cobra los kWh, tenia
+servicio y ruta desde la fase 3 y ninguna pantalla. Ahora cada maquina trae un
+boton «Consumo» en Centros de costo y recursos.
