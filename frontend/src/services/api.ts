@@ -5484,6 +5484,157 @@ class APIClient {
     return r.data;
   }
 
+  // ===================================================================
+  // PRODUCCION — FASE 3: centros de costo, recursos, tarifas y energia
+  // ===================================================================
+
+  async centrosCosto() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/recursos/centros');
+    return r.data;
+  }
+
+  async guardarCentroCosto(body: any) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/recursos/centros', body);
+    return r.data;
+  }
+
+  async borrarCentroCosto(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/produccion/recursos/centros/${id}`);
+    return r.data;
+  }
+
+  async recursos(centroId?: string) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/recursos',
+      { params: centroId ? { centroId } : {} });
+    return r.data;
+  }
+
+  async guardarRecurso(body: any) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/recursos', body);
+    return r.data;
+  }
+
+  async borrarRecurso(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/produccion/recursos/${id}`);
+    return r.data;
+  }
+
+  /** Lo que la depreciacion del activo ligado aporta por hora. Se SUGIERE. */
+  async depreciacionSugerida(recursoId: string) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/recursos/${recursoId}/depreciacion`);
+    return r.data;
+  }
+
+  async tarifasRecurso(recursoId: string) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/recursos/${recursoId}/tarifas`);
+    return r.data;
+  }
+
+  async guardarTarifaRecurso(recursoId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recursos/${recursoId}/tarifas`, body);
+    return r.data;
+  }
+
+  /** Lo que absorbio y lo que se quedo sin absorber un recurso. */
+  async absorcionRecurso(recursoId: string, horas: string | number) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/recursos/${recursoId}/absorcion`, { params: { horas } });
+    return r.data;
+  }
+
+  /** Valores fisicos de referencia. SE SUGIEREN, los confirma la empresa. */
+  async referenciasEnergia() {
+    const r = await this.client.get<APIResponse<any>>(
+      '/produccion/recursos/energia/referencias');
+    return r.data;
+  }
+
+  async fuentesEnergia() {
+    const r = await this.client.get<APIResponse<any>>(
+      '/produccion/recursos/energia/fuentes');
+    return r.data;
+  }
+
+  async guardarFuenteEnergia(body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      '/produccion/recursos/energia/fuentes', body);
+    return r.data;
+  }
+
+  async guardarTarifaEnergia(fuenteId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recursos/energia/fuentes/${fuenteId}/tarifa`, body);
+    return r.data;
+  }
+
+  /** Las fuentes comparadas por lo que cuesta su kWh. */
+  async compararFuentesEnergia() {
+    const r = await this.client.get<APIResponse<any>>(
+      '/produccion/recursos/energia/comparar');
+    return r.data;
+  }
+
+  async consumosEnergia(fuenteId?: string, anio?: number) {
+    const r = await this.client.get<APIResponse<any>>(
+      '/produccion/recursos/energia/consumos',
+      { params: { ...(fuenteId ? { fuenteId } : {}), ...(anio ? { anio } : {}) } });
+    return r.data;
+  }
+
+  async guardarConsumoEnergia(body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      '/produccion/recursos/energia/consumos', body);
+    return r.data;
+  }
+
+  async borrarConsumoEnergia(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/recursos/energia/consumos/${id}`);
+    return r.data;
+  }
+
+  /** Lo estimado contra la factura. NO reparte: enseña y pide decidir. */
+  async conciliacionEnergia(fuenteId: string, anio: number, mes: number) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/recursos/energia/fuentes/${fuenteId}/conciliacion`,
+      { params: { anio, mes } });
+    return r.data;
+  }
+
+  async decidirConciliacionEnergia(fuenteId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recursos/energia/fuentes/${fuenteId}/conciliacion`, body);
+    return r.data;
+  }
+
+  async energiaDeRecurso(recursoId: string) {
+    const r = await this.client.get<APIResponse<any>>(
+      `/produccion/recursos/${recursoId}/energia`);
+    return r.data;
+  }
+
+  async guardarEnergiaDeRecurso(recursoId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      `/produccion/recursos/${recursoId}/energia`, body);
+    return r.data;
+  }
+
+  async borrarEnergiaDeRecurso(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/recursos/energia/recurso-consumo/${id}`);
+    return r.data;
+  }
+
+  /** Los dos metodos de estimar, para ver la diferencia antes de elegir. */
+  async estimarConsumoEnergia(body: any) {
+    const r = await this.client.post<APIResponse<any>>(
+      '/produccion/recursos/energia/estimar', body);
+    return r.data;
+  }
+
   urlFotoProducto(mediaId: string, mini = false) {
     const base = import.meta.env.VITE_API_BASE
       ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/v1`

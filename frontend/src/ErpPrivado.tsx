@@ -105,6 +105,8 @@ import { ClavesVentaRapidaPage } from '@/pages/productos/ClavesVentaRapida';
 import { DescuentosNivelesPage } from '@/pages/productos/DescuentosNiveles';
 import { UnidadesEquivalenciasPage } from '@/pages/productos/UnidadesEquivalencias';
 import { RecetasPage } from '@/pages/productos/Recetas';
+import { CentrosYRecursosPage } from '@/pages/productos/CentrosYRecursos';
+import { EnergiaPage } from '@/pages/productos/Energia';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
 import { CedulasFiscalesPage } from '@/pages/contabilidad/CedulasFiscales';
@@ -226,6 +228,8 @@ export default function ErpPrivado() {
             que densidad tiene-, no de produccion: sirve igual sin fabricar nada. */}
         <Route path="products/unidades"             element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
         <Route path="products/recetas"              element={<ModuleRoute module="products"><RecetasPage /></ModuleRoute>} />
+        <Route path="products/recursos"             element={<ModuleRoute module="products"><CentrosYRecursosPage /></ModuleRoute>} />
+        <Route path="products/energia"              element={<ModuleRoute module="products"><EnergiaPage /></ModuleRoute>} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />

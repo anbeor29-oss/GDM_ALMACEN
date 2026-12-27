@@ -593,6 +593,8 @@ export function Layout() {
                          * fabrique. */
                         { to: '/products/unidades', icon: emoji3D('⚖️'), label: 'Unidades y equivalencias' },
                         { to: '/products/recetas', icon: emoji3D('🍳'), label: 'Recetas y costo de produccion' },
+                        { to: '/products/recursos', icon: emoji3D('🏭'), label: 'Centros de costo y recursos' },
+                        { to: '/products/energia', icon: emoji3D('⚡'), label: 'Energia' },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },

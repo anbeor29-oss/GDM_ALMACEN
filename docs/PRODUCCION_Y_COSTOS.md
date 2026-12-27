@@ -206,6 +206,7 @@ calorífico—:
 Gas LP      0.54 kg/L   ·  46.1 MJ/kg  =  12.8056 kWh/kg
             1 litro de LP ≈ 6.9150 kWh térmicos
 Diésel      0.832 kg/L  ·  45.5 MJ/kg  =  12.6389 kWh/kg
+            1 litro de diésel ≈ 10.5156 kWh térmicos
 ```
 
 Con eso se puede comparar lo que antes no se comparaba:
@@ -233,18 +234,33 @@ Demanda      38 kW  × $95    =  $ 3,610.00    ← depende de cuánto prendes a 
 La demanda es el 26% de la factura.
 ```
 
-Repartir todo por kWh —lo fácil— distorsiona:
+Repartir todo por kWh —lo fácil— distorsiona. Para un lote de 85 kWh que ocupó
+6 de las 160 horas normales de una máquina de 37.3710 kW instalados:
 
 ```
-(1) Todo por kWh:     85/4,200 × $13,900     =  $281.31
+(1) Todo por kWh:     85/4,200 × $13,900            =  $281.31
 (2) Separado:
-      energía         85/4,200 × $10,290     =  $208.25
-      demanda   $3,610 × (37.38/95) × (6/160) =  $ 53.27
-                                                 ────────
-                                                 $261.52
+      energía         85/4,200 × $10,290            =  $208.25
+      demanda   $3,610 × (37.3710/38) × (6/160)     =  $133.13
+                                                       ────────
+                                                       $341.38
 
-Diferencia: $19.79 por lote — 7.6%
+Diferencia: $60.07 por lote — separar lo SUBE un 21%
 ```
+
+**Separar no abarata el lote: lo encarece.** Esa máquina es casi toda la demanda
+contratada —37.37 de 38 kW— y sólo produjo 6 de 160 horas. Lo que no le tocó al
+lote tampoco desaparece: los $3,417 restantes de su demanda son **capacidad
+ociosa** y van al resultado del periodo, no al inventario (G3).
+
+> **Corrección.** Un borrador de este documento dividía los kW instalados entre
+> el **precio** por kW (`37.38/95`) en vez de entre los **kW facturados**
+> (`37.3710/38`). Dividir kilowatts entre pesos-por-kilowatt no da una
+> proporción. Las cifras de arriba son las recalculadas; está documentado en
+> `docs/ERRORES_Y_SOLUCIONES.md` #173 y fijado en `energia.test.ts`.
+>
+> Los 30 HP de la extrusora son **22.3710 kW** con el factor del catálogo
+> (0.745699872), no 22.38, que sale de redondear a 0.746.
 
 La demanda se reparte por **capacidad instalada y horas normales**, no por
 consumo: es el costo de tener la máquina conectada, no de usarla. Por eso se
@@ -258,13 +274,13 @@ lo mismo**:
 
 ```
 (a) Placa × factor de carga × horas
-    30 HP = 22.38 kW + 15 kW de resistencias = 37.38 kW
-    × 0.70 de carga × 6 h  =  157.00 kWh
+    30 HP = 22.3710 kW + 15 kW de resistencias = 37.3710 kW
+    × 0.70 de carga × 6 h  =  156.9582 kWh
 
 (b) Consumo específico × cantidad procesada
-    0.85 kWh/kg × 100 kg   =   85.00 kWh
+    0.85 kWh/kg × 100 kg   =   85.0000 kWh
 
-Difieren 72 kWh — el 85%.
+Difieren 71.96 kWh — el 85%.
 ```
 
 La placa es el máximo: una extrusora calienta fuerte al arrancar y luego sólo
@@ -283,10 +299,18 @@ La suma de lo estimado nunca da la factura, y la diferencia tiene nombre:
 Suma estimada de las máquinas     3,100 kWh
 Factura del mes                   4,200 kWh
                                   ──────────
-Diferencia                        1,100 kWh  (26%)
+Diferencia                        1,100 kWh
      = alumbrado, oficina, aire acondicionado,
        compresor en vacío, máquinas encendidas sin producir
+
+     35.48% más de lo estimado   (1,100 / 3,100)
+     26.19% de la factura        (1,100 / 4,200)
 ```
+
+**Los dos porcentajes son ciertos y contestan preguntas distintas.** Quien mira
+el recibo piensa en el 26%; quien revisa si las estimaciones sirven necesita el
+35%. El motor devuelve los dos con nombre, porque llamar «la diferencia» a uno
+solo invita a leer el que no es.
 
 Esa diferencia **no se reparte toda a los productos**. Se separa:
 
@@ -731,8 +755,10 @@ Medibles, para el piloto:
 10. Kardex, producción en proceso, terminados y balanza **concilian**.
 11. Un litro de gas LP vale 6.9150 kWh térmicos, y el motor lo compara con el
     kWh eléctrico del mes.
-12. El cargo por demanda de la factura **no** se reparte por kWh: separar los
-    dos cargos cambia el costo del lote en 7.6%.
+12. El cargo por demanda de la factura **no** se reparte por kWh, sino por kW
+    instalados entre kW **facturados** y horas normales: separar los dos cargos
+    sube el costo del lote de $281.31 a $341.38 —un 21%— y deja $3,417 de
+    demanda como capacidad ociosa, fuera del inventario.
 13. La suma de consumos estimados contra la factura enseña el factor (1.3548 en
     el ejemplo) y **no se aplica hasta que alguien decide** cómo partir la
     diferencia.

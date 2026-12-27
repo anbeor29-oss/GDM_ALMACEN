@@ -72,6 +72,7 @@ import inventoryRoutes       from './modules/inventory/inventory.routes';
 import inventoryReportsRoutes from './modules/inventory/inventory-reports.routes';
 import produccionUnidadesRoutes from './modules/produccion/unidades.routes';
 import produccionRecetasRoutes from './modules/produccion/recetas.routes';
+import produccionRecursosRoutes from './modules/produccion/recursos.routes';
 import purchasingRoutes      from './modules/purchasing/purchasing.routes';
 import treasuryRoutes        from './modules/treasury/treasury.routes';
 import auditoriaRoutes       from './modules/auditoria/auditoria.routes';
@@ -270,6 +271,7 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/inventory`,       inventoryRoutes);
   app.use(`/api/${config.apiVersion}/produccion/unidades`, produccionUnidadesRoutes);
   app.use(`/api/${config.apiVersion}/produccion/recetas`,  produccionRecetasRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/recursos`, produccionRecursosRoutes);
   app.use(`/api/${config.apiVersion}/purchase-orders`, purchasingRoutes);
   app.use(`/api/${config.apiVersion}/treasury`,        treasuryRoutes);
   app.use(`/api/${config.apiVersion}/auditoria`,       ...gated('auditoria'), auditoriaRoutes);

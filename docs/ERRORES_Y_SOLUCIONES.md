@@ -7277,3 +7277,130 @@ contra produccion antes, no a ciegas. Anotado en `docs/PENDIENTES.md`.
 mirar `pg_indexes`. Y si el indice que uno daba por hecho no esta, la pregunta
 de verdad no es como esquivarlo — es si la regla que uno creia que existia se
 esta cumpliendo o no.
+
+---
+
+## #173 — Dividir kW entre pesos-por-kW no da una proporcion
+
+**Fecha:** 26/12/2026
+**Donde:** `docs/PRODUCCION_Y_COSTOS.md`, el ejemplo del reparto del cargo por
+demanda, escrito al planear la fase 3. El codigo todavia no existia.
+
+**Sintoma:** ninguno. Las cifras estaban en el plan, se leian bien y nadie las
+habria cuestionado. Salieron al recalcularlas con `Decimal` antes de escribir
+`energia.ts`.
+
+**Lo que decia el plan:**
+
+```
+El recurso tiene 37.38 kW instalados de los 95 facturados.
+Le toca 37.38/95 = 39.3% del cargo por demanda.
+```
+
+**La causa:** 95 no eran kW. Eran **pesos por kW** — el precio. Los kW
+facturados eran 38. La division mezclaba dos magnitudes distintas:
+
+```
+37.38 kW / 95 $/kW   ->  kW2/$ , que no significa nada
+37.38 kW / 38 kW     ->  0.9836 , una proporcion de verdad
+```
+
+**Lo que cambiaba:** no era un detalle de redondeo.
+
+| | el plan decia | la cuenta correcta |
+|---|---|---|
+| demanda al lote | $53.27 | **$133.13** |
+| costo del lote | $261.52 | **$341.38** |
+| conclusion | separar **baja** el costo 7.6% | separar lo **sube** 21% |
+
+Es decir, el plan afirmaba justo lo contrario de lo que pasa. Y la conclusion
+invertida era la que sostenia el argumento de por que vale la pena separar el
+cargo por demanda: el argumento sigue siendo bueno —el costo que sale es el
+verdadero— pero no porque baje.
+
+**Intento fallido:** al principio creí que el 95 era un dato viejo de otra
+version del ejemplo y bastaba cambiarlo por 38. No bastaba: con 38 el resultado
+cambia de signo respecto a lo que el texto concluia tres parrafos mas abajo, asi
+que hubo que reescribir el apartado entero, no la cifra.
+
+**Solucion:** las cuatro cifras recalculadas con `Decimal`, el apartado
+reescrito, y un bloque de Correccion en el plan que deja dicho que la version
+anterior estaba mal, para que nadie la recupere de un commit viejo creyendo que
+era la buena. La prueba S104 de la tanda N sabotea justo esto.
+
+**Regla:** antes de publicar una division, comprobar que las unidades del
+numerador y el denominador se cancelan. Si el resultado tiene que ser una
+proporcion, arriba y abajo tiene que haber **la misma magnitud**. Un numero que
+sale de dividir kW entre $/kW se ve igual de respetable que uno correcto, y por
+eso es peligroso: nada en la pantalla avisa.
+
+---
+
+## #174 — Una tasa puede ser fraccion o porcentaje, y el esquema lo dice
+
+**Fecha:** 26/12/2026
+**Donde:** `backend/src/modules/produccion/energia.ts`, funcion
+`depreciacionPorHora`, al escribir la fase 3.
+
+**Sintoma:** ninguno todavia. Lo cazo la auditoria de la base antes de conectar
+la funcion a datos reales.
+
+**Lo que hice mal, dos cosas a la vez:**
+
+1. Escribi la funcion esperando la tasa **en porcentaje**: `(moi * tasa) / 100`.
+2. Y deprecie sobre **(MOI − valor residual)**, que es como lo enseñan los
+   libros.
+
+**Lo que dice la base:**
+
+```sql
+SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint
+ WHERE conrelid = 'activos_fijos'::regclass AND contype = 'c';
+--  activos_fijos_tasa_anual_check | CHECK (tasa_anual >= 0 AND tasa_anual <= 1)
+```
+
+La columna guarda una **fraccion**: el 10% es `0.10`. Y el codigo que ya existe,
+`calcularDepreciacion` en `accounting/activos-fijos.service.ts:137`, calcula
+sobre el **MOI completo**:
+
+```ts
+const depAnual = moiN * tasa;     // no (moiN - residual) * tasa
+```
+
+El residual alli solo decide **cuantos meses** se deprecia, no la base.
+
+**Lo que habria pasado:** la cifra por hora habria salido **100 veces menor** por
+el `/100`, y ademas **no habria cuadrado** con la poliza mensual de depreciacion
+que el modulo de activo fijo ya genera. Dos numeros distintos para la misma
+maquina en el mismo mes, uno en el costo del producto y otro en la contabilidad,
+sin que nada avisara de la diferencia. Eso es peor que estar mal: es estar mal
+de un modo que no se nota hasta que alguien concilia a mano.
+
+**Intento fallido:** mi primera reaccion fue dejar la funcion como estaba y
+convertir en el servicio (`tasa_anual * 100` antes de llamarla). Funciona, pero
+deja una funcion cuya firma miente sobre lo que recibe, y el proximo que la use
+desde otro sitio volvera a equivocarse. La conversion se quito.
+
+**Solucion:** firma cambiada a `(moi, tasaAnualFraccion, horasNormalesMes)`, la
+base es el MOI completo, y un freno explicito que explica el error en vez de
+calcular:
+
+```ts
+if (tasa > aEntero('1')) {
+  throw new Error(
+    `La tasa anual va como fraccion: 0.10 para el 10%, no 10. Recibi ${tasaAnualFraccion}, `
+    + 'que seria depreciar el activo entero varias veces en un ano.');
+}
+```
+
+Mas una nota en `depreciacionSugerida` que avisa de que el residual no entra en
+la base, para que quien vea la cifra sepa por que no coincide con la cuenta que
+traia en la cabeza. Los sabotajes S119, S120, S121 y S136 de la tanda N cubren
+los cuatro modos de romperlo.
+
+**Regla:** antes de usar una columna en un calculo, leer **su CHECK** y **como
+la usa el codigo que ya existe**. Una tasa, un factor, un porcentaje y una
+fraccion se escriben igual en TypeScript —`number`— y el tipo no distingue. Lo
+unico que lo dice es el esquema. Y cuando ya hay codigo que calcula lo mismo,
+ese codigo manda: dos formulas distintas para la misma cifra es un descuadre
+esperando su turno, no una diferencia de criterio.

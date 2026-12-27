@@ -2130,3 +2130,37 @@ Tambien falta, y es de la fase 3:
 - `receta_operaciones.centro_costo_id` existe **sin llave foranea**: la tabla
   `centros_costo` no existe todavia. Al crearla hay que anadir la FK.
 - La energia por operacion -el kWh de la extrusora- no se captura aun.
+
+## Fase 3 de produccion: lo que quedo fuera a proposito
+
+Lo de la fase 2 que esta fase cerro:
+
+- `receta_operaciones.centro_costo_id` **ya tiene su llave foranea**
+  (`receta_operaciones_centro_costo_id_fkey`, `ON DELETE SET NULL`), puesta por
+  la migracion `2026-12-26d` en un bloque `DO $$` idempotente.
+- Las tarifas por hora ya existen, asi que los minutos de maquina y de gente
+  **ya tienen precio**. Lo que falta es conectarlos: el simulador de recetas
+  sigue contando solo materiales hasta que la fase 4 traiga las ordenes.
+
+Lo que esta fase deja pendiente, sabiendolo:
+
+- **El estimado de energia sale de las HORAS NORMALES, no de las trabajadas.**
+  Sin ordenes de produccion no hay horas reales que usar. En cuanto la fase 4
+  las traiga, `conciliacionDe` tiene que leerlas de ahi. Esta anotado en el
+  codigo, en el bucle que arma `estimadoPorRecurso`.
+- **La conciliacion no genera poliza.** Reparte kWh entre tres bolsas y lo
+  guarda con nombre y fecha, pero el asiento contable es de la fase 7. Hasta
+  entonces el reparto es un papel de trabajo.
+- **La decision contable que sigue abierta:** si la depreciacion de una maquina
+  va al costo de produccion o al gasto del periodo. Las otras cinco del plan
+  quedaron resueltas por diseno -son campos que captura la empresa- pero esta
+  no: muerde en la fase 7 y hay que contestarla antes.
+- **Los valores fisicos de referencia no se siembran.** `REFERENCIAS_FUENTE`
+  sugiere cinco (CFE, LP, gas natural, diesel, agua) y la pantalla los ofrece
+  de un clic, pero la empresa los confirma. La mezcla del LP cambia con la
+  estacion; sembrarlos como propios seria meter en un calculo que decide
+  precios datos que nadie confirmo.
+- **Un centro de SERVICIO todavia no reparte a los productivos.** La tabla
+  distingue los tres tipos y la pantalla avisa de que el de GASTO no entra al
+  inventario, pero el reparto de mantenimiento o calidad a las lineas es de la
+  fase 5.

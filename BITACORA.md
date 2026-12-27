@@ -13343,3 +13343,63 @@ pieza» pierde precision por una division periodica) y #172 (`products` no tiene
 indice unico sobre el SKU, asi que hoy se puede repetir dentro de una empresa).
 
 Pantalla en **Productos -> Recetas y costo de produccion**.
+
+---
+
+## 26/12/2026 — Fase 3 del motor de produccion: centros de costo, recursos y energia
+
+Con esto el costo deja de ser solo materiales. La fase 2 cerraba en el 70.2% del
+costo de los cuatro casos del plan; aqui entran la mano de obra, los indirectos
+y la energia.
+
+**Ocho tablas nuevas** (`2026-12-26d_centros_recursos_energia.sql`, idempotente,
+corrida dos veces para comprobarlo): `centros_costo`, `recursos`,
+`tarifas_recurso`, `fuentes_energia`, `energia_tarifas`, `energia_consumos`,
+`recurso_consumo_energia` y `energia_conciliacion`. La migracion ademas **pone
+la llave foranea que la fase 2 dejo pendiente** en
+`receta_operaciones.centro_costo_id`.
+
+**Las tres reglas que sostienen la fase:**
+
+- **Capacidad normal.** Una maquina que puede dar 160 horas y trabajo 40 no
+  reparte su costo entre 40: eso cuadruplica el costo de la pieza y mete el
+  precio de estar parada dentro del inventario, donde no se ve. Se divide entre
+  las normales y lo que no se absorbe va al resultado del mes. La pantalla
+  **Capacidad usada** lo ensena con una barra.
+- **El cargo por demanda no se reparte por consumo.** Es el costo de tener la
+  maquina conectada, no de usarla: va por capacidad instalada y horas normales,
+  y lo que sobra es capacidad ociosa, que se nombra.
+- **La conciliacion no reparte sola.** La suma de lo estimado nunca da la
+  factura; la diferencia se ensena con los dos porcentajes que la describen y
+  **una persona decide**, con nombre y fecha.
+
+**Una factura del 15 al 15 se parte por dias** entre los dos meses, y la suma de
+los trozos da la factura al centavo.
+
+**La comparacion que ninguna empresa pequena tiene a la mano:** las fuentes
+convertidas a kWh. Con el litro de LP a 6.915 kWh y $14.50, sale a $2.096891 el
+kWh contra $2.45 del electrico — **1.1684 veces mas barato**. Eso es una
+decision de negocio, no de contabilidad.
+
+**Comprobado:** 75 comprobaciones del ensayo contra Postgres, 180 pruebas del
+modulo de produccion (119 de la aritmetica + 61 del servicio), **2,008 de la
+suite**, `tsc` limpio en los dos lados, los seis CHECK probados con INSERT que
+la base rechaza, y `EXPLAIN ANALYZE` con 2,400 tarifas sembradas: la tarifa
+vigente sale por `idx_tarifa_vigente_unica` sin recorrer nada. **Tanda N: 35 de
+35 sabotajes tumbados** — seis sobrevivieron la primera vuelta; cuatro eran
+huecos de verdad y se escribieron las pruebas que faltaban, y dos eran sabotajes
+mal escritos por mi.
+
+**Dos hallazgos** en `docs/ERRORES_Y_SOLUCIONES.md`:
+
+- **#173** — el plan dividia kW entre **pesos-por-kW**. Con la cuenta correcta
+  el reparto de demanda es $133.13 y no $53.27, y separar el cargo **sube** el
+  costo del lote un 21% en vez de bajarlo 7.6%: la conclusion que el texto
+  defendia estaba invertida.
+- **#174** — `activos_fijos.tasa_anual` es una **fraccion** (CHECK de 0 a 1) y
+  `calcularDepreciacion` usa el **MOI completo**, no (MOI − residual). Mi
+  funcion hacia las dos cosas mal: habria dado una cifra 100 veces menor y no
+  habria cuadrado con la poliza mensual del modulo de activo fijo.
+
+Pantallas en **Productos -> Centros de costo y recursos** y
+**Productos -> Energia**.
