@@ -64,6 +64,7 @@ export function NominaCalculoPage() {
   const [captura, setCaptura] = useState<Record<string, { otrosIngresos: Linea[]; otrasDeducciones: Linea[] }>>({});
   const [capturando, setCapturando] = useState<{ lado: 'ingresos' | 'egresos'; renglon: any } | null>(null);
   const [pre, setPre] = useState<any>(null);
+  const avisosDelCalculo: string[] = [...(pre?.avisos || []), ...(pre?.isn?.avisos || [])];
 
   /* Una COLUMNA por cada deducción del Anexo 20 que aparezca (las que no son
    * IMSS/ISR/préstamos/INFONAVIT, que ya tienen su columna fija). Así cada
@@ -337,6 +338,11 @@ export function NominaCalculoPage() {
       `Se van a generar ${t.trabajadores} recibo(s) por ${money(t.neto)}.
 
 ` +
+      (pre.isn?.impuesto > 0
+        ? `Además, la empresa debe ${money(pre.isn.impuesto)} de impuesto sobre nómina.
+
+`
+        : '') +
       (t.sinPoderTimbrar > 0
         ? `OJO: ${t.sinPoderTimbrar} trabajador(es) no se pueden timbrar todavía.
 
@@ -471,10 +477,13 @@ export function NominaCalculoPage() {
         {tipo === 'ESPECIAL' && (
           <p className="text-xs text-gray-600 mb-3 flex items-start gap-1.5">
             <Info size={13} className="mt-0.5 shrink-0" />
-            Los especiales no salen de un calendario: cada uno se captura con sus fechas y
-            su concepto — <b>PTU</b>, <b>finiquito</b>, <b>aguinaldo</b> u otra cosa. Al
-            crearlo se elige <b>quiénes entran</b>: toda la plantilla para un aguinaldo,
-            o sólo unos cuantos para un bono.
+            {/* En un solo <span>: suelto, el flex hace una columna de cada negrita. */}
+            <span>
+              Los especiales no salen de un calendario: cada uno se captura con sus fechas y
+              su concepto — <b>PTU</b>, <b>finiquito</b>, <b>aguinaldo</b> u otra cosa. Al
+              crearlo se elige <b>quiénes entran</b>: toda la plantilla para un aguinaldo,
+              o sólo unos cuantos para un bono.
+            </span>
           </p>
         )}
 
@@ -586,9 +595,9 @@ export function NominaCalculoPage() {
             </p>
           )}
 
-          {pre?.avisos?.length > 0 && (
+          {avisosDelCalculo.length > 0 && (
             <div className="px-5 py-2 bg-amber-50 border-b border-amber-200 space-y-1">
-              {pre.avisos.map((a: string, i: number) => (
+              {avisosDelCalculo.map((a: string, i: number) => (
                 <p key={i} className="text-xs text-amber-900 flex items-start gap-1.5">
                   <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {a}
                 </p>
@@ -774,6 +783,20 @@ export function NominaCalculoPage() {
                             <Cifra rotulo="Subsidio al empleo"
                               valor={money(pre.totales.subsidio)} />
                           )}
+                          {/* Lo paga la empresa y no toca el neto: por eso va aquí,
+                              con las cifras del pie, y no como columna. */}
+                          {pre.isn?.renglones?.map((r: any) => (
+                            <Cifra key={r.estado}
+                              rotulo={`Impuesto sobre nómina · ${r.nombre} ${r.tasa} %`}
+                              valor={money(r.impuesto)}
+                              nota={`sobre ${money(r.base)} · lo paga la empresa`}
+                              titulo={
+                                `Pagado en el periodo ${money(r.percepciones)}` +
+                                (r.noGravado > 0 ? ` − no gravado por el estado ${money(r.noGravado)}` : '') +
+                                (r.noPagado > 0 ? ` − faltas e incapacidades ${money(r.noPagado)}` : '') +
+                                ` = base ${money(r.base)}`
+                              } />
+                          ))}
                         </div>
                       </td>
                     </tr>
@@ -883,11 +906,16 @@ export function NominaCalculoPage() {
 }
 
 /** Una cifra del pie: el rótulo chico arriba y el importe legible abajo. */
-function Cifra({ rotulo, valor }: { rotulo: string; valor: string }) {
+function Cifra({ rotulo, valor, nota, titulo }: {
+  rotulo: string; valor: string; nota?: string; titulo?: string;
+}) {
   return (
-    <span className="inline-flex flex-col leading-tight">
+    <span className="inline-flex flex-col leading-tight" title={titulo}>
       <span className="text-gray-400 uppercase tracking-wide text-[10px]">{rotulo}</span>
-      <span className="text-gray-800 font-semibold tabular-nums text-xs">{valor}</span>
+      <span className="text-gray-800 font-semibold tabular-nums text-xs">
+        {valor}
+        {nota && <span className="font-normal text-gray-500 ml-1.5">{nota}</span>}
+      </span>
     </span>
   );
 }
@@ -1169,6 +1197,14 @@ function PanelPTU({ periodoId }: { periodoId: string }) {
 
   if (q.isLoading || !d) return <div className="bg-white rounded-lg shadow border p-6 text-sm text-gray-500">Cargando PTU…</div>;
   const t = d.totales;
+  /* Muchos estados no gravan la PTU, y aquí se incluye mientras no se diga lo
+   * contrario: conviene verlo antes de generar los recibos y su póliza. */
+  const avisos: string[] = [
+    ...(d.avisos || []), ...(d.isn?.avisos || []),
+    ...(d.isn?.impuesto > 0
+      ? ['La PTU está causando impuesto sobre nómina. Si tu estado no la grava, márcala en Nómina → Parámetros → Conceptos que tu estado no grava.']
+      : []),
+  ];
 
   return (
     <div className="bg-white rounded-lg shadow border overflow-hidden">
@@ -1198,11 +1234,15 @@ function PanelPTU({ periodoId }: { periodoId: string }) {
           <KpiPtu label="Exención" valor={mxn(d.exencion_tope)} sub={`15 × UMA (${mxn(d.uma_diaria)})`} />
           <KpiPtu label="PTU repartido" valor={mxn(t.ptu)} sub={`ISR ${mxn(t.isr)}`} />
           <KpiPtu label="Neto a pagar" valor={mxn(t.neto)} sub={`exento ${mxn(t.exento)}`} />
+          {d.isn?.impuesto > 0 && (
+            <KpiPtu label="Impuesto sobre nómina" valor={mxn(d.isn.impuesto)}
+              sub={`lo paga la empresa · ${d.isn.renglones.map((r: any) => `${r.nombre} ${r.tasa} %`).join(', ')}`} />
+          )}
         </div>
 
-        {d.avisos?.length > 0 && (
+        {avisos.length > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 space-y-0.5">
-            {d.avisos.map((a: string, i: number) => (
+            {avisos.map((a: string, i: number) => (
               <p key={i} className="flex items-start gap-1.5"><AlertTriangle size={12} className="mt-0.5 shrink-0" /> {a}</p>
             ))}
           </div>

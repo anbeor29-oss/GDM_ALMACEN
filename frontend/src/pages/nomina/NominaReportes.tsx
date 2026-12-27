@@ -14,6 +14,7 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   FileBarChart, FileSpreadsheet, AlertTriangle, Users, Receipt, Landmark, HeartPulse,
@@ -642,11 +643,15 @@ function PorPeriodo({ filas, columnas }: { filas: any[]; columnas: Array<[string
 
 /* ── Conceptos de nómina → cuenta (dos pestañas: percepciones / deducciones) ──
  * De aquí sale la póliza de pasivo: percepciones al cargo (601), deducciones y
- * provisiones al abono (210/211/216). Los importes ya los da el motor; esto sólo
+ * provisiones al abono (210/211/212/216). Los importes ya los da el motor; esto sólo
  * dice a qué cuenta va cada concepto. */
 export function ConceptosCuentasNomina() {
   const qc = useQueryClient();
-  const [sub, setSub] = useState<'ingresos' | 'egresos' | 'poliza'>('ingresos');
+  /* `?ver=egresos` abre directo donde se asignan las provisiones: lo usa el enlace de
+   * Nómina → Parámetros cuando al impuesto sobre nómina le falta su cuenta. */
+  const [params] = useSearchParams();
+  const [sub, setSub] = useState<'ingresos' | 'egresos' | 'poliza'>(
+    params.get('ver') === 'egresos' ? 'egresos' : 'ingresos');
 
   const q = useQuery({ queryKey: ['nomina-conceptos-cuenta'], queryFn: () => api.getConceptosCuentaNomina() });
   const conceptos: any[] = q.data?.data?.conceptos || [];
@@ -675,7 +680,7 @@ export function ConceptosCuentasNomina() {
   };
 
   const lista = conceptos.filter((c) => sub === 'ingresos' ? c.grupo === 'PERCEPCION' : c.grupo !== 'PERCEPCION');
-  const faltan = conceptos.filter((c) => !c.cuenta).length;
+  const faltan = conceptos.filter((c) => !c.cuenta && !c.opcional).length;
 
   const guardar = async (c: any, codigo: string) => {
     await api.setConceptoCuentaNomina(c.grupo, c.clave, codigo.trim() || null);
@@ -720,7 +725,7 @@ export function ConceptosCuentasNomina() {
         <p className="text-sm text-gray-600">
           Coloca cada concepto en su cuenta del catálogo. Con esto la póliza de pasivo de nómina
           sale exacta: percepciones al <b>cargo</b> (601), deducciones y provisiones al <b>abono</b>
-          {' '}(210 / 211 / 216).
+          {' '}(210 / 211 / 212 / 216).
           {faltan > 0 && <b className="text-amber-700"> Faltan {faltan} por asignar.</b>}
         </p>
       </div>
@@ -802,13 +807,14 @@ function RenglonConcepto({ c, nombreCta, sugeridaReal, onGuardar }: {
       <td className="px-4 py-2 text-sm">
         {c.nombre}
         {etiqueta && <span className="ml-2 text-[10px] rounded px-1.5 py-0.5 bg-gray-100 text-gray-500">{etiqueta}</span>}
+        {c.opcional && !c.cuenta && <span className="ml-2 text-[11px] text-gray-400">sólo si lo usas</span>}
       </td>
       <td className="px-4 py-2 text-center text-xs">
         <span className={c.lado === 'cargo' ? 'text-sky-700' : 'text-rose-700'}>{c.lado === 'cargo' ? 'Cargo' : 'Abono'}</span>
       </td>
       <td className="px-4 py-2">
         <CuentaPicker listId="ctas-mov-nom" nombreCta={nombreCta} value={c.cuenta}
-          onSave={(codigo) => onGuardar(c, codigo)} placeholder={`sugerido ${c.sugerida}`} ancho="w-56" />
+          onSave={(codigo) => onGuardar(c, codigo)} placeholder={c.sugerida ? `sugerido ${c.sugerida}` : 'elige la cuenta'} ancho="w-56" />
         {/* Ayuda a la contabilización: la cuenta sugerida a un clic (verde = "asignar"). */}
         {sugeridaReal ? (
           yaEsSugerida ? (
@@ -1036,6 +1042,8 @@ function PolizaFiniquito() {
               </p>
             )}
 
+            <AvisosPoliza avisos={pol.avisos} />
+
             {pol.yaGenerada ? (
               <p className="text-sm text-gray-500 flex items-center gap-1.5">
                 <Check size={14} className="text-emerald-500" /> Ya está contabilizada.
@@ -1051,6 +1059,18 @@ function PolizaFiniquito() {
       )}
 
       {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+    </div>
+  );
+}
+
+/** Lo que la póliza no trae y por qué (impuesto sobre nómina sin tasa, o cambiado). */
+function AvisosPoliza({ avisos }: { avisos?: string[] }) {
+  if (!avisos?.length) return null;
+  return (
+    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 space-y-1">
+      {avisos.map((a, i) => (
+        <p key={i} className="flex items-start gap-1.5"><AlertTriangle size={13} className="mt-0.5 shrink-0" /> {a}</p>
+      ))}
     </div>
   );
 }
@@ -1180,6 +1200,8 @@ function PolizaOrdinaria() {
               {pol.cuadra ? 'La póliza cuadra.' : 'La póliza no cuadra — revisa las cuentas.'}
             </p>
           )}
+
+          <AvisosPoliza avisos={pol.avisos} />
 
           {pol.yaGenerada ? (
             <p className="text-sm text-gray-500 flex items-center gap-1.5"><Check size={14} className="text-emerald-500" /> Ya está contabilizada.</p>

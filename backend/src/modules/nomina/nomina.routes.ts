@@ -28,6 +28,7 @@ import * as suaExport from './sua-export.service';
 import { validarArchivoSua } from './sua-export';
 import { armarLotePrueba } from './sua-lote-prueba.service';
 import * as parametros from './parametros.service';
+import * as isn from './isn.service';
 import * as ejercicios from './ejercicios.service';
 import { tablasIsr, aniosConTablasIsr } from './tablas-isr.data';
 import * as periodos from './periodos.service';
@@ -1123,6 +1124,31 @@ router.put(
   soloAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ success: true, data: await parametros.actualizar(companyId(req), req.body || {}) });
+  })
+);
+
+/* ── Impuesto sobre nómina: la tasa de cada estado ── */
+
+router.get(
+  '/isn',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await isn.obtener(companyId(req)) });
+  })
+);
+
+router.put(
+  '/isn',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await isn.guardar(companyId(req), req.body || {}, req.user!.userId) });
+  })
+);
+
+router.delete(
+  '/isn/:id',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await isn.quitar(companyId(req), req.params.id) });
   })
 );
 

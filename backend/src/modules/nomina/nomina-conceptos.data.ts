@@ -23,8 +23,24 @@ export interface ConceptoNomina {
   clave: string;
   nombre: string;
   lado: 'cargo' | 'abono';
-  sugerida: string;
+  sugerida: string;      // '' = no hay una que proponer: la elige el usuario
+  /** No toda empresa lo usa: no cuenta como pendiente mientras no tenga cuenta. La
+   *  póliza sí lo pide si un recibo lo trae. */
+  opcional?: true;
 }
+
+/** Claves del recibo que en esta lista tienen nombre propio. */
+const CON_NOMBRE_PROPIO: Record<string, string> = {
+  'DEDUCCION|011': 'FONACOT',
+  'DEDUCCION|009': 'INFONAVIT',
+};
+/** Con qué clave se busca aquí un concepto del recibo. */
+export const claveDeConcepto = (grupo: string, clave: string): string =>
+  CON_NOMBRE_PROPIO[`${grupo}|${clave}`] || clave;
+
+/** Adónde va lo que no tiene concepto propio (p. ej. una nómina traída de otro sistema):
+ *  así ninguna póliza se atora por una clave a la que nadie puede ponerle cuenta. */
+export const CONCEPTO_RESPALDO = { PERCEPCION: '039', DEDUCCION: '004' } as const;
 
 export const CONCEPTOS_NOMINA: ConceptoNomina[] = [
   /* ── Percepciones (cargo → gasto 601.xx) ── */
@@ -33,17 +49,31 @@ export const CONCEPTOS_NOMINA: ConceptoNomina[] = [
   { grupo: 'PERCEPCION', clave: '020', nombre: 'Prima dominical', lado: 'cargo', sugerida: '601.01' },
   { grupo: 'PERCEPCION', clave: '021', nombre: 'Prima vacacional', lado: 'cargo', sugerida: '601.07' },
   { grupo: 'PERCEPCION', clave: '002', nombre: 'Gratificación anual (aguinaldo)', lado: 'cargo', sugerida: '601.12' },
-  { grupo: 'PERCEPCION', clave: '003', nombre: 'Participación de utilidades (PTU)', lado: 'cargo', sugerida: '601.13' },
+  { grupo: 'PERCEPCION', clave: '003', nombre: 'Participación de utilidades (PTU)', lado: 'cargo', sugerida: '601.21' },
   { grupo: 'PERCEPCION', clave: '010', nombre: 'Premios por puntualidad', lado: 'cargo', sugerida: '601.01' },
   { grupo: 'PERCEPCION', clave: '012', nombre: 'Gratificaciones / bonos', lado: 'cargo', sugerida: '601.01' },
-  { grupo: 'PERCEPCION', clave: '015', nombre: 'Vales de despensa', lado: 'cargo', sugerida: '601.10' },
+  { grupo: 'PERCEPCION', clave: '015', nombre: 'Vales de despensa', lado: 'cargo', sugerida: '601.15' },
   { grupo: 'PERCEPCION', clave: '046', nombre: 'Comisiones', lado: 'cargo', sugerida: '601.01' },
-  { grupo: 'PERCEPCION', clave: '022', nombre: 'Prima por antigüedad', lado: 'cargo', sugerida: '601.16' },
-  { grupo: 'PERCEPCION', clave: '023', nombre: 'Pagos por separación (finiquito)', lado: 'cargo', sugerida: '601.17' },
-  { grupo: 'PERCEPCION', clave: '025', nombre: 'Indemnizaciones', lado: 'cargo', sugerida: '601.17' },
-  { grupo: 'PERCEPCION', clave: '049', nombre: 'Ingresos asimilados a salarios', lado: 'cargo', sugerida: '601.20' },
-  { grupo: 'PERCEPCION', clave: '050', nombre: 'Viáticos', lado: 'cargo', sugerida: '601.11' },
+  { grupo: 'PERCEPCION', clave: '022', nombre: 'Prima por antigüedad', lado: 'cargo', sugerida: '601.11' },
+  { grupo: 'PERCEPCION', clave: '023', nombre: 'Pagos por separación (finiquito)', lado: 'cargo', sugerida: '601.13' },
+  { grupo: 'PERCEPCION', clave: '025', nombre: 'Indemnizaciones', lado: 'cargo', sugerida: '601.13' },
+  { grupo: 'PERCEPCION', clave: '049', nombre: 'Premios de asistencia', lado: 'cargo', sugerida: '601.04' },
+  { grupo: 'PERCEPCION', clave: '050', nombre: 'Viáticos', lado: 'cargo', sugerida: '601.49' },
   { grupo: 'PERCEPCION', clave: '039', nombre: 'Otros ingresos gravados', lado: 'cargo', sugerida: '601.01' },
+  { grupo: 'PERCEPCION', clave: '004', nombre: 'Reembolso de gastos médicos', lado: 'cargo', sugerida: '601.17', opcional: true },
+  { grupo: 'PERCEPCION', clave: '006', nombre: 'Caja / fondo de ahorro (aportación de la empresa)', lado: 'cargo', sugerida: '601.19', opcional: true },
+  { grupo: 'PERCEPCION', clave: '014', nombre: 'Cuotas sindicales pagadas por el patrón', lado: 'cargo', sugerida: '601.20', opcional: true },
+  { grupo: 'PERCEPCION', clave: '024', nombre: 'Seguro de retiro / vida', lado: 'cargo', sugerida: '601.23', opcional: true },
+  { grupo: 'PERCEPCION', clave: '028', nombre: 'Seguro de gastos médicos mayores', lado: 'cargo', sugerida: '601.17', opcional: true },
+  { grupo: 'PERCEPCION', clave: '029', nombre: 'Subsidio por incapacidad', lado: 'cargo', sugerida: '601.25', opcional: true },
+  { grupo: 'PERCEPCION', clave: '030', nombre: 'Becas educativas', lado: 'cargo', sugerida: '601.23', opcional: true },
+  { grupo: 'PERCEPCION', clave: '035', nombre: 'Ayuda para artículos escolares', lado: 'cargo', sugerida: '601.23', opcional: true },
+  { grupo: 'PERCEPCION', clave: '036', nombre: 'Ayuda para anteojos / dental', lado: 'cargo', sugerida: '601.23', opcional: true },
+  { grupo: 'PERCEPCION', clave: '037', nombre: 'Ayuda para transporte', lado: 'cargo', sugerida: '601.16', opcional: true },
+  { grupo: 'PERCEPCION', clave: '038', nombre: 'Ayuda para gastos de funeral', lado: 'cargo', sugerida: '601.18', opcional: true },
+  { grupo: 'PERCEPCION', clave: '040', nombre: 'Jubilaciones y pensiones', lado: 'cargo', sugerida: '601.25', opcional: true },
+  { grupo: 'PERCEPCION', clave: '047', nombre: 'Alimentación', lado: 'cargo', sugerida: '601.25', opcional: true },
+  { grupo: 'PERCEPCION', clave: '048', nombre: 'Habitación', lado: 'cargo', sugerida: '601.25', opcional: true },
   { grupo: 'PERCEPCION', clave: 'SUBSIDIO', nombre: 'Subsidio al empleo por aplicar', lado: 'cargo', sugerida: '110.01' },
 
   /* ── Deducciones (abono → pasivo por retención al trabajador) ── */
@@ -52,7 +82,16 @@ export const CONCEPTOS_NOMINA: ConceptoNomina[] = [
   { grupo: 'DEDUCCION', clave: 'INFONAVIT', nombre: 'Crédito INFONAVIT (descuento al trabajador)', lado: 'abono', sugerida: '211.03' },
   { grupo: 'DEDUCCION', clave: 'FONACOT', nombre: 'FONACOT (descuento al trabajador)', lado: 'abono', sugerida: '213.01' },
   { grupo: 'DEDUCCION', clave: '007', nombre: 'Pensión alimenticia', lado: 'abono', sugerida: '213.02' },
-  { grupo: 'DEDUCCION', clave: '006', nombre: 'Caja / fondo de ahorro', lado: 'abono', sugerida: '216.21' },
+  /* Faltas e incapacidades no se le deben a nadie: bajan el mismo gasto de sueldos. */
+  { grupo: 'DEDUCCION', clave: '020', nombre: 'Faltas y retardos (ausencias)', lado: 'abono', sugerida: '601.01', opcional: true },
+  { grupo: 'DEDUCCION', clave: '006', nombre: 'Descuento por incapacidad', lado: 'abono', sugerida: '601.01' },
+  { grupo: 'DEDUCCION', clave: '018', nombre: 'Caja / fondo de ahorro (cuota del trabajador)', lado: 'abono', sugerida: '', opcional: true },
+  { grupo: 'DEDUCCION', clave: '012', nombre: 'Anticipo de salarios / préstamos', lado: 'abono', sugerida: '', opcional: true },
+  { grupo: 'DEDUCCION', clave: '017', nombre: 'Adquisición de artículos de la empresa', lado: 'abono', sugerida: '', opcional: true },
+  { grupo: 'DEDUCCION', clave: '019', nombre: 'Cuotas sindicales (retenidas al trabajador)', lado: 'abono', sugerida: '', opcional: true },
+  { grupo: 'DEDUCCION', clave: '013', nombre: 'Pagos hechos con exceso al trabajador', lado: 'abono', sugerida: '', opcional: true },
+  { grupo: 'DEDUCCION', clave: '016', nombre: 'Descuento por daños o averías', lado: 'abono', sugerida: '', opcional: true },
+  { grupo: 'DEDUCCION', clave: '008', nombre: 'Renta', lado: 'abono', sugerida: '', opcional: true },
   { grupo: 'DEDUCCION', clave: '004', nombre: 'Otros descuentos', lado: 'abono', sugerida: '216.99' },
 
   /* ── Neto ── */

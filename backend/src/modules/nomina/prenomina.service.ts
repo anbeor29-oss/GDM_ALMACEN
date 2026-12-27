@@ -36,6 +36,7 @@ import * as ejercicios from './ejercicios.service';
 import * as periodosSvc from './periodos.service';
 import * as finiquitoSvc from './finiquito.service';
 import * as vacacionesSvc from './vacaciones.service';
+import * as isnSvc from './isn.service';
 import {
   calcularRecibo, EntradaCalculo, Periodicidad, Zona, pesos, partirGravadoExento,
   costoDeFaltas, DEDUCCIONES_POR_DIAS,
@@ -64,6 +65,8 @@ export interface RenglonPrenomina {
   nombre: string;
   puesto: string | null;
   departamento: string | null;
+  /** Estado donde presta el servicio (c_Estado): decide su impuesto sobre nómina. */
+  entidad: string | null;
   /** Días que le tocan del periodo, ya recortados por ingreso y baja. */
   dias: number;
   diasDelPeriodo: number;
@@ -540,6 +543,7 @@ export async function calcular(
       renglones.push({
         empleado_id: e.id, num_empleado: e.num_empleado, nombre: e.nombre,
         puesto: e.puesto, departamento: e.departamento,
+        entidad: e.entidad_federativa || null,
         dias, diasDelPeriodo: periodo.dias,
         salario_diario: sd, sdi,
         sueldo: 0, otrosIngresos: 0, totalPercepciones: 0,
@@ -607,6 +611,7 @@ export async function calcular(
       nombre: e.nombre,
       puesto: e.puesto,
       departamento: e.departamento,
+      entidad: e.entidad_federativa || null,
       dias,
       diasDelPeriodo: periodo.dias,
       /* Lo que este trabajador tiene capturado, para que la pantalla lo reponga
@@ -642,10 +647,27 @@ export async function calcular(
   const suma = (f: (x: RenglonPrenomina) => number) =>
     pesos(renglones.reduce((a, x) => a + f(x), 0));
 
+  /* ── El impuesto sobre nómina ──
+   *
+   * Lo paga la empresa: no entra a los renglones ni toca el neto de nadie. Va
+   * por separado —y sus avisos también, porque la lista de raya que firma la
+   * gente imprime los del periodo y éste no es asunto suyo—. */
+  const isn = await isnSvc.deRecibos(
+    companyId,
+    periodo.fecha_pago || periodo.fecha_fin,
+    renglones.map((x) => ({
+      estado: x.entidad,
+      percepciones: x.percepciones,
+      deducciones: x.deducciones,
+      asimilado: !!periodo.es_asimilados,
+    })),
+  );
+
   return {
     periodo,
     ejercicio: { anio: ej.anio, umaDiaria: ej.umaDiaria, smgGeneral: ej.smgGeneral },
     avisos: avisosDelPeriodo,
+    isn,
     renglones,
     totales: {
       trabajadores: renglones.length,

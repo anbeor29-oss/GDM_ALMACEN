@@ -232,9 +232,9 @@ export async function cerrarPeriodo(
            (company_id, periodo_id, empleado_id, num_empleado, nombre, rfc, curp, nss,
             dias, total_percepciones, total_deducciones, total_otros_pagos,
             total_gravado, total_exento, isr, imss, neto,
-            percepciones, deducciones, xml_pretimbre, correo)
+            percepciones, deducciones, xml_pretimbre, correo, entidad_federativa)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-                 $18::jsonb,$19::jsonb,$20,$21)
+                 $18::jsonb,$19::jsonb,$20,$21,$22)
          ON CONFLICT (periodo_id, empleado_id) DO NOTHING
          RETURNING id`,
         [
@@ -243,7 +243,7 @@ export async function cerrarPeriodo(
           r.totalPercepciones, r.totalDeducciones, r.subsidio,
           r.gravado, r.exento, r.isr, r.imss, r.neto,
           JSON.stringify(r.percepciones), JSON.stringify(r.deducciones),
-          xml, e.email || null,
+          xml, e.email || null, e.entidad_federativa || null,
         ]
       );
       if (ins.rows.length > 0) recibos++;

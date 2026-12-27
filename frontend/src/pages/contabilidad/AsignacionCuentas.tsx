@@ -12,6 +12,7 @@
  *              comprueba que esas cuentas existan.
  */
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Tag, Truck, Users, Building2, HeartPulse, ArrowLeftRight, CheckCircle2, AlertTriangle, Layers, Brain } from 'lucide-react';
@@ -44,7 +45,12 @@ const PESTANAS: Array<{ id: Pest; nombre: string; icono: any }> = [
 const OCULTAS = new Set<Pest>(['clientes', 'proveedores']);
 
 export function AsignacionCuentasPage() {
-  const [pest, setPest] = useState<Pest>('ventas');
+  // `?pestana=nomina` abre directo esa pestaña: lo usan los enlaces de otras pantallas.
+  const [params] = useSearchParams();
+  const [pest, setPest] = useState<Pest>(() => {
+    const p = PESTANAS.find((x) => x.id === params.get('pestana') && !OCULTAS.has(x.id));
+    return p ? p.id : 'ventas';
+  });
   // Compras: la vista principal es FACTURA POR FACTURA (motor por RFC); la lista por
   // producto queda como vista secundaria (sigue alimentando al motor).
   const [vistaCompras, setVistaCompras] = useState<'facturas' | 'productos'>('facturas');

@@ -41,7 +41,7 @@ export async function asignarCuentaConcepto(
 export async function faltantesPorGrupo(companyId: string): Promise<Record<GrupoConcepto, number>> {
   const lista = await conceptosConCuenta(companyId);
   const out = { PERCEPCION: 0, DEDUCCION: 0, NETO: 0, PROVISION: 0 } as Record<GrupoConcepto, number>;
-  for (const c of lista) if (!c.cuenta) out[c.grupo]++;
+  for (const c of lista) if (!c.cuenta && !c.opcional) out[c.grupo]++;
   return out;
 }
 
@@ -75,7 +75,7 @@ const PALABRAS_CONCEPTO: Record<string, string[]> = {
   'PERCEPCION|022': ['ANTIGUEDAD'],
   'PERCEPCION|023': ['FINIQUITO', 'SEPARACION', 'LIQUIDACION'],
   'PERCEPCION|025': ['INDEMNIZAC'],
-  'PERCEPCION|049': ['ASIMILAD'],
+  'PERCEPCION|049': ['ASISTENCIA'],
   'PERCEPCION|050': ['VIATICO'],
   'PERCEPCION|039': ['OTRAS PERCEP', 'OTROS INGRESOS GRAVAD'],
   'PERCEPCION|SUBSIDIO': ['SUBSIDIO'],
@@ -84,7 +84,7 @@ const PALABRAS_CONCEPTO: Record<string, string[]> = {
   'DEDUCCION|INFONAVIT': ['INFONAVIT'],
   'DEDUCCION|FONACOT': ['FONACOT'],
   'DEDUCCION|007': ['PENSION', 'ALIMENT'],
-  'DEDUCCION|006': ['AHORRO', 'CAJA DE AHORRO', 'FONDO DE AHORRO'],
+  'DEDUCCION|018': ['AHORRO', 'CAJA DE AHORRO', 'FONDO DE AHORRO'],
   'DEDUCCION|004': ['OTROS DESCUENTOS', 'OTRAS DEDUC'],
   'NETO|NETO': ['NOMINA POR PAGAR', 'SUELDOS POR PAGAR', 'RAYA POR PAGAR', 'REMUNERAC', 'NETO'],
   'PROVISION|IMSS_PAT_G': ['IMSS', 'CUOTA', 'SEGURO SOCIAL'],
@@ -103,6 +103,7 @@ const normaliza = (s: string) =>
 /** El tipo de cuenta que corresponde a cada concepto, por su lado contable. */
 function tiposEsperados(grupo: string, clave: string, lado: 'cargo' | 'abono'): string[] {
   if (clave === 'SUBSIDIO') return ['ACTIVO'];      // subsidio por aplicar = saldo a favor
+  if (grupo === 'DEDUCCION' && (clave === '020' || clave === '006')) return ['GASTO', 'COSTO'];
   return lado === 'cargo' ? ['GASTO', 'COSTO'] : ['PASIVO'];
 }
 
@@ -147,7 +148,7 @@ export async function autoAsignarDesdeRespaldo(companyId: string): Promise<Asign
       await asignarCuentaConcepto(companyId, concepto.grupo, concepto.clave, best.codigo);
       asignadas++;
       detalle.push({ grupo: concepto.grupo, clave: concepto.clave, nombre: concepto.nombre, cuenta: best.codigo, nombreCuenta: best.nombre, via: bestVia });
-    } else {
+    } else if (!concepto.opcional) {
       sinCuenta++;
       detalle.push({ grupo: concepto.grupo, clave: concepto.clave, nombre: concepto.nombre, cuenta: null });
     }

@@ -353,7 +353,8 @@ function NominaEmitida({ anio, mes }: { anio: number; mes: number }) {
     setBusy(id); setMsg('');
     try {
       const r: any = await api.generarPolizaPeriodoNomina(id);
-      setMsg(r?.data?.creada === false ? `${etiqueta}: ya tenía póliza.` : `${etiqueta}: póliza contabilizada.`);
+      setMsg([r?.data?.creada === false ? `${etiqueta}: ya tenía póliza.` : `${etiqueta}: póliza contabilizada.`,
+        ...(r?.data?.avisos || [])].join(' '));
       refrescar();
     } catch (e: any) { setMsg(e?.response?.data?.message || e?.message || 'No se pudo bajar la póliza.'); }
     finally { setBusy(''); }
@@ -362,7 +363,8 @@ function NominaEmitida({ anio, mes }: { anio: number; mes: number }) {
     setBusy(reciboId); setMsg('');
     try {
       const r: any = await api.generarPolizaNomina(reciboId);
-      setMsg(r?.data?.creada === false ? `${nombre}: ya tenía póliza.` : `${nombre}: finiquito contabilizado.`);
+      setMsg([r?.data?.creada === false ? `${nombre}: ya tenía póliza.` : `${nombre}: finiquito contabilizado.`,
+        ...(r?.data?.avisos || [])].join(' '));
       refrescar();
     } catch (e: any) { setMsg(e?.response?.data?.message || e?.message || 'No se pudo bajar la póliza.'); }
     finally { setBusy(''); }
@@ -375,10 +377,23 @@ function NominaEmitida({ anio, mes }: { anio: number; mes: number }) {
     const partes: string[] = [];
     try {
       let n = 0;
+      /* Una corrida que no se puede bajar no detiene a las demás, pero se dice cuál
+         y por qué: callarlo dejaba «Nada pendiente» con la corrida todavía en la lista. */
+      const sinBajar: string[] = [];
+      const avisosIsn = new Set<string>();
       for (const p of periodos.filter((x) => !x.con_poliza && x.timbrados > 0)) {
-        try { await api.generarPolizaPeriodoNomina(p.id); n++; } catch { /* sigue con las demás */ }
+        try {
+          const g: any = await api.generarPolizaPeriodoNomina(p.id);
+          n++;
+          for (const a of g?.data?.avisos || []) avisosIsn.add(a);
+        } catch (e: any) {
+          sinBajar.push(`${ETIQ_TIPO[p.tipo] || p.tipo} ${p.numero}/${p.anio} — ` +
+            (e?.response?.data?.message || e?.message || 'no se pudo generar'));
+        }
       }
       if (n) partes.push(`${n} corrida(s) del módulo de Nómina contabilizada(s).`);
+      if (sinBajar.length) partes.push(`Sin bajar: ${sinBajar.join(' · ')}.`);
+      partes.push(...avisosIsn);
 
       const r: any = await api.contabilizarNominaEmitidaBoveda(anio, mes);
       const d = r?.data || {};
@@ -430,7 +445,7 @@ function NominaEmitida({ anio, mes }: { anio: number; mes: number }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-xs text-gray-500">Corridas del módulo de Nómina y, si se timbró fuera, la nómina emitida de la bóveda de XML (provisión): percepciones→gasto, deducciones→retenciones, neto→por pagar.</span>
+        <span className="text-xs text-gray-500">Corridas del módulo de Nómina y, si se timbró fuera, la nómina emitida de la bóveda de XML (provisión): percepciones→gasto, deducciones→retenciones, neto→por pagar, y el impuesto sobre nómina→gasto y pasivo (sólo en las corridas del módulo).</span>
         <button onClick={bajarPendientes} disabled={!!busy}
           title="Baja las corridas del módulo de Nómina y busca en la bóveda de XML la nómina emitida timbrada fuera del módulo"
           className="ml-auto inline-flex items-center gap-1.5 border border-amber-300 bg-amber-50 text-amber-700 px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-amber-100 disabled:opacity-40">

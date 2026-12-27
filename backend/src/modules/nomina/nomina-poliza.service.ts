@@ -6,9 +6,12 @@
  *   Subsidio al empleo       → CARGO a 110.01 (activo: saldo a favor vs ISR)
  *   Deducciones (ISR, IMSS…) → ABONO a pasivo 216.xx / 205 (retención al trabajador)
  *   Neto por pagar           → ABONO a 210.01 (provisión de sueldos por pagar)
+ *   Impuesto sobre nómina    → CARGO a gasto 601.29 y ABONO a pasivo 212.01, por
+ *                              el mismo importe: lo paga la empresa, no sale del recibo
  *
  * SIEMPRE cuadra: por construcción del CFDI, neto = percepciones + otros pagos −
- * deducciones, así que Σcargo (perc + subsidio) = Σabono (deducciones + neto).
+ * deducciones, así que Σcargo (perc + subsidio) = Σabono (deducciones + neto). El
+ * impuesto sobre nómina suma lo mismo a los dos lados.
  *
  * Pensada para el FINIQUITO (un recibo timbrado de un periodo especial), pero
  * sirve para cualquier recibo timbrado. Idempotente por el UUID del CFDI: un
@@ -17,6 +20,9 @@
 import { query } from '../../config/database';
 import { crearPoliza, LineaPoliza } from '../accounting/polizas.service';
 import { conceptosConCuenta } from './conceptos-cuenta.service';
+import { claveDeConcepto, CONCEPTO_RESPALDO } from './nomina-conceptos.data';
+import * as isnSvc from './isn.service';
+import { ResultadoIsn, conceptoDePoliza } from './isn';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 
 const round2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
@@ -30,7 +36,17 @@ export interface ReciboPoliza {
   deducciones: Array<{ clave: string; concepto: string; importe: number }>;
   periodo_id: string; periodo_numero: number; periodo_concepto: string;
   fecha_inicio: string; fecha_fin: string; finiquito_tipo: string | null;
+  /** Estado donde se prestó el servicio y día en que se pagó: deciden el impuesto sobre nómina. */
+  entidad: string | null; fecha_pago: string; es_asimilados: boolean;
 }
+
+type Partida = LineaPoliza & { codigo?: string; nombre?: string };
+type AvisarFaltante = (grupo: string, clave: string, concepto: string, importe: number) => void;
+
+/* El estado que quedó en el recibo al cerrar; si es de antes de que se guardara, el
+ * del expediente. */
+const ENTIDAD_DEL_RECIBO =
+  `COALESCE(NULLIF(TRIM(r.entidad_federativa), ''), NULLIF(TRIM(e.entidad_federativa), ''))`;
 
 async function cargarRecibo(companyId: string, reciboId: string): Promise<ReciboPoliza> {
   const r = await query<any>(
@@ -40,9 +56,12 @@ async function cargarRecibo(companyId: string, reciboId: string): Promise<Recibo
             r.percepciones, r.deducciones, r.periodo_id,
             p.numero AS periodo_numero, p.concepto AS periodo_concepto,
             TO_CHAR(p.fecha_inicio,'YYYY-MM-DD') AS fecha_inicio,
-            TO_CHAR(p.fecha_fin,'YYYY-MM-DD') AS fecha_fin, p.finiquito_tipo
+            TO_CHAR(p.fecha_fin,'YYYY-MM-DD') AS fecha_fin, p.finiquito_tipo,
+            TO_CHAR(COALESCE(p.fecha_pago, p.fecha_fin),'YYYY-MM-DD') AS fecha_pago, p.es_asimilados,
+            ${ENTIDAD_DEL_RECIBO} AS entidad
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
+       LEFT JOIN nomina_empleados e ON e.id = r.empleado_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [reciboId, companyId]);
   if (r.rows.length === 0) throw new NotFoundError('No encontré ese recibo de nómina');
@@ -103,6 +122,25 @@ export async function representacionFiniquito(companyId: string, reciboId: strin
   };
 }
 
+/** Las cuentas que la empresa asignó a cada concepto, y la lista de lo que haga falta. */
+async function cuentasDeConcepto(companyId: string) {
+  const cfg = await conceptosConCuenta(companyId);
+  const buscar = (grupo: string, clave: string) => cfg.find((c) => c.grupo === grupo && c.clave === clave);
+  const de = (grupo: string, clave: string) => buscar(grupo, claveDeConcepto(grupo, clave))
+    || buscar(grupo, (CONCEPTO_RESPALDO as Record<string, string>)[grupo]);
+  const faltantes: Array<{ grupo: string; clave: string; concepto: string; importe: number; sugerida: string | null }> = [];
+  return {
+    faltantes,
+    cuentaDe: (grupo: string, clave: string): string | null => de(grupo, clave)?.cuenta || null,
+    pushFaltante: (grupo: string, clave: string, concepto: string, importe: number) => {
+      const c = de(grupo, clave);
+      faltantes.push({
+        grupo, clave: c?.clave || clave, concepto, importe: round2(importe), sugerida: c?.sugerida || null,
+      });
+    },
+  };
+}
+
 /**
  * Arma las partidas de la póliza (sin escribir): resuelve cada concepto a su
  * cuenta por el mapeo de la empresa. Lo que no tenga cuenta se reporta como
@@ -110,18 +148,8 @@ export async function representacionFiniquito(companyId: string, reciboId: strin
  */
 export async function armarPoliza(companyId: string, reciboId: string) {
   const r = await cargarRecibo(companyId, reciboId);
-  const cfg = await conceptosConCuenta(companyId);
-  const cuentaDe = (grupo: string, clave: string) =>
-    cfg.find((c: any) => c.grupo === grupo && c.clave === clave)?.cuenta || null;
-
-  const lineas: Array<LineaPoliza & { codigo?: string; nombre?: string }> = [];
-  const faltantes: Array<{ grupo: string; clave: string; concepto: string; importe: number; sugerida: string | null }> = [];
-
-  const pushFaltante = (grupo: string, clave: string, concepto: string, importe: number) =>
-    faltantes.push({
-      grupo, clave, concepto, importe: round2(importe),
-      sugerida: cfg.find((c: any) => c.grupo === grupo && c.clave === clave)?.sugerida || null,
-    });
+  const { cuentaDe, pushFaltante, faltantes } = await cuentasDeConcepto(companyId);
+  const lineas: Partida[] = [];
 
   // Resuelve un código de cuenta a su id y nombre (debe existir y admitir movimientos).
   const resolver = async (codigo: string): Promise<{ id: string; nombre: string } | null> => {
@@ -172,16 +200,89 @@ export async function armarPoliza(companyId: string, reciboId: string) {
     else lineas.push({ account_id: cta.id, codigo: cod!, nombre: cta.nombre, abono: neto, concepto: 'Neto por pagar', uuid_cfdi: r.uuid });
   }
 
+  // ── Impuesto sobre nómina → cargo 601.29 / abono 212.01 ──
+  const isn = await isnSvc.deRecibos(companyId, r.fecha_pago, [{
+    estado: r.entidad, percepciones: r.percepciones, deducciones: r.deducciones, asimilado: !!r.es_asimilados,
+  }]);
+  lineas.push(...await partidasIsn(companyId, isn, cuentaDe, pushFaltante));
+
   const sumaCargo = round2(lineas.reduce((a, l) => a + (l.cargo || 0), 0));
   const sumaAbono = round2(lineas.reduce((a, l) => a + (l.abono || 0), 0));
 
+  const yaGenerada = r.uuid ? await existePoliza(companyId, r.uuid) : false;
   return {
     recibo: { id: r.id, uuid: r.uuid, nombre: r.nombre, periodo_numero: r.periodo_numero, fecha: r.fecha_fin, finiquito_tipo: r.finiquito_tipo },
     lineas, faltantes,
     sumaCargo, sumaAbono,
     cuadra: faltantes.length === 0 && Math.abs(sumaCargo - sumaAbono) <= 0.02,
-    yaGenerada: r.uuid ? await existePoliza(companyId, r.uuid) : false,
+    yaGenerada,
+    isn,
+    avisos: yaGenerada
+      ? await avisosDePolizaHecha(companyId, r.uuid!, isn, cuentaDe('PROVISION', 'ISN_P'))
+      : isn.avisos,
   };
+}
+
+/* ═════════════════════ IMPUESTO SOBRE NÓMINA ═════════════════════ */
+
+/**
+ * Las partidas del impuesto: por cada estado, el gasto al cargo y su pasivo al
+ * abono, por el mismo importe. No llevan el UUID del CFDI porque no salen de él.
+ *
+ * Sin cuenta asignada se reporta como faltante, igual que cualquier concepto: la
+ * empresa capturó su tasa para que el pasivo quede registrado, y una póliza que
+ * lo omitiera en silencio diría que no debe nada.
+ */
+async function partidasIsn(
+  companyId: string, isn: ResultadoIsn,
+  cuentaDe: (grupo: string, clave: string) => string | null, pushFaltante: AvisarFaltante,
+): Promise<Partida[]> {
+  if (isn.impuesto <= 0) return [];
+  const partidas: Partida[] = [];
+  for (const [clave, que, lado] of [['ISN_G', 'gasto', 'cargo'], ['ISN_P', 'pasivo', 'abono']] as const) {
+    const cod = cuentaDe('PROVISION', clave);
+    const cta = cod ? await resolverCuenta(companyId, cod) : null;
+    if (!cod || !cta) {
+      pushFaltante('PROVISION', clave,
+        `Impuesto sobre nómina — ${que}${cod ? ` (cuenta ${cod} inexistente)` : ''}`, isn.impuesto);
+      continue;
+    }
+    for (const r of isn.renglones) {
+      if (r.impuesto <= 0) continue;
+      partidas.push({
+        account_id: cta.id, codigo: cod, nombre: cta.nombre, [lado]: r.impuesto, concepto: conceptoDePoliza(r),
+      });
+    }
+  }
+  return partidas;
+}
+
+/**
+ * Qué decir de una póliza que YA existe.
+ *
+ * Las que se generaron antes de capturar la tasa no traen el impuesto, y las que
+ * se generaron con otra tasa traen otro importe. En los dos casos la pantalla
+ * enseñaría una cuenta que no es la de la póliza, así que se compara contra lo
+ * que de verdad quedó asentado.
+ */
+async function avisosDePolizaHecha(
+  companyId: string, origenUuid: string, isn: ResultadoIsn, cuentaPasivo: string | null,
+): Promise<string[]> {
+  const q = await query<any>(
+    `SELECT COALESCE(SUM(l.abono), 0) AS abonado
+       FROM journal_entries e
+       JOIN journal_lines l ON l.entry_id = e.id
+       LEFT JOIN accounting_accounts a ON a.id = l.account_id
+      WHERE e.company_id = $1 AND e.origen_uuid = $2
+        AND (l.concepto LIKE $3 OR a.codigo = $4)`,
+    [companyId, origenUuid, 'Impuesto sobre nómina%', cuentaPasivo]);
+  const abonado = round2(q.rows[0]?.abonado);
+  if (Math.abs(abonado - isn.impuesto) < 0.01) return [];
+  const m = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const como = 'bórrala en Contabilidad → Pólizas → Libro diario y vuelve a generarla';
+  return [abonado === 0
+    ? `Esta póliza se generó sin el impuesto sobre nómina (${m(isn.impuesto)}). Para incluirlo, ${como}.`
+    : `Esta póliza trae ${m(abonado)} de impuesto sobre nómina y con las tasas capturadas hoy serían ${m(isn.impuesto)}. Si hay que corregirla, ${como}.`];
 }
 
 async function existePoliza(companyId: string, uuid: string): Promise<boolean> {
@@ -234,7 +335,7 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
   const per = await query<any>(
     `SELECT id, anio, tipo, numero, concepto, finiquito_tipo, estatus,
             TO_CHAR(fecha_fin,'YYYY-MM-DD')  AS fecha_fin,
-            TO_CHAR(fecha_pago,'YYYY-MM-DD') AS fecha_pago
+            TO_CHAR(fecha_pago,'YYYY-MM-DD') AS fecha_pago, es_asimilados
        FROM nomina_periodos WHERE id=$1 AND company_id=$2`,
     [periodoId, companyId]);
   if (!per.rows.length) throw new NotFoundError('No encontré ese periodo de nómina');
@@ -242,8 +343,11 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
   if (p.finiquito_tipo) throw new ValidationError('Ese periodo es un finiquito/liquidación: usa la póliza por recibo.');
 
   const rec = await query<any>(
-    `SELECT COALESCE(total_otros_pagos,0) AS total_otros_pagos, neto, percepciones, deducciones, uuid
-       FROM nomina_recibos WHERE periodo_id=$1 AND company_id=$2`,
+    `SELECT COALESCE(r.total_otros_pagos,0) AS total_otros_pagos, r.neto, r.percepciones, r.deducciones, r.uuid,
+            ${ENTIDAD_DEL_RECIBO} AS entidad
+       FROM nomina_recibos r
+       LEFT JOIN nomina_empleados e ON e.id = r.empleado_id
+      WHERE r.periodo_id=$1 AND r.company_id=$2`,
     [periodoId, companyId]);
   if (rec.rows.length === 0) throw new ValidationError('El periodo no tiene recibos calculados todavía.');
 
@@ -267,14 +371,8 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
     neto += Number(row.neto) || 0;
   }
 
-  const cfg = await conceptosConCuenta(companyId);
-  const cuentaDe = (grupo: string, clave: string) =>
-    cfg.find((c: any) => c.grupo === grupo && c.clave === clave)?.cuenta || null;
-  const lineas: Array<LineaPoliza & { codigo?: string; nombre?: string }> = [];
-  const faltantes: Array<{ grupo: string; clave: string; concepto: string; importe: number; sugerida: string | null }> = [];
-  const pushFaltante = (grupo: string, clave: string, concepto: string, importe: number) =>
-    faltantes.push({ grupo, clave, concepto, importe: round2(importe),
-      sugerida: cfg.find((c: any) => c.grupo === grupo && c.clave === clave)?.sugerida || null });
+  const { cuentaDe, pushFaltante, faltantes } = await cuentasDeConcepto(companyId);
+  const lineas: Partida[] = [];
 
   // Percepciones → cargo 601.xx
   for (const [clave, v] of perc) {
@@ -310,23 +408,36 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
     if (!cta) pushFaltante('NETO', 'NETO', 'Neto por pagar (provisión de sueldos)', netoR);
     else lineas.push({ account_id: cta.id, codigo: cod!, nombre: cta.nombre, abono: netoR, concepto: 'Neto por pagar' });
   }
+  // Impuesto sobre nómina → cargo 601.29 / abono 212.01, por estado
+  const isn = await isnSvc.deRecibos(companyId, p.fecha_pago || p.fecha_fin, rec.rows.map((row) => ({
+    estado: row.entidad || null,
+    percepciones: Array.isArray(row.percepciones) ? row.percepciones : [],
+    deducciones: Array.isArray(row.deducciones) ? row.deducciones : [],
+    asimilado: !!p.es_asimilados,
+  })));
+  lineas.push(...await partidasIsn(companyId, isn, cuentaDe, pushFaltante));
 
   const sumaCargo = round2(lineas.reduce((a, l) => a + (l.cargo || 0), 0));
   const sumaAbono = round2(lineas.reduce((a, l) => a + (l.abono || 0), 0));
   const etiqueta = `Nómina ${ETIQUETA_TIPO[p.tipo] || p.tipo} ${p.numero}/${p.anio}`;
+  const yaGenerada = await existePoliza(companyId, PREFIJO_PERIODO + periodoId);
   return {
     periodo: { id: p.id, anio: p.anio, tipo: p.tipo, numero: p.numero, etiqueta,
                fecha: p.fecha_pago || p.fecha_fin, estatus: p.estatus, recibos: rec.rows.length, timbrados },
     lineas, faltantes, sumaCargo, sumaAbono,
     cuadra: faltantes.length === 0 && Math.abs(sumaCargo - sumaAbono) <= 0.02,
-    yaGenerada: await existePoliza(companyId, PREFIJO_PERIODO + periodoId),
+    yaGenerada,
+    isn,
+    avisos: yaGenerada
+      ? await avisosDePolizaHecha(companyId, PREFIJO_PERIODO + periodoId, isn, cuentaDe('PROVISION', 'ISN_P'))
+      : isn.avisos,
   };
 }
 
 /** Crea la póliza AGREGADA del periodo. Idempotente por NOMINA-PERIODO:<id>. */
 export async function generarPolizaPeriodo(companyId: string, periodoId: string, userId?: string) {
   const armado = await armarPolizaPeriodo(companyId, periodoId);
-  if (armado.yaGenerada) return { creada: false, motivo: 'Ya existía la póliza de este periodo.' };
+  if (armado.yaGenerada) return { creada: false, motivo: 'Ya existía la póliza de este periodo.', avisos: armado.avisos };
   if (armado.faltantes.length > 0) {
     throw new ValidationError(
       `Faltan ${armado.faltantes.length} concepto(s) por asignar cuenta: ` +
@@ -340,14 +451,14 @@ export async function generarPolizaPeriodo(companyId: string, periodoId: string,
     origen: 'NOMINA', origen_uuid: PREFIJO_PERIODO + periodoId, regla: 'nomina_ordinaria_v1',
     lineas: armado.lineas,
   }, userId);
-  return { creada: true, poliza };
+  return { creada: true, poliza, avisos: armado.avisos };
 }
 
 /** Crea la póliza de pasivo del recibo. Idempotente por el UUID del CFDI. */
 export async function generarPoliza(companyId: string, reciboId: string, userId?: string) {
   const armado = await armarPoliza(companyId, reciboId);
   if (!armado.recibo.uuid) throw new ValidationError('El recibo no está timbrado: sin UUID no hay póliza.');
-  if (armado.yaGenerada) return { creada: false, motivo: 'Ya existía la póliza de este recibo.' };
+  if (armado.yaGenerada) return { creada: false, motivo: 'Ya existía la póliza de este recibo.', avisos: armado.avisos };
   if (armado.faltantes.length > 0) {
     throw new ValidationError(
       `Faltan ${armado.faltantes.length} concepto(s) por asignar cuenta: ` +
@@ -362,5 +473,5 @@ export async function generarPoliza(companyId: string, reciboId: string, userId?
     origen: 'NOMINA', origen_uuid: armado.recibo.uuid, regla: 'nomina_pasivo_v1',
     lineas: armado.lineas,
   }, userId);
-  return { creada: true, poliza };
+  return { creada: true, poliza, avisos: armado.avisos };
 }

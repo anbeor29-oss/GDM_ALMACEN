@@ -22,6 +22,8 @@ import { Building2, ShieldCheck, AlertTriangle, Save, Info, ExternalLink } from 
 import api from '@/services/api';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { aTextoMx } from '@/components/CampoFecha';
+import { ImpuestoSobreNomina } from './ImpuestoSobreNomina';
 
 export function NominaParametrosPage() {
   const qc = useQueryClient();
@@ -227,6 +229,8 @@ export function NominaParametrosPage() {
           </p>
         )}
       </form>
+
+      <ImpuestoSobreNomina esAdmin={esAdmin} />
       </div>
 
       {/* ── Columna derecha: lo que publica el DOF ──
@@ -420,7 +424,7 @@ function PanelFiscal() {
                     <tr key={i}>
                       <td className="px-2 py-1">
                         {sb.vigente_desde || sb.vigente_hasta
-                          ? `${sb.vigente_desde || 'inicio'} al ${sb.vigente_hasta || 'fin de año'}`
+                          ? `${aTextoMx(sb.vigente_desde) || 'inicio'} al ${aTextoMx(sb.vigente_hasta) || 'fin de año'}`
                           : 'todo el ejercicio'}
                       </td>
                       <td className="px-2 py-1 text-right">{mxn(sb.limite_superior)}</td>

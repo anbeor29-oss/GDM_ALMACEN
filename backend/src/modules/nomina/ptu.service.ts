@@ -20,6 +20,7 @@ import { PoolClient } from 'pg';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
+import * as isnSvc from './isn.service';
 import * as periodosSvc from './periodos.service';
 import * as ejercicios from './ejercicios.service';
 import { calcularIsr, pesos } from './motor';
@@ -51,7 +52,7 @@ async function participantesDelPeriodo(companyId: string, periodo: any) {
       OR EXISTS (SELECT 1 FROM nomina_periodo_empleados pe WHERE pe.periodo_id = $${args.length} AND pe.empleado_id = e.id))`
   );
   const r = await query<any>(
-    `SELECT e.id, e.num_empleado, e.puesto, e.salario_diario,
+    `SELECT e.id, e.num_empleado, e.puesto, e.salario_diario, e.entidad_federativa,
             TRIM(e.nombre || ' ' || e.apellido_pat || ' ' || COALESCE(e.apellido_mat,'')) AS nombre,
             TO_CHAR(e.fecha_ingreso, 'YYYY-MM-DD')   AS fecha_ingreso,
             TO_CHAR(e.fecha_baja, 'YYYY-MM-DD')      AS fecha_baja,
@@ -147,8 +148,19 @@ export async function obtener(companyId: string, periodoId: string) {
   if (Math.abs(diferencia) >= 0.01) avisos.push(`Diferencia por redondeo entre lo repartido y la cantidad: ${diferencia.toFixed(2)}.`);
   if (!tarifasConfirmadas) avisos.push(`Las tarifas del ${anioPago} no están confirmadas contra el DOF; el ISR es provisional.`);
 
+  /* El impuesto sobre nómina del reparto, con la misma fecha que usará su póliza. */
+  const entidadDe = new Map<string, string | null>(
+    participantes.map((e: any) => [e.id, e.entidad_federativa || null]));
+  const isn = await isnSvc.deRecibos(companyId, periodo.fecha_pago || periodo.fecha_fin,
+    filas.filter((f) => f.ptu > 0).map((f) => ({
+      estado: entidadDe.get(f.empleado_id) || null,
+      percepciones: [{ clave: '003', gravado: f.gravado, exento: f.exento }],
+      deducciones: [],
+    })));
+
   return {
     periodo, cantidadRepartir, uma_diaria: umaDiaria, exencion_tope: exencionTope, anio_pago: anioPago,
+    isn,
     mitad, factor_dias: pesos(factorDias), factor_salario: pesos(factorSal),
     filas, totales, diferencia, avisos,
     tarifas_confirmadas: tarifasConfirmadas,
@@ -275,9 +287,9 @@ export async function generarRecibos(companyId: string, periodoId: string, userI
            (company_id, periodo_id, empleado_id, num_empleado, nombre, rfc, curp, nss,
             dias, total_percepciones, total_deducciones, total_otros_pagos,
             total_gravado, total_exento, isr, imss, neto,
-            percepciones, deducciones, xml_pretimbre, correo)
+            percepciones, deducciones, xml_pretimbre, correo, entidad_federativa)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-                 $18::jsonb,$19::jsonb,$20,$21)
+                 $18::jsonb,$19::jsonb,$20,$21,$22)
          ON CONFLICT (periodo_id, empleado_id) DO NOTHING
          RETURNING id`,
         [
@@ -285,7 +297,7 @@ export async function generarRecibos(companyId: string, periodoId: string, userI
           e.rfc, e.curp, e.nss, f.dias,
           f.ptu, f.isr, 0, f.gravado, f.exento, f.isr, 0, f.neto,
           JSON.stringify(percepciones), JSON.stringify(deducciones),
-          xml, e.email || null,
+          xml, e.email || null, e.entidad_federativa || null,
         ]);
       if (ins.rows.length > 0) recibos++;
     }

@@ -7,9 +7,9 @@
  */
 import {
   parseReciboNominaXml, claveCatalogo, armarPolizaCorrida, agruparCorridas, etiquetaCorrida,
-  CONCEPTO_RESPALDO, type ReciboXml,
+  type ReciboXml,
 } from './nomina-emitida-xml';
-import { CONCEPTOS_NOMINA } from '../nomina/nomina-conceptos.data';
+import { CONCEPTOS_NOMINA, CONCEPTO_RESPALDO } from '../nomina/nomina-conceptos.data';
 
 const xmlRecibo = (o: { fechaPago?: string; ini?: string; fin?: string; tipo?: string } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:nomina12="http://www.sat.gob.mx/nomina12" Version="4.0" Fecha="2026-07-15T10:00:00" SubTotal="7500.00" Descuento="1250.50" Total="6249.50" TipoDeComprobante="N" Exportacion="01" MetodoPago="PUE" LugarExpedicion="64000" Moneda="MXN">
@@ -43,8 +43,12 @@ const xmlRecibo = (o: { fechaPago?: string; ini?: string; fin?: string; tipo?: s
   </cfdi:Complemento>
 </cfdi:Comprobante>`;
 
-// El catálogo REAL de NEXO, con la cuenta sugerida asignada a cada concepto.
-const catalogo = CONCEPTOS_NOMINA.map((c) => ({ grupo: c.grupo, clave: c.clave, nombre: c.nombre, cuenta: c.sugerida as string | null }));
+// El catálogo REAL de NEXO, con la cuenta sugerida en cada concepto de uso común y los
+// opcionales sin asignar, como los tiene quien no los usa.
+const catalogo = CONCEPTOS_NOMINA.map((c) => ({
+  grupo: c.grupo, clave: c.clave, nombre: c.nombre, opcional: c.opcional,
+  cuenta: (c.opcional ? null : c.sugerida) as string | null,
+}));
 const resolver = (codigo: string) => ({ id: `id-${codigo}`, codigo, nombre: `Cuenta ${codigo}` });
 const recibo = (o?: Parameters<typeof xmlRecibo>[0]) => parseReciboNominaXml(xmlRecibo(o)) as ReciboXml;
 
@@ -79,7 +83,7 @@ describe('parseReciboNominaXml', () => {
 });
 
 describe('claveCatalogo', () => {
-  const claves = new Set(catalogo.map((c) => `${c.grupo}|${c.clave}`));
+  const claves = new Set(catalogo.filter((c) => !c.opcional).map((c) => `${c.grupo}|${c.clave}`));
 
   it('el catálogo trae los conceptos de los que depende el mapeo', () => {
     for (const k of ['PERCEPCION|SUBSIDIO', 'NETO|NETO', 'DEDUCCION|FONACOT', 'DEDUCCION|INFONAVIT',
@@ -119,6 +123,14 @@ describe('armarPolizaCorrida', () => {
       { grupo: 'DEDUCCION', tipo: '018', concepto: 'Caja & fondo de ahorro', destino: '004' },
     ]);
     expect(a.lineas[5].concepto).toContain('018 Caja & fondo de ahorro');
+  });
+
+  it('un concepto opcional con cuenta deja de ir al cajón', () => {
+    const conAhorro = catalogo.map((c) => (c.grupo === 'DEDUCCION' && c.clave === '018' ? { ...c, cuenta: '205.06' } : c));
+    const a = armarPolizaCorrida([recibo()], conAhorro, resolver);
+    expect(a.cuadra).toBe(true);
+    expect(a.sinConceptoPropio).toEqual([]);
+    expect(a.lineas.filter((l) => l.abono === 100).map((l) => l.codigo)).toEqual(['205.06']);
   });
 
   it('suma varios recibos de la corrida y sigue cuadrando', () => {

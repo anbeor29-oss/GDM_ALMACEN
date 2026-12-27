@@ -23,6 +23,7 @@
  * sistema y no se usa.
  */
 import { fechaMx } from '../../utils/fecha-mx';
+import { claveDeConcepto, CONCEPTO_RESPALDO } from '../nomina/nomina-conceptos.data';
 
 export type GrupoXml = 'PERCEPCION' | 'DEDUCCION';
 
@@ -110,25 +111,12 @@ export function parseReciboNominaXml(xml: string): ReciboXml | null {
 
 /* ═══════════════ Del código del SAT al concepto del catálogo de NEXO ═══════════════ */
 
-/** Códigos del SAT que en el catálogo de NEXO viven con clave PROPIA. Fundamento en el
- *  propio código: FONACOT = 011 (creditos.service, prenomina, motor.DEDUCCIONES);
- *  INFONAVIT = 009 (revision-nomina). */
-const ALIAS: Record<string, string> = {
-  'DEDUCCION|011': 'FONACOT',
-  'DEDUCCION|009': 'INFONAVIT',
-};
-
-/** El concepto «cajón» del catálogo para lo que NO tiene concepto propio: así un XML
- *  externo nunca se queda atorado por un código que el usuario no puede asignar. */
-export const CONCEPTO_RESPALDO: Record<GrupoXml, string> = { PERCEPCION: '039', DEDUCCION: '004' };
-
 /** A qué concepto del catálogo va un código del XML. `propio` = false cuando cae al cajón. */
 export function claveCatalogo(grupo: GrupoXml, tipo: string, claves: Set<string>): { clave: string; propio: boolean } {
-  const k = `${grupo}|${tipo}`;
-  if (claves.has(k)) return { clave: tipo, propio: true };
-  const alias = ALIAS[k];
-  if (alias && claves.has(`${grupo}|${alias}`)) return { clave: alias, propio: true };
-  return { clave: CONCEPTO_RESPALDO[grupo], propio: false };
+  const clave = claveDeConcepto(grupo, tipo);
+  return claves.has(`${grupo}|${clave}`)
+    ? { clave, propio: true }
+    : { clave: CONCEPTO_RESPALDO[grupo], propio: false };
 }
 
 /* ═══════════════ Corridas reconstruidas ═══════════════ */
@@ -159,7 +147,9 @@ export function etiquetaCorrida(r: Pick<ReciboXml, 'tipoNomina' | 'fechaInicialP
 
 /* ═══════════════ La póliza de la corrida ═══════════════ */
 
-export interface ConceptoCatalogo { grupo: string; clave: string; nombre: string; cuenta: string | null }
+export interface ConceptoCatalogo {
+  grupo: string; clave: string; nombre: string; cuenta: string | null; opcional?: boolean;
+}
 export interface CuentaResuelta { id: string; codigo: string; nombre: string }
 export interface LineaArmada {
   account_id: string; codigo: string; nombre: string;
@@ -176,7 +166,8 @@ export function armarPolizaCorrida(
   catalogo: ConceptoCatalogo[],
   resolver: (codigo: string) => CuentaResuelta | null,
 ) {
-  const claves = new Set(catalogo.map((c) => `${c.grupo}|${c.clave}`));
+  /* Un concepto opcional sin cuenta cae al cajón, como si no existiera. */
+  const claves = new Set(catalogo.filter((c) => c.cuenta || !c.opcional).map((c) => `${c.grupo}|${c.clave}`));
   const porClave = new Map(catalogo.map((c) => [`${c.grupo}|${c.clave}`, c]));
 
   const perc = new Map<string, number>();

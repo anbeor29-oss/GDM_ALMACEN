@@ -6,6 +6,7 @@
 import { guardarEnCarpeta } from '@/utils/carpeta-descargas';
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import { APIResponse, Invoice, Customer, Product } from '@/types';
+import type { IsnConfig } from '@/types/isn';
 import { getToken, getRefreshToken, setToken, clearSession } from '@/utils/authStorage';
 import { conBase } from '@/utils/ruta-base';
 
@@ -2985,6 +2986,19 @@ class APIClient {
   }
   async guardarNominaParametros(datos: any) {
     const r = await this.client.put<APIResponse<any>>('/nomina/parametros', datos);
+    return r.data;
+  }
+  /* Impuesto sobre nómina: la tasa de cada estado, y lo que falta para usarla. */
+  async getIsn() {
+    const r = await this.client.get<APIResponse<IsnConfig>>('/nomina/isn');
+    return r.data;
+  }
+  async guardarIsn(datos: { estado: string; tasa: string; desde: string; excluye: string[] }) {
+    const r = await this.client.put<APIResponse<IsnConfig>>('/nomina/isn', datos);
+    return r.data;
+  }
+  async quitarIsn(id: string) {
+    const r = await this.client.delete<APIResponse<IsnConfig>>(`/nomina/isn/${id}`);
     return r.data;
   }
   async getNominaPuestos() {

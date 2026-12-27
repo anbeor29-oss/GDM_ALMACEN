@@ -12,11 +12,13 @@
  * trajera columnas distintas, cuadrar uno contra otro se volvería un trabajo en
  * sí mismo — y el Excel se usa precisamente para cuadrar.
  *
- * DOS HOJAS
+ * LAS HOJAS
  *   · Prenómina — el renglón por trabajador, con su total.
  *   · Conceptos — cada percepción y deducción por separado, con su gravado y su
  *     exento. Es la hoja que se usa cuando un número no cuadra y hay que ver de
  *     dónde salió; en la primera no cabe sin volverla ilegible.
+ *   · Impuesto sobre nómina — lo que le toca pagar a la empresa, por estado, con
+ *     la cuenta completa: de lo pagado a la base y de la base al impuesto.
  */
 
 import * as XLSX from 'xlsx';
@@ -112,6 +114,35 @@ export async function generarExcel(
     { wch: 12 }, { wch: 12 }, { wch: 12 },
   ];
 
+  /* ── Hoja 3: el impuesto sobre nómina, por estado ── */
+  const isn: any[] = pre.isn.renglones.map((r) => ({
+    'Estado': r.nombre,
+    'Trabajadores': r.trabajadores,
+    'Pagado en el periodo': n2(r.percepciones),
+    'No gravado por el estado': n2(r.noGravado),
+    'Faltas e incapacidades': n2(r.noPagado),
+    'Base': n2(r.base),
+    'Tasa %': r.tasa,
+    'Impuesto': n2(r.impuesto),
+  }));
+  if (isn.length > 0) {
+    isn.push({
+      'Estado': 'TOTAL', 'Trabajadores': '', 'Pagado en el periodo': '',
+      'No gravado por el estado': '', 'Faltas e incapacidades': '',
+      'Base': n2(pre.isn.base), 'Tasa %': '', 'Impuesto': n2(pre.isn.impuesto),
+    });
+  }
+  const cabeceraIsn = [
+    ['Impuesto sobre nómina — lo paga la empresa, no se descuenta al trabajador'],
+    ...pre.isn.avisos.map((a) => [`AVISO: ${a}`]),
+    [],
+  ];
+  const hoja3 = XLSX.utils.aoa_to_sheet(cabeceraIsn);
+  if (isn.length > 0) XLSX.utils.sheet_add_json(hoja3, isn, { origin: `A${cabeceraIsn.length + 1}` });
+  hoja3['!cols'] = [
+    { wch: 24 }, { wch: 13 }, { wch: 20 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 8 }, { wch: 14 },
+  ];
+
   /* ── Encabezado del archivo ── */
   const cabecera = [
     ['Prenómina'],
@@ -133,6 +164,7 @@ export async function generarExcel(
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja1, 'Prenómina');
   XLSX.utils.book_append_sheet(libro, hoja2, 'Conceptos');
+  XLSX.utils.book_append_sheet(libro, hoja3, 'Impuesto sobre nómina');
 
   const buffer = XLSX.write(libro, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
   const nombre = `prenomina-${p.tipo.toLowerCase()}-${p.anio}-${String(p.numero).padStart(2, '0')}.xlsx`;

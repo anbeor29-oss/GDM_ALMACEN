@@ -22,6 +22,18 @@ export function fechaMx(v: any): string {
 }
 
 /**
+ * LO MISMO, DENTRO DEL SQL. La base de producción también corre en UTC: lo que se
+ * hacía a las 19:00 salía escrito con fecha de mañana (ERRORES #183).
+ *
+ * `enMexico` es para columnas `timestamptz`. En un `timestamp` SIN zona hace la
+ * cuenta al revés, y con un DATE no hace falta: ése no tiene hora que correr.
+ */
+export const enMexico = (columna: string) => `${columna} AT TIME ZONE 'America/Mexico_City'`;
+
+/** El día de HOY en México. `CURRENT_DATE` es el de la base, que se adelanta a las 18:00. */
+export const HOY_MX = `(NOW() AT TIME ZONE 'America/Mexico_City')::date`;
+
+/**
  * Fecha y hora de generación del reporte, en mexicano: 'DD/MM/AAAA HH:MM'.
  *
  * EN HORA DE MÉXICO, no la del servidor. El servidor de producción corre en
