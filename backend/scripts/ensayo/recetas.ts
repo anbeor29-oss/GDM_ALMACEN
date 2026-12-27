@@ -120,9 +120,9 @@ async function main() {
   check('la simulacion esta completa', s1.completa === true);
   check('escala 1', s1.escala === '1', s1.escala);
 
-  check('los minutos se leen pero no cuestan',
-        s1.minutosHombre === '240' && /todavía NO cuestan/.test(s1.avisos.join(' ')),
-        `${s1.minutosHombre} min`);
+  /* Desde la fase 5 los minutos SI cuestan, pero no aqui: la gente y la maquina
+   * las pone conversionDeLote. El simulador de materiales solo los lee. */
+  check('los minutos se leen; su costo va aparte (fase 5)', s1.minutosHombre === '240', `${s1.minutosHombre} min`);
   check('avisa que es borrador', s1.avisos.join(' ').toLowerCase().includes('borrador'));
 
   const mitad = await simular(companyId, receta1.versionId, 6925);

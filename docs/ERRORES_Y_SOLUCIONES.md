@@ -8033,3 +8033,68 @@ preguntar: ¿que pantalla lo captura? Si ninguna, no esta hecho.
 maquina (`recurso_consumo_energia`), con el que la orden cobra los kWh, tenia
 servicio y ruta desde la fase 3 y ninguna pantalla. Ahora cada maquina trae un
 boton «Consumo» en Centros de costo y recursos.
+
+---
+
+## 198. La foto del cierre guardaba 957 en vez de 957.00
+
+**Sintoma (ensayo de la fase 6):** la foto del costo al cerrar una orden salia
+con `957` y `0.4623333333` en lugar de `957.00` y `0.462333`. El ensayo comparaba
+textos al centavo y fallaba.
+
+**Causa:** `config/database.ts` registra un parser global que convierte NUMERIC
+en `float` de JavaScript. Las consultas del cierre leian las columnas tal cual,
+la aritmetica exacta (`_interno`) recibia un float y perdia la escala.
+
+**Arreglo:** en `cierre.service.ts` toda cantidad y todo importe se leen con
+`::text` (orden, entregas, secundarias y la foto). El ensayo lee igual.
+
+**La leccion:** en NEXO, un NUMERIC leido sin `::text` ya no es un numero exacto.
+Cualquier consulta que alimente aritmetica de centavos lo lleva.
+
+---
+
+## 199. El ensayo de recetas fallaba antes de tocar nada
+
+**Sintoma:** al correr `scripts/ensayo/recetas.ts` en la fase 6 fallaba un chequeo.
+Con `git stash` fallaba igual: no era de esta fase.
+
+**Causa:** el chequeo decia que los minutos de la receta «todavia no cuestan». Eso
+era verdad en la fase 2; desde la fase 5 la orden los cobra (mano de obra por
+reparto, maquina al estandar). Nadie corrio ese ensayo despues de la fase 5.
+
+**Arreglo:** el chequeo ahora afirma lo que el sistema hace hoy.
+
+**La leccion:** al cerrar una fase, correr los ensayos de TODAS las anteriores,
+no solo el de la fase.
+
+---
+
+## 200. Unidades y equivalencias no es de Produccion
+
+**Decision (fase 6):** al separar Produccion como modulo contratable, la primera
+version movio tambien Unidades y equivalencias. Se regreso a Productos
+(`gated('products')`, escribe con `producto:manage`).
+
+**Por que:** hay clientes que venden por kilo, por caja o por metro sin fabricar
+nada. Si las equivalencias quedaban detras de `produccion`, esos clientes
+perdian la conversion de unidades en ventas y compras.
+
+**Respaldo:** `permisos-produccion.test.ts` exige que unidades se monte con
+`gated('products')` y el resto con `gated('produccion')`.
+
+---
+
+## 201. Error de llave foranea al probar en el navegador (no era de la app)
+
+**Sintoma:** al consumir material desde la pantalla, el servidor contesto
+`inventory_movements_user_id_fkey`.
+
+**Causa:** el usuario de prueba se volvio a sembrar (borrar y crear) mientras el
+navegador seguia con el token viejo. El token traia el id del usuario borrado.
+La transaccion se revirtio completa; no quedo nada a medias.
+
+**Arreglo:** cerrar sesion y volver a entrar. No hay cambio de codigo.
+
+**La leccion:** antes de culpar a la app por una llave foranea en pruebas, revisar
+si el usuario o la empresa del token siguen existiendo.

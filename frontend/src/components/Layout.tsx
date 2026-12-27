@@ -613,7 +613,7 @@ export function Layout() {
                     «Relacionado» son las pantallas de otros menús que producción
                     toca. La lista vive en `pantallasProduccion` porque es la misma
                     de la barra de enlaces que trae cada pantalla. */}
-                {show('inventory') && show('products') && (() => {
+                {show('produccion') && (() => {
                   const hoja = (k: ClavePantalla) => ({
                     to: PANTALLAS[k].to, icon: emoji3D(PANTALLAS[k].icono), label: PANTALLAS[k].rotulo,
                   });

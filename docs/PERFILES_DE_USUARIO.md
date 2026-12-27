@@ -39,7 +39,8 @@ de los bloques que le toquen — por eso no hace falta un grupo por puesto.
 |---|---|---|---|
 | **Facturación** | `invoices`, `credit_notes`, `customers`, `exchange_rates`, (`carta_porte` si transporta) | *ninguna* — timbrar no pide capacidad | Facturas, Autofacturación, Cobranza detallada, Notas de Crédito, Complementos de Pago, Clientes, Tipos de cambio |
 | **Punto de venta** | `pos` | `pos:sell` *(de base)* | Punto de Venta |
-| **Almacén** | `inventory`, `products` | `inventory:adjust`, `warehouse:transfer`, `physical:count`, `physical:authorize` | Almacén: Existencias, Productos, Almacenes, Inventario físico, Kardex · y **Producción** *(ver abajo)* |
+| **Almacén** | `inventory`, `products` | `inventory:adjust`, `warehouse:transfer`, `physical:count`, `physical:authorize` | Almacén: Existencias, Productos, Almacenes, Inventario físico, Kardex · y **Producción** si la empresa la tiene *(ver abajo)* |
+| **Producción** | `produccion`, `products`, `inventory` | las ocho `produccion:*` *(ver abajo)* | Producción: Órdenes, Mano de obra y capacidad, Recetas y costo, Centros de costo y recursos, Energía |
 | **Compras** | `purchasing`, `suppliers`, `products` | `purchasing:capture`, `purchasing:approve`, `suppliers:manage` | Compras: Faltantes, Órdenes de compra, Recibir XML, Proveedores |
 | **Tesorería** | `treasury`, `treasury_banks`, `suppliers` | `treasury:pay` | Tesorería: Bancos · Cuentas por pagar · Pagos programados |
 
@@ -49,24 +50,34 @@ manual de existencias; `warehouse:transfer`, el traspaso entre almacenes;
 aplicando los ajustes al kardex (y lo cancela). Dárselas las cuatro es el
 encargado de almacén completo; sin las dos últimas, cuenta pero no concilia.
 
-**Producción no es un área aparte: sale sola al juntar Inventario y Productos.** El
-menú **Producción** (Órdenes, Mano de obra y capacidad, Recetas y costo, Centros de
-costo y recursos, Energía, Unidades y equivalencias) aparece a quien tiene los **dos** módulos. Qué puede hacer ahí
-lo deciden dos capacidades que ya existían:
+**Producción es un módulo aparte (desde el 28/12/2026).** No todos los clientes
+fabrican, así que el menú **Producción** sólo aparece si la empresa tiene el módulo
+`produccion` (Super Admin → Empresas → «Producción») y el usuario también. La
+migración se lo puso sola a las empresas que ya tenían recetas u órdenes; a una
+empresa con lista explícita de módulos y sin datos de producción hay que marcárselo.
+**Unidades y equivalencias no es de Producción**: sigue en Productos, con
+`producto:manage`, porque vender por kilo o por caja no es fabricar.
 
-| Capacidad | En Producción sirve para | Quién la trae de base |
+Qué puede hacer cada quien ahí lo deciden ocho capacidades finas:
+
+| Capacidad | Sirve para | Plantillas que la traen |
 |---|---|---|
-| *ninguna* | Ver órdenes, recetas, tarifas y costos | Todos los que ven el menú |
-| `producto:manage` | Recetas, tarifas, equivalencias, y crear, autorizar, liberar o cancelar órdenes | Almacén, Ventas y Compras |
-| `inventory:adjust` | **Sacar y devolver el material de una orden** | Almacén |
-| `producto:manage` | **Mano de obra y capacidad, aun para VERLA**: enseña cuántas horas checó cada persona | Almacén, Ventas y Compras |
+| `produccion:catalogos` | Centros de costo, recursos, fuentes de energía y su ligue al trabajador | Jefe de producción |
+| `produccion:recetas` | Crear y editar recetas en borrador, merma normal incluida | Jefe de producción |
+| `produccion:autorizar` | Autorizar recetas y órdenes, o regresarlas a borrador | Jefe de producción |
+| `produccion:ordenes` | Crear, liberar y cancelar órdenes | Jefe de producción, Operador |
+| `produccion:consumir` | **Sacar y devolver material** (baja existencias) | Jefe, Operador, Almacén |
+| `produccion:mano_obra` | Repartir las horas del checador y ver la capacidad | Jefe de producción |
+| `produccion:cerrar` | Entregar lo producido, terminar, reanudar y cerrar órdenes | Jefe, Operador |
+| `produccion:costos` | **Ver** costos, tarifas e importes; capturar tarifas y precios de energía | Jefe de producción |
 
-Sacar material baja existencias, por eso pide lo mismo que un ajuste. Así, un perfil con
-base **Ventas** o **Compras** al que le agregaste Inventario puede mandar producir, pero
-el material lo saca el almacén; si en tu taller es la misma persona, otórgale
-`inventory:adjust`. Al revés, uno con base **Tesorería** (los números 14 y 23) saca
-material, pero no crea órdenes ni recetas hasta que le otorgues `producto:manage`. Cada
-pantalla dice qué es lo que no se puede hacer y qué capacidad pedir.
+**`produccion:costos` no la hereda un MANAGER**: se otorga a propósito. Sin ella el
+servidor quita los importes de la respuesta y la pantalla enseña «—». Así el
+operador de planta captura y entrega sin ver cuánto cuesta nada.
+
+El grupo de trabajo **PRODUCCION** trae `produccion`, `products`, `inventory` y
+`mensajes`, y arranca en Órdenes de producción. Cada pantalla dice qué no se puede
+hacer y qué capacidad pedir.
 
 **Compras está partida a propósito.** `purchasing:capture` levanta la orden,
 asigna proveedor, recibe mercancía y registra la factura.
@@ -233,6 +244,7 @@ negar; si el servidor lo negaría, el botón no se dibuja.
 | Qué puede hacer el usuario, preguntado al servidor | `frontend/src/utils/capacidades.ts` |
 | Pantalla de permisos | `frontend/src/pages/AdminUsers.tsx` |
 | Aviso de «puedes verlo pero no cambiarlo» en Producción | `frontend/src/components/SoloConsulta.tsx` |
+| Quitar importes a quien no tiene `produccion:costos` | `backend/src/modules/produccion/costos-visibles.ts` |
 
 Los dos mapas de módulos están duplicados a propósito (uno manda, el otro pinta
 el menú): **si cambias uno, cambia el otro**.

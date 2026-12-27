@@ -5763,6 +5763,48 @@ class APIClient {
     return r.data;
   }
 
+  // --- Produccion: entregar, terminar y cerrar (fase 6) ---------------------
+  /** Lo entregado, el estandar, el costo real hasta hoy y la foto si ya cerro. */
+  async cierreOrden(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/ordenes/${id}/cierre`);
+    return r.data;
+  }
+
+  /** Entrega parcial: entra al almacen al costo estandar. `claveEvento` evita duplicar. */
+  async entregarOrden(id: string, body: {
+    buenas?: string; merma?: string; subproductos?: Array<{ productId: string; cantidad: string }>;
+    nota?: string; claveEvento: string;
+  }) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/ordenes/${id}/entregar`, body);
+    return r.data;
+  }
+
+  async terminarOrden(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/ordenes/${id}/terminar`, {});
+    return r.data;
+  }
+
+  async reanudarOrden(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/ordenes/${id}/reanudar`, {});
+    return r.data;
+  }
+
+  /** Con `vistaPrevia: true` solo calcula: no escribe nada. */
+  async cerrarOrden(id: string, body: {
+    buenas?: string; merma?: string; subproductos?: Array<{ productId: string; cantidad: string }>;
+    nota?: string; motivo?: string; claveEvento?: string; vistaPrevia?: boolean;
+  }) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/ordenes/${id}/cerrar`, body);
+    return r.data;
+  }
+
+  /** La merma normal de la receta (%). null la borra. Solo en borrador. */
+  async guardarToleranciaReceta(versionId: string, mermaNormalPct: string | null) {
+    const r = await this.client.put<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/tolerancia`, { mermaNormalPct });
+    return r.data;
+  }
+
   // --- Produccion: mano de obra, maquina y energia (fase 5) -------------------
   /** Lo que lleva una orden: material, gente aplicada, maquina y energia estandar. */
   async conversionOrden(id: string) {

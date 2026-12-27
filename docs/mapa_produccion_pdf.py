@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Genera docs/MAPA_PRODUCCION.pdf: mapa de flujo y funcionamiento del modulo de
-Produccion de GDM NEXO (fases 1 a 5), con guion de prueba."""
+Produccion de GDM NEXO (fases 1 a 6), con guion de prueba."""
 import sys
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -151,14 +151,13 @@ def ciclo_orden():
     xs = [0, 108, 216, 324, 432]
     nombres = [('BORRADOR', 'se captura'), ('AUTORIZADA', 'alguien dijo que va'),
                ('LIBERADA', 'aparta material'), ('EN PROCESO', 'ya sacó material'),
-               ('TERMINADA', 'fase 6: falta')]
+               ('TERMINADA', 'ya no se fabrica')]
     gris_b = colors.HexColor('#9ca3af')
     for i, (n, s) in enumerate(nombres):
-        g = i == 4
-        caja(d, xs[i], y, w, h, n, s, GRIS_CL if g else AZUL_CL, gris_b if g else AZUL, tam=8)
-    etiquetas = ['Autorizar', 'Liberar', '1.er consumo', '']
+        caja(d, xs[i], y, w, h, n, s, AZUL_CL, AZUL, tam=8)
+    etiquetas = ['Autorizar', 'Liberar', '1.er consumo', 'Terminar']
     for i in range(4):
-        flecha(d, xs[i] + w + 2, y + h / 2, xs[i + 1] - 3, y + h / 2, gris_b if i == 3 else AZUL)
+        flecha(d, xs[i] + w + 2, y + h / 2, xs[i + 1] - 3, y + h / 2, AZUL)
         if etiquetas[i]:
             d.add(String(xs[i] + w + 12, y + h + 5, etiquetas[i], fontName='Arial', fontSize=7,
                          fillColor=AZUL, textAnchor='middle'))
@@ -170,10 +169,17 @@ def ciclo_orden():
     d.add(String((xs[0] + xs[1] + w) / 2, ya + 4, 'Regresar a borrador', fontName='Arial', fontSize=7, fillColor=GRIS, textAnchor='middle'))
     # cancelar
     caja(d, 180, 6, 140, 40, 'CANCELADA', 'con motivo; suelta lo apartado', ROJO_CL, ROJO, tam=8)
-    for i in range(4):
+    for i in range(3):
         flecha(d, xs[i] + w / 2, y - 2, 214 + i * 24, 48, ROJO, punteada=True, ancho=0.8)
-    caja(d, 432, 6, 84, 40, 'CERRADA', 'fase 6: falta', GRIS_CL, gris_b, tam=8)
-    flecha(d, 474, y - 2, 474, 48, gris_b)
+    caja(d, 432, 6, 84, 40, 'CERRADA', 'costo fijo', AMBAR_CL, AMBAR, tam=8)
+    flecha(d, 474, y - 2, 474, 48, AMBAR)
+    d.add(String(480, 66, 'Cerrar', fontName='Arial', fontSize=7, fillColor=AMBAR))
+    # reanudar: de TERMINADA a EN PROCESO, por arriba
+    yr = y + h + 24
+    d.add(Line(xs[4] + w / 2, y + h, xs[4] + w / 2, yr, strokeColor=GRIS, strokeWidth=1))
+    d.add(Line(xs[4] + w / 2, yr, xs[3] + w / 2, yr, strokeColor=GRIS, strokeWidth=1))
+    flecha(d, xs[3] + w / 2, yr, xs[3] + w / 2, y + h + 2, GRIS, ancho=1)
+    d.add(String((xs[3] + xs[4] + w) / 2, yr + 4, 'Reanudar', fontName='Arial', fontSize=7, fillColor=GRIS, textAnchor='middle'))
     return d
 
 def flujo_mano_obra():
@@ -206,7 +212,7 @@ def flujo_mano_obra():
 def pie(c, doc):
     c.saveState()
     c.setFont('Arial', 7.5); c.setFillColor(GRIS)
-    c.drawString(0.6 * inch, 0.45 * inch, 'GDM NEXO · Producción: mapa de flujo y funcionamiento · 27/12/2026')
+    c.drawString(0.6 * inch, 0.45 * inch, 'GDM NEXO · Producción: mapa de flujo y funcionamiento · 28/12/2026')
     c.drawRightString(7.9 * inch, 0.45 * inch, f'Página {doc.page}')
     c.restoreState()
 
@@ -219,7 +225,7 @@ S = []
 
 # 1 ---------------------------------------------------------------------------
 S += [P('Producción — mapa de flujo y funcionamiento', 'h1'),
-      P('GDM NEXO · estado al 27/12/2026 · fases 1 a 5 del plan <i>docs/PRODUCCION_Y_COSTOS.md</i>', 'chico'),
+      P('GDM NEXO · estado al 28/12/2026 · fases 1 a 6 del plan <i>docs/PRODUCCION_Y_COSTOS.md</i>', 'chico'),
       Spacer(1, 8),
       P('Este documento es para conocer el módulo y probarlo. Dice qué hace cada pantalla, en qué orden '
         'se captura la primera vez, cómo vive una orden, cómo llegan las horas de la gente al costo, quién '
@@ -227,7 +233,8 @@ S += [P('Producción — mapa de flujo y funcionamiento', 'h1'),
       P('<b>La idea en una línea:</b> una receta dice qué lleva un producto; una orden la pone a trabajar '
         'con material real del almacén; el checador dice cuántas horas trabajó la gente y el sistema las '
         'reparte entre las órdenes; la máquina y la energía se cobran con el tiempo estándar de la receta. '
-        'Lo que la capacidad no usó va al resultado del periodo, no al producto.'),
+        'Lo que la capacidad no usó va al resultado del periodo, no al producto. Lo producido entra al almacén al '
+        'costo estándar y, al cerrar la orden, el último lote absorbe la diferencia contra lo real.'),
       Spacer(1, 4),
       P('Qué está hecho y qué falta', 'h2'),
       tabla([
@@ -236,16 +243,20 @@ S += [P('Producción — mapa de flujo y funcionamiento', 'h1'),
           ['2', 'Recetas y simulador', 'Fichas con versiones; costo teórico de un lote antes de fabricarlo', 'Hecha'],
           ['3', 'Centros, recursos y energía', 'Máquinas y personas, capacidad normal, tarifa por hora, fuentes de energía y conciliación de la factura', 'Hecha'],
           ['4', 'Órdenes y consumos', 'Orden, reservas, sacar y devolver material (baja el almacén de verdad)', 'Hecha'],
-          ['5', 'Mano de obra, máquina y energía', 'Reparto de las horas del checador, máquina y energía estándar, capacidad del mes', '<b>Hecha hoy</b>'],
-          ['6', 'Costeo y cierre', 'Terminar la orden, dar entrada al producto, costo unitario, mermas, subproductos', 'Falta'],
+          ['5', 'Mano de obra, máquina y energía', 'Reparto de las horas del checador, máquina y energía estándar, capacidad del mes', 'Hecha'],
+          ['6', 'Costeo y cierre', 'Entregas parciales al estándar, terminar, cerrar con el costo real; mermas y subproductos', '<b>Hecha hoy</b> (sin los agentes A4 y A5)'],
           ['7', 'Contabilización', 'Pólizas de producción y conciliación de la cuenta puente', 'Falta'],
           ['8', 'Piloto', 'Una empresa, un producto, un mes, cuadrado a mano', 'Falta'],
       ], [0.3 * inch, 1.7 * inch, 4.3 * inch, 1.0 * inch]),
       Spacer(1, 8),
-      recuadro('<b>Hasta dónde llega hoy una orden:</b> hasta <b>EN PROCESO</b>. Se puede autorizar, liberar, '
-               'sacar y devolver material, y cargarle horas de gente. Todavía <b>no se termina</b>: no da entrada '
-               'al producto terminado ni calcula su costo unitario (fase 6), ni genera póliza (fase 7). Lo que sí '
-               'ves es el costo acumulado de la orden hasta hoy.'),
+      recuadro('<b>Hasta dónde llega hoy una orden:</b> hasta <b>CERRADA</b>. Se autoriza, se libera, se saca y '
+               'devuelve material, se le cargan horas de gente, se entrega lo producido al almacén, se termina y se '
+               'cierra con su costo unitario real. Lo que todavía <b>no hace es la póliza</b> (fase 7): el cierre '
+               'deja el costo fijo, pero la contabilidad aún no se entera.'),
+      Spacer(1, 6),
+      recuadro('<b>Producción es un módulo aparte.</b> El menú sólo aparece si la empresa tiene marcado «Producción» '
+               '(Super Admin → Empresas) y el usuario también. Unidades y equivalencias no depende de él: es de Productos.',
+               AZUL_CL, AZUL),
       PageBreak()]
 
 # 2 ---------------------------------------------------------------------------
@@ -272,7 +283,8 @@ S += [P('Las pantallas, una por una', 'h2'),
           ['Pantalla', 'Pestañas', 'Para qué', 'Necesita antes'],
           ['<b>Órdenes de producción</b>', 'Órdenes · Nueva orden',
            'Lo que se va a fabricar. Autorizar, liberar (aparta material), sacar y devolver material, cancelar. '
-           'En el detalle: insumos, movimientos, historia y <b>Mano de obra, máquina y energía</b>.',
+           'En el detalle: insumos, <b>Lo producido</b> (entregar, terminar, cerrar), movimientos, historia y '
+           '<b>Mano de obra, máquina y energía</b>.',
            'Una receta con versión autorizada; almacén con existencias de los insumos.'],
           ['<b>Mano de obra y capacidad</b>', 'Reparto de horas · Capacidad del mes',
            'Proponer el reparto de las horas checadas de un centro y unas fechas; corregir; aplicar; anular. '
@@ -280,7 +292,7 @@ S += [P('Las pantallas, una por una', 'h2'),
            'Centro productivo; personas ligadas a su trabajador; checadas; órdenes en proceso con etapas de ese centro.'],
           ['<b>Recetas y costo</b>', 'Materiales · Qué sale · Operaciones · Simular',
            'Qué lleva un producto y en qué cantidad base; qué sale (principal y subproductos); las etapas con su centro, '
-           'máquina y minutos; el simulador da el costo de un lote.',
+           'máquina y minutos; la <b>merma normal</b> (%); el simulador da el costo de un lote.',
            'Los productos (insumos y terminado); equivalencias si la receta usa otra unidad.'],
           ['<b>Centros de costo y recursos</b>', 'Centros de costo · Recursos · Capacidad usada',
            'Centros (productivo, servicio, gasto); máquinas, personas y herramientas con su capacidad normal; '
@@ -301,11 +313,12 @@ S += [P('Las pantallas, una por una', 'h2'),
           ['2', 'Producción → Unidades', 'Sólo si la receta pide en otra unidad que la del almacén (kilos de algo que se guarda en piezas).'],
           ['3', 'Producción → Energía', 'La fuente (luz) y su precio por kWh.'],
           ['4', 'Producción → Centros y recursos', 'Centro productivo; máquina con horas normales, su Tarifa y su Consumo; persona ligada a su trabajador, con su Tarifa.'],
-          ['5', 'Producción → Recetas', 'Materiales, qué sale, etapas con centro, máquina y minutos; simular; autorizar.'],
+          ['5', 'Producción → Recetas', 'Materiales, qué sale, etapas con centro, máquina y minutos; merma normal; simular; autorizar.'],
           ['6', 'Almacén', 'Existencias de los insumos (compra o ajuste).'],
           ['7', 'Producción → Órdenes', 'Nueva orden → autorizar → liberar → sacar material.'],
           ['8', 'Checador', 'La gente checa entrada y salida.'],
           ['9', 'Producción → Mano de obra', 'Proponer, revisar, aplicar. Ver el costo en la orden y la capacidad del mes.'],
+          ['10', 'Producción → Órdenes', 'Lo producido: entregar al almacén, terminar, calcular el cierre y cerrar.'],
       ], [0.5 * inch, 2.0 * inch, 4.8 * inch]),
       PageBreak()]
 
@@ -316,19 +329,27 @@ S += [P('La vida de una orden', 'h2'),
       tabla([
           ['Paso', 'Qué hace', 'Qué toca', 'Permiso'],
           ['Nueva orden', 'Elige la receta (versión autorizada), cantidad y almacenes de insumos y de terminado. Nace en BORRADOR con folio OP-######.',
-           'Nada del almacén.', 'producto:manage'],
-          ['Autorizar', 'Alguien revisó y dijo que va. Se puede regresar a borrador para editarla.', 'Nada todavía.', 'producto:manage'],
+           'Nada del almacén.', 'produccion:ordenes'],
+          ['Autorizar', 'Alguien revisó y dijo que va. Se puede regresar a borrador para editarla.', 'Nada todavía.', 'produccion:autorizar'],
           ['Liberar', 'Congela la receta en la orden y <b>aparta</b> el material. Antes enseña un repaso de lo que hay y lo que falta; '
-           'se puede liberar aunque falte, a sabiendas.', 'Reservas: lo apartado deja de estar disponible para otras órdenes.', 'producto:manage'],
+           'se puede liberar aunque falte, a sabiendas.', 'Reservas: lo apartado deja de estar disponible para otras órdenes.', 'produccion:ordenes'],
           ['Sacar material', 'Baja del almacén lo que se usa, una parte hoy y el resto después. El primer consumo la pasa a EN PROCESO '
-           'y fija su fecha de inicio (la que decide con qué tarifas se costea).', 'Existencias, Kardex, costo del material.', 'inventory:adjust'],
-          ['Devolver', 'Regresa al almacén lo que sobró. Es un consumo al revés.', 'Existencias, Kardex.', 'inventory:adjust'],
+           'y fija su fecha de inicio (la que decide con qué tarifas se costea).', 'Existencias, Kardex, costo del material.', 'produccion:consumir'],
+          ['Devolver', 'Regresa al almacén lo que sobró. Es un consumo al revés. Se puede aún en TERMINADA.', 'Existencias, Kardex.', 'produccion:consumir'],
+          ['Entregar', 'Lo que ya salió: piezas buenas, merma y subproductos. Las buenas entran al almacén al <b>costo estándar</b> '
+           '(se fija con la primera entrega); los subproductos, al valor de la receta. Sólo EN PROCESO.',
+           'Existencias y Kardex del terminado.', 'produccion:cerrar'],
+          ['Terminar', 'Ya no se fabrica más. Suelta lo apartado. <b>Reanudar</b> la regresa a EN PROCESO.', 'Reservas.', 'produccion:cerrar'],
+          ['Cerrar', 'Calcula lo real, da entrada a lo último y fija el costo. «Calcular el cierre» enseña los números sin guardar nada. '
+           'Si la merma pasa de la tolerancia de la receta, pide motivo.',
+           'Existencias, Kardex; foto del costo.', 'produccion:cerrar'],
           ['Cancelar', 'Con motivo obligatorio. Suelta lo apartado. Lo ya sacado <b>no</b> regresa solo: hay que devolverlo.',
-           'Reservas.', 'producto:manage'],
-      ], [1.0 * inch, 3.35 * inch, 1.85 * inch, 1.1 * inch]),
+           'Reservas.', 'produccion:ordenes'],
+      ], [0.95 * inch, 3.15 * inch, 1.7 * inch, 1.5 * inch]),
       Spacer(1, 8),
       recuadro('<b>Reintentar no duplica.</b> Cada captura de material lleva una clave; si la red falla y se vuelve a mandar, '
-               'el servidor reconoce la misma captura y no saca el material dos veces.', AZUL_CL, AZUL),
+               'el servidor reconoce la misma captura y no saca el material dos veces. Lo mismo con las entregas, '
+               'y cerrar dos veces devuelve el mismo costo.', AZUL_CL, AZUL),
       PageBreak()]
 
 # 5 ---------------------------------------------------------------------------
@@ -395,19 +416,57 @@ S += [P('Cómo se arma el costo de una orden', 'h2'),
         '(horas estándar × consumo de cada máquina). La diferencia <b>no se reparte sola</b>: una persona decide, con nombre y fecha.'),
       PageBreak()]
 
+# 6b --------------------------------------------------------------------------
+S += [P('El cierre: del costo estándar al costo real', 'h2'),
+      P('Decidido el 28/12/2026: <b>entregas al estándar y ajuste al cierre</b>. Lo producido entra al almacén conforme '
+        'sale, sin esperar a que la orden acabe, a un costo estándar; al cerrar se calcula lo real y la diferencia la '
+        'absorbe el último lote.'),
+      tabla([
+          ['Paso', 'Cómo se calcula'],
+          ['Real de la orden', 'Material neto + mano de obra aplicada + máquina + energía.'],
+          ['Menos subproductos', 'Lo que se recupera (recorte, retal), a su valor de la receta.'],
+          ['Costo por unidad procesada', '(Real − subproductos) ÷ (buenas + merma).'],
+          ['Merma normal', 'Hasta el % de la receta sobre lo procesado: se queda en el costo de las buenas.'],
+          ['Merma anormal', 'Lo que pasa de la tolerancia × costo por unidad procesada. <b>Va al resultado del periodo</b>, no al '
+           'producto, y exige motivo.'],
+          ['Distribuible', 'Real − subproductos − merma anormal. Unitario = distribuible ÷ buenas.'],
+          ['Último lote', 'Distribuible − lo que ya entró al estándar. Si sale negativo, el lote entra en cero y el resto '
+           'queda como <b>variación del periodo</b>.'],
+      ], [1.9 * inch, 5.4 * inch]),
+      Spacer(1, 6),
+      P('Un ejemplo con números (los de la prueba en pantalla, datos inventados)', 'h3'),
+      P('Orden de 1,000 clavos. Material $400.00 y máquina $40.00: real <b>$440.00</b>. Se recuperaron 0.4 kg de recorte a $5.00: '
+        '<b>$2.00</b>. Buenas 900, merma 100: procesadas 1,000, a ($440.00 − $2.00) ÷ 1,000 = <b>$0.438</b> cada una. La receta '
+        'tolera 5% (50 piezas); las otras 50 son merma anormal: 50 × $0.438 = <b>$21.90</b> al resultado. Distribuible '
+        '$440.00 − $2.00 − $21.90 = <b>$416.10</b>; unitario $416.10 ÷ 900 = <b>$0.462333</b>. Ya habían entrado 500 al '
+        'estándar por $288.75; el último lote de 400 entra por $416.10 − $288.75 = <b>$127.35</b>. Variación: $0.00.'),
+      P('Y el criterio 1 del plan, que está en las pruebas: 13,850 buenas con $1,977.80 distribuibles dan $0.142801.', 'chico'),
+      Spacer(1, 4),
+      recuadro('<b>No se cierra si:</b> la orden no está TERMINADA; hay un reparto de horas sin aplicar que la toca '
+               '(«Aplícalo o descártalo antes de cerrar»); falta una tarifa o un dato para costear la máquina o la energía; '
+               'o hay merma anormal sin motivo. Cerrada, la orden ya no recibe material, horas ni entregas.'),
+      PageBreak()]
+
 # 7 ---------------------------------------------------------------------------
 S += [P('Quién puede hacer qué', 'h2'),
-      P('El menú Producción aparece a quien tiene los módulos <b>Inventario</b> y <b>Productos</b>. Lo que puede hacer ahí lo '
-        'deciden dos capacidades (Usuarios → Permisos). Cada pantalla avisa qué no se puede y qué capacidad pedir.'),
+      P('El menú Producción aparece si la empresa y el usuario tienen el módulo <b>Producción</b> (el grupo de trabajo '
+        'PRODUCCION ya lo trae). Lo que puede hacer ahí lo deciden ocho capacidades (Usuarios → Permisos). Cada pantalla '
+        'avisa qué no se puede y qué capacidad pedir.'),
       tabla([
-          ['Capacidad', 'Sirve para', 'La trae de base'],
-          ['<i>ninguna</i>', 'Ver órdenes, recetas, tarifas, energía y costos.', 'Todos los que ven el menú'],
-          ['producto:manage<br/>«Dar de alta y editar productos, y subirles fotos»',
-           'Recetas, tarifas, equivalencias, recursos, energía; crear, autorizar, liberar y cancelar órdenes; '
-           '<b>Mano de obra y capacidad, aun para verla</b> (enseña cuántas horas checó cada persona); ligar personas a trabajadores.',
-           'Almacén, Ventas y Compras'],
-          ['inventory:adjust<br/>«Autorizar ajustes de inventario»', '<b>Sacar y devolver</b> el material de una orden (baja existencias).', 'Almacén'],
-      ], [2.1 * inch, 3.9 * inch, 1.3 * inch]),
+          ['Capacidad', 'Sirve para', 'Plantillas'],
+          ['produccion:catalogos', 'Centros, recursos, fuentes de energía; ligar personas a trabajadores.', 'Jefe'],
+          ['produccion:recetas', 'Recetas en borrador, merma normal incluida.', 'Jefe'],
+          ['produccion:autorizar', 'Autorizar recetas y órdenes, o regresarlas a borrador.', 'Jefe'],
+          ['produccion:ordenes', 'Crear, liberar y cancelar órdenes.', 'Jefe, Operador'],
+          ['produccion:consumir', '<b>Sacar y devolver</b> material (baja existencias).', 'Jefe, Operador, Almacén'],
+          ['produccion:mano_obra', 'Repartir horas del checador y ver la capacidad (enseña cuántas horas checó cada quien).', 'Jefe'],
+          ['produccion:cerrar', 'Entregar lo producido, terminar, reanudar y cerrar.', 'Jefe, Operador'],
+          ['produccion:costos', '<b>Ver</b> costos, tarifas e importes; capturar tarifas y precios. <b>No la hereda un gerente.</b>', 'Jefe'],
+      ], [1.6 * inch, 4.4 * inch, 1.3 * inch]),
+      Spacer(1, 4),
+      P('Sin <b>produccion:costos</b> el servidor quita los importes antes de mandarlos: la pantalla enseña «—» (nunca $0.00) '
+        'y esconde las pestañas de dinero (Capacidad usada, Comparar, Facturas, Conciliar). El operador captura y entrega sin '
+        'ver cuánto cuesta nada.', 'chico'),
       Spacer(1, 10),
       P('Avisos que vas a ver y qué significan', 'h2'),
       tabla([
@@ -420,6 +479,9 @@ S += [P('Quién puede hacer qué', 'h2'),
           ['«… no tiene tarifa vigente el …»', 'Sin tarifa no hay costo.', 'Capturar la tarifa con vigencia desde ese día o antes.'],
           ['«… no dice en qué máquina se hace»', 'Esa etapa tiene minutos de máquina pero no se costea.', 'Recetas → Operaciones: elegir la máquina (en una versión nueva).'],
           ['«… se usó el consumo y se quitó la energía de la tarifa»', 'Es informativo: no se cobra la luz dos veces.', 'Nada.'],
+          ['«Hay un reparto de horas sin aplicar que le toca a …»', 'No deja cerrar: esas horas se perderían.', 'Mano de obra → aplicar o descartar ese reparto.'],
+          ['«Hay … de merma anormal y su costo sale al resultado…»', 'La merma pasó la tolerancia de la receta.', 'Escribir el motivo y cerrar.'],
+          ['«Esa captura ya se había aplicado, pero con otras cantidades…»', 'Se reenvió una entrega cambiada.', 'Recargar la orden y capturar de nuevo.'],
       ], [2.4 * inch, 2.1 * inch, 2.8 * inch]),
       PageBreak()]
 
@@ -446,6 +508,7 @@ pasos = [
         ('Qué sale', 'Qué sale: Bolsa, principal, 250 piezas.', 'Un renglón principal.'),
         ('Etapa', 'Operaciones: orden 10, «Extrusión», 30 min de máquina, 45 de gente, Máquina: EXT (el centro se pone solo: L1).', 'Etapa con centro L1 y máquina EXT.'),
         ('Centro de gasto', 'Prueba: crea un centro «Oficina» tipo Gasto e intenta ponerlo en una etapa.', 'Lo rechaza: «no es un centro productivo».'),
+        ('Merma normal', 'En la cabecera de la versión: Merma normal 5 → Guardar.', '«Merma normal: hasta 5% de lo procesado».'),
         ('Simular', 'Simular 1,000 piezas.', 'Materiales $160.00 (4 kg); Máquina 2 h · $80.00; Energía 20 kWh · $60.00. La gente no se estima: sale del checador.'),
         ('Autorizar', 'Autorizar la versión.', 'Versión 1 autorizada: ya no se edita.'),
     ]),
@@ -469,9 +532,16 @@ pasos = [
         ('Anular', 'Abre el reparto aplicado, escribe el motivo → Anular → Aceptar.', 'ANULADO; la orden deja de cargar esas horas; el día se puede proponer de nuevo.'),
         ('Descartar', 'Propón otra vez y Descartar.', 'La propuesta desaparece de la lista.'),
     ]),
-    ('Cierre de la prueba', [
-        ('Devolver', 'En la orden, Devolver al almacén lo que no se usó (si sacaste de más).', 'Existencias suben; el material de la orden baja.'),
-        ('Cancelar', 'Cancelar la orden con motivo.', 'CANCELADA; suelta lo apartado; avisa si queda material fuera; la capacidad deja de contar sus horas de máquina.'),
+    ('Entregar, terminar y cerrar', [
+        ('Entregar', 'En la orden, Lo producido: 400 piezas buenas → Entregar al almacén.', 'Renglón «Buenas» con su costo estándar; existencias de la bolsa suben 400; Kardex con el folio.'),
+        ('Repetir', 'Recarga la página.', 'Una sola entrega de 400: no se duplicó.'),
+        ('Devolver', 'Devolver al almacén lo que no se usó (si sacaste de más).', 'Existencias suben; el material de la orden baja.'),
+        ('Terminar', 'Terminar la orden → Aceptar.', 'TERMINADA; suelta lo apartado; aparece Reanudar.'),
+        ('Calcular', 'Buenas 500, merma 100 → Calcular el cierre.', 'Merma anormal 50 (100 − 5% de 1,000), con su importe; unitario real; costo del último lote; variación.'),
+        ('Sin motivo', 'Cerrar y fijar el costo, sin motivo.', 'Lo rechaza: pide el motivo de la merma anormal.'),
+        ('Cerrar', 'Escribe el motivo → Cerrar y fijar el costo → Aceptar.', 'CERRADA; «Costo fijado al cierre»; desaparecen los botones de material y entregas.'),
+        ('Sin costos', 'Entra con un usuario del grupo Producción sin «ver costos».', 'La misma orden sin un solo importe: «—» donde iba dinero.'),
+        ('Cancelar', 'En otra orden de prueba: Cancelar con motivo.', 'CANCELADA; suelta lo apartado; avisa si queda material fuera.'),
     ]),
 ]
 S += [P('Guion de prueba paso a paso', 'h2'),
@@ -492,7 +562,9 @@ S += [Spacer(1, 4),
 # 9 ---------------------------------------------------------------------------
 S += [P('Límites conocidos', 'h2'),
       P('Lo que esta versión no hace, a propósito (está anotado en <i>docs/PENDIENTES.md</i>):'),
-      li('<b>La orden no se termina.</b> No da entrada al producto ni calcula su costo unitario: fase 6. Sin póliza: fase 7.'),
+      li('<b>Sin póliza.</b> El cierre fija el costo, pero no genera asiento: fase 7 (con la cuenta de la variación y la de la merma anormal).'),
+      li('<b>Sin agentes de IA del cierre</b> (A4 y A5 del plan): el cálculo está; la revisión automática y la explicación de la variación, no.'),
+      li('La mano de obra del <b>costo estándar</b> es la tarifa promedio de las personas del centro × las horas de gente de la receta.'),
       li('<b>Horas de máquina sólo estándar.</b> Nadie captura las horas reales de la máquina.'),
       li('<b>Una orden cuenta sus horas de máquina en el mes en que empezó</b>, aunque termine el siguiente (capacidad y conciliación de energía).'),
       li('El <b>cargo por demanda</b> de la luz y lo que la conciliación manda «a indirectos» no llegan a las órdenes todavía.'),
@@ -503,7 +575,10 @@ S += [P('Límites conocidos', 'h2'),
       li('Una persona que checa pero cuyas horas nadie reparte aparece con cero horas usadas en la capacidad.'),
       Spacer(1, 8),
       P('Lo que encontraron las pruebas de esta fase', 'h2'),
-      P('Para que sepas qué se revisó: ensayo contra una base real en horario UTC (como el servidor), 57 comprobaciones; '
+      P('Fase 6: ensayo del cierre con 42 comprobaciones, 17 sabotajes deliberados (todos detectados), 1,000 combinaciones '
+        'al azar que cuadran al centavo, y las pantallas recorridas como jefe y como operador sin costos. Salió, entre otros, '
+        'que la foto del cierre guardaba 957 en vez de 957.00 (ERRORES #198).'),
+      P('Fase 5: ensayo contra una base real en horario UTC (como el servidor), 57 comprobaciones; '
         'las 150 consultas revisadas con EXPLAIN; 37 sabotajes deliberados a las reglas (todos detectados); las pantallas '
         'recorridas con un reparto propuesto, corregido, aplicado y anulado. En el camino salieron y se corrigieron, entre otros: '
         'un olvido de salida que tiraba también el día siguiente, la capacidad ociosa cobrando una luz que ninguna orden cobró, '

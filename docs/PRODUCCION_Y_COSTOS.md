@@ -554,8 +554,8 @@ energía por hora, ésa se quita para no cobrarla dos veces.
 
 **La tarifa no es el salario**: lleva prestaciones y cargas patronales. Y la
 nómina ya generó su póliza con el sueldo, así que producción carga contra una
-**cuenta puente** que se concilia cada mes. Hay una pantalla para esa
-conciliación desde la fase 6 —si la puente no queda en cero, se ve ahí—.
+**cuenta puente** que se concilia cada mes. La pantalla de esa conciliación
+llega con la póliza, en la fase 7 —si la puente no queda en cero, se verá ahí—.
 
 ### 5.3 Los asientos
 
@@ -732,9 +732,35 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 | 3 | **Centros de costo, recursos y energía** | Recursos con potencia y vida útil, capacidad normal, tarifas, fuentes de energía y su conciliación. Agente A6 | No | No | Hecha |
 | 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No | Hecha: la orden llega hasta EN PROCESO |
 | 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No | Hecha: reparto del checador, máquina y energía estándar, capacidad del mes |
-| 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | |
+| 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | Hecha: entregas parciales al estándar, ajuste al cierre, merma con tolerancia, foto del costo. **Sin los agentes A4 y A5** |
 | 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | |
 | 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | |
+
+### 9.1 Lo que se decidió en la fase 6 (28/12/2026)
+
+- **Producción es un módulo contratable aparte** (`produccion`), con ocho
+  capacidades finas: catálogos, recetas, autorizar, órdenes, consumir, mano de
+  obra, cerrar y **costos**. No todos los clientes fabrican: quien no lo tiene no
+  ve el menú ni llama a las rutas. **Unidades y equivalencias se quedó en
+  Productos**, porque vender por kilo o por caja no es fabricar.
+- **Ver costos es una habilidad aparte** (`produccion:costos`), y no la hereda un
+  MANAGER. Sin ella, el servidor **quita** los importes de la respuesta
+  (cabecera `X-Costos-Ocultos: 1`) y la pantalla enseña «—», nunca $0.00.
+- **Entregas parciales al costo estándar** (materiales del simulador + mano de
+  obra estándar del centro + máquina y energía − lo que se recupera). El estándar
+  se fija en la orden con la primera entrega.
+- **Ajuste al cierre.** El real se calcula al cerrar: material neto + mano de obra
+  aplicada + máquina + energía − subproductos − merma anormal = distribuible. El
+  último lote absorbe la diferencia contra lo que ya entró; si no la puede
+  absorber, entra en cero y el resto queda como **variación del periodo**.
+- **La merma normal es una tolerancia de la receta** (`merma_normal_pct`, % de lo
+  procesado). Lo que pase de ahí es merma anormal: va al resultado, no al
+  producto, y **exige motivo** para cerrar.
+- Estados nuevos: EN PROCESO → **TERMINADA** (libera lo apartado; aún se puede
+  devolver material o reanudar) → **CERRADA** (costo fijo, foto en
+  `orden_costos`, ya no se mueve). Cerrar dos veces devuelve la misma foto.
+- No se cierra con un reparto de mano de obra PROPUESTO que toque la orden, ni
+  con la conversión incompleta.
 
 **Las fases 1 a 3 no tocan nada vivo.** Se pueden hacer enseguida y ya dan
 valor: un simulador que dice cuánto costaría un lote antes de fabricarlo.

@@ -1,8 +1,10 @@
 /**
  * /produccion/recetas — fichas tecnicas versionadas y simulador de costo.
  *
- *  Lecturas: quien pueda ver productos.
- *  Escrituras: `producto:manage`. Una receta decide el costo de todo lo que se
+ *  Lecturas: quien tenga el modulo Produccion (los pesos del simulador, solo
+ *  con `produccion:costos`).
+ *  Escrituras: `produccion:recetas`; autorizar una version, `produccion:autorizar`
+ *  -quien la captura no se la autoriza-. Una receta decide el costo de todo lo que se
  *  fabrique con ella, y un error no se nota hasta tres meses despues, en el
  *  costo de ventas.
  */
@@ -12,7 +14,7 @@ import { authenticateToken, requireCapability } from '../../middleware/authentic
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { audit } from '../admin/admin.middleware';
 import {
-  recetasDe, versionesDe, contenidoDeVersion, crearReceta,
+  recetasDe, versionesDe, contenidoDeVersion, crearReceta, guardarToleranciaMerma,
   agregarInsumo, quitarInsumo, agregarSalida, quitarSalida,
   guardarOperacion, quitarOperacion, autorizarVersion, nuevaVersionDesde, simular,
 } from './recetas.service';
@@ -56,7 +58,7 @@ router.get(
 
 router.post(
   '/',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await crearReceta(companyId(req), req.body || {}, req.user?.userId);
     await audit(req, {
@@ -71,7 +73,7 @@ router.post(
 
 router.post(
   '/versiones/:versionId/insumos',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await agregarInsumo(companyId(req), req.params.versionId, req.body || {});
     res.json({ success: true, data: r });
@@ -80,7 +82,7 @@ router.post(
 
 router.delete(
   '/versiones/:versionId/insumos/:insumoId',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({
       success: true,
@@ -91,7 +93,7 @@ router.delete(
 
 router.post(
   '/versiones/:versionId/salidas',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await agregarSalida(companyId(req), req.params.versionId, req.body || {});
     res.json({ success: true, data: r });
@@ -100,7 +102,7 @@ router.post(
 
 router.delete(
   '/versiones/:versionId/salidas/:salidaId',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({
       success: true,
@@ -111,7 +113,7 @@ router.delete(
 
 router.post(
   '/versiones/:versionId/operaciones',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarOperacion(companyId(req), req.params.versionId, req.body || {});
     res.json({ success: true, data: r });
@@ -120,7 +122,7 @@ router.post(
 
 router.delete(
   '/versiones/:versionId/operaciones/:operacionId',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({
       success: true,
@@ -130,9 +132,21 @@ router.delete(
 );
 
 /** Autorizar: deja de ser borrador y cierra la que estuviera vigente. */
+/** Fase 6: la merma normal de la salida principal. Solo en borrador. */
+router.put(
+  '/versiones/:versionId/tolerancia',
+  requireCapability('produccion:recetas'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await guardarToleranciaMerma(companyId(req), req.params.versionId, req.body?.mermaNormalPct ?? null);
+    await audit(req, { action: 'PRODUCCION_RECETA_TOLERANCIA', targetKind: 'receta_version',
+      targetId: req.params.versionId, payload: r });
+    res.json({ success: true, data: r });
+  }),
+);
+
 router.post(
   '/versiones/:versionId/autorizar',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:autorizar'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await autorizarVersion(companyId(req), req.params.versionId, req.user?.userId);
     if (!r.yaEstaba) {
@@ -149,7 +163,7 @@ router.post(
 /** Sacar una version nueva copiando otra. */
 router.post(
   '/versiones/:versionId/nueva',
-  requireCapability('producto:manage'),
+  requireCapability('produccion:recetas'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await nuevaVersionDesde(companyId(req), req.params.versionId, req.user?.userId);
     res.json({ success: true, data: r });

@@ -11,6 +11,35 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 — Producción, fase 6: cierre de órdenes y módulo aparte
+
+**Contexto.** El usuario pidió la fase 6 (costeo y cierre) y que Producción fuera
+un módulo aparte con habilidades finas, porque no todos los clientes fabrican.
+Decidió: parciales al estándar con ajuste al cierre, merma como tolerancia en la
+receta, y ver costos como habilidad aparte.
+
+**Qué se hizo.**
+- Módulo contratable `produccion` y grupo de trabajo PRODUCCION; ocho
+  capacidades `produccion:*` y plantillas JEFE_PRODUCCION / OPERADOR_PRODUCCION.
+  Las empresas con datos de producción lo reciben solas (migración 28a).
+  Unidades y equivalencias se queda en Productos (ERRORES #200).
+- `produccion:costos` no la hereda un MANAGER; sin ella el servidor quita los
+  importes (`costos-visibles.ts`) y las pantallas enseñan «—».
+- Orden: EN PROCESO → TERMINADA → CERRADA. Entregas parciales al costo estándar
+  (`orden_entregas`, idempotentes por clave); al cerrar, el último lote absorbe la
+  diferencia o queda variación del periodo; merma anormal sobre la tolerancia de
+  la receta, con motivo obligatorio; foto en `orden_costos` (migración 28b).
+- Pantalla «Lo producido» en la orden y campo de merma normal en la receta.
+
+**Pruebas.** Jest completo 2699/2699; ensayos cierre 42/42, órdenes 96/96,
+conversión 57/57, recetas 48/48; sabotaje tanda T 17/17 caen; criterio 1 del plan
+($1,977.80 / 13,850 = $0.142801) en prueba. Pantallas abiertas como jefe y como
+operador sin costos.
+
+**Sin hacer (dicho).** Agentes A4 y A5; póliza (fase 7).
+
+---
+
 
 
 

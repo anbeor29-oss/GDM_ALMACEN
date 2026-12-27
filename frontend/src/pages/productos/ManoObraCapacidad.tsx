@@ -14,7 +14,7 @@
  *  · La tarifa se fotografía al aplicar: cambiarla después no reescribe lo hecho.
  *
  * Esta pantalla enseña la asistencia de cada persona. Por eso pide
- * «producto:manage» aun para verla, no sólo para capturar.
+ * «produccion:mano_obra» aun para verla, no sólo para capturar.
  */
 import { Fragment, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -25,7 +25,7 @@ import {
 import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
-import { useCapacidades } from '@/utils/capacidades';
+import { CAP, useCapacidades } from '@/utils/capacidades';
 import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import ComboBuscable from '@/components/ComboBuscable';
 import CampoFecha from '@/components/CampoFecha';
@@ -65,13 +65,14 @@ export function ManoObraCapacidadPage() {
 
       {cargando ? (
         <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
-      ) : !puede('producto:manage') ? (
+      ) : !puede(CAP.prodManoObra) ? (
         <p className="flex items-start gap-2 text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-700">
           <Lock className="w-4 h-4 mt-0.5 shrink-0 text-slate-500" />
           <span>
             Esta pantalla enseña cuántas horas checó cada persona, por eso no se abre sólo
             con el módulo. Pide a tu administrador la capacidad
-            <strong> «Dar de alta y editar productos, y subirles fotos»</strong> en Usuarios → Permisos.
+            <strong> «Producción: repartir las horas del checador»</strong> en Usuarios → Permisos.
+            {' '}Los importes, además, sólo los ve quien tiene «Producción: ver costos, tarifas e importes».
           </span>
         </p>
       ) : (

@@ -294,6 +294,59 @@ export async function conversionDeLote(
   });
 }
 
+/**
+ * FASE 6. Lo que la receta diria que cuesta la GENTE de una orden: minutos de
+ * gente de cada etapa x escala, a la tarifa PROMEDIO de las personas de su
+ * centro con tarifa vigente ese dia.
+ *
+ * Solo sirve para el costo ESTANDAR de las entregas parciales. La mano de obra
+ * que de verdad se carga es la del reparto del checador; el cierre corrige la
+ * diferencia. Por eso aqui un centro sin personas con tarifa no detiene nada:
+ * se dice, y esa parte del estandar queda en cero.
+ */
+export async function manoObraEstandarDeLote(
+  companyId: string, versionId: string, cantidad: string, unidadCodigo: string,
+  centroOrden: string | null, fecha: string,
+): Promise<{ horas: string; importe: string; avisos: string[] }> {
+  const escala = aEntero(await (await escalador(companyId))(versionId, cantidad, unidadCodigo));
+  const r = await query<any>(
+    `SELECT COALESCE(op.centro_costo_id, $3::uuid) AS centro, cc.codigo, cc.nombre,
+            SUM(op.minutos_hombre) AS minutos
+       FROM receta_operaciones op
+       LEFT JOIN centros_costo cc ON cc.id = COALESCE(op.centro_costo_id, $3::uuid)
+      WHERE op.version_id = $1 AND op.company_id = $2 AND op.minutos_hombre > 0
+      GROUP BY 1, cc.codigo, cc.nombre`,
+    [versionId, companyId, centroOrden]);
+
+  const avisos: string[] = [];
+  let horas = CERO;
+  let importe = CERO;
+  for (const x of r.rows) {
+    const h = mul(aEntero(String(x.minutos)), escala) / BigInt(60);
+    horas += h;
+    if (!x.centro) {
+      avisos.push('Una etapa con minutos de gente no dice en qué centro se hace: esa gente no entra al estándar.');
+      continue;
+    }
+    const p = await query<any>(
+      `SELECT t.tarifa_id, t.costo_directo_hora, t.factor_prestaciones, t.depreciacion_hora,
+              t.mantenimiento_hora, t.energia_hora, t.otros_hora
+         FROM recursos rc
+         ${SQL_TARIFA_EN('rc.id', '$3::date')}
+        WHERE rc.company_id = $1 AND rc.centro_costo_id = $2 AND rc.tipo = 'PERSONA'
+          AND rc.deleted_at IS NULL AND t.tarifa_id IS NOT NULL`,
+      [companyId, x.centro, fecha]);
+    if (p.rows.length === 0) {
+      avisos.push(`En ${x.codigo} — ${x.nombre} no hay personas con tarifa vigente: su gente no entra al estándar.`);
+      continue;
+    }
+    const suma = p.rows.reduce((s, y) => s + aEntero(armarTarifa(componentes(y)!).total), CERO);
+    const promedio = suma / BigInt(p.rows.length);
+    importe += mul(h, promedio);
+  }
+  return { horas: aTexto(horas, 4), importe: sumaPesos([aTexto(importe, 6)]), avisos };
+}
+
 // ===========================================================================
 // 2. EL REPARTO DE LA MANO DE OBRA
 // ===========================================================================
@@ -665,6 +718,18 @@ export async function aplicarReparto(companyId: string, userId: string | undefin
         + (malos.length > 1 ? ` Y hay ${malos.length - 1} día(s) más igual.` : ''));
     }
     const conHoras = lineas.filter((y) => aEntero(y.horas) > CERO);
+    /* FASE 6: el estado de cada orden se lee BLOQUEADO. Cerrar una orden la
+     * bloquea, calcula su costo y la marca CERRADA; si aqui se leyera sin
+     * bloqueo, un reparto aplicado en ese mismo instante cargaria horas a una
+     * orden cuyo costo ya se fijo sin ellas. Con FOR SHARE, el que llega
+     * segundo espera y ve el estado final. */
+    const ids = [...new Set(conHoras.map((y) => y.orden_id).filter(Boolean))];
+    if (ids.length > 0) {
+      const lk = await transactionQuery<any>(cx,
+        `SELECT id, estado FROM ordenes_produccion WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`, [ids]);
+      const estadoDe = new Map(lk.rows.map((o) => [o.id, o.estado]));
+      for (const y of conHoras) if (y.orden_id) y.estado_orden = estadoDe.get(y.orden_id);
+    }
     const cerrada = conHoras.find((y) => y.orden_id && !ESTADOS_CON_MANO_DE_OBRA.includes(y.estado_orden));
     if (cerrada) {
       throw new ConflictError(`${cerrada.folio} ya no está en proceso (está ${String(cerrada.estado_orden).toLowerCase()}): `
@@ -754,6 +819,15 @@ export async function anularReparto(
          FROM reparto_lineas l JOIN ordenes_produccion o ON o.id = l.orden_id
         WHERE l.reparto_id = $1 AND l.horas > 0
         GROUP BY o.id`, [id]);
+    /* Bloqueadas, por lo mismo que al aplicar: anular mientras se cierra
+     * dejaria un costo cerrado con horas que ya no existen. */
+    if (ords.rows.length > 0) {
+      const lk = await transactionQuery<any>(cx,
+        `SELECT id, estado FROM ordenes_produccion WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`,
+        [ords.rows.map((o) => o.id)]);
+      const estadoDe = new Map(lk.rows.map((o) => [o.id, o.estado]));
+      for (const o of ords.rows) o.estado = estadoDe.get(o.id);
+    }
     const cerrada = ords.rows.find((o) => o.estado === 'CERRADA');
     if (cerrada) {
       throw new ConflictError(`${cerrada.folio} ya está cerrada: su costo ya se fijó y este reparto ya no se anula.`);

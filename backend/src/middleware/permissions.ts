@@ -17,7 +17,7 @@ import { Request, Response, NextFunction } from 'express';
 
 export type WorkGroup =
   | 'ADMIN_ALL' | 'VENTAS' | 'ALMACEN' | 'COMPRAS' | 'TESORERIA' | 'PUNTO_VENTA'
-  | 'RECURSOS_HUMANOS' | 'CONTABILIDAD' | 'CHECADOR' | 'ECOMMERCE';
+  | 'RECURSOS_HUMANOS' | 'CONTABILIDAD' | 'CHECADOR' | 'ECOMMERCE' | 'PRODUCCION';
 
 /**
  * Claves de módulo protegibles — una por bloque del menú.
@@ -33,7 +33,7 @@ export type ModuleKey =
   | 'xml_reader' | 'inventory' | 'purchasing' | 'suppliers' | 'pos'
   | 'treasury' | 'treasury_banks'
   | 'reports' | 'exchange_rates' | 'auditoria' | 'mensajes'
-  | 'nomina' | 'contabilidad' | 'checador' | 'ecommerce';
+  | 'nomina' | 'contabilidad' | 'checador' | 'ecommerce' | 'produccion';
 
 /** La lista COMPLETA de modulos. Se exporta para que nadie vuelva a copiarla a
  *  mano: `admin-companies.routes` validaba contra una copia que se quedo sin
@@ -45,6 +45,9 @@ export const ALL_MODULES: ModuleKey[] = [
   'treasury', 'treasury_banks',
   'reports', 'exchange_rates', 'auditoria', 'mensajes',
   'nomina', 'contabilidad', 'checador', 'ecommerce',
+  /* Produccion se contrata aparte: no todos los clientes fabrican (pedido del
+   * usuario, 28/12/2026). Antes salia a quien tenia Inventario y Productos. */
+  'produccion',
 ];
 
 /**
@@ -98,7 +101,9 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
     'invoices', 'carta_porte', 'credit_notes', 'customers', 'products',
     'xml_reader', 'pos', 'exchange_rates', 'mensajes',
   ],
-  ALMACEN:   ['products', 'inventory', 'mensajes'],
+  /* Almacen ve Produccion porque le surte el material a las ordenes: es quien
+   * saca y devuelve (`produccion:consumir`). Lo demas de la planta no es suyo. */
+  ALMACEN:   ['products', 'inventory', 'produccion', 'mensajes'],
   COMPRAS:   ['purchasing', 'suppliers', 'products', 'xml_reader', 'mensajes'],
   TESORERIA: ['treasury', 'treasury_banks', 'suppliers', 'exchange_rates', 'mensajes'],
   /* Cajero de mostrador: SÓLO la caja.
@@ -147,6 +152,11 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
    * necesita los expone el propio e-commerce bajo requireModule('ecommerce'),
    * así que el grupo sólo necesita 'ecommerce'. SUPER_ADMIN ve todo. */
   ECOMMERCE: ['ecommerce'],
+  /* PRODUCCION: la gente de planta. Productos e Inventario van porque las
+   * pantallas de produccion buscan productos y almacenes; lo que pueden HACER
+   * ahi lo deciden sus capacidades (sin ajustes de inventario). No ve costos
+   * de base: el sueldo por hora de cada quien va dentro de las tarifas. */
+  PRODUCCION: ['produccion', 'products', 'inventory', 'mensajes'],
 };
 
 export function groupCanAccess(group: WorkGroup | undefined, mod: ModuleKey): boolean {

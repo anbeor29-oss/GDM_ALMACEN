@@ -27,23 +27,23 @@ export type ClavePantalla =
 export const PANTALLAS: Record<ClavePantalla, Pantalla> = {
   // --- Las propias ---------------------------------------------------------
   ordenes: {
-    to: '/produccion/ordenes', icono: '📋', rotulo: 'Órdenes de producción', modulo: 'products',
+    to: '/produccion/ordenes', icono: '📋', rotulo: 'Órdenes de producción', modulo: 'produccion',
     para: 'Lo que se va a fabricar: apartar, sacar y devolver material',
   },
   manoObra: {
-    to: '/produccion/mano-obra', icono: '⏱️', rotulo: 'Mano de obra y capacidad', modulo: 'products',
+    to: '/produccion/mano-obra', icono: '⏱️', rotulo: 'Mano de obra y capacidad', modulo: 'produccion',
     para: 'Las horas del checador repartidas a las órdenes, y lo que no se usó del mes',
   },
   recetas: {
-    to: '/produccion/recetas', icono: '🍳', rotulo: 'Recetas y costo', modulo: 'products',
+    to: '/produccion/recetas', icono: '🍳', rotulo: 'Recetas y costo', modulo: 'produccion',
     para: 'Qué lleva cada producto y cuánto costaría un lote',
   },
   recursos: {
-    to: '/produccion/recursos', icono: '🔧', rotulo: 'Centros de costo y recursos', modulo: 'products',
+    to: '/produccion/recursos', icono: '🔧', rotulo: 'Centros de costo y recursos', modulo: 'produccion',
     para: 'Las máquinas y la gente, y lo que cuesta su hora',
   },
   energia: {
-    to: '/produccion/energia', icono: '⚡', rotulo: 'Energía', modulo: 'products',
+    to: '/produccion/energia', icono: '⚡', rotulo: 'Energía', modulo: 'produccion',
     para: 'Luz, gas y combustibles, llevados todos a kWh',
   },
   unidades: {

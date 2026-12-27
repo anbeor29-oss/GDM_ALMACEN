@@ -46,6 +46,15 @@ export const CAP = {
   ctaCapturar:        'contabilidad:capturar',
   ctaAsentar:         'contabilidad:asentar',
   ctaCerrar:          'contabilidad:cerrar',
+  /* Producción (28/12/2026): una habilidad por trabajo. */
+  prodCatalogos:      'produccion:catalogos',
+  prodRecetas:        'produccion:recetas',
+  prodAutorizar:      'produccion:autorizar',
+  prodOrdenes:        'produccion:ordenes',
+  prodConsumir:       'produccion:consumir',
+  prodManoObra:       'produccion:mano_obra',
+  prodCerrar:         'produccion:cerrar',
+  prodCostos:         'produccion:costos',
 } as const;
 
 /**

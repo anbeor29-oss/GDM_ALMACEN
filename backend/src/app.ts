@@ -75,6 +75,7 @@ import produccionRecetasRoutes from './modules/produccion/recetas.routes';
 import produccionRecursosRoutes from './modules/produccion/recursos.routes';
 import produccionOrdenesRoutes from './modules/produccion/ordenes.routes';
 import produccionManoObraRoutes from './modules/produccion/conversion.routes';
+import { ocultarCostosSinPermiso } from './modules/produccion/costos-visibles';
 import purchasingRoutes      from './modules/purchasing/purchasing.routes';
 import treasuryRoutes        from './modules/treasury/treasury.routes';
 import auditoriaRoutes       from './modules/auditoria/auditoria.routes';
@@ -272,11 +273,19 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/inventory/reports`, inventoryReportsRoutes);
   app.use(`/api/${config.apiVersion}/inventory`,       inventoryRoutes);
   // Con el modulo exigido aqui: enseña costos y lo que cuesta la hora de la gente.
+  /* Produccion es su propio modulo contratable (28/12/2026). Las respuestas
+   * pasan por `ocultarCostosSinPermiso`: sin `produccion:costos` no viaja ni un
+   * importe.
+   *
+   * UNIDADES SE QUEDA EN PRODUCTOS: vender por kilo y por caja no es fabricar,
+   * y quien no contrata Produccion tambien necesita sus equivalencias. Tampoco
+   * lleva el filtro: ahi no hay pesos, y su «peso» son gramos. */
+  const costosVisibles = ocultarCostosSinPermiso();
   app.use(`/api/${config.apiVersion}/produccion/unidades`, ...gated('products'), produccionUnidadesRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/recetas`,  ...gated('products'), produccionRecetasRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/recursos`, ...gated('products'), produccionRecursosRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/ordenes`,  ...gated('products'), produccionOrdenesRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/mano-obra`, ...gated('products'), produccionManoObraRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/recetas`,  ...gated('produccion'), costosVisibles, produccionRecetasRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/recursos`, ...gated('produccion'), costosVisibles, produccionRecursosRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/ordenes`,  ...gated('produccion'), costosVisibles, produccionOrdenesRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/mano-obra`, ...gated('produccion'), costosVisibles, produccionManoObraRoutes);
   app.use(`/api/${config.apiVersion}/purchase-orders`, purchasingRoutes);
   app.use(`/api/${config.apiVersion}/treasury`,        treasuryRoutes);
   app.use(`/api/${config.apiVersion}/auditoria`,       ...gated('auditoria'), auditoriaRoutes);

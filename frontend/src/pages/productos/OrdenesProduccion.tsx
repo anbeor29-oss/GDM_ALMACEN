@@ -27,9 +27,8 @@
  * objeto Date pasa por la zona horaria y un 01/03 puede acabar enseñándose
  * como 28/02.
  *
- * LO QUE AQUÍ NO SE HACE TODAVÍA
- * Terminar la orden, dar entrada al producto y costearlo es la fase 6; la
- * póliza, la 7. Hoy una orden llega hasta EN PROCESO y ahí se queda.
+ * FASE 6: «Lo producido» entrega al almacén al costo estándar, termina y
+ * cierra la orden con su costo real. La póliza es la fase 7.
  */
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -37,6 +36,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ClipboardList, Plus, Loader2, AlertTriangle, Info, CheckCircle2,
   PackageMinus, PackagePlus, Ban, Lock, Unlock, ArrowLeft, RefreshCw, Pencil,
+  PackageCheck, Flag, Play,
 } from 'lucide-react';
 import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
@@ -78,13 +78,15 @@ function cifra(v: any): string {
   return n.toLocaleString('es-MX', { maximumFractionDigits: 6 });
 }
 
-const dinero = (v: any) =>
-  num(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+/* Sin la habilidad de ver costos el servidor NO MANDA el importe: se enseña
+ * «—», nunca $0.00, para no confundir «oculto» con «no costó nada». */
+const dinero = (v: any) => (v == null ? '—'
+  : num(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' }));
 
 /** Un costo unitario puede valer menos de un centavo: $0.0035 no es $0.00. */
-const dineroFino = (v: any) =>
-  num(v).toLocaleString('es-MX', {
-    style: 'currency', currency: 'MXN', maximumFractionDigits: 6 });
+const dineroFino = (v: any) => (v == null ? '—'
+  : num(v).toLocaleString('es-MX', {
+    style: 'currency', currency: 'MXN', maximumFractionDigits: 6 }));
 
 /** De DD/MM/AAAA, como llega, a lo que pide CampoFecha. Por texto y
  *  sin objeto Date: así la zona horaria no puede correrla un día. */
@@ -113,14 +115,14 @@ export function OrdenesProduccionPage() {
         Liberar aparta el material; consumir lo baja del almacén.
       </p>
       <EnlacesRelacionados a={['recetas', 'existencias', 'kardex', 'faltantes', 'compras']} className="mb-5" />
-      <SoloConsulta cap="producto:manage" para="crear, autorizar o liberar órdenes" className="mb-5" />
+      <SoloConsulta cap="produccion:ordenes" para="crear, liberar o cancelar órdenes" className="mb-5" />
 
       {abierta ? (
         <DetalleOrden key={abierta} id={abierta} onCerrar={() => setAbierta(null)} />
       ) : (
         <>
           <div className="flex gap-1 mb-5">
-            {TABS.filter((t) => t !== 'Nueva orden' || puede(CAP.producto)).map((t, i) => (
+            {TABS.filter((t) => t !== 'Nueva orden' || puede(CAP.prodOrdenes)).map((t, i) => (
               <button key={t} onClick={() => setTab(t)} className={claseOpcion(i, tab === t)}>
                 {t}
               </button>
@@ -509,7 +511,7 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
           {o.centro && <Dato titulo="Centro de costo" valor={o.centro} />}
           {o.autorizadaPor && <Dato titulo="Autorizó" valor={o.autorizadaPor} />}
           {o.liberadaPor && <Dato titulo="Liberó" valor={`${o.liberadaPor} · ${o.liberada}`} />}
-          {o.consumos?.length > 0
+          {o.consumos?.length > 0 && puede(CAP.prodCostos)
             && <Dato titulo="Material cargado a la orden" valor={dinero(o.costoMaterial)} />}
         </div>
 
@@ -521,18 +523,28 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
         )}
       </div>
 
-      {puede(CAP.producto) && <Acciones orden={o} ocupado={ocupado} accion={accion} />}
+      {(puede(CAP.prodOrdenes) || puede(CAP.prodAutorizar)) && (
+        <Acciones orden={o} ocupado={ocupado} accion={accion}
+          puedeOrdenes={puede(CAP.prodOrdenes)} puedeAutorizar={puede(CAP.prodAutorizar)} />
+      )}
 
       {o.insumos?.length > 0 && (
         <Insumos orden={o} ocupado={ocupado} accion={accion}
-          puedeSoltar={puede(CAP.producto)} />
+          puedeSoltar={puede(CAP.prodOrdenes)} />
       )}
 
-      {/* Sacar material baja existencias: pide lo mismo que un ajuste de inventario. */}
+      {/* Sacar y devolver material: lo hace quien surte, con su propia habilidad. */}
       {(o.admiteConsumo || o.admiteDevolucion) && (
         <>
-          {puede(CAP.inventarioAjustar) && <CapturaMaterial orden={o} refrescar={refrescar} />}
-          <SoloConsulta cap="inventory:adjust" para="sacar o devolver material" className="mb-5" />
+          {puede(CAP.prodConsumir) && <CapturaMaterial orden={o} refrescar={refrescar} />}
+          <SoloConsulta cap="produccion:consumir" para="sacar o devolver material" className="mb-5" />
+        </>
+      )}
+
+      {['EN_PROCESO', 'TERMINADA', 'CERRADA'].includes(o.estado) && (
+        <>
+          {puede(CAP.prodCerrar) && <Cierre orden={o} refrescar={refrescar} />}
+          <SoloConsulta cap="produccion:cerrar" para="entregar lo producido ni cerrar la orden" className="mb-5" />
         </>
       )}
 
@@ -556,8 +568,8 @@ function Dato({ titulo, valor }: { titulo: string; valor: any }) {
 
 type Accion = (nombre: string, fn: () => Promise<any>, exito?: string) => Promise<boolean>;
 
-function Acciones({ orden: o, ocupado, accion }: {
-  orden: any; ocupado: string; accion: Accion;
+function Acciones({ orden: o, ocupado, accion, puedeOrdenes, puedeAutorizar }: {
+  orden: any; ocupado: string; accion: Accion; puedeOrdenes: boolean; puedeAutorizar: boolean;
 }) {
   const [repaso, setRepaso] = useState<any>(null);
   const [mirando, setMirando] = useState(false);
@@ -591,29 +603,29 @@ function Acciones({ orden: o, ocupado, accion }: {
   return (
     <div className="mb-5">
       <div className="flex gap-2 flex-wrap">
-        {o.estado === 'BORRADOR' && (
+        {o.estado === 'BORRADOR' && puedeAutorizar && (
           <Boton onClick={() => accion('autorizar',
             () => api.autorizarOrdenProduccion(o.id), 'Orden autorizada.')}
             cargando={ocupado === 'autorizar'} icono={<CheckCircle2 className="w-4 h-4" />}
             color="sky">Autorizar</Boton>
         )}
-        {o.estado === 'AUTORIZADA' && (
+        {o.estado === 'AUTORIZADA' && puedeOrdenes && (
           <Boton onClick={repasar} cargando={mirando}
             icono={<Info className="w-4 h-4" />} color="amber">
             Repasar antes de liberar
           </Boton>
         )}
-        {o.sePuedeEditar && (
+        {o.sePuedeEditar && puedeOrdenes && (
           <Boton onClick={() => abrir('editar')} icono={<Pencil className="w-4 h-4" />}
             color="slate">Cambiar datos</Boton>
         )}
-        {o.estado === 'AUTORIZADA' && (
+        {o.estado === 'AUTORIZADA' && puedeAutorizar && (
           <Boton onClick={() => accion('borrador',
             () => api.regresarOrdenABorrador(o.id), 'De vuelta en borrador.')}
             cargando={ocupado === 'borrador'} icono={<Unlock className="w-4 h-4" />}
             color="slate">Regresar a borrador</Boton>
         )}
-        {viva && (
+        {viva && puedeOrdenes && (
           <Boton onClick={() => abrir('cancelar')} icono={<Ban className="w-4 h-4" />}
             color="rose">Cancelar orden</Boton>
         )}
@@ -1051,7 +1063,10 @@ function CapturaMaterial({ orden, refrescar }: { orden: any; refrescar: () => Pr
       } else {
         const total = (r.data?.movimientos || [])
           .reduce((a: number, m: any) => a + num(m.costoTotal), 0);
-        avisar(`Listo: ${sacar ? 'salieron' : 'regresaron'} ${dinero(total)} de material.`);
+        const sinPesos = (r.data?.movimientos || []).some((m: any) => m.costoTotal == null);
+        avisar(sinPesos
+          ? `Listo: ${sacar ? 'salió' : 'regresó'} el material.`
+          : `Listo: ${sacar ? 'salieron' : 'regresaron'} ${dinero(total)} de material.`);
       }
       await refrescar();
     } catch (e: any) {
@@ -1160,7 +1175,328 @@ function CapturaMaterial({ orden, refrescar }: { orden: any; refrescar: () => Pr
  * se le aplicó en un reparto; la máquina y la energía, las ESTÁNDAR de la receta
  * con las tarifas del día en que empezó.
  */
+// ===========================================================================
+// FASE 6 — LO PRODUCIDO: ENTREGAR, TERMINAR Y CERRAR
+// ===========================================================================
+
+const TIPO_ENTREGA: Record<string, string> = {
+  PRINCIPAL: 'Buenas', SUBPRODUCTO: 'Subproducto', RECUPERABLE: 'Recuperable', MERMA: 'Merma',
+};
+
+/**
+ * Lo que sale de la orden.
+ *
+ * EN PROCESO: entregas parciales; entran al almacén al COSTO ESTÁNDAR.
+ * TERMINADA: ya no saca material; se devuelve lo que sobró, se aplican las
+ *   últimas horas y se cierra. Al cerrar, la última entrega ABSORBE la
+ *   diferencia contra el costo real.
+ * CERRADA: la foto del costo.
+ *
+ * Quien no tiene «ver costos» ve las cantidades y nada en pesos: el servidor
+ * ni siquiera se los manda.
+ */
+function Cierre({ orden, refrescar }: { orden: any; refrescar: () => Promise<void> }) {
+  const { puede } = useCapacidades();
+  const verCostos = puede(CAP.prodCostos);
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['orden-cierre', orden.id, orden.estado],
+    queryFn: () => api.cierreOrden(orden.id),
+  });
+  const c = data?.data;
+
+  const [buenas, setBuenas] = useState('');
+  const [merma, setMerma] = useState('');
+  const [subs, setSubs] = useState<Record<string, string>>({});
+  const [nota, setNota] = useState('');
+  const [motivo, setMotivo] = useState('');
+  /* Una clave por captura: si se pierde la respuesta, el reintento con la
+   * misma clave no duplica la entrada al almacén. Cambia sólo al terminar bien. */
+  const [clave, setClave] = useState(claveNueva);
+  const [vista, setVista] = useState<any>(null);
+  const [ocupado, setOcupado] = useState('');
+
+  if (isLoading) return <Cargando que="lo producido" />;
+  if (error || !c) return <NoCargo error={error} />;
+
+  const limpiar = () => {
+    setBuenas(''); setMerma(''); setSubs({}); setNota(''); setMotivo('');
+    setVista(null); setClave(claveNueva());
+  };
+  const recargar = async () => { await refetch(); await refrescar(); };
+
+  /** Lo capturado, revisado. Devuelve null y avisa si algo no es cantidad. */
+  const captura = () => {
+    const malos = [
+      ['las piezas buenas', buenas], ['la merma', merma],
+      ...c.secundarias.map((s: any) => [s.nombre, subs[s.productId] || '']),
+    ].filter(([, v]) => v.trim() !== '' && !esCantidad(v));
+    if (malos.length) {
+      avisar(`«${malos[0][1]}» no sirve como cantidad de ${malos[0][0]}.\n\n`
+        + 'Escríbela sólo con números y punto decimal, sin comas (1250 o 12.5).');
+      return null;
+    }
+    return {
+      buenas: buenas.trim() || undefined,
+      merma: merma.trim() || undefined,
+      subproductos: c.secundarias
+        .filter((s: any) => (subs[s.productId] || '').trim() !== '')
+        .map((s: any) => ({ productId: s.productId, cantidad: subs[s.productId].trim() })),
+      nota: nota.trim() || undefined,
+    };
+  };
+
+  const correr = async (nombre: string, fn: () => Promise<any>) => {
+    setOcupado(nombre);
+    try { return await fn(); } catch (e: any) { avisar(mensajeDe(e)); return null; } finally { setOcupado(''); }
+  };
+
+  const entregar = async () => {
+    const d = captura();
+    if (!d) return;
+    if (!d.buenas && !d.merma && d.subproductos.length === 0) return avisar('No hay nada capturado.');
+    if (!(await confirmar(`Va a ENTRAR al almacén ${c.producto.sku}:\n\n`
+      + `${d.buenas ? `${cifra(d.buenas)} ${c.unidad} buenas\n` : ''}`
+      + `${d.merma ? `${cifra(d.merma)} ${c.unidad} de merma (no entra al almacén)\n` : ''}`
+      + d.subproductos.map((s: any) => `${cifra(s.cantidad)} de ${c.secundarias.find((x: any) => x.productId === s.productId)?.nombre}`).join('\n')
+      + '\n\nLas piezas buenas entran al COSTO ESTÁNDAR; el cierre corrige contra el real.'))) return;
+    const r = await correr('entregar', () => api.entregarOrden(orden.id, { ...d, claveEvento: clave }));
+    if (r) {
+      avisar(r.data?.yaEstaba ? 'Esta entrega ya se había aplicado. No se duplicó nada.' : 'Entregado al almacén.');
+      limpiar();
+      await recargar();
+    }
+  };
+
+  const terminar = async () => {
+    if (!(await confirmar('¿Terminar la orden?\n\nYa no sacará material y se suelta lo que '
+      + 'quedaba apartado. Todavía podrás devolver lo que sobró, aplicar las últimas horas y '
+      + 'capturar lo que falte por entregar al cerrarla. Si te equivocas, se puede reanudar.'))) return;
+    if (await correr('terminar', () => api.terminarOrden(orden.id))) { avisar('Orden terminada.'); await recargar(); }
+  };
+
+  const reanudar = async () => {
+    if (await correr('reanudar', () => api.reanudarOrden(orden.id))) { avisar('La orden vuelve a estar en proceso.'); await recargar(); }
+  };
+
+  const calcular = async () => {
+    const d = captura();
+    if (!d) return;
+    const r = await correr('calcular', () => api.cerrarOrden(orden.id, { ...d, vistaPrevia: true }));
+    if (r) setVista(r.data);
+  };
+
+  const cerrar = async () => {
+    const d = captura();
+    if (!d || !vista) return;
+    if (vista.resultado.exigeMotivo && !motivo.trim()) {
+      return avisar('Hay merma anormal: escribe el motivo para cerrar.');
+    }
+    if (!(await confirmar('¿Cerrar la orden y fijar su costo?\n\nLa última entrega entra al '
+      + 'almacén y el costo YA NO CAMBIA: después no se aplican horas ni se devuelve material.'))) return;
+    const r = await correr('cerrar', () => api.cerrarOrden(orden.id,
+      { ...d, motivo: motivo.trim() || undefined, claveEvento: clave }));
+    if (r) {
+      avisar(r.data?.aviso || 'Orden cerrada. Su costo quedó fijo.');
+      limpiar();
+      await recargar();
+    }
+  };
+
+  const campo = (titulo: string, valor: string, poner: (v: string) => void, unidad: string) => (
+    <label className="text-sm">
+      <span className="block text-xs text-gray-600 mb-1">{titulo}</span>
+      <span className="flex items-center gap-1">
+        <input value={valor} onChange={(e) => { poner(e.target.value); setVista(null); }}
+          inputMode="decimal" className="border rounded px-2 py-1 w-32 text-right" />
+        <span className="text-gray-500 text-xs">{unidad}</span>
+      </span>
+    </label>
+  );
+
+  const foto = c.costos;
+  const r = vista?.resultado;
+
+  return (
+    <div className="mb-5 border rounded-lg p-4">
+      <div className="flex items-baseline justify-between mb-3 flex-wrap gap-2">
+        <h3 className="font-semibold">Lo producido</h3>
+        <div className="text-sm text-gray-700">
+          Entregadas: <strong>{cifra(c.buenasEntregadas)}</strong> de {cifra(c.cantidadPlaneada)} {c.unidad}
+          {num(c.mermaReportada) > 0 && <> · merma {cifra(c.mermaReportada)}</>}
+          {c.toleranciaPct != null
+            ? <span className="text-gray-500"> · merma normal hasta {cifra(c.toleranciaPct)}%</span>
+            : <span className="text-amber-700"> · la receta no dice qué merma es normal</span>}
+        </div>
+      </div>
+
+      {verCostos && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3 text-sm">
+          <Dato titulo={c.estandar?.fijo ? 'Costo estándar (fijado)' : 'Costo estándar (si se entregara hoy)'}
+            valor={c.estandar ? dineroFino(c.estandar.unitario) : c.estandarError || '—'} />
+          <Dato titulo="Valor ya entregado" valor={dinero(c.valorEntregado)} />
+          <Dato titulo="Costo real hasta hoy" valor={dinero(c.costoReal?.total)} />
+          {foto && <Dato titulo="Costo unitario real" valor={dineroFino(foto.costoUnitario)} />}
+        </div>
+      )}
+
+      {c.entregas.length > 0 && (
+        <div className="overflow-x-auto border rounded mb-3">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-left">
+              <tr>
+                <th className="px-3 py-1.5">Cuándo</th>
+                <th className="px-3 py-1.5">Qué</th>
+                <th className="px-3 py-1.5">Producto</th>
+                <th className="px-3 py-1.5 text-right">Cantidad</th>
+                {verCostos && <th className="px-3 py-1.5 text-right">Costo unitario</th>}
+                {verCostos && <th className="px-3 py-1.5 text-right">Valor</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {c.entregas.map((e: any) => (
+                <tr key={e.id} className="border-t">
+                  <td className="px-3 py-1.5 whitespace-nowrap">{e.cuando}</td>
+                  <td className="px-3 py-1.5">
+                    {TIPO_ENTREGA[e.tipo] || e.tipo}
+                    {e.esCierre && <span className="ml-1 text-xs text-emerald-700">(cierre)</span>}
+                  </td>
+                  <td className="px-3 py-1.5">{e.sku} — {e.producto}</td>
+                  <td className="px-3 py-1.5 text-right">{cifra(e.cantidad)} {e.unidad}</td>
+                  {verCostos && <td className="px-3 py-1.5 text-right">{e.tipo === 'MERMA' ? '' : dineroFino(e.costoUnitario)}</td>}
+                  {verCostos && <td className="px-3 py-1.5 text-right">{e.tipo === 'MERMA' ? '' : dinero(e.costoTotal)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {c.repartosPendientes?.length > 0 && c.estado !== 'CERRADA' && (
+        <Recuadro tono="ambar" titulo="Hay horas propuestas sin aplicar">
+          {c.repartosPendientes.map((p: any) => (
+            <li key={p.id}>
+              El reparto del {p.desde} al {p.hasta} le toca a esta orden. Aplícalo o descártalo
+              en <Link to={PANTALLAS.manoObra.to} className="text-sky-700 underline">Mano de obra</Link> antes
+              de cerrar: si no, esas horas ya no entran.
+            </li>
+          ))}
+        </Recuadro>
+      )}
+
+      {(c.puede.entregar || c.puede.cerrar) && (
+        <div className="bg-gray-50 border rounded p-3 mb-3">
+          <p className="text-sm text-gray-700 mb-2">
+            {c.puede.entregar
+              ? 'Entrega parcial: lo que ya salió. Las piezas buenas entran al almacén al costo estándar.'
+              : 'Lo que falta por entregar se captura aquí y entra al cerrar, absorbiendo la diferencia contra el costo real.'}
+          </p>
+          <div className="flex flex-wrap gap-4">
+            {campo('Piezas buenas', buenas, setBuenas, c.unidad)}
+            {campo('Merma', merma, setMerma, c.unidad)}
+            {c.secundarias.map((s: any) => (
+              <div key={s.productId}>
+                {campo(`${s.tipo === 'SUBPRODUCTO' ? 'Subproducto' : 'Recuperable'}: ${s.nombre}`,
+                  subs[s.productId] || '', (v) => setSubs((x) => ({ ...x, [s.productId]: v })), s.unidad)}
+              </div>
+            ))}
+          </div>
+          <input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Nota (opcional)"
+            className="border rounded px-2 py-1 text-sm w-full mt-3" maxLength={300} />
+
+          <div className="flex gap-2 flex-wrap mt-3">
+            {c.puede.entregar && (
+              <Boton onClick={entregar} cargando={ocupado === 'entregar'}
+                icono={<PackageCheck className="w-4 h-4" />} color="indigo">Entregar al almacén</Boton>
+            )}
+            {c.puede.cerrar && (
+              <Boton onClick={calcular} cargando={ocupado === 'calcular'}
+                icono={<Info className="w-4 h-4" />} color="amber">Calcular el cierre</Boton>
+            )}
+          </div>
+        </div>
+      )}
+
+      {vista && r && c.puede.cerrar && (
+        <div className="border border-amber-300 bg-amber-50 rounded p-3 mb-3 text-sm">
+          <div className="font-medium mb-2">Así quedaría el cierre</div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Dato titulo="Buenas en total" valor={`${cifra(r.buenas)} ${c.unidad}`} />
+            <Dato titulo="Merma" valor={`${cifra(r.merma)} (${cifra(r.mermaPct ?? 0)}%)`} />
+            <Dato titulo="Merma normal permitida" valor={cifra(r.mermaNormalPermitida)} />
+            <Dato titulo="Merma anormal" valor={cifra(r.mermaAnormal)} />
+            {verCostos && <>
+              <Dato titulo="Costo real" valor={dinero(r.costoReal)} />
+              <Dato titulo="Menos subproductos" valor={dinero(r.valorSubproductos)} />
+              <Dato titulo="Merma anormal al resultado" valor={dinero(r.costoMermaAnormal)} />
+              <Dato titulo="Costo unitario de las buenas" valor={dineroFino(r.costoUnitario)} />
+              <Dato titulo="Ya entregado (al estándar)" valor={dinero(r.valorEntregadoPrevio)} />
+              <Dato titulo="Entra con la última entrega" valor={dinero(r.costoUltimaEntrega)} />
+              <Dato titulo="Variación del periodo" valor={dinero(r.variacion)} />
+            </>}
+          </div>
+          {r.avisos?.length > 0 && (
+            <ul className="mt-2 text-xs text-amber-900 space-y-0.5">
+              {r.avisos.map((a: string, i: number) => (
+                <li key={i} className="flex gap-1"><Info className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {a}</li>
+              ))}
+            </ul>
+          )}
+          {r.exigeMotivo && (
+            <label className="block mt-3">
+              <span className="block text-xs text-rose-800 mb-1">
+                Hay merma anormal: su costo sale al resultado. ¿Por qué pasó?
+              </span>
+              <input value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                className="border rounded px-2 py-1 w-full" maxLength={300} />
+            </label>
+          )}
+          <div className="mt-3">
+            <Boton onClick={cerrar} cargando={ocupado === 'cerrar'}
+              icono={<Lock className="w-4 h-4" />} color="sky">Cerrar y fijar el costo</Boton>
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2 flex-wrap">
+        {c.puede.terminar && (
+          <Boton onClick={terminar} cargando={ocupado === 'terminar'}
+            icono={<Flag className="w-4 h-4" />} color="slate">Terminar la orden</Boton>
+        )}
+        {c.puede.reanudar && (
+          <Boton onClick={reanudar} cargando={ocupado === 'reanudar'}
+            icono={<Play className="w-4 h-4" />} color="slate">Reanudar</Boton>
+        )}
+      </div>
+
+      {foto && (
+        <div className="mt-3 text-sm border-t pt-3">
+          <div className="font-medium mb-2">Costo fijado al cerrar</div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Dato titulo="Buenas" valor={`${cifra(foto.buenas)} ${c.unidad}`} />
+            <Dato titulo="Merma (anormal)" valor={`${cifra(foto.merma)} (${cifra(foto.mermaAnormal)})`} />
+            {verCostos && <>
+              <Dato titulo="Material" valor={dinero(foto.material)} />
+              <Dato titulo="Mano de obra" valor={dinero(foto.manoObra)} />
+              <Dato titulo="Máquina" valor={dinero(foto.maquina)} />
+              <Dato titulo="Energía" valor={dinero(foto.energia)} />
+              <Dato titulo="Merma anormal al resultado" valor={dinero(foto.costoMermaAnormal)} />
+              <Dato titulo="Variación del periodo" valor={dinero(foto.variacion)} />
+            </>}
+          </div>
+          {!verCostos && (
+            <p className="text-xs text-gray-500 mt-2">
+              Los importes los ve quien tiene «Producción: ver costos, tarifas e importes».
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Conversion({ orden }: { orden: any }) {
+  const { puede } = useCapacidades();
+  const verCostos = puede(CAP.prodCostos);
   const { data, isLoading, error } = useQuery({
     queryKey: ['orden-conversion', orden.id, orden.estado, orden.costoMaterial],
     queryFn: () => api.conversionOrden(orden.id),
@@ -1184,7 +1520,7 @@ function Conversion({ orden }: { orden: any }) {
               <th className="px-3 py-2">Concepto</th>
               <th className="px-3 py-2">De dónde sale</th>
               <th className="px-3 py-2 text-right">Cantidad</th>
-              <th className="px-3 py-2 text-right">Importe</th>
+              {verCostos && <th className="px-3 py-2 text-right">Importe</th>}
             </tr>
           </thead>
           <tbody>
@@ -1192,7 +1528,7 @@ function Conversion({ orden }: { orden: any }) {
               <td className="px-3 py-2">Material</td>
               <td className="px-3 py-2 text-gray-600">lo que salió del almacén, menos lo devuelto</td>
               <td />
-              <td className="px-3 py-2 text-right">{dinero(c.material)}</td>
+              {verCostos && <td className="px-3 py-2 text-right">{dinero(c.material)}</td>}
             </tr>
             <tr className="border-t">
               <td className="px-3 py-2">Mano de obra</td>
@@ -1200,12 +1536,12 @@ function Conversion({ orden }: { orden: any }) {
                 horas reales aplicadas (la receta pide {cifra(c.manoObra.horasEstandar)} h)
                 {c.manoObra.porPersona.map((p: any) => (
                   <div key={p.recursoId} className="text-xs">
-                    {p.persona}: {cifra(p.horas)} h en {p.dias} día(s) · {dinero(p.importe)}
+                    {p.persona}: {cifra(p.horas)} h en {p.dias} día(s){verCostos && <> · {dinero(p.importe)}</>}
                   </div>
                 ))}
               </td>
               <td className="px-3 py-2 text-right">{cifra(c.manoObra.horasAplicadas)} h</td>
-              <td className="px-3 py-2 text-right">{dinero(c.manoObra.importe)}</td>
+              {verCostos && <td className="px-3 py-2 text-right">{dinero(c.manoObra.importe)}</td>}
             </tr>
             <tr className="border-t">
               <td className="px-3 py-2">Máquina</td>
@@ -1214,26 +1550,28 @@ function Conversion({ orden }: { orden: any }) {
                 {c.maquina.renglones.filter((r: any) => r.maquina).map((r: any) => (
                   <div key={r.secuencia} className="text-xs">
                     {r.secuencia}. {r.etapa} — {r.maquina}: {cifra(r.horas)} h
-                    {r.importe != null && <> × {dineroFino(r.tarifaHora)} = {dinero(r.importe)}</>}
+                    {verCostos && r.importe != null && <> × {dineroFino(r.tarifaHora)} = {dinero(r.importe)}</>}
                   </div>
                 ))}
               </td>
               <td className="px-3 py-2 text-right">{cifra(c.maquina.horas)} h</td>
-              <td className="px-3 py-2 text-right">{dinero(c.maquina.importe)}</td>
+              {verCostos && <td className="px-3 py-2 text-right">{dinero(c.maquina.importe)}</td>}
             </tr>
             <tr className="border-t">
               <td className="px-3 py-2">Energía</td>
               <td className="px-3 py-2 text-gray-600">consumo declarado de cada máquina</td>
               <td className="px-3 py-2 text-right">{cifra(c.energia.kwh)} kWh</td>
-              <td className="px-3 py-2 text-right">{dinero(c.energia.importe)}</td>
+              {verCostos && <td className="px-3 py-2 text-right">{dinero(c.energia.importe)}</td>}
             </tr>
           </tbody>
-          <tfoot className="border-t bg-gray-50 font-semibold">
-            <tr>
-              <td className="px-3 py-2" colSpan={3}>Total hasta hoy</td>
-              <td className="px-3 py-2 text-right">{dinero(c.total)}</td>
-            </tr>
-          </tfoot>
+          {verCostos && (
+            <tfoot className="border-t bg-gray-50 font-semibold">
+              <tr>
+                <td className="px-3 py-2" colSpan={3}>Total hasta hoy</td>
+                <td className="px-3 py-2 text-right">{dinero(c.total)}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
       {c.avisos?.length > 0 && (
@@ -1248,6 +1586,7 @@ function Conversion({ orden }: { orden: any }) {
 }
 
 function Movimientos({ orden }: { orden: any }) {
+  const verCostos = useCapacidades().puede(CAP.prodCostos);
   return (
     <div className="mb-5">
       <h3 className="font-semibold mb-2">Lo que ya se movió</h3>
@@ -1259,8 +1598,8 @@ function Movimientos({ orden }: { orden: any }) {
               <th className="px-3 py-2">Insumo</th>
               <th className="px-3 py-2">Qué</th>
               <th className="px-3 py-2 text-right">Cantidad</th>
-              <th className="px-3 py-2 text-right">Costo unitario</th>
-              <th className="px-3 py-2 text-right">Costo</th>
+              {verCostos && <th className="px-3 py-2 text-right">Costo unitario</th>}
+              {verCostos && <th className="px-3 py-2 text-right">Costo</th>}
               <th className="px-3 py-2">Quién</th>
             </tr>
           </thead>
@@ -1284,31 +1623,37 @@ function Movimientos({ orden }: { orden: any }) {
                   <td className="px-3 py-2 text-right">
                     {cifra(c.cantidad)} <span className="text-gray-500">{c.unidad}</span>
                   </td>
-                  <td className="px-3 py-2 text-right text-gray-600">
-                    {c.costoUnitario == null ? '—' : dineroFino(c.costoUnitario)}
-                  </td>
-                  <td className="px-3 py-2 text-right font-medium">
-                    {c.costoTotal == null ? '—' : `${dev ? '−' : ''}${dinero(c.costoTotal)}`}
-                  </td>
+                  {verCostos && (
+                    <td className="px-3 py-2 text-right text-gray-600">
+                      {c.costoUnitario == null ? '—' : dineroFino(c.costoUnitario)}
+                    </td>
+                  )}
+                  {verCostos && (
+                    <td className="px-3 py-2 text-right font-medium">
+                      {c.costoTotal == null ? '—' : `${dev ? '−' : ''}${dinero(c.costoTotal)}`}
+                    </td>
+                  )}
                   <td className="px-3 py-2 text-gray-600">{c.quien || '—'}</td>
                 </tr>
               );
             })}
           </tbody>
-          <tfoot>
-            <tr className="border-t bg-gray-50 font-medium">
-              <td className="px-3 py-2" colSpan={5}>Material cargado a la orden</td>
-              <td className="px-3 py-2 text-right">{dinero(orden.costoMaterial)}</td>
-              <td />
-            </tr>
-          </tfoot>
+          {verCostos && orden.costoMaterial != null && (
+            <tfoot>
+              <tr className="border-t bg-gray-50 font-medium">
+                <td className="px-3 py-2" colSpan={5}>Material cargado a la orden</td>
+                <td className="px-3 py-2 text-right">{dinero(orden.costoMaterial)}</td>
+                <td />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
-      <p className="text-xs text-gray-500 mt-1">
+      {verCostos && <p className="text-xs text-gray-500 mt-1">
         El costo es el que aplicó el almacén al momento de mover, no un promedio
         calculado después: si la empresa cuesta por capas, es el costo real de
         las capas que se gastaron.
-      </p>
+      </p>}
     </div>
   );
 }

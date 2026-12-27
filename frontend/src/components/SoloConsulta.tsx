@@ -12,6 +12,14 @@ import { useCapacidades } from '@/utils/capacidades';
 const NOMBRE = {
   'producto:manage': 'Dar de alta y editar productos, y subirles fotos',
   'inventory:adjust': 'Autorizar ajustes de inventario',
+  'produccion:catalogos': 'Producción: centros de costo, recursos, energía y equivalencias',
+  'produccion:recetas': 'Producción: capturar recetas',
+  'produccion:autorizar': 'Producción: autorizar recetas y órdenes',
+  'produccion:ordenes': 'Producción: crear, liberar y cancelar órdenes',
+  'produccion:consumir': 'Producción: sacar y devolver el material de las órdenes',
+  'produccion:mano_obra': 'Producción: repartir las horas del checador',
+  'produccion:cerrar': 'Producción: entregar lo producido, terminar y cerrar órdenes',
+  'produccion:costos': 'Producción: ver costos, tarifas e importes',
 } as const;
 
 export function SoloConsulta({ cap, para, className = '' }: {

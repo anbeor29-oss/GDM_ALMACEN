@@ -34,6 +34,18 @@ export const CAPABILITIES: Record<string, string> = {
   'contabilidad:asentar':  'Asentar y reversar pólizas',
   'contabilidad:cerrar':   'Cerrar periodos y ejercicios contables',
   'reports:view':        'Consultar y exportar reportes',
+  /* PRODUCCION, partida en lo que de verdad hacen personas distintas. Antes
+   * todo era `producto:manage` y `inventory:adjust`: quien capturaba una receta
+   * tambien podia autorizarla, y quien entraba a la planta veia lo que cuesta
+   * la hora de cada trabajador. */
+  'produccion:catalogos':  'Producción: centros de costo, recursos, energía y equivalencias',
+  'produccion:recetas':    'Producción: capturar recetas',
+  'produccion:autorizar':  'Producción: autorizar recetas y órdenes',
+  'produccion:ordenes':    'Producción: crear, liberar y cancelar órdenes',
+  'produccion:consumir':   'Producción: sacar y devolver el material de las órdenes',
+  'produccion:mano_obra':  'Producción: repartir las horas del checador',
+  'produccion:cerrar':     'Producción: entregar lo producido, terminar y cerrar órdenes',
+  'produccion:costos':     'Producción: ver costos, tarifas e importes',
 };
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -59,7 +71,9 @@ const ALL_CAPS = Object.keys(CAPABILITIES);
  * dato no sea sensible: cerrar un periodo es un candado, y un gerente que lo
  * cierra por error deja al contador sin poder capturar el mes —sin haber
  * pedido nunca esa facultad. */
-export const NO_HEREDA_MANAGER = ['nomina:manage', 'contabilidad:cerrar'];
+/* 'produccion:costos' tampoco: la tarifa de una persona es su sueldo con
+ * prestaciones, y ver tarifas es ver sueldos. Mismo criterio que la nomina. */
+export const NO_HEREDA_MANAGER = ['nomina:manage', 'contabilidad:cerrar', 'produccion:costos'];
 
 /** Capacidades base que un USER tiene sin necesidad de otorgamiento. */
 const USER_BASELINE = ['inventory:view', 'reports:view', 'pos:sell'];
@@ -96,7 +110,7 @@ export const GROUP_CAPABILITIES: Record<string, string[]> = {
                 'producto:manage', 'catalogo_web:manage'],
   ALMACEN:     ['inventory:view', 'inventory:adjust', 'warehouse:transfer',
                 'warehouse:manage', 'physical:count', 'physical:authorize',
-                'reports:view', 'producto:manage'],
+                'reports:view', 'producto:manage', 'produccion:consumir'],
   /* Captura órdenes y recibe mercancía. NO aprueba: la aprobación es un
    * segundo par de ojos, y si el mismo que captura aprueba, deja de serlo.
    * Quien deba aprobar recibe 'purchasing:approve' a título individual. */
@@ -128,6 +142,15 @@ export const GROUP_CAPABILITIES: Record<string, string[]> = {
     'contabilidad:catalogo', 'contabilidad:capturar', 'contabilidad:asentar',
     'contabilidad:cerrar', 'inventory:view', 'reports:view',
   ],
+  /* La planta: todo el trabajo de produccion MENOS dos firmas que son de otro.
+   * Autorizar recetas y ordenes es el segundo par de ojos (como aprobar
+   * compras), y ver costos es ver sueldos. Las dos se otorgan a titulo
+   * individual o con la plantilla «Jefe de producción». */
+  PRODUCCION: [
+    'produccion:catalogos', 'produccion:recetas', 'produccion:ordenes',
+    'produccion:consumir', 'produccion:mano_obra', 'produccion:cerrar',
+    'inventory:view', 'reports:view',
+  ],
 };
 
 /**
@@ -138,7 +161,7 @@ export const GROUP_CAPABILITIES: Record<string, string[]> = {
 export const CAPABILITY_TEMPLATES: Record<string, { label: string; caps: string[] }> = {
   ALMACENISTA: {
     label: 'Encargado de almacén',
-    caps: ['inventory:view', 'inventory:adjust', 'warehouse:transfer', 'warehouse:manage', 'physical:count', 'physical:authorize', 'reports:view'],
+    caps: ['inventory:view', 'inventory:adjust', 'warehouse:transfer', 'warehouse:manage', 'physical:count', 'physical:authorize', 'reports:view', 'produccion:consumir'],
   },
   COMPRAS: {
     label: 'Capturista / logística de compras',
@@ -151,6 +174,16 @@ export const CAPABILITY_TEMPLATES: Record<string, { label: string; caps: string[
   VENTAS: {
     label: 'Ventas / cajero',
     caps: ['inventory:view', 'pos:sell', 'reports:view'],
+  },
+  JEFE_PRODUCCION: {
+    label: 'Jefe de producción (todo, con costos y autorizaciones)',
+    caps: ['produccion:catalogos', 'produccion:recetas', 'produccion:autorizar',
+      'produccion:ordenes', 'produccion:consumir', 'produccion:mano_obra',
+      'produccion:cerrar', 'produccion:costos', 'inventory:view', 'reports:view'],
+  },
+  OPERADOR_PRODUCCION: {
+    label: 'Operador de producción (sólo surte material a las órdenes)',
+    caps: ['produccion:consumir', 'inventory:view'],
   },
   AUDITOR: {
     label: 'Auditor / supervisor (sólo lectura)',

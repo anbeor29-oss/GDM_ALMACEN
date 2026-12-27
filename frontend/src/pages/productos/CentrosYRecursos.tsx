@@ -39,6 +39,10 @@ const ICONO_RECURSO: Record<string, any> = {
 
 export function CentrosYRecursosPage() {
   const [tab, setTab] = useState<Tab>('Centros de costo');
+  /* La capacidad usada es toda pesos: sin «ver costos» la pestaña no sale
+   * (el servidor la negaría igual). */
+  const { puede } = useCapacidades();
+  const verCostos = puede(CAP.prodCostos);
 
   return (
     <div className="p-4 max-w-6xl mx-auto">
@@ -52,10 +56,10 @@ export function CentrosYRecursosPage() {
         materiales.
       </p>
       <EnlacesRelacionados a={['energia', 'recetas', 'ordenes', 'activoFijo']} className="mb-4" />
-      <SoloConsulta cap="producto:manage" para="dar de alta centros, máquinas o tarifas" className="mb-4" />
+      <SoloConsulta cap="produccion:catalogos" para="dar de alta centros, máquinas o personas" className="mb-4" />
 
       <div className="flex gap-1 mb-3">
-        {TABS.map((t, i) => (
+        {TABS.filter((t) => t !== 'Capacidad usada' || verCostos).map((t, i) => (
           <button key={t} onClick={() => setTab(t)} className={claseOpcion(i, tab === t)}>
             {t}
           </button>
@@ -64,7 +68,7 @@ export function CentrosYRecursosPage() {
 
       {tab === 'Centros de costo' && <Centros />}
       {tab === 'Recursos' && <Recursos />}
-      {tab === 'Capacidad usada' && <Capacidad />}
+      {tab === 'Capacidad usada' && verCostos && <Capacidad />}
     </div>
   );
 }
@@ -252,9 +256,11 @@ function Recursos() {
   const [verTarifa, setVerTarifa] = useState<any>(null);
   const [verConsumo, setVerConsumo] = useState<any>(null);
   /* El trabajador de nomina de cada persona: sin el, el reparto de mano de obra
-   * no puede leer sus checadas. La lista pide producto:manage. */
+   * no puede leer sus checadas. La lista pide produccion:catalogos. */
   const { puede } = useCapacidades();
-  const puedeLigar = puede(CAP.producto);
+  const puedeLigar = puede(CAP.prodCatalogos);
+  /* La tarifa de una persona es su sueldo con prestaciones: la ve quien ve costos. */
+  const verCostos = puede(CAP.prodCostos);
   const { data: emp, refetch: recargarEmpleados } = useQuery({
     queryKey: ['empleados-para-recurso'], queryFn: () => api.empleadosParaRecurso(), enabled: puedeLigar,
   });
@@ -576,10 +582,12 @@ function Recursos() {
                         : '—'}
                     </td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
-                      <button onClick={() => setVerTarifa(r)}
-                              className="text-blue-600 text-xs mr-2">
-                        Tarifa
-                      </button>
+                      {verCostos && (
+                        <button onClick={() => setVerTarifa(r)}
+                                className="text-blue-600 text-xs mr-2">
+                          Tarifa
+                        </button>
+                      )}
                       {r.tipo === 'MAQUINA' && (
                         <button onClick={() => setVerConsumo(r)}
                                 title="Cuánta energía gasta por hora: es lo que se cobra a la orden"

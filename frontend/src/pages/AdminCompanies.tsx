@@ -28,6 +28,8 @@ const MODS_TOGGLE: Array<{ k: string; label: string }> = [
   { k: 'reports', label: 'Reportes' }, { k: 'mensajes', label: 'Mensajes' },
   { k: 'checador', label: 'Checador · Asistencia' },
   { k: 'ecommerce', label: 'Comercio Electrónico' },
+  /* Aparte desde el 28/12/2026: no todos los clientes fabrican. */
+  { k: 'produccion', label: 'Producción' },
 ];
 const MODS_TOGGLE_KEYS = MODS_TOGGLE.map((m) => m.k);
 import { CampoFecha } from '@/components/CampoFecha';

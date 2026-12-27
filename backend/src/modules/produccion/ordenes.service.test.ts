@@ -1130,12 +1130,17 @@ describe('DEVOLVER', () => {
   it.each([
     ['LIBERADA', /Todavía no ha sacado nada/],
     ['AUTORIZADA', /no admite devoluciones/],
-    ['TERMINADA', /no admite devoluciones/],
     ['CERRADA', /no admite devoluciones/],
   ])('una %s no', async (estado, mensaje) => {
     e.orden.estado = estado;
     await seNiega(devuelve(), 400, mensaje);
     expect(mov).not.toHaveBeenCalled();
+  });
+
+  it('UNA TERMINADA SI: terminar es justo cuando se ve lo que sobro (fase 6)', async () => {
+    e.orden.estado = 'TERMINADA';
+    await devuelve();
+    expect(mov).toHaveBeenCalled();
   });
 
   it('devolver no cambia el estado de la orden', async () => {

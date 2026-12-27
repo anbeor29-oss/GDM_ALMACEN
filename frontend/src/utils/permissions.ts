@@ -11,7 +11,7 @@
 
 export type WorkGroup =
   | 'ADMIN_ALL' | 'VENTAS' | 'ALMACEN' | 'COMPRAS' | 'TESORERIA' | 'PUNTO_VENTA'
-  | 'RECURSOS_HUMANOS' | 'CONTABILIDAD' | 'CHECADOR' | 'ECOMMERCE';
+  | 'RECURSOS_HUMANOS' | 'CONTABILIDAD' | 'CHECADOR' | 'ECOMMERCE' | 'PRODUCCION';
 
 /**
  * Una clave por bloque del menú. 'dashboard' es común a todos los grupos y se
@@ -27,14 +27,17 @@ export type ModuleKey =
    * bancarios de la empresa. */
   | 'treasury' | 'treasury_banks'
   | 'reports' | 'exchange_rates' | 'auditoria' | 'mensajes'
-  | 'nomina' | 'contabilidad' | 'checador' | 'ecommerce';
+  | 'nomina' | 'contabilidad' | 'checador' | 'ecommerce'
+  /* Producción es un módulo APARTE (28/12/2026): no todos los clientes
+   * fabrican, y quien no fabrica no debe ver recetas ni órdenes. */
+  | 'produccion';
 
 const ALL_MODULES: ModuleKey[] = [
   'dashboard',
   'invoices', 'carta_porte', 'credit_notes', 'customers', 'products',
   'xml_reader', 'inventory', 'purchasing', 'suppliers', 'pos',
   'treasury', 'treasury_banks',
-  'reports', 'exchange_rates', 'auditoria', 'mensajes',
+  'reports', 'exchange_rates', 'auditoria', 'mensajes', 'produccion',
   /* Nómina sólo la alcanzan ADMIN_ALL y RECURSOS_HUMANOS: sueldos, CURP,
    * cuentas bancarias y órdenes de pensión alimenticia no son "un módulo
    * más". */
@@ -56,6 +59,7 @@ export const MODULE_LABELS: Record<string, string> = {
   auditoria: 'XML del SAT · Auditoría',
   mensajes: 'Mensajes', nomina: 'Nómina', contabilidad: 'Contabilidad',
   checador: 'Checador · Asistencia', ecommerce: 'Comercio Electrónico',
+  produccion: 'Producción',
 };
 
 /**
@@ -80,7 +84,12 @@ export const GROUP_MODULES: Record<WorkGroup, ModuleKey[]> = {
     'invoices', 'carta_porte', 'credit_notes', 'customers',
     'products', 'xml_reader', 'pos', 'exchange_rates', 'mensajes',
   ],
-  ALMACEN:   ['products', 'inventory', 'mensajes'],
+  /* Almacén entra a Producción para surtir: sacar y devolver material. Lo
+   * demás de Producción lo piden sus habilidades. */
+  ALMACEN:   ['products', 'inventory', 'produccion', 'mensajes'],
+  /* Planta: recetas, órdenes, horas y cierre. Ve Productos y Almacén para
+   * saber qué hay; no factura, no compra, no paga. */
+  PRODUCCION: ['produccion', 'products', 'inventory', 'mensajes'],
   /* Compras pide y recibe; no administra existencias. Lo que necesita saber
    * —qué falta— lo tiene en Faltantes, que vive en su propio módulo. */
   COMPRAS:   ['purchasing', 'suppliers', 'products',
@@ -137,6 +146,7 @@ export const WORK_GROUP_LABELS: Record<WorkGroup, string> = {
   CONTABILIDAD: 'Contabilidad',
   CHECADOR: 'Checador (sólo checar entrada/salida)',
   ECOMMERCE: 'Comercio Electrónico (sólo tienda en línea)',
+  PRODUCCION: 'Producción (recetas, órdenes, horas y cierre)',
 };
 
 /** Detalle de lo que ve cada grupo — se muestra bajo el selector al dar de alta. */
@@ -165,6 +175,9 @@ export const WORK_GROUP_DETAIL: Record<WorkGroup, string> = {
   ECOMMERCE: 'Sólo Comercio Electrónico (tienda, catálogo web, pedidos). Pensado '
     + 'para quien administra la tienda en línea: entra directo a ella y no ve el '
     + 'resto del sistema (facturación, nómina, contabilidad).',
+  PRODUCCION: 'Producción (recetas, órdenes, consumos, horas del checador y cierre), '
+    + 'Productos y Almacén para consultar. No autoriza recetas ni ve costos salvo que '
+    + 'se le den esas habilidades. No ve facturación, compras, tesorería ni nómina.',
 };
 
 export function canAccess(group: string | undefined, mod: ModuleKey): boolean {
@@ -233,6 +246,7 @@ export const HOME_POR_GRUPO: Record<string, string> = {
   ADMIN_ALL:        '/dashboard',
   VENTAS:           '/invoices',
   ALMACEN:          '/inventory',
+  PRODUCCION:       '/produccion/ordenes',
   COMPRAS:          '/purchase-orders',
   TESORERIA:        '/treasury',
   PUNTO_VENTA:      '/pos',

@@ -2,10 +2,9 @@
  * /produccion/mano-obra — el reparto de las horas de la gente y la capacidad
  * del mes.
  *
- *  TODO pide `producto:manage`, TAMBIEN VER. Es la unica parte de produccion
- *  donde ver no basta con el modulo Productos: un reparto ensena a que hora
- *  entro y salio cada trabajador y cuanto cuesta su hora. Eso no lo tiene que
- *  ver cualquiera que pueda consultar el catalogo.
+ *  TODO pide `produccion:mano_obra`, TAMBIEN VER: un reparto ensena a que hora
+ *  entro y salio cada trabajador. Cuanto cuesta su hora, ademas, solo lo ve
+ *  quien tiene `produccion:costos` (lo quita `ocultarCostosSinPermiso`).
  */
 import { Router, Request, Response } from 'express';
 import { authenticateToken, requireCapability } from '../../middleware/authentication';
@@ -25,7 +24,7 @@ const empresa = (req: Request): string => {
   return id;
 };
 
-const PUEDE = requireCapability('producto:manage');
+const PUEDE = requireCapability('produccion:mano_obra');
 
 router.get('/', PUEDE, asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await repartosDe(empresa(req)) });

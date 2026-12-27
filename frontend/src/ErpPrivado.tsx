@@ -229,11 +229,11 @@ export default function ErpPrivado() {
             menú sólo se abre solo si la ruta empieza igual que él. El permiso
             sigue siendo el de Productos. */}
         <Route path="produccion"                    element={<Navigate to="/produccion/ordenes" replace />} />
-        <Route path="produccion/ordenes"            element={<ModuleRoute module="products"><OrdenesProduccionPage /></ModuleRoute>} />
-        <Route path="produccion/recetas"            element={<ModuleRoute module="products"><RecetasPage /></ModuleRoute>} />
-        <Route path="produccion/recursos"           element={<ModuleRoute module="products"><CentrosYRecursosPage /></ModuleRoute>} />
-        <Route path="produccion/energia"            element={<ModuleRoute module="products"><EnergiaPage /></ModuleRoute>} />
-        <Route path="produccion/mano-obra"          element={<ModuleRoute module="products"><ManoObraCapacidadPage /></ModuleRoute>} />
+        <Route path="produccion/ordenes"            element={<ModuleRoute module="produccion"><OrdenesProduccionPage /></ModuleRoute>} />
+        <Route path="produccion/recetas"            element={<ModuleRoute module="produccion"><RecetasPage /></ModuleRoute>} />
+        <Route path="produccion/recursos"           element={<ModuleRoute module="produccion"><CentrosYRecursosPage /></ModuleRoute>} />
+        <Route path="produccion/energia"            element={<ModuleRoute module="produccion"><EnergiaPage /></ModuleRoute>} />
+        <Route path="produccion/mano-obra"          element={<ModuleRoute module="produccion"><ManoObraCapacidadPage /></ModuleRoute>} />
         <Route path="produccion/unidades"           element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
         {/* Nacieron colgadas de Productos. Quien guardó esas direcciones llega igual. */}
         <Route path="products/ordenes"              element={<Navigate to="/produccion/ordenes" replace />} />

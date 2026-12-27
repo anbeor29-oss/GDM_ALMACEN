@@ -34,12 +34,18 @@ import { claseOpcion } from '@/utils/coloresOpciones';
 import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { SoloConsulta } from '@/components/SoloConsulta';
 import CampoFecha from '@/components/CampoFecha';
+import { CAP, useCapacidades } from '@/utils/capacidades';
 
 const TABS = ['Fuentes', 'Comparar', 'Facturas', 'Conciliar'] as const;
+/* Comparar, Facturas y Conciliar son pesos: las ve quien tiene «ver costos». */
+const SOLO_CON_COSTOS: Tab[] = ['Comparar', 'Facturas', 'Conciliar'];
 type Tab = (typeof TABS)[number];
 
 export function EnergiaPage() {
   const [tab, setTab] = useState<Tab>('Fuentes');
+  const { puede } = useCapacidades();
+  const verCostos = puede(CAP.prodCostos);
+  const ve = (t: Tab) => verCostos || !SOLO_CON_COSTOS.includes(t);
 
   return (
     <div className="p-4 max-w-6xl mx-auto">
@@ -53,10 +59,10 @@ export function EnergiaPage() {
         compararlo y repartirlo a lo que se fabrica.
       </p>
       <EnlacesRelacionados a={['recursos', 'recetas']} className="mb-4" />
-      <SoloConsulta cap="producto:manage" para="capturar fuentes, tarifas o facturas" className="mb-4" />
+      <SoloConsulta cap="produccion:catalogos" para="capturar fuentes de energía" className="mb-4" />
 
       <div className="flex gap-1 mb-3">
-        {TABS.map((t, i) => (
+        {TABS.filter(ve).map((t, i) => (
           <button key={t} onClick={() => setTab(t)} className={claseOpcion(i, tab === t)}>
             {t}
           </button>
@@ -64,9 +70,9 @@ export function EnergiaPage() {
       </div>
 
       {tab === 'Fuentes' && <Fuentes />}
-      {tab === 'Comparar' && <Comparar />}
-      {tab === 'Facturas' && <Facturas />}
-      {tab === 'Conciliar' && <Conciliar />}
+      {tab === 'Comparar' && ve(tab) && <Comparar />}
+      {tab === 'Facturas' && ve(tab) && <Facturas />}
+      {tab === 'Conciliar' && ve(tab) && <Conciliar />}
     </div>
   );
 }
@@ -74,6 +80,7 @@ export function EnergiaPage() {
 // ===========================================================================
 
 function Fuentes() {
+  const verCostos = useCapacidades().puede(CAP.prodCostos);
   const { data, refetch } = useQuery({
     queryKey: ['fuentes-energia'], queryFn: () => api.fuentesEnergia(),
   });
@@ -305,7 +312,7 @@ function Fuentes() {
                     )}
                   </td>
                   <td className="px-3 py-2 text-right font-mono">
-                    {x.tarifa ? (
+                    {!verCostos ? '—' : x.tarifa ? (
                       <>
                         ${Number(x.tarifa.precioUnidad).toFixed(4)}
                         {x.tarifa.cargoDemandaKw && (
@@ -326,9 +333,11 @@ function Fuentes() {
                       ? `$${Number(x.tarifa.costoPorKwh).toFixed(4)}` : '—'}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <button onClick={() => setPrecio(x)} className="text-blue-600 text-xs">
-                      Precio
-                    </button>
+                    {verCostos && (
+                      <button onClick={() => setPrecio(x)} className="text-blue-600 text-xs">
+                        Precio
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

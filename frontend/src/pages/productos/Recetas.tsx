@@ -36,11 +36,14 @@ import { useProductos } from '@/components/ComboCatalogo';
 import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { SoloConsulta } from '@/components/SoloConsulta';
 import { PANTALLAS, rutaUnidades } from '@/utils/pantallasProduccion';
+import { CAP, useCapacidades } from '@/utils/capacidades';
+import { esCantidad } from '@/utils/captura';
 
 const TABS = ['Materiales', 'Qué sale', 'Operaciones', 'Simular'] as const;
 type Tab = (typeof TABS)[number];
 
 export function RecetasPage() {
+  const { puede } = useCapacidades();
   const [recetaId, setRecetaId] = useState('');
   const [versionId, setVersionId] = useState('');
   const [tab, setTab] = useState<Tab>('Materiales');
@@ -134,7 +137,7 @@ export function RecetasPage() {
         toca el inventario.
       </p>
       <EnlacesRelacionados a={['ordenes', 'unidades', 'recursos', 'energia', 'productos']} className="mb-4" />
-      <SoloConsulta cap="producto:manage" para="crear o cambiar recetas" className="mb-4" />
+      <SoloConsulta cap="produccion:recetas" para="crear o cambiar recetas" className="mb-4" />
 
       <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-4">
         {/* --- Lista de recetas -------------------------------------- */}
@@ -226,7 +229,7 @@ export function RecetasPage() {
                         ))}
                       </select>
                     )}
-                    {v.editable ? (
+                    {v.editable ? (puede(CAP.prodAutorizar) &&
                       <button onClick={autorizar}
                               className="inline-flex items-center gap-1 bg-green-600 text-white
                                          px-3 py-1.5 rounded text-sm">
@@ -241,6 +244,9 @@ export function RecetasPage() {
                     )}
                   </div>
                 </div>
+
+                <ToleranciaMerma v={v} puedeCambiar={v.editable && puede(CAP.prodRecetas)}
+                  recargar={recargarVersion} />
 
                 {!v.editable && (
                   <p className="text-xs text-gray-600 mt-2 flex items-start gap-1">
@@ -298,6 +304,63 @@ export function RecetasPage() {
 }
 
 // ===========================================================================
+
+/**
+ * FASE 6. Cuánta merma de lo procesado es normal en esta versión. Hasta ahí
+ * la merma encarece las piezas buenas; lo que pase de ahí sale al resultado al
+ * cerrar la orden, y cerrar pide el motivo. Sin capturarla, TODA la merma
+ * cuenta como anormal. Sólo se cambia en borrador, como el resto de la receta.
+ */
+function ToleranciaMerma({ v, puedeCambiar, recargar }: any) {
+  const [valor, setValor] = useState<string>(v.mermaNormalPct ?? '');
+  const [guardando, setGuardando] = useState(false);
+  const guardado = v.mermaNormalPct ?? '';
+
+  async function guardar() {
+    const s = valor.trim();
+    if (s !== '' && (!esCantidad(s) || Number(s) >= 100)) {
+      avisar('La merma normal va de 0 a menos de 100, con punto decimal y sin el signo %.');
+      return;
+    }
+    setGuardando(true);
+    try {
+      await api.guardarToleranciaReceta(v.id, s === '' ? null : s);
+      await recargar();
+      avisar(s === '' ? 'Sin merma normal: al cerrar, toda la merma contará como anormal.'
+        : `Merma normal: hasta ${s}% de lo procesado.`);
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo guardar.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 text-sm flex flex-wrap items-center gap-2">
+      <span className="text-gray-700">Merma normal:</span>
+      {puedeCambiar ? (
+        <>
+          <input value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal"
+            placeholder="5" className="border rounded px-2 py-1 w-20 text-right font-mono" />
+          <span className="text-gray-500">% de lo procesado</span>
+          {valor.trim() !== String(guardado) && (
+            <button onClick={guardar} disabled={guardando}
+              className="text-blue-600 text-xs disabled:opacity-50">
+              {guardando ? 'Guardando…' : 'Guardar'}
+            </button>
+          )}
+        </>
+      ) : (
+        <strong>{guardado === '' ? 'sin capturar' : `${Number(guardado)}% de lo procesado`}</strong>
+      )}
+      {guardado === '' && (
+        <span className="text-xs text-amber-700">
+          sin ella, al cerrar una orden toda la merma cuenta como anormal
+        </span>
+      )}
+    </div>
+  );
+}
 
 function NuevaReceta({ opciones, unidades, cerrar, creada }: any) {
   const [productId, setProductId] = useState('');
@@ -537,6 +600,8 @@ function Materiales({ v, opciones, unidades, recargar }: any) {
 // ===========================================================================
 
 function Salidas({ v, opciones, unidades, recargar }: any) {
+  /* El valor de un subproducto es dinero: sin «ver costos» ni se ve ni se captura. */
+  const verCostos = useCapacidades().puede(CAP.prodCostos);
   const [productId, setProductId] = useState('');
   const [tipo, setTipo] = useState('RECUPERABLE');
   const [cantidad, setCantidad] = useState('');
@@ -614,15 +679,17 @@ function Salidas({ v, opciones, unidades, recargar }: any) {
           </div>
 
           <div className="flex items-end justify-between gap-2 mt-2">
-            <div className="w-48">
-              <label className="block text-xs font-medium mb-1">
-                Valor por unidad {tipo !== 'PRINCIPAL' && <span className="text-red-600">*</span>}
-              </label>
-              <input value={valorUnitario} onChange={(e) => setValorUnitario(e.target.value)}
-                     placeholder="8.00" inputMode="decimal"
-                     disabled={tipo === 'PRINCIPAL'}
-                     className="w-full border rounded px-2 py-1.5 text-sm font-mono disabled:bg-gray-100" />
-            </div>
+            {verCostos ? (
+              <div className="w-48">
+                <label className="block text-xs font-medium mb-1">
+                  Valor por unidad {tipo !== 'PRINCIPAL' && <span className="text-red-600">*</span>}
+                </label>
+                <input value={valorUnitario} onChange={(e) => setValorUnitario(e.target.value)}
+                       placeholder="8.00" inputMode="decimal"
+                       disabled={tipo === 'PRINCIPAL'}
+                       className="w-full border rounded px-2 py-1.5 text-sm font-mono disabled:bg-gray-100" />
+              </div>
+            ) : <p className="text-xs text-gray-500">El valor lo captura quien ve costos.</p>}
             <button onClick={agregar} disabled={guardando}
                     className="inline-flex items-center gap-1 bg-blue-600 text-white
                                px-3 py-1.5 rounded text-sm disabled:opacity-50">
@@ -631,7 +698,7 @@ function Salidas({ v, opciones, unidades, recargar }: any) {
             </button>
           </div>
 
-          {tipo !== 'PRINCIPAL' && !valorUnitario && (
+          {verCostos && tipo !== 'PRINCIPAL' && !valorUnitario && (
             <p className="text-xs text-amber-700 mt-2">
               Sin valor se valúa en cero, y entonces todo el costo queda sobre el
               producto principal.
@@ -673,7 +740,7 @@ function Salidas({ v, opciones, unidades, recargar }: any) {
                 <td className="px-3 py-2">{s.unidad}</td>
                 <td className="px-3 py-2 text-right font-mono">
                   {s.valorUnitario != null ? Number(s.valorUnitario).toFixed(4)
-                   : s.tipo === 'PRINCIPAL' ? '—'
+                   : s.tipo === 'PRINCIPAL' || !verCostos ? '—'
                    : <span className="text-amber-700">sin valor</span>}
                 </td>
                 {v.editable && (
@@ -873,6 +940,7 @@ function Operaciones({ v, recargar }: any) {
 // ===========================================================================
 
 function Simulador({ v }: any) {
+  const verCostos = useCapacidades().puede(CAP.prodCostos);
   const principal = v.salidas.find((s: any) => s.tipo === 'PRINCIPAL');
   const [cantidad, setCantidad] = useState(
     principal ? String(Number(principal.cantidad)) : '');
@@ -953,7 +1021,14 @@ function Simulador({ v }: any) {
             </div>
           )}
 
-          <div className="bg-white border rounded-lg p-4">
+          {!verCostos && (
+            <div className="bg-white border rounded-lg p-4 text-sm">
+              Para {n(sim.cantidadProducir, 0)} {sim.unidadProducir} (escala {sim.escala}) se
+              necesita lo de abajo. Los costos los ve quien tiene «Producción: ver costos,
+              tarifas e importes».
+            </div>
+          )}
+          {verCostos && <div className="bg-white border rounded-lg p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <div className="text-xs text-gray-500">Costo de materiales por unidad</div>
@@ -1011,7 +1086,7 @@ function Simulador({ v }: any) {
                 Máquina y energía: {sim.conversionError}
               </div>
             )}
-          </div>
+          </div>}
 
           <div className="bg-white border rounded-lg">
             <h3 className="font-medium text-sm px-3 py-2 border-b">Materiales del lote</h3>
@@ -1086,12 +1161,14 @@ function Simulador({ v }: any) {
                   </tr>
                 ))}
               </tbody>
-              <tfoot className="bg-gray-50 font-medium">
-                <tr className="border-t">
-                  <td colSpan={5} className="px-3 py-2 text-right">Materiales</td>
-                  <td className="px-3 py-2 text-right font-mono">${n(sim.costoMateriales)}</td>
-                </tr>
-              </tfoot>
+              {verCostos && (
+                <tfoot className="bg-gray-50 font-medium">
+                  <tr className="border-t">
+                    <td colSpan={5} className="px-3 py-2 text-right">Materiales</td>
+                    <td className="px-3 py-2 text-right font-mono">${n(sim.costoMateriales)}</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
             </div>
           </div>
@@ -1115,7 +1192,7 @@ function Simulador({ v }: any) {
                         {n(s.cantidad, 4)} {s.unidad}
                       </td>
                       <td className="px-3 py-2 text-right font-mono">
-                        {s.valorTotal != null ? `−$${n(s.valorTotal)}` : '$0.00'}
+                        {!verCostos ? '—' : s.valorTotal != null ? `−$${n(s.valorTotal)}` : '$0.00'}
                       </td>
                     </tr>
                   ))}

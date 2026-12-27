@@ -35,9 +35,9 @@ export const ESTADOS: EstadoOrden[] = [
  * leer de un vistazo y probar entera. Un `if` suelto en medio de un servicio
  * de 900 lineas es donde se cuela la transicion que nadie quiso permitir.
  *
- * TERMINADA y CERRADA las mueve la fase 6, cuando haya costo que congelar.
- * Estan declaradas ya para que la maquina este completa desde el principio:
- * una maquina de estados a medias invita a parchearla.
+ * TERMINADA y CERRADA las mueve la fase 6 (cierre.service.ts). TERMINADA ya no
+ * saca material; se puede reanudar mientras no se cierre. CERRADA tiene su
+ * costo fijado y no se mueve mas.
  */
 const SALIDAS_LEGALES: Record<EstadoOrden, EstadoOrden[]> = {
   BORRADOR:   ['AUTORIZADA', 'CANCELADA'],
@@ -56,8 +56,8 @@ export const QUE_SIGNIFICA: Record<EstadoOrden, string> = {
   AUTORIZADA: 'Alguien la revisó y dijo que va. Todavía no aparta material.',
   LIBERADA:   'Ya apartó el material y la receta quedó congelada.',
   EN_PROCESO: 'Ya se consumió algo. El almacén bajó.',
-  TERMINADA:  'Se reportó lo que salió. Falta cerrarla y costearla.',
-  CERRADA:    'Costeada y contabilizada. No se toca.',
+  TERMINADA:  'Ya no saca material. Falta devolver lo que sobró, aplicar las últimas horas y cerrarla.',
+  CERRADA:    'Costeada: su costo quedó fijo y la última entrega ya entró al almacén. No se toca.',
   CANCELADA:  'No se hizo. El material apartado se soltó.',
 };
 
@@ -85,9 +85,12 @@ export function admiteConsumo(estado: EstadoOrden): boolean {
  * el sistema mandaba a hacer algo que el mismo sistema no dejaba hacer.
  *
  * LIBERADA no esta porque todavia no se ha sacado nada que devolver.
+ *
+ * TERMINADA si: terminar es justo cuando se ve lo que sobro, y hay que poder
+ * regresarlo antes de cerrar. CERRADA no: su costo ya se fijo con ese material.
  */
 export function admiteDevolucion(estado: EstadoOrden): boolean {
-  return estado === 'EN_PROCESO' || estado === 'CANCELADA';
+  return estado === 'EN_PROCESO' || estado === 'TERMINADA' || estado === 'CANCELADA';
 }
 
 export interface Transicion {
@@ -141,6 +144,16 @@ export function revisarTransicion(de: EstadoOrden, a: EstadoOrden): Transicion {
   }
   if (a === 'BORRADOR' && de === 'AUTORIZADA') {
     efectos.push('Se pierde la autorización: habrá que volver a autorizarla.');
+  }
+  if (a === 'TERMINADA') {
+    efectos.push('Ya no se saca material y se suelta lo que quedaba apartado.');
+    efectos.push('Se pueden devolver los sobrantes y aplicar las horas hasta hoy.');
+  }
+  if (a === 'EN_PROCESO' && de === 'TERMINADA') {
+    efectos.push('Vuelve a poder sacar material; lo que estaba apartado ya se había soltado.');
+  }
+  if (a === 'CERRADA') {
+    efectos.push('Se fija el costo real y la última entrega entra al almacén.');
   }
 
   return { de, a, legal: true, efectos };

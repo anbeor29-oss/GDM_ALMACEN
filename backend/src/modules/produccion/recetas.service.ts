@@ -104,7 +104,7 @@ export async function versionesDe(companyId: string, recetaId: string) {
 /** El contenido completo de una version: lo que la pantalla edita. */
 export async function contenidoDeVersion(companyId: string, versionId: string) {
   const v = await query<any>(
-    `SELECT v.id, v.receta_id, v.version, v.estado, v.notas,
+    `SELECT v.id, v.receta_id, v.version, v.estado, v.notas, v.merma_normal_pct,
             r.product_id, r.nombre, r.cantidad_base, r.unidad_base,
             p.sku, p.name AS producto
        FROM receta_versiones v
@@ -146,6 +146,9 @@ export async function contenidoDeVersion(companyId: string, versionId: string) {
     version: cab.version,
     estado: cab.estado,
     notas: cab.notas,
+    /* FASE 6: la merma de la salida principal que se acepta como normal. NULL:
+     * no se capturo, y al cerrar toda la merma cuenta como anormal. */
+    mermaNormalPct: cab.merma_normal_pct == null ? null : String(cab.merma_normal_pct),
     /* Una version AUTORIZADA no se edita: se saca otra. Si se editara, el costo
      * de los lotes ya fabricados cambiaria en silencio. */
     editable: cab.estado === 'BORRADOR',
@@ -234,6 +237,33 @@ export async function crearReceta(
     logger.info(`Receta "${nombre}" creada para producto ${datos.productId} (empresa ${companyId})`);
     return { recetaId, versionId: v.rows[0].id, version: 1 };
   });
+}
+
+/**
+ * FASE 6. Cuanta merma de la salida principal es normal en esta version, en
+ * porcentaje de lo procesado (buenas + merma). Hasta ahi la merma encarece las
+ * buenas; lo que pase de ahi sale al resultado al cerrar la orden. NULL lo
+ * borra: toda la merma contara como anormal.
+ *
+ * Solo en borrador, como todo lo demas de la receta: cambiarla en una version
+ * autorizada cambiaria el costo de ordenes ya cerradas con ella.
+ */
+export async function guardarToleranciaMerma(
+  companyId: string, versionId: string, pct: string | number | null,
+) {
+  await versionEditable(companyId, versionId);
+  let valor: string | null = null;
+  if (pct !== null && pct !== undefined && String(pct).trim() !== '') {
+    const n = Number(pct);
+    if (!Number.isFinite(n) || n < 0 || n >= 100) {
+      throw new ValidationError('La merma normal va de 0 a menos de 100%.');
+    }
+    valor = String(pct).trim();
+  }
+  await query(
+    `UPDATE receta_versiones SET merma_normal_pct = $3 WHERE id = $1 AND company_id = $2`,
+    [versionId, companyId, valor]);
+  return { versionId, mermaNormalPct: valor };
 }
 
 /** Que la version se pueda tocar. Lo comprueban todas las escrituras. */
@@ -545,9 +575,10 @@ export async function nuevaVersionDesde(
     const version = Number(n.rows[0].siguiente);
 
     const v = await c.query(
-      `INSERT INTO receta_versiones (company_id, receta_id, version, estado, created_by)
-       VALUES ($1,$2,$3,'BORRADOR',$4) RETURNING id`,
-      [companyId, recetaId, version, usuarioId || null]);
+      `INSERT INTO receta_versiones (company_id, receta_id, version, estado, created_by, merma_normal_pct)
+       VALUES ($1,$2,$3,'BORRADOR',$4,
+               (SELECT merma_normal_pct FROM receta_versiones WHERE id = $5)) RETURNING id`,
+      [companyId, recetaId, version, usuarioId || null, versionId]);
     const nuevaId = v.rows[0].id;
 
     // Copia literal: insumos, salidas y operaciones.

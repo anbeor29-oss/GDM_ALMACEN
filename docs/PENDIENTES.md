@@ -2,6 +2,26 @@
 
 > Lista viva de lo que falta. Actualizada 2026-12-15 noche (buzón del SAT guardado con purga a 2 años; lista de vigencias en super admin). Lo hecho se documenta en `BITACORA.md`.
 
+## 🟡 PRODUCCIÓN: lo que quedó después de la fase 6 (28/12/2026)
+
+1. **Fase 7 — póliza de producción** (`origen='PRODUCCION'`): entrada del
+   terminado, consumo, mano de obra contra la cuenta puente y su conciliación.
+   Falta decidir la **cuenta de la variación del periodo** y la de la merma
+   anormal (las pone el usuario; no inventar numeración).
+2. **Agentes A4 y A5** del plan (revisión del cierre, explicación de la
+   variación): **no se hicieron**. La fase 6 dejó el cálculo y la foto; los
+   agentes van aparte.
+3. En Super Admin, marcar **«Producción»** a las empresas con lista explícita de
+   módulos que sí fabrican y todavía no tienen recetas (la migración sólo lo puso
+   a las que ya tenían datos).
+4. Piloto (fase 8): una empresa, un producto, un mes, cuadrado a mano.
+
+## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — esperando respuestas
+
+Plan en `docs/PLAN_INDICADORES_DIESEL.md` (no implementado). Seis preguntas
+abiertas al usuario antes de tocar código; nada se publica sin aprobación de
+Super Admin.
+
 ## 🔴 COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF
 
 Las tarifas del Art. 96 para 2027 están **sembradas por probabilidad** (copia de

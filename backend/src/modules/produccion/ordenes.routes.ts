@@ -3,13 +3,15 @@
  *
  * TRES PERMISOS, cada uno por su motivo:
  *
- *   - Ver: quien tenga el modulo Productos. Se exige al montar, en `app.ts`.
- *   - Crear, autorizar, liberar, cancelar: `producto:manage`, la misma que las
- *     recetas. Quien define que lleva un producto es quien manda producirlo.
- *   - Sacar y devolver material: `inventory:adjust`, la misma que un ajuste,
- *     porque baja existencias de verdad. Ventas y Compras traen `producto:manage`
- *     de base; con esa sola podian vaciar por aqui el almacen que no pueden
- *     ajustar (ERRORES #182).
+ *   - Ver: quien tenga el modulo Produccion. Se exige al montar, en `app.ts`;
+ *     los importes solo viajan a quien tiene `produccion:costos`.
+ *   - Crear, liberar, cancelar: `produccion:ordenes`.
+ *   - Autorizar y regresar a borrador: `produccion:autorizar`, el segundo par
+ *     de ojos: quien captura no se autoriza solo.
+ *   - Sacar y devolver material: `produccion:consumir`, porque baja existencias
+ *     de verdad (ERRORES #182: con un permiso de catalogo se podia vaciar el
+ *     almacen). La traen Almacen y Produccion.
+ *   - Terminar y cerrar: `produccion:cerrar`.
  *
  * Todo lo que mueve existencias queda auditado. No por tramite: un consumo mal
  * capturado deja el almacen mal y hay que poder reconstruir quien lo metio.
@@ -27,6 +29,9 @@ import {
 } from './ordenes.service';
 import { QUE_SIGNIFICA, ESTADOS } from './ordenes';
 import { conversionDeOrden } from './conversion.service';
+import {
+  estadoDelCierre, entregarParcial, terminarOrden, reanudarOrden, cerrarOrden,
+} from './cierre.service';
 
 const router = Router();
 router.use(authenticateToken);
@@ -97,7 +102,7 @@ router.get('/:id/revisar-liberacion',
 // Alta y edicion
 // ---------------------------------------------------------------------------
 
-router.post('/', requireCapability('producto:manage'),
+router.post('/', requireCapability('produccion:ordenes'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await crearOrden(empresa(req), req.user?.userId, req.body);
     await audit(req, {
@@ -110,7 +115,7 @@ router.post('/', requireCapability('producto:manage'),
     res.status(201).json({ success: true, data: datos });
   }));
 
-router.put('/:id', requireCapability('producto:manage'),
+router.put('/:id', requireCapability('produccion:ordenes'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await editarOrden(
         empresa(req), req.user?.userId, req.params.id, req.body);
@@ -127,7 +132,7 @@ router.put('/:id', requireCapability('producto:manage'),
 // Cambios de estado
 // ---------------------------------------------------------------------------
 
-router.post('/:id/autorizar', requireCapability('producto:manage'),
+router.post('/:id/autorizar', requireCapability('produccion:autorizar'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await autorizarOrden(empresa(req), req.user?.userId, req.params.id);
     await audit(req, {
@@ -139,7 +144,7 @@ router.post('/:id/autorizar', requireCapability('producto:manage'),
     res.json({ success: true, data: datos });
   }));
 
-router.post('/:id/regresar-borrador', requireCapability('producto:manage'),
+router.post('/:id/regresar-borrador', requireCapability('produccion:autorizar'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await regresarABorrador(empresa(req), req.user?.userId, req.params.id);
     await audit(req, {
@@ -159,7 +164,7 @@ router.post('/:id/regresar-borrador', requireCapability('producto:manage'),
  * normal es que el sistema lo deje pasar sin que nadie lo haya visto, asi que
  * hay que pedirlo a proposito.
  */
-router.post('/:id/liberar', requireCapability('producto:manage'),
+router.post('/:id/liberar', requireCapability('produccion:ordenes'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await liberarOrden(
         empresa(req), req.user?.userId, req.params.id,
@@ -175,7 +180,7 @@ router.post('/:id/liberar', requireCapability('producto:manage'),
     res.json({ success: true, data: datos });
   }));
 
-router.post('/:id/cancelar', requireCapability('producto:manage'),
+router.post('/:id/cancelar', requireCapability('produccion:ordenes'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await cancelarOrden(
         empresa(req), req.user?.userId, req.params.id, req.body?.motivo);
@@ -200,7 +205,7 @@ router.post('/:id/cancelar', requireCapability('producto:manage'),
  * reintentar no duplique. La pantalla genera una por captura y la reenvia tal
  * cual si hay que reintentar.
  */
-router.post('/:id/consumir', requireCapability('inventory:adjust'),
+router.post('/:id/consumir', requireCapability('produccion:consumir'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await consumir(
         empresa(req), req.user?.userId, req.user?.email,
@@ -219,7 +224,7 @@ router.post('/:id/consumir', requireCapability('inventory:adjust'),
     res.json({ success: true, data: datos });
   }));
 
-router.post('/:id/devolver', requireCapability('inventory:adjust'),
+router.post('/:id/devolver', requireCapability('produccion:consumir'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await devolver(
         empresa(req), req.user?.userId, req.user?.email,
@@ -234,7 +239,7 @@ router.post('/:id/devolver', requireCapability('inventory:adjust'),
     res.json({ success: true, data: datos });
   }));
 
-router.delete('/reservas/:id', requireCapability('producto:manage'),
+router.delete('/reservas/:id', requireCapability('produccion:ordenes'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await soltarReserva(empresa(req), req.user?.userId, req.params.id);
     await audit(req, {
@@ -243,6 +248,57 @@ router.delete('/reservas/:id', requireCapability('producto:manage'),
         targetId: req.params.id,
         payload: {},
     });
+    res.json({ success: true, data: datos });
+  }));
+
+// ---------------------------------------------------------------------------
+// Fase 6 — entregar, terminar y cerrar. Todo pide `produccion:cerrar`; ver el
+// cierre tambien, porque ensena el costo que se va a fijar (los importes, ademas,
+// solo los recibe quien tiene `produccion:costos`).
+// ---------------------------------------------------------------------------
+
+router.get('/:id/cierre', requireCapability('produccion:cerrar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estadoDelCierre(empresa(req), req.params.id) });
+  }));
+
+router.post('/:id/entregar', requireCapability('produccion:cerrar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await entregarParcial(empresa(req), req.user?.userId, req.user?.email, req.params.id, req.body || {});
+    await audit(req, {
+      action: datos.yaEstaba ? 'PRODUCCION_ENTREGA_REINTENTO' : 'PRODUCCION_ENTREGA',
+      targetKind: 'orden_produccion', targetId: req.params.id,
+      payload: { clave: datos.clave, yaEstaba: datos.yaEstaba },
+    });
+    res.json({ success: true, data: datos });
+  }));
+
+router.post('/:id/terminar', requireCapability('produccion:cerrar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await terminarOrden(empresa(req), req.user?.userId, req.params.id);
+    await audit(req, { action: 'PRODUCCION_TERMINA', targetKind: 'orden_produccion', targetId: req.params.id });
+    res.json({ success: true, data: datos });
+  }));
+
+router.post('/:id/reanudar', requireCapability('produccion:cerrar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos = await reanudarOrden(empresa(req), req.user?.userId, req.params.id);
+    await audit(req, { action: 'PRODUCCION_REANUDA', targetKind: 'orden_produccion', targetId: req.params.id });
+    res.json({ success: true, data: datos });
+  }));
+
+/** Con `vistaPrevia: true` calcula y no escribe nada: la pantalla enseña el
+ *  costo antes de que alguien lo fije. */
+router.post('/:id/cerrar', requireCapability('produccion:cerrar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const datos: any = await cerrarOrden(empresa(req), req.user?.userId, req.user?.email, req.params.id, req.body || {});
+    if (!datos.vistaPrevia) {
+      await audit(req, {
+        action: datos.yaEstaba ? 'PRODUCCION_CIERRE_REINTENTO' : 'PRODUCCION_CIERRE',
+        targetKind: 'orden_produccion', targetId: req.params.id,
+        payload: { yaEstaba: datos.yaEstaba, motivo: req.body?.motivo || null },
+      });
+    }
     res.json({ success: true, data: datos });
   }));
 

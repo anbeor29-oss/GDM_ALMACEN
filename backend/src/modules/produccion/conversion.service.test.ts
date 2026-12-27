@@ -189,6 +189,12 @@ describe('PROPONER UN REPARTO', () => {
   });
 });
 
+/** El candado FOR SHARE de las ordenes (fase 6): contesta el estado que se le
+ *  diga, o el que traen las filas. */
+const candado = (estados: Record<string, string>): [RegExp, any] =>
+  [/FROM ordenes_produccion WHERE id = ANY\(\$1::uuid\[\]\) ORDER BY id FOR SHARE/,
+    (_s: string, p: any[]) => p[0].map((id: string) => ({ id, estado: estados[id] }))];
+
 // ===========================================================================
 describe('APLICAR', () => {
   const tarifa = { tarifa_id: 't1', costo_directo_hora: '50', factor_prestaciones: '40', depreciacion_hora: '0',
@@ -201,6 +207,7 @@ describe('APLICAR', () => {
   const escenario = (lineas: any[], extra: Array<[RegExp, any]> = [], estado = 'PROPUESTO') => {
     mockRutas = [
       ...extra,
+      candado(Object.fromEntries(lineas.filter((l) => l.orden_id).map((l) => [l.orden_id, l.estado_orden]))),
       [/FROM repartos_mano_obra WHERE id = \$1 AND company_id = \$2 FOR UPDATE/, [{ id: REPARTO, estado }]],
       [/FROM reparto_lineas l\s+JOIN recursos rc/, lineas],
       [/INSERT INTO reparto_dias_aplicados/, (_s: string, p: any[]) => p[2].map((r: string) => ({ recurso_id: r }))],
@@ -254,6 +261,13 @@ describe('APLICAR', () => {
     expect(sqlCon(/UPDATE \w+ SET/)).toHaveLength(0);
   });
 
+  it('EL ESTADO SE LEE CON CANDADO: si la cerraron mientras tanto, ya no recibe horas', async () => {
+    escenario([linea()], [candado({ [OP_A]: 'CERRADA' })]);
+    await expect(aplicarReparto(EMPRESA, 'yo', REPARTO)).rejects.toThrow(/OP-000001 ya no está en proceso \(está cerrada\)/);
+    expect(sqlCon(/FOR SHARE/)[0][1]).toEqual([[OP_A]]);
+    expect(sqlCon(/UPDATE \w+ SET/)).toHaveLength(0);
+  });
+
   it('lo anulado no se aplica', async () => {
     escenario([linea()], [], 'ANULADO');
     await expect(aplicarReparto(EMPRESA, 'yo', REPARTO)).rejects.toThrow(/anulado/);
@@ -274,6 +288,7 @@ describe('ANULAR, DESCARTAR Y CORREGIR', () => {
   it('ANULAR SUELTA EL CANDADO y deja la historia en cada orden', async () => {
     mockRutas = [bloqueo('APLICADO'),
       [/FROM reparto_lineas l JOIN ordenes_produccion o/, [{ id: OP_A, folio: 'OP-000001', estado: 'EN_PROCESO', horas: '6' }]],
+      candado({ [OP_A]: 'EN_PROCESO' }),
       [/DELETE FROM reparto_dias_aplicados WHERE reparto_id = \$1/, { rows: [], rowCount: 1 }],
       [/UPDATE repartos_mano_obra\s+SET estado = 'ANULADO'/, { rows: [], rowCount: 1 }],
       [/INSERT INTO orden_eventos/, { rows: [], rowCount: 1 }]];
@@ -284,7 +299,16 @@ describe('ANULAR, DESCARTAR Y CORREGIR', () => {
 
   it('una orden cerrada ya fijo su costo: su reparto no se anula', async () => {
     mockRutas = [bloqueo('APLICADO'),
-      [/FROM reparto_lineas l JOIN ordenes_produccion o/, [{ id: OP_A, folio: 'OP-000001', estado: 'CERRADA', horas: '6' }]]];
+      [/FROM reparto_lineas l JOIN ordenes_produccion o/, [{ id: OP_A, folio: 'OP-000001', estado: 'CERRADA', horas: '6' }]],
+      candado({ [OP_A]: 'CERRADA' })];
+    await expect(anularReparto(EMPRESA, 'yo', REPARTO, 'x')).rejects.toThrow(/ya está cerrada/);
+    expect(sqlCon(/DELETE/)).toHaveLength(0);
+  });
+
+  it('Y SE LEE CON CANDADO: si la cerraron mientras tanto, ya no se anula', async () => {
+    mockRutas = [bloqueo('APLICADO'),
+      [/FROM reparto_lineas l JOIN ordenes_produccion o/, [{ id: OP_A, folio: 'OP-000001', estado: 'TERMINADA', horas: '6' }]],
+      candado({ [OP_A]: 'CERRADA' })];
     await expect(anularReparto(EMPRESA, 'yo', REPARTO, 'x')).rejects.toThrow(/ya está cerrada/);
     expect(sqlCon(/DELETE/)).toHaveLength(0);
   });

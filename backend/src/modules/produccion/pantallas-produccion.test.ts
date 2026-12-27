@@ -115,7 +115,7 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
   const app = lee(__dirname, '../../app.ts');
 
   /** Donde esta montado cada archivo de rutas de produccion. */
-  const montajes = [...app.matchAll(/app\.use\([^,]*?\/produccion\/([\w-]+)[`'"],\s*(?:\.\.\.gated\('\w+'\),\s*)?(\w+)\)/g)]
+  const montajes = [...app.matchAll(/app\.use\([^,]*?\/produccion\/([\w-]+)[`'"],\s*(?:\.\.\.gated\('\w+'\),\s*)?(?:costosVisibles,\s*)?(\w+)\)/g)]
     .map((m) => {
       const imp = app.match(new RegExp(`import ${m[2]} from '\\./modules/produccion/([\\w.]+)'`))!;
       return { base: `/produccion/${m[1]}`, archivo: `${imp[1]}.ts` };

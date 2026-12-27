@@ -51,7 +51,7 @@ describe('LA MAQUINA DE ESTADOS', () => {
 
   it('y el motivo explica por que, no solo que no', () => {
     const t = revisarTransicion('CERRADA', 'EN_PROCESO');
-    expect(t.motivo).toMatch(/Costeada y contabilizada/i);
+    expect(t.motivo).toMatch(/Costeada: su costo quedó fijo/i);
   });
 
   it('UNA CANCELADA TAMPOCO REVIVE', () => {
@@ -414,7 +414,7 @@ describe('QUE SE PUEDE HACER EN CADA ESTADO', () => {
     ['AUTORIZADA', 'editar'],
     ['LIBERADA', 'consumir, apartado'],
     ['EN_PROCESO', 'consumir, devolver, apartado'],
-    ['TERMINADA', ''],
+    ['TERMINADA', 'devolver'],
     ['CERRADA', ''],
     ['CANCELADA', 'devolver'],
   ])('%s: %s', (estado, puede) => {

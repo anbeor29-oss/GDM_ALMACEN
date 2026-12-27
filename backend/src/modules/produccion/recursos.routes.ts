@@ -1,8 +1,11 @@
 /**
  * /produccion/recursos — centros de costo, recursos, tarifas y energia.
  *
- *  Lecturas: quien pueda ver productos.
- *  Escrituras: `producto:manage`. Una tarifa por hora o un factor de carga mal
+ *  Lecturas: quien tenga el modulo Produccion; lo que es pesos (tarifas,
+ *  depreciacion, absorcion, facturas de energia, conciliacion) pide ademas
+ *  `produccion:costos`, para leer y para escribir: no se captura una tarifa
+ *  que no se puede ver, y la de una persona es su sueldo.
+ *  Escrituras de catalogo: `produccion:catalogos`. Una tarifa por hora o un factor de carga mal
  *  capturado no se nota: el costo sale plausible y equivocado, y el error llega
  *  al margen de todo lo que se fabrique con esa maquina.
  */
@@ -56,7 +59,7 @@ router.get('/centros', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await centrosDe(companyId(req)) });
 }));
 
-router.post('/centros', requireCapability('producto:manage'),
+router.post('/centros', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarCentro(companyId(req), req.user?.userId, req.body);
     audit(req, {
@@ -67,7 +70,7 @@ router.post('/centros', requireCapability('producto:manage'),
     res.json({ success: true, data: r });
   }));
 
-router.delete('/centros/:id', requireCapability('producto:manage'),
+router.delete('/centros/:id', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await borrarCentro(companyId(req), req.params.id);
     audit(req, {
@@ -88,12 +91,12 @@ router.get('/', asyncHandler(async (req: Request, res: Response) => {
 
 /** Para ligar una persona a su trabajador de nomina. Pide producto:manage:
  *  no es la lista de nomina, pero dice quien trabaja aqui. */
-router.get('/empleados', requireCapability('producto:manage'),
+router.get('/empleados', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ success: true, data: await empleadosParaLigar(companyId(req)) });
   }));
 
-router.put('/:id/empleado', requireCapability('producto:manage'),
+router.put('/:id/empleado', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await ligarEmpleado(companyId(req), req.params.id, req.body?.empleadoId || null);
     audit(req, {
@@ -104,7 +107,7 @@ router.put('/:id/empleado', requireCapability('producto:manage'),
     res.json({ success: true, data: r });
   }));
 
-router.post('/', requireCapability('producto:manage'),
+router.post('/', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarRecurso(companyId(req), req.user?.userId, req.body);
     audit(req, {
@@ -116,7 +119,7 @@ router.post('/', requireCapability('producto:manage'),
     res.json({ success: true, data: r });
   }));
 
-router.delete('/:id', requireCapability('producto:manage'),
+router.delete('/:id', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await borrarRecurso(companyId(req), req.params.id);
     audit(req, {
@@ -127,7 +130,7 @@ router.delete('/:id', requireCapability('producto:manage'),
   }));
 
 /** Lo que la depreciacion del activo ligado aporta por hora. Se SUGIERE. */
-router.get('/:id/depreciacion', asyncHandler(async (req: Request, res: Response) => {
+router.get('/:id/depreciacion', requireCapability('produccion:costos'), asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await depreciacionSugerida(companyId(req), req.params.id) });
 }));
 
@@ -135,11 +138,11 @@ router.get('/:id/depreciacion', asyncHandler(async (req: Request, res: Response)
 // TARIFAS
 // ===========================================================================
 
-router.get('/:id/tarifas', asyncHandler(async (req: Request, res: Response) => {
+router.get('/:id/tarifas', requireCapability('produccion:costos'), asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await tarifasDe(companyId(req), req.params.id) });
 }));
 
-router.post('/:id/tarifas', requireCapability('producto:manage'),
+router.post('/:id/tarifas', requireCapability('produccion:costos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarTarifa(companyId(req), req.user?.userId, req.params.id, req.body);
     audit(req, {
@@ -155,7 +158,7 @@ router.post('/:id/tarifas', requireCapability('producto:manage'),
   }));
 
 /** Lo que absorbio y lo que se quedo sin absorber (garantia G3). */
-router.get('/:id/absorcion', asyncHandler(async (req: Request, res: Response) => {
+router.get('/:id/absorcion', requireCapability('produccion:costos'), asyncHandler(async (req: Request, res: Response) => {
   const horas = String(req.query.horas || '0');
   if (!/^\d+(\.\d+)?$/.test(horas)) {
     throw new ValidationError('Las horas reales van como número.');
@@ -184,7 +187,7 @@ router.get('/energia/fuentes', asyncHandler(async (req: Request, res: Response) 
   res.json({ success: true, data: await fuentesDe(companyId(req)) });
 }));
 
-router.post('/energia/fuentes', requireCapability('producto:manage'),
+router.post('/energia/fuentes', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarFuente(companyId(req), req.user?.userId, req.body);
     audit(req, {
@@ -195,7 +198,7 @@ router.post('/energia/fuentes', requireCapability('producto:manage'),
     res.json({ success: true, data: r });
   }));
 
-router.post('/energia/fuentes/:id/tarifa', requireCapability('producto:manage'),
+router.post('/energia/fuentes/:id/tarifa', requireCapability('produccion:costos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarTarifaEnergia(
       companyId(req), req.user?.userId, req.params.id, req.body);
@@ -209,7 +212,7 @@ router.post('/energia/fuentes/:id/tarifa', requireCapability('producto:manage'),
   }));
 
 /** Las fuentes comparadas por lo que cuesta su kWh. */
-router.get('/energia/comparar', asyncHandler(async (req: Request, res: Response) => {
+router.get('/energia/comparar', requireCapability('produccion:costos'), asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await compararFuentesDe(companyId(req)) });
 }));
 
@@ -217,13 +220,13 @@ router.get('/energia/comparar', asyncHandler(async (req: Request, res: Response)
 // FACTURAS
 // ===========================================================================
 
-router.get('/energia/consumos', asyncHandler(async (req: Request, res: Response) => {
+router.get('/energia/consumos', requireCapability('produccion:costos'), asyncHandler(async (req: Request, res: Response) => {
   const fuente = typeof req.query.fuenteId === 'string' ? req.query.fuenteId : undefined;
   const anio = req.query.anio ? anioDe(req) : undefined;
   res.json({ success: true, data: await consumosDe(companyId(req), fuente, anio) });
 }));
 
-router.post('/energia/consumos', requireCapability('producto:manage'),
+router.post('/energia/consumos', requireCapability('produccion:costos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarConsumo(companyId(req), req.user?.userId, req.body);
     audit(req, {
@@ -235,7 +238,7 @@ router.post('/energia/consumos', requireCapability('producto:manage'),
     res.json({ success: true, data: r });
   }));
 
-router.delete('/energia/consumos/:id', requireCapability('producto:manage'),
+router.delete('/energia/consumos/:id', requireCapability('produccion:costos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await borrarConsumo(companyId(req), req.params.id);
     audit(req, {
@@ -249,7 +252,7 @@ router.delete('/energia/consumos/:id', requireCapability('producto:manage'),
 // CONCILIACION
 // ===========================================================================
 
-router.get('/energia/fuentes/:id/conciliacion',
+router.get('/energia/fuentes/:id/conciliacion', requireCapability('produccion:costos'),
   asyncHandler(async (req: Request, res: Response) => {
     const { anio, mes: m } = mes(req);
     res.json({
@@ -265,7 +268,7 @@ router.get('/energia/fuentes/:id/conciliacion',
  * el costo de todo lo que se fabrico ese mes, y la parte de oficina no puede
  * entrar al inventario por mas que se quiera (G13).
  */
-router.post('/energia/fuentes/:id/conciliacion', requireCapability('producto:manage'),
+router.post('/energia/fuentes/:id/conciliacion', requireCapability('produccion:costos'),
   asyncHandler(async (req: Request, res: Response) => {
     const { anio, mes: m } = mes(req);
     const r = await decidirConciliacion(
@@ -291,7 +294,7 @@ router.get('/:id/energia', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await consumoEnergiaDe(companyId(req), req.params.id) });
 }));
 
-router.post('/:id/energia', requireCapability('producto:manage'),
+router.post('/:id/energia', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await guardarConsumoEnergia(companyId(req), req.params.id, req.body);
     audit(req, {
@@ -303,7 +306,7 @@ router.post('/:id/energia', requireCapability('producto:manage'),
     res.json({ success: true, data: r });
   }));
 
-router.delete('/energia/recurso-consumo/:id', requireCapability('producto:manage'),
+router.delete('/energia/recurso-consumo/:id', requireCapability('produccion:catalogos'),
   asyncHandler(async (req: Request, res: Response) => {
     const r = await borrarConsumoEnergia(companyId(req), req.params.id);
     audit(req, {
