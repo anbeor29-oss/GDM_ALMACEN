@@ -13,12 +13,16 @@
  */
 
 import { query, transaction } from '../../config/database';
+import { HOY_MX } from '../../utils/fecha-mx';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
+import { exigirCantidad } from './captura';
 import {
   Magnitud, Unidad, Equivalencia, esMagnitud, convertir,
-  revisarFactor, AvisoFactor, ResultadoConversion, ConversionImposible,
+  revisarFactor, AvisoFactor, ResultadoConversion, ConversionImposible, _interno,
 } from './unidades';
+
+const { aEntero } = _interno;
 
 // ---------------------------------------------------------------------------
 // Catalogo global
@@ -173,9 +177,14 @@ export async function guardarEquivalencia(
   }
   if (de === a) {
     throw new ValidationError(
-      'Una equivalencia es entre magnitudes DISTINTAS. Dentro de la misma magnitud la conversion ya la hace el catalogo.',
+      'Una equivalencia es entre magnitudes DISTINTAS. Dentro de la misma magnitud la conversión ya la hace el catálogo.',
     );
   }
+
+  /* Antes que el aviso, porque el aviso se puede confirmar: con «guardar de
+   * todos modos», un "1,250" llegaba hasta la base y un NaN se quedaba guardado
+   * -para Postgres, NaN es mayor que cero-. */
+  const factor = exigirCantidad(datos.factor, 'el factor');
 
   // Que el producto sea de esta empresa. Sin esto, un id ajeno escribiria aqui.
   const p = await query<any>(
@@ -184,12 +193,10 @@ export async function guardarEquivalencia(
   );
   if (!p.rows[0]) throw new NotFoundError('Ese producto no existe en esta empresa.');
 
-  const aviso = revisarFactor(de, a, datos.factor, datos.ejemplo);
+  const aviso = revisarFactor(de, a, factor, datos.ejemplo);
   if (aviso.nivel === 'revisar' && !datos.confirmado) {
     return { guardada: false, aviso };
   }
-
-  const factor = String(datos.factor).trim();
 
   const resultado = await transaction(async (c) => {
     // Hay DOS casos distintos y tratarlos igual revienta:
@@ -206,9 +213,9 @@ export async function guardarEquivalencia(
     //      finge haber estado vigente un dia que no lo estuvo.
     const cerro = await c.query(
       `UPDATE producto_equivalencias
-          SET vigente_hasta = CASE WHEN vigente_desde < CURRENT_DATE
-                                   THEN CURRENT_DATE - 1 ELSE vigente_hasta END,
-              deleted_at    = CASE WHEN vigente_desde >= CURRENT_DATE
+          SET vigente_hasta = CASE WHEN vigente_desde < ${HOY_MX}
+                                   THEN ${HOY_MX} - 1 ELSE vigente_hasta END,
+              deleted_at    = CASE WHEN vigente_desde >= ${HOY_MX}
                                    THEN NOW() ELSE deleted_at END
         WHERE company_id = $1 AND product_id = $2
           AND magnitud_de = $3 AND magnitud_a = $4
@@ -220,8 +227,8 @@ export async function guardarEquivalencia(
     const ins = await c.query(
       `INSERT INTO producto_equivalencias
          (company_id, product_id, magnitud_de, magnitud_a, factor,
-          descripcion, fuente, autorizado_por)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          descripcion, fuente, autorizado_por, vigente_desde)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,${HOY_MX}) RETURNING id`,
       [companyId, productId, de, a, factor,
        datos.descripcion || null, datos.fuente || null, usuarioId || null],
     );
@@ -238,8 +245,8 @@ export async function guardarEquivalencia(
 
   logger.info(
     `Equivalencia ${de}->${a} = ${factor} para producto ${productId} (empresa ${companyId})`
-    + (resultado.fueCorreccion ? ', corrigio la de hoy'
-       : resultado.cerroAnterior ? ', cerro la anterior' : ''),
+    + (resultado.fueCorreccion ? ', corrigió la de hoy'
+       : resultado.cerroAnterior ? ', cerró la anterior' : ''),
   );
 
   return { guardada: true, aviso, ...resultado };
@@ -302,12 +309,9 @@ export async function guardarPresentacion(
   usuarioId?: string,
 ): Promise<{ id: string }> {
   const nombre = String(datos.nombre || '').trim();
-  if (!nombre) throw new ValidationError('La presentacion necesita nombre: par, millar, caja de 144.');
+  if (!nombre) throw new ValidationError('La presentación necesita nombre: par, millar, caja de 144.');
 
-  const piezas = Number(datos.piezas);
-  if (!Number.isFinite(piezas) || piezas <= 0) {
-    throw new ValidationError('Cuantas piezas trae la presentacion. Tiene que ser mayor que cero.');
-  }
+  const piezas = exigirCantidad(datos.piezas, 'cuántas piezas trae la presentación');
 
   const p = await query<any>(
     `SELECT id FROM products WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
@@ -326,8 +330,8 @@ export async function guardarPresentacion(
     );
     if (!c.rows[0]) {
       throw new ValidationError(
-        `La clave ${clave} no esta en el catalogo c_ClaveUnidad del SAT. `
-        + 'Dejala vacia y se facturara por pieza.',
+        `La clave ${clave} no está en el catálogo c_ClaveUnidad del SAT. `
+        + 'Déjala vacía y se facturará por pieza.',
       );
     }
     claveSat = clave;
@@ -344,7 +348,7 @@ export async function guardarPresentacion(
     return { id: r.rows[0].id };
   } catch (e: any) {
     if (e.code === '23505') {
-      throw new ValidationError(`Este producto ya tiene una presentacion llamada "${nombre}".`);
+      throw new ValidationError(`Este producto ya tiene una presentación llamada "${nombre}".`);
     }
     throw e;
   }
@@ -360,6 +364,61 @@ export async function borrarPresentacion(
     [presentacionId, companyId],
   );
   return { borrada: (r.rowCount || 0) > 0 };
+}
+
+// ---------------------------------------------------------------------------
+// En que unidad lleva el almacen un producto
+// ---------------------------------------------------------------------------
+
+/**
+ * La unidad en que el almacen lleva un producto, o por que no se puede saber.
+ *
+ *  NUNCA SUPONE. Antes, si la clave del producto no estaba en el catalogo se
+ *  tomaba la de la receta: una receta que pide 5 KGM de algo que el almacen
+ *  lleva en cajas sacaba 5 CAJAS, sin un solo aviso (garantia G1).
+ *
+ *  Una clave que no esta en el catalogo -XBX, caja; SET, juego- no es una
+ *  unidad de medida: es una forma de agrupar piezas. Cuantas trae solo lo puede
+ *  decir la presentacion DE ESE producto, porque la caja de uno trae 100 y la
+ *  de otro 144.
+ */
+export async function unidadDeInventario(
+  companyId: string, productId: string, codigo: string,
+): Promise<{ unidad: Unidad | null; motivo?: string; comoSeArregla?: string }> {
+  const conocida = await unidad(codigo);
+  if (conocida) return { unidad: conocida };
+
+  const clave = String(codigo || '').trim().toUpperCase();
+  const pres = (await presentacionesDe(companyId, productId))
+    .filter((p) => String(p.claveSat || '').trim().toUpperCase() === clave);
+
+  if (pres.length === 0) {
+    return {
+      unidad: null,
+      motivo: `El almacén lleva este producto en ${clave}, y esa clave no dice cuánto es: `
+        + 'una caja puede traer 100 piezas o 144.',
+      comoSeArregla: `Agrégale en Producción → Unidades y equivalencias una presentación `
+        + `con la clave ${clave}, diciendo cuántas piezas trae.`,
+    };
+  }
+
+  const distintas = new Set(pres.map((p) => String(aEntero(p.piezas))));
+  if (distintas.size > 1) {
+    return {
+      unidad: null,
+      motivo: `Este producto tiene varias presentaciones con la clave ${clave} `
+        + `(${pres.map((p) => `${p.nombre}: ${Number(p.piezas)}`).join(', ')}) y no se sabe `
+        + 'cuál es la que cuenta el almacén.',
+      comoSeArregla: `Deja la clave ${clave} solo en la presentación que usa el almacén.`,
+    };
+  }
+
+  return {
+    unidad: {
+      codigo: clave, nombre: pres[0].nombre, magnitud: 'PIEZA',
+      factorBase: pres[0].piezas, claveSat: clave, esBase: false,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -413,15 +472,22 @@ export async function fichaUnidades(companyId: string, productId: string) {
   if (!p.rows[0]) throw new NotFoundError('Ese producto no existe en esta empresa.');
   const f = p.rows[0];
 
+  /* La misma pregunta que se hace el costeo, contestada por la misma funcion:
+   * si la pantalla dijera «reconocida» y el costeo no, uno de los dos miente. */
+  const inv = f.unidad_magnitud
+    ? null : await unidadDeInventario(companyId, productId, f.unit_code);
+
   return {
     producto: { id: f.id, sku: f.sku, nombre: f.name },
     unidad: {
       codigo: f.unit_code,
       nombre: f.unit_name,
-      magnitud: f.unidad_magnitud,
-      /* Si la clave del producto no esta en el catalogo, la magnitud sale
-       * NULL y no se puede convertir nada. Hay que decirlo, no callarlo. */
-      reconocida: !!f.unidad_magnitud,
+      magnitud: f.unidad_magnitud || inv?.unidad?.magnitud || null,
+      /* Si no se sabe cuanto es, no se puede convertir nada. Hay que decirlo,
+       * no callarlo, y decir tambien como se arregla. */
+      reconocida: !!f.unidad_magnitud || !!inv?.unidad,
+      motivo: inv?.motivo,
+      comoSeArregla: inv?.comoSeArregla,
     },
     unidadInterna: f.internal_unit || null,
     equivalencias: eqs,

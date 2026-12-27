@@ -16,6 +16,7 @@ import {
   presentacionesDe, guardarPresentacion, borrarPresentacion,
   convertirDeProducto, fichaUnidades,
 } from './unidades.service';
+import { exigirCantidad } from './captura';
 import { ConversionImposible } from './unidades';
 
 const router = Router();
@@ -168,16 +169,17 @@ router.delete(
 router.post(
   '/producto/:id/convertir',
   asyncHandler(async (req: Request, res: Response) => {
-    const { cantidad, desde, hasta, decimales } = req.body || {};
-    if (cantidad === undefined || !desde || !hasta) {
-      throw new ValidationError('Hacen falta la cantidad y las dos unidades.');
+    const { desde, hasta, decimales } = req.body || {};
+    const cantidad = exigirCantidad(req.body?.cantidad, 'la cantidad a convertir');
+    if (!desde || !hasta) throw new ValidationError('Hacen falta las dos unidades.');
+    const dec = decimales === undefined ? 6 : Number(decimales);
+    if (!Number.isInteger(dec) || dec < 0 || dec > 12) {
+      throw new ValidationError('Los decimales van de 0 a 12.');
     }
 
     try {
       const r = await convertirDeProducto(
-        companyId(req), req.params.id, cantidad, desde, hasta,
-        Number.isFinite(Number(decimales)) ? Number(decimales) : 6,
-      );
+        companyId(req), req.params.id, cantidad, desde, hasta, dec);
       res.json({ success: true, data: r });
     } catch (e: any) {
       if (e instanceof ConversionImposible) {

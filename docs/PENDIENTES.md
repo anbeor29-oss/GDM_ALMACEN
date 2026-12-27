@@ -2167,39 +2167,116 @@ Lo que esta fase deja pendiente, sabiendolo:
 
 ## Fase 4 de produccion: lo que quedo fuera a proposito
 
-- **El e-commerce NO ve las reservas de produccion.** Produccion si ve las de la
-  tienda: `disponibleDe` resta las dos. Pero el storefront calcula su
-  disponible como `SUM(warehouse_stock) − SUM(reservas ACTIVAS del
-  e-commerce)`, sin mirar `orden_reservas`. Asi que una orden liberada puede
-  apartar material que la tienda sigue ofreciendo como disponible. **No se
-  toco el e-commerce a proposito**, porque cambiar su calculo de disponible es
-  tocar una pantalla que ya esta vendiendo. Si el mismo almacen surte tienda y
-  produccion, hay que hacerlo.
+- **Una orden no se cierra sola.** Llega hasta EN PROCESO. Terminarla, darle entrada al
+  producto y costearlo es la **fase 6**; la poliza es la 7. Por eso `PRODUCTION_IN` ya
+  existe como tipo de movimiento y todavia no lo usa nadie. Al hacerla: soltar las
+  reservas que queden al terminar, y decidir si una TERMINADA se puede cancelar (el plan
+  dice «desde cualquiera antes de cerrada»; hoy no se permite).
 
-- **La lista de tipos de movimiento deberia vivir en un solo sitio.** Hoy esta
-  en cuatro (ver ERRORES #175). La prueba `tipos-movimiento.test.ts` impide que
-  se descuadren, pero la solucion de verdad es un solo modulo que las declare y
-  que los demas importen.
+- **La fase 5 necesita una decision del usuario** (seccion 5.2 del plan): las horas de la
+  gente, ¿las marca el operario en el kiosco contra su orden, o se reparten entre las
+  ordenes abiertas de su area? Mientras tanto, los minutos de las etapas de una receta
+  **no cuestan**: falta poder decir que maquina y que gente.
 
-- **Una orden no se cierra sola.** Llega hasta EN PROCESO. Darle entrada al
-  producto terminado es la fase 5 y la poliza es la fase 7; por eso
-  `PRODUCTION_IN` ya existe como tipo de movimiento pero todavia no lo usa
-  nadie.
+- **El e-commerce NO ve las reservas de produccion.** Produccion si ve las de la tienda.
+  Pero la tienda calcula lo suyo como `SUM(warehouse_stock) − SUM(sus reservas)`, sin
+  mirar `orden_reservas`: una orden liberada puede apartar material que la tienda sigue
+  ofreciendo. **No se toco a proposito**: es una pantalla que ya esta vendiendo. Si el
+  mismo almacen surte tienda y produccion, hay que hacerlo.
 
-- **Cancelar una orden EN PROCESO no devuelve el material.** Suelta lo apartado
-  y avisa con todas sus letras de que lo consumido sigue fuera del almacen,
-  pero la devolucion se captura a mano. Es deliberado: devolver automaticamente
-  supondria que el material volvio entero, y despues de pasar por produccion
+- **La reserva de la tienda es por producto, no por almacen.** Produccion la resta en
+  todos, asi que con varios almacenes puede ver menos de lo que hay. Peca de prudente.
+
+- **Se puede sacar mas de lo que la orden pide**, pero solo de lo que esta libre: lo
+  apartado por otra orden no se toca. El avance lo marca. Es a proposito —en un taller se
+  pasa material y hay que registrarlo—, pero conviene vigilar que no se vuelva la via
+  para sacar material sin justificar.
+
+- **El servidor acepta consumir un producto fuera de la receta y la pantalla no lo
+  ofrece.** Falta decidir si se quiere.
+
+- **Lo que le falta a una orden no aparece en Compras -> Faltantes.** Esa pantalla mira
+  minimos, no ordenes. El repaso antes de liberar si lo dice.
+
+- **Cancelar una orden EN PROCESO no devuelve el material.** Suelta lo apartado y lo
+  dice; la devolucion se captura a mano. Es deliberado: despues de pasar por produccion
   casi nunca vuelve entero.
 
-- **Las reservas no caducan.** Las del e-commerce si tienen `expira_at` porque
-  un carrito abandonado no puede apartar stock para siempre. Las de produccion
-  no: una orden liberada que lleva tres semanas parada sigue necesitando su
-  material, y soltarlo sola dejaria al taller sin con que trabajar el dia que
-  arranque. Se sueltan al cancelar o a mano.
+- **Las reservas no caducan.** Una orden parada tres semanas sigue necesitando su
+  material. Se sueltan al cancelar o a mano.
 
-- **El consumo no valida contra lo que la orden pide.** Si la orden pide 50 kg
-  y se capturan 80, se aplica: el avance lo marca como excedido y se ve en la
-  pantalla, pero no se frena. Es a proposito —en un taller se pasa material y
-  hay que poder registrarlo— pero conviene vigilar que no se vuelva la via de
-  escape para sacar material sin justificar.
+- **Con «ultimo costo», una devolucion entra al costo de hoy.** Si el precio cambio desde
+  que salio, la diferencia se queda en la orden. Con promedio y con capas regresa al
+  costo que la orden cargo.
+
+- **Lo apartado puede llevar fracciones de pieza** (92.106 arandelas). No se redondea:
+  redondear hacia arriba en cada insumo inventa consumo.
+
+- **«Convertir» no conoce las presentaciones** (caja de 100, rollo de 50 m): solo
+  unidades de medida y equivalencias.
+
+- **Las bonificaciones de CFE no se pueden capturar:** los importes negativos se
+  rechazan.
+
+- **La lista de tipos de movimiento deberia vivir en un solo sitio.** Hoy esta en cuatro
+  (ERRORES #175). `tipos-movimiento.test.ts` impide que se descuadren, pero la solucion
+  es un solo modulo que los declare.
+
+- **El disparador del kardex impide modificar un movimiento, pero no borrarlo.** Ninguna
+  pantalla lo hace; un `DELETE` directo en la base si pasaria.
+
+- **Las sumas de `stock_cost_layers` no aprovechan su indice parcial.** Con pocas capas
+  no se nota.
+
+- **Inventario y Compras tampoco exigen el modulo en el servidor**, solo la capacidad al
+  escribir: quien no los tiene no los ve en el menu, pero puede consultarlos por la API.
+  En Produccion ya se cerro (ERRORES #182).
+
+---
+
+## Horas y dias en UTC fuera de Produccion (26/12/2026)
+
+En Produccion y en el impuesto sobre nomina ya se corrigio (ERRORES #183). Queda:
+
+- **Kardex:** la hora sale adelantada, el corte de mes se hace en UTC y la fecha se ve
+  AAAA-MM-DD en su pantalla. Sus columnas son `timestamp` **sin** zona: ahi `enMexico()`
+  hace la cuenta al reves; es `columna AT TIME ZONE 'UTC' AT TIME ZONE
+  'America/Mexico_City'`, y en local la base ya guarda hora de Mexico, asi que se prueba
+  con `PGOPTIONS='-c TimeZone=UTC'`.
+- **`CURRENT_DATE`:** 22 usos en diez archivos. Los que mas importan son los 8 de
+  Tesoreria: despues de las 18:00, lo que vence hoy ya sale «vencido».
+- **Unas 19 horas escritas con `TO_CHAR(..., 'HH24:MI')`** en contabilidad, nomina, alta
+  de empresas, SUA, IDSE, PLD y SatGo.
+
+Hay que mirar el tipo de **cada** columna antes de tocarla: la base tiene 213 marcas de
+tiempo con zona y 192 sin zona. Y en las que no la llevan, **quien la escribe**:
+`nomina_recibos.timbrado_at` puede traer ya la hora de Mexico que contesta el PAC.
+
+---
+
+## Impuesto Sobre Nomina: lo que quedo fuera a proposito (26/12/2026)
+
+- **La nomina timbrada FUERA de NEXO** (la que baja de la boveda de XML) no lo calcula:
+  no pasa por la corrida, y el XML no dice que conceptos grava el estado.
+- **Exclusiones con tope** (algunos estados eximen vales o prevision social hasta cierto
+  monto) no se modelan: un concepto entra completo o no entra.
+- **Las polizas ya generadas no lo traen.** Se borran en Polizas -> Libro diario y se
+  vuelven a generar.
+- **No se imprime en la lista de raya**, que es del trabajador.
+- **IMSS, retiro e INFONAVIT patronales tampoco se contabilizan** como provision. Es el
+  mismo tipo de pasivo y hoy no lo lleva nadie.
+- **La corrida se lista en el mes devengado y su poliza se fecha con el dia de pago:** una
+  quincena de diciembre pagada en enero sale en diciembre y se asienta en enero.
+- **El motor no resta las faltas de la base del ISR** del trabajador; el impuesto sobre
+  nomina si. Hay que revisarlo con un recibo real a la mano.
+- La cuenta sugerida de «Otros descuentos», `216.99`, no existe en el catalogo del SAT.
+
+---
+
+## Nomina: claves de percepcion que no son las del SAT (26/12/2026)
+
+`motor.ts` usa claves propias y las manda **tal cual** al CFDI, donde esas mismas claves
+significan otra cosa. Sospechosas: 012, 014, 015, 028, 029, 030, 035 a 040 y 046. Los
+descuentos de INFONAVIT y su seguro salen con `004` («otros»). Se cotejo con
+publicaciones de terceros, **no con el archivo oficial `c_TipoPercepcion`**: eso es lo
+primero que hay que hacer. Las cuentas de la poliza no dependen de esto.

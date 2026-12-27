@@ -224,14 +224,21 @@ export default function ErpPrivado() {
         <Route path="products/catalogo-web"          element={<ModuleRoute module="products"><CatalogoWebAdminPage /></ModuleRoute>} />
         <Route path="products/claves-sat"           element={<ModuleRoute module="products"><ClavesVentaRapidaPage /></ModuleRoute>} />
         <Route path="products/descuentos"           element={<ModuleRoute module="products"><DescuentosNivelesPage /></ModuleRoute>} />
-        {/* Unidades y equivalencias: fase 1 del motor de produccion. Va bajo
-            `products` porque es un dato DEL PRODUCTO -cuanto pesa una pieza,
-            que densidad tiene-, no de produccion: sirve igual sin fabricar nada. */}
-        <Route path="products/unidades"             element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
-        <Route path="products/recetas"              element={<ModuleRoute module="products"><RecetasPage /></ModuleRoute>} />
-        <Route path="products/recursos"             element={<ModuleRoute module="products"><CentrosYRecursosPage /></ModuleRoute>} />
-        <Route path="products/energia"              element={<ModuleRoute module="products"><EnergiaPage /></ModuleRoute>} />
-        <Route path="products/ordenes"              element={<ModuleRoute module="products"><OrdenesProduccionPage /></ModuleRoute>} />
+        {/* PRODUCCIÓN. Tiene menú propio y por eso dirección propia: el grupo del
+            menú sólo se abre solo si la ruta empieza igual que él. El permiso
+            sigue siendo el de Productos. */}
+        <Route path="produccion"                    element={<Navigate to="/produccion/ordenes" replace />} />
+        <Route path="produccion/ordenes"            element={<ModuleRoute module="products"><OrdenesProduccionPage /></ModuleRoute>} />
+        <Route path="produccion/recetas"            element={<ModuleRoute module="products"><RecetasPage /></ModuleRoute>} />
+        <Route path="produccion/recursos"           element={<ModuleRoute module="products"><CentrosYRecursosPage /></ModuleRoute>} />
+        <Route path="produccion/energia"            element={<ModuleRoute module="products"><EnergiaPage /></ModuleRoute>} />
+        <Route path="produccion/unidades"           element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
+        {/* Nacieron colgadas de Productos. Quien guardó esas direcciones llega igual. */}
+        <Route path="products/ordenes"              element={<Navigate to="/produccion/ordenes" replace />} />
+        <Route path="products/recetas"              element={<Navigate to="/produccion/recetas" replace />} />
+        <Route path="products/recursos"             element={<Navigate to="/produccion/recursos" replace />} />
+        <Route path="products/energia"              element={<Navigate to="/produccion/energia" replace />} />
+        <Route path="products/unidades"             element={<Navigate to="/produccion/unidades" replace />} />
         <Route path="invoices/autofactura"            element={<ModuleRoute module="invoices"><AutofacturacionPage /></ModuleRoute>} />
         <Route path="contabilidad/panel-fiscal"       element={<ModuleRoute module="contabilidad"><PanelFiscalPage /></ModuleRoute>} />
         <Route path="contabilidad/pld"                 element={<ModuleRoute module="contabilidad"><PldPage /></ModuleRoute>} />

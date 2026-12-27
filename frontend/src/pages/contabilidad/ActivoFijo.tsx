@@ -19,6 +19,7 @@ import { formatCuenta, useMascara } from '@/utils/cuenta';
 import { useEjercicios } from '@/components/SelectorPeriodo';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
 import { CampoFecha } from '@/components/CampoFecha';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${(Math.round((Number(n) || 0) * 10000) / 100)}%`;
@@ -50,6 +51,8 @@ export function ActivoFijoPage() {
             : 'Cada compra que cae en una cuenta de activo fijo (15x) se deprecia sola en línea recta (LISR 34-35): su cédula, y una póliza mensual (gasto 701 / acumulada 171) que no duplica.'}
         </p>
       </div>
+
+      <EnlacesRelacionados a={['recursos']} />
 
       {/* Depreciación (tangibles) ⇆ Amortización (intangibles) — el mismo motor, filtrado por rubro */}
       <div className="inline-flex rounded-lg border bg-white p-0.5 text-sm">

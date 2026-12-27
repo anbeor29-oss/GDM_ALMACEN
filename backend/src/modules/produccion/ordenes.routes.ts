@@ -1,8 +1,15 @@
 /**
  * Rutas de las ordenes de produccion (fase 4).
  *
- * La capacidad es `producto:manage`, la misma que las recetas: quien define
- * que lleva un producto es quien manda producirlo.
+ * TRES PERMISOS, cada uno por su motivo:
+ *
+ *   - Ver: quien tenga el modulo Productos. Se exige al montar, en `app.ts`.
+ *   - Crear, autorizar, liberar, cancelar: `producto:manage`, la misma que las
+ *     recetas. Quien define que lleva un producto es quien manda producirlo.
+ *   - Sacar y devolver material: `inventory:adjust`, la misma que un ajuste,
+ *     porque baja existencias de verdad. Ventas y Compras traen `producto:manage`
+ *     de base; con esa sola podian vaciar por aqui el almacen que no pueden
+ *     ajustar (ERRORES #182).
  *
  * Todo lo que mueve existencias queda auditado. No por tramite: un consumo mal
  * capturado deja el almacen mal y hay que poder reconstruir quien lo metio.
@@ -10,7 +17,7 @@
 
 import { Router, Request, Response } from 'express';
 import { authenticateToken, requireCapability } from '../../middleware/authentication';
-import { asyncHandler } from '../../middleware/errorHandler';
+import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { audit } from '../admin/admin.middleware';
 import {
   ordenesDe, ordenDe, crearOrden, editarOrden,
@@ -25,7 +32,7 @@ router.use(authenticateToken);
 
 const empresa = (req: Request): string => {
   const id = req.user?.companyId;
-  if (!id) throw new Error('No hay empresa en la sesion');
+  if (!id) throw new ValidationError('No hay empresa en la sesión.');
   return id;
 };
 
@@ -33,18 +40,17 @@ const empresa = (req: Request): string => {
 // Consultas
 // ---------------------------------------------------------------------------
 
-router.get('/', requireCapability('producto:manage'),
+router.get('/',
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await ordenesDe(empresa(req), {
         estado: req.query.estado as string | undefined,
         productId: req.query.productId as string | undefined,
-        desde: req.query.desde as string | undefined,
     });
     res.json({ success: true, data: datos });
   }));
 
 /** Que significa cada estado. Lo usa la pantalla para explicarse sola. */
-router.get('/estados', requireCapability('producto:manage'),
+router.get('/estados',
   asyncHandler(async (_req: Request, res: Response) => {
     res.json({
       success: true,
@@ -52,13 +58,13 @@ router.get('/estados', requireCapability('producto:manage'),
     });
   }));
 
-router.get('/disponible', requireCapability('producto:manage'),
+router.get('/disponible',
   asyncHandler(async (req: Request, res: Response) => {
     const { warehouseId, productId, pedido } = req.query as any;
     if (!warehouseId || !productId) {
         res.status(400).json({
           success: false,
-          message: 'Hacen falta el almacen y el producto.',
+          message: 'Hacen falta el almacén y el producto.',
         });
         return;
     }
@@ -66,14 +72,14 @@ router.get('/disponible', requireCapability('producto:manage'),
     res.json({ success: true, data: datos });
   }));
 
-router.get('/:id', requireCapability('producto:manage'),
+router.get('/:id',
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await ordenDe(empresa(req), req.params.id);
     res.json({ success: true, data: datos });
   }));
 
 /** Lo que impediria liberar, SIN liberar. La pantalla lo ensena antes. */
-router.get('/:id/revisar-liberacion', requireCapability('producto:manage'),
+router.get('/:id/revisar-liberacion',
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await revisarLiberacion(empresa(req), req.params.id);
     res.json({ success: true, data: datos });
@@ -186,7 +192,7 @@ router.post('/:id/cancelar', requireCapability('producto:manage'),
  * reintentar no duplique. La pantalla genera una por captura y la reenvia tal
  * cual si hay que reintentar.
  */
-router.post('/:id/consumir', requireCapability('producto:manage'),
+router.post('/:id/consumir', requireCapability('inventory:adjust'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await consumir(
         empresa(req), req.user?.userId, req.user?.email,
@@ -205,7 +211,7 @@ router.post('/:id/consumir', requireCapability('producto:manage'),
     res.json({ success: true, data: datos });
   }));
 
-router.post('/:id/devolver', requireCapability('producto:manage'),
+router.post('/:id/devolver', requireCapability('inventory:adjust'),
   asyncHandler(async (req: Request, res: Response) => {
     const datos = await devolver(
         empresa(req), req.user?.userId, req.user?.email,

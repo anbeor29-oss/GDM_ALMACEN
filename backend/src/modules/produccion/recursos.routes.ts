@@ -31,12 +31,17 @@ function companyId(req: Request): string {
   return req.user.companyId;
 }
 
-function mes(req: Request): { anio: number; mes: number } {
+function anioDe(req: Request): number {
   const anio = Number(req.query.anio || req.body?.anio);
-  const m = Number(req.query.mes || req.body?.mes);
   if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) {
-    throw new ValidationError('Hace falta el ano.');
+    throw new ValidationError('Hace falta el año.');
   }
+  return anio;
+}
+
+function mes(req: Request): { anio: number; mes: number } {
+  const anio = anioDe(req);
+  const m = Number(req.query.mes || req.body?.mes);
   if (!Number.isInteger(m) || m < 1 || m > 12) {
     throw new ValidationError('Hace falta el mes, del 1 al 12.');
   }
@@ -135,7 +140,7 @@ router.post('/:id/tarifas', requireCapability('producto:manage'),
 router.get('/:id/absorcion', asyncHandler(async (req: Request, res: Response) => {
   const horas = String(req.query.horas || '0');
   if (!/^\d+(\.\d+)?$/.test(horas)) {
-    throw new ValidationError('Las horas reales van como numero.');
+    throw new ValidationError('Las horas reales van como número.');
   }
   res.json({ success: true, data: await absorcionDe(companyId(req), req.params.id, horas) });
 }));
@@ -151,8 +156,8 @@ router.get('/energia/referencias', asyncHandler(async (_req: Request, res: Respo
     data: {
       fuentes: REFERENCIAS_FUENTE,
       aviso: 'Son valores de REFERENCIA. La mezcla del gas LP cambia con la '
-           + 'estacion y la humedad de la lena lo cambia todo: confirma la '
-           + 'densidad y el poder calorifico con tu proveedor antes de costear con ellos.',
+           + 'estación y la humedad de la leña lo cambia todo: confirma la '
+           + 'densidad y el poder calorífico con tu proveedor antes de costear con ellos.',
     },
   });
 }));
@@ -196,7 +201,7 @@ router.get('/energia/comparar', asyncHandler(async (req: Request, res: Response)
 
 router.get('/energia/consumos', asyncHandler(async (req: Request, res: Response) => {
   const fuente = typeof req.query.fuenteId === 'string' ? req.query.fuenteId : undefined;
-  const anio = req.query.anio ? Number(req.query.anio) : undefined;
+  const anio = req.query.anio ? anioDe(req) : undefined;
   res.json({ success: true, data: await consumosDe(companyId(req), fuente, anio) });
 }));
 
@@ -298,7 +303,7 @@ router.delete('/energia/recurso-consumo/:id', requireCapability('producto:manage
 router.post('/energia/estimar', asyncHandler(async (req: Request, res: Response) => {
   const metodo = req.body?.metodo;
   if (metodo !== 'PLACA' && metodo !== 'ESPECIFICO') {
-    throw new ValidationError('El metodo va en PLACA o ESPECIFICO.');
+    throw new ValidationError('El método va en PLACA o ESPECIFICO.');
   }
   res.json({ success: true, data: estimar({ ...req.body, metodo }) });
 }));
@@ -312,7 +317,7 @@ router.post('/energia/repartir', asyncHandler(async (req: Request, res: Response
 router.post('/herramienta', asyncHandler(async (req: Request, res: Response) => {
   const { costo, vidaUtilPiezas } = req.body || {};
   if (!costo || !vidaUtilPiezas) {
-    throw new ValidationError('Hacen falta el costo y la vida util en piezas.');
+    throw new ValidationError('Hacen falta el costo y la vida útil en piezas.');
   }
   res.json({
     success: true,

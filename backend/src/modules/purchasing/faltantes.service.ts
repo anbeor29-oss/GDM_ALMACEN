@@ -103,6 +103,8 @@ export async function listarFaltantes(companyId: string, margen = 2): Promise<an
          ) sp ON true
          LEFT JOIN customers c ON c.id = sp.supplier_id
         WHERE pr.company_id = $1
+          /* Un servicio (E48, ACT) no se agota: sólo entra si alguien le puso mínimo. */
+          AND (ws.stock_minimum > 0 OR COALESCE(pr.unit_code, '') NOT IN ('E48', 'ACT'))
           AND (ws.quantity <= 0
                /* El mínimo MÁS EL MARGEN: entra lo que ya está por debajo y
                 * también lo que le faltan dos para llegar. Esperar a tocar el

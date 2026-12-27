@@ -192,6 +192,13 @@ CREATE INDEX IF NOT EXISTS idx_orden_insumo_orden
 --    Compromete sin descontar: el kilo sigue en el almacen, pero ya tiene
 --    dueno. Lo DISPONIBLE es existencia menos reservas activas.
 --
+--    `cantidad` es lo que FALTA por sacar, no lo que se aparto al principio:
+--    baja con cada consumo y sube con cada devolucion. Si se quedara completa
+--    hasta el final, lo ya sacado se restaria dos veces, una como existencia y
+--    otra como apartado. Al terminar queda CONSUMIDA y guarda el total.
+--
+--    `created_at` decide quien aparto primero, y por eso no se reescribe.
+--
 --    Sin fecha de expiracion a proposito: una orden de produccion no es un
 --    carrito de compra que se abandona. La reserva muere cuando la orden se
 --    consume, se cancela o alguien la suelta a mano.
@@ -225,6 +232,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_reserva_activa_unica
 CREATE INDEX IF NOT EXISTS idx_reserva_disponible
   ON orden_reservas (warehouse_id, product_id)
   WHERE estado = 'ACTIVA' AND deleted_at IS NULL;
+
+-- Los dos de arriba solo tienen las ACTIVAS. Al abrir una orden y al regresarle
+-- material se leen tambien las ya consumidas, y sin este se recorria la tabla
+-- entera: lo encontro el EXPLAIN de lo que corre el ensayo.
+CREATE INDEX IF NOT EXISTS idx_reserva_orden
+  ON orden_reservas (orden_id) WHERE deleted_at IS NULL;
 
 -- ---------------------------------------------------------------------------
 -- 4. EL CONSUMO — garantia G6
@@ -266,11 +279,15 @@ CREATE TABLE IF NOT EXISTS orden_consumos (
   deleted_at      TIMESTAMPTZ
 );
 
--- La clave de la idempotencia. Sin WHERE sobre deleted_at a proposito: un
--- consumo borrado no libera su clave, porque reusarla volveria a abrir la
--- puerta al duplicado que esto previene.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_consumo_clave_unica
-  ON orden_consumos (orden_id, clave_evento);
+-- La clave de la idempotencia. La clave es de la CAPTURA y una captura trae
+-- varios insumos, asi que el producto entra en el indice: sin el, sacar dos
+-- materiales de una vez reventaba siempre en el segundo renglon.
+--
+-- Sin WHERE sobre deleted_at a proposito: un consumo borrado no libera su
+-- clave, porque reusarla volveria a abrir la puerta al duplicado que esto
+-- previene.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_consumo_clave_producto
+  ON orden_consumos (orden_id, clave_evento, product_id);
 
 CREATE INDEX IF NOT EXISTS idx_consumo_orden
   ON orden_consumos (company_id, orden_id) WHERE deleted_at IS NULL;

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import { ComboProveedor } from '@/components/ComboCatalogo';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { CAP, useCapacidades } from '@/utils/capacidades';
 import { usePresencia } from '@/hooks/usePresencia';
 import { AvisoDeConcurrencia } from '@/components/AvisoDeConcurrencia';
@@ -109,6 +110,7 @@ export function PurchaseOrdersPage() {
           </button>
         )}
       </div>
+      <EnlacesRelacionados a={['faltantes', 'existencias', 'ordenes']} />
 
       {banner && (
         <div className="bg-sky-50 border border-sky-200 text-sky-900 px-4 py-3 rounded-lg text-sm">

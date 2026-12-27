@@ -51,6 +51,14 @@ router.get(
       `SELECT ws.id, ws.quantity, ws.stock_minimum, ws.stock_maximum, ws.avg_cost,
               ws.quantity * ws.avg_cost AS stock_value,
               ws.updated_at,
+              /* Lo que las ordenes de produccion tienen apartado y aun no sacan.
+               * Sigue contando como existencia -no se ha movido-, pero quien va a
+               * venderla o traspasarla tiene que saber que ya tiene dueno. */
+              COALESCE((SELECT SUM(res.cantidad) FROM orden_reservas res
+                         WHERE res.warehouse_id = ws.warehouse_id
+                           AND res.product_id = ws.product_id
+                           AND res.estado = 'ACTIVA' AND res.deleted_at IS NULL), 0)
+                AS apartado_produccion,
               p.id  AS product_id, p.sku, p.name AS product_name, p.category,
               p.unit_code, p.barcode,
               w.id  AS warehouse_id, w.code AS warehouse_code, w.name AS warehouse_name,

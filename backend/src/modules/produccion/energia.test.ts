@@ -149,8 +149,8 @@ describe('LOS DOS METODOS DE ESTIMAR, QUE NO DAN LO MISMO', () => {
   it('la placa avisa que es el MAXIMO, no lo que jala', () => {
     const r = estimarConsumo({
       metodo: 'PLACA', potenciaKw: '37.371', factorCarga: '0.70', horas: '6' });
-    expect(r.aviso).toMatch(/maximo/i);
-    expect(r.aviso).toMatch(/consumo especifico/i);
+    expect(r.aviso).toMatch(/máximo/i);
+    expect(r.aviso).toMatch(/consumo específico/i);
   });
 
   it('el consumo especifico NO avisa: es el metodo bueno para continuos', () => {
@@ -674,7 +674,7 @@ describe('LA CONCILIACION: lo que NO se reparte solo', () => {
     it('sin estimado no hay factor y lo dice', () => {
       const c = conciliar('0', '4200');
       expect(c.factor).toBeNull();
-      expect(c.aviso).toMatch(/captura el metodo de estimacion/i);
+      expect(c.aviso).toMatch(/captura el método de estimación/i);
     });
 
     it('si lo estimado pasa a la factura, la diferencia es negativa', () => {
@@ -769,7 +769,7 @@ describe('LA DEPRECIACION POR HORA', () => {
     /* Sin este freno, pasar 10 daria 2,083 pesos la hora -cien veces mas- y
      * nada avisaria: la cifra es plausible para una maquina grande. */
     expect(() => depreciacionPorHora('400000', '10', '160'))
-      .toThrow(/va como fraccion/i);
+      .toThrow(/va como fracción/i);
   });
 
   it('y el mensaje dice que pasaria si se aceptara', () => {
@@ -778,7 +778,7 @@ describe('LA DEPRECIACION POR HORA', () => {
       depreciacionPorHora('400000', '10', '160');
     } catch (e: any) {
       expect(e.message).toMatch(/0\.10 para el 10%, no 10/);
-      expect(e.message).toMatch(/varias veces en un ano/i);
+      expect(e.message).toMatch(/varias veces en un año/i);
     }
   });
 
@@ -897,12 +897,12 @@ describe('LA HERRAMIENTA QUE SE GASTA POR USO', () => {
     try {
       costoPorPiezaHerramienta('85000', '0');
     } catch (e: any) {
-      expect(e.message).toMatch(/encarece ese lote y abarata los demas/i);
+      expect(e.message).toMatch(/encarece ese lote y abarata los demás/i);
     }
   });
 
   it('una vida util negativa se rechaza', () => {
-    expect(() => costoPorPiezaHerramienta('85000', '-1')).toThrow(/vida util/i);
+    expect(() => costoPorPiezaHerramienta('85000', '-1')).toThrow(/vida útil/i);
   });
 
   it('el reparto completo devuelve el costo del molde', () => {

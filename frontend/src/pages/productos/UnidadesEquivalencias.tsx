@@ -20,6 +20,7 @@
  * pide. Tampoco toca inventarios ni contabilidad — esta fase es sólo captura.
  */
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Scale, Save, Loader2, Check, AlertTriangle, Info, Trash2, Plus,
@@ -29,6 +30,9 @@ import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import ComboBuscable from '@/components/ComboBuscable';
+import { useProductos } from '@/components/ComboCatalogo';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { SoloConsulta } from '@/components/SoloConsulta';
 
 /** Las conversiones entre magnitudes tienen nombre propio en el taller. */
 const COMO_SE_LLAMA: Record<string, { nombre: string; ayuda: string }> = {
@@ -51,7 +55,12 @@ type Tab = (typeof TABS)[number];
 
 export function UnidadesEquivalenciasPage() {
   const [tab, setTab] = useState<Tab>('Equivalencias');
-  const [productoId, setProductoId] = useState('');
+  /* El producto va en la dirección (?producto=…): desde Productos o desde una
+   * receta a la que le falta una equivalencia se llega ya con él elegido. */
+  const [params, setParams] = useSearchParams();
+  const productoId = params.get('producto') || '';
+  const setProductoId = (id: string) =>
+    setParams(id ? { producto: id } : {}, { replace: true });
   const [verHistorial, setVerHistorial] = useState(false);
 
   const { data: catalogo } = useQuery({
@@ -66,21 +75,15 @@ export function UnidadesEquivalenciasPage() {
     enabled: !!productoId,
   });
 
-  /* El combo de productos trabaja sobre una lista ya cargada, no buscando en
-   * cada tecla. Se pide un tope alto de una vez: un catálogo de taller cabe
-   * entero y así el combo filtra sin ir y volver al servidor. */
-  const { data: productos, isFetching: cargandoProductos } = useQuery({
-    queryKey: ['productos-para-unidades'],
-    queryFn: () => api.getProducts(1, 500),
-    staleTime: 1000 * 60 * 10,
-  });
-
+  /* El catálogo sale del mismo lugar que en las demás pantallas: se carga una
+   * vez, se comparte, y el combo filtra sin ir y volver al servidor. */
+  const productos = useProductos();
   const opcionesProducto = useMemo(
-    () => (productos?.data || []).map((p: any) => ({
+    () => productos.map((p: any) => ({
       valor: p.id,
       etiqueta: `${p.sku} — ${p.name}`,
       nota: p.unit_name || p.unitName || '',
-      registro: p,
+      dato: p,
     })),
     [productos],
   );
@@ -94,11 +97,13 @@ export function UnidadesEquivalenciasPage() {
         <Scale className="w-6 h-6 text-blue-600" />
         <h1 className="text-xl font-semibold">Unidades y equivalencias</h1>
       </div>
-      <p className="text-sm text-gray-600 mb-4">
+      <p className="text-sm text-gray-600 mb-2">
         Cuántas piezas salen de un kilo, cuánto pesa un metro cuadrado de película,
         qué densidad tiene una resina. Son datos de cada producto, no del catálogo
         general, y de ellos sale el costo de todo lo que se fabrique.
       </p>
+      <EnlacesRelacionados a={['productos', 'recetas', 'ordenes']} className="mb-4" />
+      <SoloConsulta cap="producto:manage" para="capturar equivalencias o presentaciones" className="mb-4" />
 
       {/* --- Producto ------------------------------------------------- */}
       <div className="bg-white border rounded-lg p-4 mb-4">
@@ -109,26 +114,21 @@ export function UnidadesEquivalenciasPage() {
           onChange={setProductoId}
           placeholder="Escribe el código o el nombre…"
         />
-        {cargandoProductos && (
-          <p className="text-xs text-gray-500 mt-1 flex items-center gap-1">
-            <Loader2 className="w-3 h-3 animate-spin" /> Cargando el catálogo…
-          </p>
-        )}
 
         {f && (
           <div className="mt-3 text-sm flex flex-wrap items-center gap-x-6 gap-y-1">
             <span>
               <span className="text-gray-500">Se mide en:</span>{' '}
-              <strong>{f.unidad.nombre || f.unidad.codigo || '(sin unidad)'}</strong>
+              <strong>{f.unidad.codigo}</strong>
+              {f.unidad.nombre && f.unidad.nombre !== f.unidad.codigo && ` ${f.unidad.nombre}`}
               {f.unidad.magnitud && (
                 <span className="text-gray-500"> · {f.unidad.magnitud.toLowerCase()}</span>
               )}
             </span>
             {!f.unidad.reconocida && (
-              <span className="flex items-center gap-1 text-amber-700">
-                <AlertTriangle className="w-4 h-4" />
-                La unidad de este producto no está en el catálogo, así que no se
-                puede convertir nada hasta cambiarla.
+              <span className="flex items-start gap-1 text-amber-700">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{f.unidad.motivo} {f.unidad.comoSeArregla}</span>
               </span>
             )}
           </div>
@@ -506,7 +506,8 @@ function Presentaciones({ productoId, ficha, recargar }: any) {
                    placeholder="H85" className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
             <p className="text-xs text-gray-500 mt-1">
               Para facturar así. El par es PR y los millares H85. Si la dejas vacía,
-              se factura por pieza.
+              se factura por pieza. Si el almacén lleva el producto en esa misma
+              clave, de aquí sale cuántas piezas son al producir.
             </p>
           </div>
         </div>

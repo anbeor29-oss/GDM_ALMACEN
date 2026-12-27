@@ -25,6 +25,7 @@ jest.mock('../../config/database', () => ({
 }));
 
 import { query, transaction } from '../../config/database';
+import { HOY_MX } from '../../utils/fecha-mx';
 import {
   guardarCentro, borrarCentro, guardarRecurso, guardarTarifa,
   guardarFuente, guardarConsumo, conciliacionDe, centrosDe,
@@ -66,7 +67,7 @@ const fila = (x: any) => ({ rows: [x], rowCount: 1 });
 describe('CENTROS DE COSTO', () => {
   it('un centro necesita codigo', async () => {
     await expect(guardarCentro(EMPRESA, USUARIO, { codigo: '  ', nombre: 'X' }))
-      .rejects.toThrow(/necesita un codigo/i);
+      .rejects.toThrow(/necesita un código/i);
     expect(q).not.toHaveBeenCalled();
   });
 
@@ -94,7 +95,7 @@ describe('CENTROS DE COSTO', () => {
   it('un centro no cuelga de si mismo', async () => {
     await expect(guardarCentro(EMPRESA, USUARIO,
       { id: CENTRO, codigo: 'L1', nombre: 'Linea', padreId: CENTRO }))
-      .rejects.toThrow(/de si mismo/i);
+      .rejects.toThrow(/de sí mismo/i);
   });
 
   it('EL PADRE SE BUSCA DENTRO DE LA MISMA EMPRESA', async () => {
@@ -258,7 +259,7 @@ describe('RECURSOS', () => {
     await expect(guardarRecurso(EMPRESA, USUARIO, {
       codigo: 'EXT1', nombre: 'Extrusora', tipo: 'MAQUINA', centroCostoId: CENTRO,
       horasNormalesMes: '160', metodoEnergia: 'ESPECIFICO',
-    })).rejects.toThrow(/consumo especifico/i);
+    })).rejects.toThrow(/consumo específico/i);
   });
 });
 
@@ -309,7 +310,7 @@ describe('TARIFAS', () => {
   });
 
   it('EL CIERRE DISTINGUE CORREGIR DE CAMBIAR (ERRORES #169)', async () => {
-    /* Si la tarifa anterior nacio HOY, cerrarla con CURRENT_DATE - 1 la dejaria
+    /* Si la tarifa anterior nacio HOY, cerrarla ayer la dejaria
      * con vigente_hasta anterior a vigente_desde, y el CHECK la rechaza. Una
      * tarifa capturada hoy y corregida hoy es una CORRECCION: se borra, no se
      * cierra. La decision tiene que estar en el SQL, no fuera. */
@@ -318,8 +319,8 @@ describe('TARIFAS', () => {
 
     const cierre = sqlsTx.find((x) => /UPDATE tarifas_recurso/.test(x))!;
     // el CASE tiene que estar: sin el, revienta la que nacio hoy
-    expect(cierre).toMatch(/CASE WHEN vigente_desde < CURRENT_DATE/);
-    expect(cierre).toMatch(/CASE WHEN vigente_desde >= CURRENT_DATE/);
+    expect(cierre).toContain(`CASE WHEN vigente_desde < ${HOY_MX}`);
+    expect(cierre).toContain(`CASE WHEN vigente_desde >= ${HOY_MX}`);
     expect(cierre).toMatch(/deleted_at/);
   });
 
@@ -350,7 +351,7 @@ describe('TARIFAS', () => {
     recursoMaquina();
     const r = await guardarTarifa(EMPRESA, USUARIO, RECURSO,
       { mantenimientoHora: '20' });
-    expect(r.avisos.join(' ')).toMatch(/depreciacion/i);
+    expect(r.avisos.join(' ')).toMatch(/depreciación/i);
   });
 
   it('la tarifa calculada viene desglosada, no solo el total', async () => {
@@ -450,7 +451,7 @@ describe('FUENTES DE ENERGIA', () => {
     await expect(guardarFuente(EMPRESA, USUARIO, {
       codigo: 'LP', nombre: 'Gas LP', tipo: 'COMBUSTIBLE', unidadCompra: 'INVENTADA',
       kwhPorUnidad: '6.915',
-    })).rejects.toThrow(/catalogo/i);
+    })).rejects.toThrow(/catálogo/i);
   });
 
   it('UN COMBUSTIBLE SIN PODER CALORIFICO NO SE PUEDE COMPARAR', async () => {

@@ -89,7 +89,7 @@ export interface MovementResult {
 }
 
 /** Política efectiva: override de la operación > configuración de la empresa. */
-async function resolveCostingMethod(
+export async function resolveCostingMethod(
   client: PoolClient,
   companyId: string,
   override?: CostingMethod

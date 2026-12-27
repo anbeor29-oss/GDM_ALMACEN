@@ -537,7 +537,7 @@ checador_resumen_dia  ──►  imputación  ──►  resource_usage  ──�
                            (2 h orden B)
 ```
 
-Dos caminos; se elige uno al empezar la fase 4:
+Dos caminos; se elige uno al empezar la fase 5 (**sin decidir**, ver PENDIENTES):
 
 - **Directo:** el operario marca la orden en el kiosco. Exacto.
 - **Por reparto:** las horas del día se reparten entre las órdenes abiertas de
@@ -716,16 +716,16 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 
 ## 9. Fases
 
-| # | Fase | Entrega | Toca inventarios | Toca contabilidad |
-|---|---|---|---|---|
-| 1 | **Unidades y equivalencias** | Catálogo, presentaciones, factores por producto, validador de orden de magnitud. Agente A2 | No | No |
-| 2 | **Recetas y simulador** | Fichas versionadas; costo teórico de un lote | No | No |
-| 3 | **Centros de costo, recursos y energía** | Recursos con potencia y vida útil, capacidad normal, tarifas, fuentes de energía y su conciliación. Agente A6 | No | No |
-| 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No |
-| 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No |
-| 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No |
-| 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** |
-| 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — |
+| # | Fase | Entrega | Toca inventarios | Toca contabilidad | Estado |
+|---|---|---|---|---|---|
+| 1 | **Unidades y equivalencias** | Catálogo, presentaciones, factores por producto, validador de orden de magnitud. Agente A2 | No | No | Hecha |
+| 2 | **Recetas y simulador** | Fichas versionadas; costo teórico de un lote | No | No | Hecha |
+| 3 | **Centros de costo, recursos y energía** | Recursos con potencia y vida útil, capacidad normal, tarifas, fuentes de energía y su conciliación. Agente A6 | No | No | Hecha |
+| 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No | Hecha: la orden llega hasta EN PROCESO |
+| 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No | Sigue |
+| 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | |
+| 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | |
+| 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | |
 
 **Las fases 1 a 3 no tocan nada vivo.** Se pueden hacer enseguida y ya dan
 valor: un simulador que dice cuánto costaría un lote antes de fabricarlo.

@@ -23,6 +23,7 @@
  *  recuperable despues de dividir reparte un costo que no existe.
  */
 
+import { ValidationError } from '../../middleware/errorHandler';
 import {
   Unidad, Equivalencia, convertir, ConversionImposible, _interno,
 } from './unidades';
@@ -45,8 +46,15 @@ export interface InsumoReceta {
   /** Por ciento que se pierde en el proceso. '3' = 3%. */
   mermaPct: string;
   esOpcional: boolean;
-  /** La unidad en que el inventario lo lleva. Puede ser otra. */
-  unidadInventario: Unidad;
+  /** La unidad en que el inventario lo lleva. Puede ser otra, y puede no
+   *  saberse cuanto es: entonces null, y nunca la de la receta. */
+  unidadInventario: Unidad | null;
+  /** La clave con que el producto la llama, se sepa o no cuanto es. */
+  claveInventario?: string;
+  /** Por que no se sabe, y que hay que capturar. Solo cuando
+   *  `unidadInventario` es null. */
+  motivoUnidad?: string;
+  arregloUnidad?: string;
   /** Costo por unidad de inventario. null = no hay costo conocido. */
   costoUnitario: string | null;
   /** Las equivalencias de ESE insumo, para poder convertir. */
@@ -110,6 +118,10 @@ export interface InsumoCosteado {
   unidadInventario: string;
   /** Como se convirtio, en palabras. Vacio si no hizo falta convertir. */
   conversion: string;
+  /** Cuantas unidades de inventario salen de UNA unidad de la receta. */
+  factorConversion: string;
+  /** La merma que se aplico, en porcentaje. */
+  mermaPct: string;
   costoUnitario: string | null;
   costoTotal: string | null;
   /** De donde salio el costo: del inventario o de fabricarlo. */
@@ -117,6 +129,14 @@ export interface InsumoCosteado {
   esOpcional: boolean;
   /** Lo que impide costear este renglon, si algo lo impide. */
   problema?: string;
+  /** Que hay que hacer para que deje de impedirlo. */
+  comoSeArregla?: string;
+  /**
+   * Que clase de problema es. Hace falta porque no impiden lo mismo: sin
+   * conversion no se sabe CUANTO material sacar; sin costo si se sabe, y lo
+   * que falta es saber a cuanto entra al lote.
+   */
+  tipoProblema?: 'MERMA' | 'UNIDAD' | 'CONVERSION' | 'SIN_COSTO';
 }
 
 export interface SalidaCosteada {
@@ -152,7 +172,8 @@ export interface Simulacion {
   /** Costo por unidad de la salida principal. */
   costoUnitario: string | null;
 
-  /** Minutos totales, ya escalados. No cuestan hasta la fase 3. */
+  /** Minutos totales, ya escalados. No cuestan hasta que cada etapa diga en que
+   *  recurso se hace (fase 5): sin eso no se sabe que tarifa por hora aplicar. */
   minutosMaquina: string;
   minutosHombre: string;
 
@@ -182,7 +203,7 @@ export function surtirConMerma(neto: string, mermaPct: string): string {
   const cien = aEntero('100');
   const resto = cien - m;
   if (resto <= BigInt(0)) {
-    throw new Error('Una merma del 100% no deja material que meter al producto.');
+    throw new ValidationError('Una merma del 100% no deja material que meter al producto.');
   }
   return aTexto(div(mul(aEntero(neto), cien), resto), 6);
 }
@@ -197,8 +218,8 @@ export function costearLote(
 
   const principal = receta.salidas.find((s) => s.tipo === 'PRINCIPAL');
   if (!principal) {
-    throw new Error(
-      'Esta version no dice que produce. Sin salida principal no hay entre que '
+    throw new ValidationError(
+      'Esta versión no dice qué produce. Sin salida principal no hay entre qué '
       + 'dividir el costo.',
     );
   }
@@ -210,7 +231,7 @@ export function costearLote(
   if (unidadProducir.codigo !== principal.unidad.codigo) {
     if (unidadProducir.magnitud !== principal.unidad.magnitud) {
       throw new ConversionImposible(
-        `La receta produce ${principal.unidad.nombre} y se pidio en `
+        `La receta produce ${principal.unidad.nombre} y se pidió en `
         + `${unidadProducir.nombre}. No se puede comparar una magnitud con otra.`,
         { de: unidadProducir.magnitud, a: principal.unidad.magnitud },
       );
@@ -222,7 +243,7 @@ export function costearLote(
 
   const escalaBig = div(aEntero(pedidoEnUnidadPrincipal), aEntero(principal.cantidad));
   const escala = aTexto(escalaBig, 8);
-  if (notaEscala) avisos.push(`Se convirtio lo pedido${notaEscala}.`);
+  if (notaEscala) avisos.push(`Se convirtió lo pedido${notaEscala}.`);
 
   // --- Insumos ------------------------------------------------------------
   const insumos: InsumoCosteado[] = [];
@@ -235,27 +256,47 @@ export function costearLote(
     // 2. Merma — DESPUES de escalar y ANTES de convertir
     let aSurtir: bigint;
     let problema: string | undefined;
+    let tipoProblema: InsumoCosteado['tipoProblema'];
+    let comoSeArregla: string | undefined;
     try {
       aSurtir = aEntero(surtirConMerma(aTexto(neta, 12), ins.mermaPct));
     } catch (e: any) {
       aSurtir = neta;
       problema = e.message;
+      tipoProblema = 'MERMA';
+      comoSeArregla = 'Corrige la merma de ese insumo en la receta.';
     }
 
     // 3. Convertir a la unidad del inventario
     let cantInv = aSurtir;
     let conversion = '';
-    if (ins.unidad.codigo !== ins.unidadInventario.codigo) {
+    let factorConversion = '1';
+    const uInv = ins.unidadInventario;
+    if (!uInv) {
+      problema = ins.motivoUnidad
+        || 'No se sabe en qué unidad lleva el almacén este material.';
+      tipoProblema = 'UNIDAD';
+      comoSeArregla = ins.arregloUnidad;
+    } else if (ins.unidad.codigo !== uInv.codigo) {
       try {
         const c = convertir(
-          aTexto(aSurtir, 12), ins.unidad, ins.unidadInventario, ins.equivalencias, 12,
+          aTexto(aSurtir, 12), ins.unidad, uInv, ins.equivalencias, 12,
         );
         cantInv = aEntero(c.cantidad);
         conversion = c.explicacion;
+        /* El factor sale de convertir UNA unidad, no de dividir las dos
+         * cantidades: esas ya vienen redondeadas y el cociente arrastraria el
+         * redondeo. 1 kg entre 0.0008 es 1250 exacto. */
+        factorConversion = convertir(
+          '1', ins.unidad, uInv, ins.equivalencias, 12,
+        ).cantidad;
       } catch (e: any) {
         problema = e instanceof ConversionImposible
           ? e.motivo
           : `No se pudo convertir: ${e.message}`;
+        tipoProblema = 'CONVERSION';
+        comoSeArregla = 'Captura la equivalencia del producto en Producción → Unidades y '
+          + 'equivalencias, y vuelve a intentar.';
       }
     }
 
@@ -276,10 +317,11 @@ export function costearLote(
       costoTotal = aTexto(t, 6);
       materiales += t;
     } else if (!problema && costoRef == null) {
+      tipoProblema = 'SIN_COSTO';
       problema = ins.esOpcional
-        ? 'Sin costo conocido. Como es opcional, no detiene el calculo.'
-        : 'Este material no tiene costo en el sistema. Hasta que entre una '
-          + 'compra suya o se le capture, el lote no se puede costear.';
+        ? 'Sin costo conocido. Como es opcional, no detiene el cálculo.'
+        : 'Este material no tiene costo en el sistema: nunca ha entrado al almacén. '
+          + 'En cuanto entre una compra suya, o un ajuste con su costo, se podrá costear.';
     }
 
     if (problema && !ins.esOpcional) faltaAlguno = true;
@@ -292,13 +334,17 @@ export function costearLote(
       cantidadASurtir: aTexto(aSurtir, 6),
       unidad: ins.unidad.codigo,
       cantidadInventario: aTexto(cantInv, 6),
-      unidadInventario: ins.unidadInventario.codigo,
+      unidadInventario: uInv?.codigo ?? ins.claveInventario ?? '',
       conversion,
+      factorConversion,
+      mermaPct: ins.mermaPct,
       costoUnitario: costoRef,
       costoTotal,
       origenCosto: origen,
       esOpcional: ins.esOpcional,
       problema,
+      comoSeArregla,
+      tipoProblema,
     });
   }
 
@@ -317,7 +363,7 @@ export function costearLote(
         recuperado += v;
       } else {
         avisos.push(
-          `"${s.nombre}" sale del proceso y no tiene valor capturado, asi que se `
+          `"${s.nombre}" sale del proceso y no tiene valor capturado, así que se `
           + 'valua en cero. Eso deja todo el costo sobre el producto principal.',
         );
       }
@@ -349,7 +395,7 @@ export function costearLote(
 
   if (distribuible < BigInt(0)) {
     avisos.push(
-      'Lo que se recupera vale mas que los materiales. Revisa los valores de los '
+      'Lo que se recupera vale más que los materiales. Revisa los valores de los '
       + 'subproductos: el costo del producto principal sale negativo.',
     );
   }
@@ -365,19 +411,20 @@ export function costearLote(
   if (receta.operaciones.length > 0) {
     avisos.push(
       `La receta declara ${aTexto(minHom, 2)} minutos de gente y ${aTexto(minMaq, 2)} `
-      + 'de maquina, pero todavia NO cuestan: las tarifas llegan en la fase 3. El '
-      + 'costo de abajo es solo de materiales.',
+      + 'de máquina, pero todavía NO cuestan: falta poder decir qué máquina y qué '
+      + 'gente hace cada etapa. El costo de abajo es sólo de materiales.',
     );
   } else {
-    avisos.push('Solo se estan contando materiales: esta receta no declara operaciones.');
+    avisos.push('Solo se están contando materiales: esta receta no declara operaciones.');
   }
 
   if (receta.estado === 'BORRADOR') {
-    avisos.push('Esta version es un borrador. Se puede simular, pero no producir con ella.');
+    avisos.push('Esta versión es un borrador. Se puede simular, pero no producir con ella.');
   }
 
   if (faltaAlguno) {
-    avisos.push('Falta el costo de al menos un material obligatorio, asi que no hay costo unitario.');
+    avisos.push('Hay al menos un material obligatorio que no se puede costear, así que no hay '
+      + 'costo unitario.');
   }
 
   return {
@@ -431,7 +478,7 @@ export function buscarCiclo(
     }
     if (visitados.has(nodo)) return null;      // ya se exploro y estaba limpio
     if (nivel > profundidadMax) {
-      return [...enCamino, nodo, `(mas de ${profundidadMax} niveles)`];
+      return [...enCamino, nodo, `(más de ${profundidadMax} niveles)`];
     }
 
     enCamino.push(nodo);

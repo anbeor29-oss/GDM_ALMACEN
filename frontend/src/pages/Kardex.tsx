@@ -11,10 +11,14 @@
  * bodega, que es lo que hace falta cuando alguien tiene que ir a contarlo.
  */
 import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, Loader2, ArrowDownLeft, ArrowUpRight, Printer } from 'lucide-react';
 import api from '@/services/api';
 import { ComboProductoId } from '@/components/ComboCatalogo';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { useVeModulo } from '@/hooks/useVeModulo';
+import { PANTALLAS, rutaOrden } from '@/utils/pantallasProduccion';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -26,7 +30,11 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
 
 export function KardexPage() {
   const hoy = new Date();
-  const [productId, setProductId] = useState('');
+  /* Con ?producto=… se llega ya con él elegido, desde otra pantalla. */
+  const [params, setParams] = useSearchParams();
+  const productId = params.get('producto') || '';
+  const setProductId = (id: string) => setParams(id ? { producto: id } : {}, { replace: true });
+  const veOrdenes = useVeModulo()(PANTALLAS.ordenes.modulo);
   const [anio, setAnio] = useState(hoy.getFullYear());
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   const [warehouseId, setWarehouseId] = useState('');
@@ -76,6 +84,8 @@ export function KardexPage() {
           </button>
         )}
       </div>
+
+      <EnlacesRelacionados a={['existencias', 'ordenes']} />
 
       {/* ── Filtros ── */}
       <div className="bg-white rounded-lg border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-4 gap-3 print:hidden">
@@ -175,7 +185,12 @@ export function KardexPage() {
                           {m.tipoNombre}
                         </span>
                       </td>
-                      <td className="px-3 py-2 font-mono text-xs text-slate-600">{m.documento || '—'}</td>
+                      <td className="px-3 py-2 font-mono text-xs text-slate-600">
+                        {m.ordenId && veOrdenes
+                          ? <Link to={rutaOrden(m.ordenId)} title="Abrir la orden de producción"
+                              className="text-sky-700 hover:underline">{m.documento}</Link>
+                          : m.documento || '—'}
+                      </td>
                       <td className="px-3 py-2 text-xs text-slate-500">{m.almacen || '—'}</td>
                       <td className="px-3 py-2 text-right font-mono text-emerald-700">{m.entrada ? cant(m.entrada) : ''}</td>
                       <td className="px-3 py-2 text-right font-mono text-rose-700">{m.salida ? cant(m.salida) : ''}</td>

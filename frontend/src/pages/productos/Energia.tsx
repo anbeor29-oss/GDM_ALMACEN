@@ -29,7 +29,11 @@ import {
 } from 'lucide-react';
 import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
+import { leerNumero } from '@/utils/captura';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { SoloConsulta } from '@/components/SoloConsulta';
+import CampoFecha from '@/components/CampoFecha';
 
 const TABS = ['Fuentes', 'Comparar', 'Facturas', 'Conciliar'] as const;
 type Tab = (typeof TABS)[number];
@@ -43,11 +47,13 @@ export function EnergiaPage() {
         <Zap className="w-6 h-6 text-amber-500" />
         <h1 className="text-xl font-semibold">Energía</h1>
       </div>
-      <p className="text-sm text-gray-600 mb-4">
+      <p className="text-sm text-gray-600 mb-2">
         Ninguna fuente se compra en la unidad en que se consume: el gas se compra por
         litro y se quema como calor. Aquí se convierte todo a kWh para poder
         compararlo y repartirlo a lo que se fabrica.
       </p>
+      <EnlacesRelacionados a={['recursos', 'recetas']} className="mb-4" />
+      <SoloConsulta cap="producto:manage" para="capturar fuentes, tarifas o facturas" className="mb-4" />
 
       <div className="flex gap-1 mb-3">
         {TABS.map((t, i) => (
@@ -93,6 +99,8 @@ function Fuentes() {
   const unidades = (unid?.data?.magnitudes || []).flatMap((m: any) => m.unidades);
 
   const set = (k: string, v: any) => setF((x: any) => ({ ...x, [k]: v }));
+  const densidad = leerNumero(f.densidadKgPorUnidad);
+  const poder = leerNumero(f.poderCalorificoMjKg);
 
   function usarReferencia(r: any) {
     setF({
@@ -222,16 +230,13 @@ function Fuentes() {
                        className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
               </div>
             </div>
-            {f.densidadKgPorUnidad && f.poderCalorificoMjKg && (
+            {densidad && poder ? (
               <p className="text-xs text-green-800 mt-2 font-mono">
                 {f.densidadKgPorUnidad} × {f.poderCalorificoMjKg} / 3.6 ={' '}
-                <strong>
-                  {(Number(f.densidadKgPorUnidad) * Number(f.poderCalorificoMjKg) / 3.6)
-                    .toFixed(4)} kWh
-                </strong>{' '}
+                <strong>{(densidad * poder / 3.6).toFixed(4)} kWh</strong>{' '}
                 por {f.unidadCompra}
               </p>
-            )}
+            ) : null}
           </div>
         )}
 
@@ -605,16 +610,14 @@ function Facturas() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Del</label>
-            <input type="date" value={f.periodoDesde}
-                   onChange={(e) => set('periodoDesde', e.target.value)}
-                   className="w-full border rounded px-2 py-1.5 text-sm" />
+            <label htmlFor="factura-del" className="block text-xs font-medium mb-1">Del</label>
+            <CampoFecha id="factura-del" value={f.periodoDesde}
+                        onChange={(iso) => set('periodoDesde', iso)} />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Al</label>
-            <input type="date" value={f.periodoHasta}
-                   onChange={(e) => set('periodoHasta', e.target.value)}
-                   className="w-full border rounded px-2 py-1.5 text-sm" />
+            <label htmlFor="factura-al" className="block text-xs font-medium mb-1">Al</label>
+            <CampoFecha id="factura-al" value={f.periodoHasta}
+                        onChange={(iso) => set('periodoHasta', iso)} />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">
@@ -773,9 +776,10 @@ function Conciliar() {
 
   const c = data?.data;
   const dif = c ? Number(c.diferencia) : 0;
-  const sumaRep = Number(rep.aIndirectos || 0) + Number(rep.aGasto || 0)
-                + Number(rep.aOciosa || 0);
-  const falta = dif - sumaRep;
+  const partes = [rep.aIndirectos, rep.aGasto, rep.aOciosa].map(leerNumero);
+  const ilegible = partes.includes(null);
+  const falta = dif - partes.reduce<number>((a, p) => a + (p ?? 0), 0);
+  const cuadra = !ilegible && Math.abs(falta) < 0.000002;
 
   async function decidir() {
     setGuardando(true);
@@ -971,10 +975,11 @@ function Conciliar() {
 
               <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
                 <span className={`text-sm font-mono ${
-                  Math.abs(falta) < 0.000002 ? 'text-green-800' : 'text-amber-800'}`}>
-                  {Math.abs(falta) < 0.000002
-                    ? '✓ cuadra'
-                    : `faltan ${n(falta, 6)} kWh por colocar`}
+                  cuadra ? 'text-green-800' : 'text-amber-800'}`}>
+                  {cuadra ? '✓ cuadra'
+                    : ilegible ? 'hay una cifra que no se puede leer: va sin comas'
+                    : falta > 0 ? `faltan ${n(falta, 6)} kWh por colocar`
+                    : `sobran ${n(-falta, 6)} kWh`}
                 </span>
                 <div className="flex gap-2">
                   <button
@@ -987,7 +992,7 @@ function Conciliar() {
                     Sugerir 50/30/20
                   </button>
                   <button onClick={decidir}
-                          disabled={guardando || Math.abs(falta) > 0.000002}
+                          disabled={guardando || !cuadra}
                           className="inline-flex items-center gap-1 bg-blue-600 text-white
                                      px-3 py-1.5 rounded text-sm disabled:opacity-50">
                     {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : null}

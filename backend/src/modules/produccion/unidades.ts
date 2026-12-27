@@ -54,8 +54,25 @@ export interface Equivalencia {
   fuente?: string | null;
 }
 
+/** Como se le pide a una persona cada mitad de una equivalencia. En unidades
+ *  base, que es como se captura: «0.0008 kilogramos por cada pieza». */
+const COMO_SE_PIDE: Record<Magnitud, { cuanto: string; porCada: string }> = {
+  MASA:       { cuanto: 'cuántos kilogramos',       porCada: 'kilogramo' },
+  VOLUMEN:    { cuanto: 'cuántos litros',           porCada: 'litro' },
+  LONGITUD:   { cuanto: 'cuántos metros',           porCada: 'metro' },
+  SUPERFICIE: { cuanto: 'cuántos metros cuadrados', porCada: 'metro cuadrado' },
+  PIEZA:      { cuanto: 'cuántas piezas',           porCada: 'pieza' },
+  TIEMPO:     { cuanto: 'cuántas horas',            porCada: 'hora' },
+  ENERGIA:    { cuanto: 'cuántos kWh',              porCada: 'kWh' },
+  POTENCIA:   { cuanto: 'cuántos kW',               porCada: 'kW' },
+};
+
 /** Lo que no se pudo convertir, y por que. El motor se detiene con esto. */
 export class ConversionImposible extends Error {
+  /* Es un dato que falta, no una falla del servidor. Sin esto, la ruta que no la
+   * atrapara contestaria 500 por algo que el usuario arregla capturando. */
+  readonly statusCode = 422;
+
   constructor(
     public readonly motivo: string,
     public readonly faltaEquivalencia?: { de: Magnitud; a: Magnitud },
@@ -79,7 +96,7 @@ const UNO = DIEZ ** BigInt(ESCALA);
 /** Texto decimal -> entero escalado. Acepta notacion cientifica. */
 function aEntero(v: string | number): bigint {
   let s = String(v).trim();
-  if (!s) throw new ConversionImposible('Llego un numero vacio.');
+  if (!s) throw new ConversionImposible('Llegó un número vacío.');
 
   // Notacion cientifica: 2.5e-7 -> se desplaza el punto.
   const cientifica = /^([+-]?[0-9]*\.?[0-9]+)[eE]([+-]?[0-9]+)$/.exec(s);
@@ -92,7 +109,7 @@ function aEntero(v: string | number): bigint {
   }
 
   if (!/^[+-]?[0-9]*\.?[0-9]+$/.test(s)) {
-    throw new ConversionImposible(`"${v}" no es un numero.`);
+    throw new ConversionImposible(`"${v}" no es un número.`);
   }
 
   const negativo = s.startsWith('-');
@@ -269,9 +286,9 @@ export function convertir(
 
   if (!util) {
     throw new ConversionImposible(
-      `No se puede pasar de ${desde.nombre} a ${hasta.nombre} sin saber la equivalencia `
-      + `de este producto. Captura cuantos ${desde.magnitud.toLowerCase()} hay por cada `
-      + `unidad de ${hasta.magnitud.toLowerCase()}.`,
+      `No se puede pasar de ${desde.nombre} a ${hasta.nombre} sin la equivalencia de `
+      + `este producto: falta capturar ${COMO_SE_PIDE[desde.magnitud].cuanto} hay por `
+      + `cada ${COMO_SE_PIDE[hasta.magnitud].porCada}.`,
       { de: desde.magnitud, a: hasta.magnitud },
     );
   }
@@ -354,7 +371,7 @@ export function revisarFactor(
       const cosa = ejemplo.nombre ? `una ${ejemplo.nombre}` : 'una pieza';
       comprobacion =
         `Con este factor, ${cosa} de ${aTexto(q, 6)} ${ejemplo.unidad} `
-        + `pesaria ${aTexto(resultado, 6)} kg (${aTexto(mul(resultado, aEntero(1000)), 2)} g).`;
+        + `pesaría ${aTexto(resultado, 6)} kg (${aTexto(mul(resultado, aEntero(1000)), 2)} g).`;
     } catch {
       /* el ejemplo es ayuda, no requisito: si viene mal, se omite */
     }
@@ -376,8 +393,8 @@ export function revisarFactor(
     return {
       nivel: 'revisar',
       mensaje:
-        `Revisa ${rango.que}: ${aTexto(f, 12)} se ve ${lado}. Lo normal esta entre `
-        + `${rango.min} y ${rango.max}. Si te equivocaste de unidad, el numero sale `
+        `Revisa ${rango.que}: ${aTexto(f, 12)} se ve ${lado}. Lo normal está entre `
+        + `${rango.min} y ${rango.max}. Si te equivocaste de unidad, el número sale `
         + `desviado unas ${factorDeDiez} veces. Puedes guardarlo igual si es correcto.`,
       comprobacion,
     };

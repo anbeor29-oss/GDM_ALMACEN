@@ -14,8 +14,9 @@ import { audit } from '../admin/admin.middleware';
 import {
   recetasDe, versionesDe, contenidoDeVersion, crearReceta,
   agregarInsumo, quitarInsumo, agregarSalida, quitarSalida,
-  guardarOperacion, autorizarVersion, nuevaVersionDesde, simular,
+  guardarOperacion, quitarOperacion, autorizarVersion, nuevaVersionDesde, simular,
 } from './recetas.service';
+import { exigirCantidad } from './captura';
 import { ConversionImposible } from './unidades';
 
 const router = Router();
@@ -116,6 +117,17 @@ router.post(
   }),
 );
 
+router.delete(
+  '/versiones/:versionId/operaciones/:operacionId',
+  requireCapability('producto:manage'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: await quitarOperacion(companyId(req), req.params.versionId, req.params.operacionId),
+    });
+  }),
+);
+
 /** Autorizar: deja de ser borrador y cierra la que estuviera vigente. */
 router.post(
   '/versiones/:versionId/autorizar',
@@ -155,10 +167,8 @@ router.post(
 router.post(
   '/versiones/:versionId/simular',
   asyncHandler(async (req: Request, res: Response) => {
-    const { cantidad, unidad } = req.body || {};
-    if (cantidad === undefined || cantidad === null || cantidad === '') {
-      throw new ValidationError('Cuanto se va a producir.');
-    }
+    const { unidad } = req.body || {};
+    const cantidad = exigirCantidad(req.body?.cantidad, 'cuánto se va a producir');
 
     try {
       const r = await simular(

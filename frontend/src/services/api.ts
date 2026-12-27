@@ -306,7 +306,10 @@ class APIClient {
    * Warehouses endpoints (módulo ALMACEN §7)
    */
   async getWarehouses(includeInactive = false) {
-    const r = await this.client.get<APIResponse<any>>('/warehouses', {
+    /* El tipo va escrito, no `any`: la lista viene DENTRO de `warehouses`, y con
+     * `any` una pantalla podia tratar la respuesta como si fuera la lista sin
+     * que el compilador dijera nada. Reventaba al abrirla. */
+    const r = await this.client.get<APIResponse<{ warehouses: any[] }>>('/warehouses', {
       params: { includeInactive },
     });
     return r.data;
@@ -708,7 +711,12 @@ class APIClient {
    * Products endpoints
    */
   async getProducts(page: number = 1, limit: number = 10, search?: string) {
-    const response = await this.client.get<APIResponse<any>>('/products', {
+    // El tipo va escrito por lo mismo que en getWarehouses().
+    const response = await this.client.get<APIResponse<{
+      products: any[];
+      pagination: { page: number; limit: number; total: number; totalPages: number;
+                    hasNext: boolean; hasPrev: boolean };
+    }>>('/products', {
       params: { page, limit, search },
     });
     return response.data;
@@ -5474,6 +5482,12 @@ class APIClient {
     return r.data;
   }
 
+  async quitarOperacionReceta(versionId: string, operacionId: string) {
+    const r = await this.client.delete<APIResponse<any>>(
+      `/produccion/recetas/versiones/${versionId}/operaciones/${operacionId}`);
+    return r.data;
+  }
+
   /** Deja de ser borrador: se puede producir con ella y cierra la anterior. */
   async autorizarVersionReceta(versionId: string) {
     const r = await this.client.post<APIResponse<any>>(
@@ -5653,7 +5667,7 @@ class APIClient {
   // PRODUCCION — FASE 4: ordenes, reservas y consumos
   // ===================================================================
 
-  async ordenesProduccion(p: { estado?: string; productId?: string; desde?: string } = {}) {
+  async ordenesProduccion(p: { estado?: string; productId?: string } = {}) {
     const r = await this.client.get<APIResponse<any>>('/produccion/ordenes', { params: p });
     return r.data;
   }
@@ -5720,15 +5734,15 @@ class APIClient {
 
   /** OJO: `clave` es lo que impide que reintentar duplique el consumo. La
    *  pantalla la genera UNA vez por captura y la reenvia igual si falla. */
-  async consumirEnOrden(id: string, lineas: any[], clave: string) {
+  async consumirEnOrden(id: string, lineas: any[], claveEvento: string) {
     const r = await this.client.post<APIResponse<any>>(
-      `/produccion/ordenes/${id}/consumir`, { lineas, clave });
+      `/produccion/ordenes/${id}/consumir`, { lineas, claveEvento });
     return r.data;
   }
 
-  async devolverDeOrden(id: string, lineas: any[], clave: string) {
+  async devolverDeOrden(id: string, lineas: any[], claveEvento: string) {
     const r = await this.client.post<APIResponse<any>>(
-      `/produccion/ordenes/${id}/devolver`, { lineas, clave });
+      `/produccion/ordenes/${id}/devolver`, { lineas, claveEvento });
     return r.data;
   }
 

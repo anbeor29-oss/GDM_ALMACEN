@@ -26,6 +26,8 @@ import {
 import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { SoloConsulta } from '@/components/SoloConsulta';
 
 const TABS = ['Centros de costo', 'Recursos', 'Capacidad usada'] as const;
 type Tab = (typeof TABS)[number];
@@ -43,11 +45,13 @@ export function CentrosYRecursosPage() {
         <Factory className="w-6 h-6 text-blue-600" />
         <h1 className="text-xl font-semibold">Centros de costo y recursos</h1>
       </div>
-      <p className="text-sm text-gray-600 mb-4">
+      <p className="text-sm text-gray-600 mb-2">
         Dónde se trabaja y con qué. Aquí se captura lo que cuesta una hora de cada
         máquina y de cada persona, para que el costo de un lote deje de ser sólo
         materiales.
       </p>
+      <EnlacesRelacionados a={['energia', 'recetas', 'ordenes', 'activoFijo']} className="mb-4" />
+      <SoloConsulta cap="producto:manage" para="dar de alta centros, máquinas o tarifas" className="mb-4" />
 
       <div className="flex gap-1 mb-3">
         {TABS.map((t, i) => (
@@ -438,8 +442,8 @@ function Recursos() {
                 El factor de carga va <strong>entre 0 y 1</strong>: un 70% se captura
                 como 0.70, no como 70. Y la placa es el <strong>máximo</strong> que la
                 máquina puede jalar: para un proceso continuo —extrusión, inyección,
-                horneado— el consumo específico es más fiel. En el ejemplo del plan los
-                dos métodos difieren un 85%.
+                horneado— el consumo específico es más fiel. En una extrusora de 30 HP,
+                por placa sale un 85% de más.
               </p>
             )}
             {form.metodoEnergia === 'ESPECIFICO' && (

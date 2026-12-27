@@ -30,7 +30,7 @@ jest.mock('./unidades.service', () => {
 import { query, transaction } from '../../config/database';
 import {
   agregarInsumo, agregarSalida, quitarSalida, autorizarVersion,
-  nuevaVersionDesde, guardarOperacion, crearReceta,
+  nuevaVersionDesde, guardarOperacion, quitarOperacion, crearReceta,
 } from './recetas.service';
 
 const q = query as unknown as jest.Mock;
@@ -83,7 +83,7 @@ describe('UNA VERSION AUTORIZADA NO SE EDITA', () => {
     try {
       await agregarInsumo(EMPRESA, VERSION, { productId: PRODUCTO, cantidad: 1, unidad: 'KGM' });
     } catch (e: any) {
-      expect(e.message).toMatch(/version nueva/i);
+      expect(e.message).toMatch(/versión nueva/i);
       expect(e.message).toMatch(/defenderse|costearon/i);
     }
   });
@@ -204,7 +204,7 @@ describe('NO HAY DOS BORRADORES A LA VEZ', () => {
     try {
       await nuevaVersionDesde(EMPRESA, VERSION);
     } catch (e: any) {
-      expect(e.message).toContain('version 3');
+      expect(e.message).toContain('versión 3');
     }
   });
 
@@ -240,14 +240,14 @@ describe('NO SE AUTORIZA LO QUE NO SE PUEDE COSTEAR', () => {
   it('una receta sin materiales se niega', async () => {
     q.mockResolvedValueOnce({ rows: [{ id: VERSION, estado: 'BORRADOR', receta_id: 'r1', version: 1 }] });
     q.mockResolvedValueOnce({ rows: [{ n: '0' }] });    // sin insumos
-    await expect(autorizarVersion(EMPRESA, VERSION)).rejects.toThrow(/ningun material/i);
+    await expect(autorizarVersion(EMPRESA, VERSION)).rejects.toThrow(/ningún material/i);
   });
 
   it('una receta sin salida principal se niega', async () => {
     q.mockResolvedValueOnce({ rows: [{ id: VERSION, estado: 'BORRADOR', receta_id: 'r1', version: 1 }] });
     q.mockResolvedValueOnce({ rows: [{ n: '2' }] });    // con insumos
     q.mockResolvedValueOnce({ rows: [{ n: '0' }] });    // sin principal
-    await expect(autorizarVersion(EMPRESA, VERSION)).rejects.toThrow(/que produce/i);
+    await expect(autorizarVersion(EMPRESA, VERSION)).rejects.toThrow(/qué produce/i);
   });
 
   it('con materiales y salida, autoriza', async () => {
@@ -268,7 +268,7 @@ describe('NO SE AUTORIZA LO QUE NO SE PUEDE COSTEAR', () => {
 
   it('una version CERRADA no se puede reautorizar', async () => {
     q.mockResolvedValueOnce({ rows: [{ id: VERSION, estado: 'CERRADA', receta_id: 'r1', version: 1 }] });
-    await expect(autorizarVersion(EMPRESA, VERSION)).rejects.toThrow(/ya se cerro/i);
+    await expect(autorizarVersion(EMPRESA, VERSION)).rejects.toThrow(/ya se cerró/i);
   });
 
   it('al autorizar, CIERRA la que estuviera vigente antes de abrir la nueva', async () => {
@@ -316,5 +316,50 @@ describe('aislamiento entre empresas', () => {
     ).rejects.toThrow(/no existe en esta empresa/i);
 
     expect(q.mock.calls[1][0]).toContain('company_id = $2');
+  });
+});
+
+describe('LAS ETAPAS', () => {
+  const etapa = (x: any) => guardarOperacion(EMPRESA, VERSION, { secuencia: 1, nombre: 'Corte', ...x });
+
+  it('una de una version autorizada no se quita', async () => {
+    versionAutorizada();
+    await expect(quitarOperacion(EMPRESA, VERSION, 'op1')).rejects.toThrow(/no se edita/i);
+    expect(q).toHaveBeenCalledTimes(1);
+  });
+
+  it('de un borrador si, y solo de esa version y esa empresa', async () => {
+    versionBorrador();
+    q.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    expect(await quitarOperacion(EMPRESA, VERSION, 'op1')).toEqual({ quitado: true });
+    const [sql, params] = q.mock.calls[1];
+    expect(sql).toMatch(/DELETE FROM receta_operaciones[\s\S]*version_id = \$2 AND company_id = \$3/);
+    expect(params).toEqual(['op1', VERSION, EMPRESA]);
+  });
+
+  it('si no estaba, lo dice en vez de darlo por hecho', async () => {
+    versionBorrador();
+    q.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    expect(await quitarOperacion(EMPRESA, VERSION, 'op1')).toEqual({ quitado: false });
+  });
+
+  it.each([
+    ['sin nombre', { nombre: ' ' }, /necesita nombre/],
+    ['sin orden', { secuencia: '' }, /Falta el orden de la etapa/],
+    ['en el lugar cero', { secuencia: 0 }, /mayor que cero/],
+    ['en el lugar 1.5', { secuencia: '1.5' }, /enteros/],
+    ['con minutos que no se leen', { minutosMaquina: '1,5' }, /minutos de máquina.*sin comas/],
+    ['con minutos de gente negativos', { minutosHombre: '-3' }, /minutos de persona.*menor que cero/],
+  ])('una %s no se guarda', async (_que, x, mensaje) => {
+    versionBorrador();
+    await expect(etapa(x)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(mensaje) });
+    expect(q).toHaveBeenCalledTimes(1);                 // solo miro la version
+  });
+
+  it('los minutos vacios son cero: esa etapa no lleva maquina', async () => {
+    versionBorrador();
+    q.mockResolvedValueOnce({ rows: [{ id: 'op1' }] });
+    await etapa({ secuencia: '20', minutosMaquina: '', minutosHombre: '12.5' });
+    expect(q.mock.calls[1][1]).toEqual([EMPRESA, VERSION, 20, 'Corte', '0', '12.5', null]);
   });
 });

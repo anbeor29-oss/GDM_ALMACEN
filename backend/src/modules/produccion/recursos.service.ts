@@ -15,7 +15,9 @@
  */
 
 import { query, transaction } from '../../config/database';
+import { enMexico, HOY_MX } from '../../utils/fecha-mx';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
+import { exigirCantidad, numeroOpcional } from './captura';
 import {
   kwhPorUnidadCompra, costoPorKwh, compararFuentes, estimarConsumo,
   repartirFactura, prorratearPorDias, conciliar, armarTarifa,
@@ -66,7 +68,7 @@ export async function guardarCentro(
   const nombre = (datos.nombre || '').trim();
   const tipo = datos.tipo || 'PRODUCTIVO';
 
-  if (!codigo) throw new ValidationError('El centro de costo necesita un codigo.');
+  if (!codigo) throw new ValidationError('El centro de costo necesita un código.');
   if (!nombre) throw new ValidationError('El centro de costo necesita nombre.');
   if (!TIPOS_CENTRO.includes(tipo as any)) {
     throw new ValidationError(
@@ -78,7 +80,7 @@ export async function guardarCentro(
   // Un centro no puede colgar de si mismo ni de uno de otra empresa.
   if (datos.padreId) {
     if (datos.padreId === datos.id) {
-      throw new ValidationError('Un centro de costo no puede colgar de si mismo.');
+      throw new ValidationError('Un centro de costo no puede colgar de sí mismo.');
     }
     const p = await query<any>(
       `SELECT id, padre_id FROM centros_costo
@@ -91,7 +93,7 @@ export async function guardarCentro(
      * niveles complican el reparto sin aportar nada a un taller. */
     if (p.rows[0].padre_id) {
       throw new ValidationError(
-        'Solo se admite un nivel: una maquina dentro de una linea. El centro que '
+        'Solo se admite un nivel: una máquina dentro de una línea. El centro que '
         + 'elegiste ya cuelga de otro.',
       );
     }
@@ -119,7 +121,7 @@ export async function guardarCentro(
     return { id: r.rows[0].id, creado: true };
   } catch (e: any) {
     if (e.code === '23505') {
-      throw new ConflictError(`Ya hay un centro de costo con el codigo "${codigo}".`);
+      throw new ConflictError(`Ya hay un centro de costo con el código "${codigo}".`);
     }
     throw e;
   }
@@ -132,7 +134,7 @@ export async function borrarCentro(companyId: string, id: string) {
     [id, companyId]);
   if (Number(conRecursos.rows[0].n) > 0) {
     throw new ConflictError(
-      `Ese centro tiene ${conRecursos.rows[0].n} recurso(s). Muevelos o dalos de `
+      `Ese centro tiene ${conRecursos.rows[0].n} recurso(s). Muévelos o dalos de `
       + 'baja antes, para que no queden sin centro y se caigan del reparto.',
     );
   }
@@ -193,16 +195,16 @@ export async function guardarRecurso(
   const tipo = d.tipo || 'MAQUINA';
   const metodo = d.metodoEnergia || 'NINGUNO';
 
-  if (!codigo) throw new ValidationError('El recurso necesita un codigo.');
+  if (!codigo) throw new ValidationError('El recurso necesita un código.');
   if (!nombre) throw new ValidationError('El recurso necesita nombre.');
   if (!TIPOS_RECURSO.includes(tipo as any)) {
     throw new ValidationError(`El tipo va entre ${TIPOS_RECURSO.join(', ')}.`);
   }
   if (!METODOS.includes(metodo as any)) {
-    throw new ValidationError(`El metodo de energia va entre ${METODOS.join(', ')}.`);
+    throw new ValidationError(`El método de energía va entre ${METODOS.join(', ')}.`);
   }
   if (!d.centroCostoId) {
-    throw new ValidationError('Hay que decir en que centro de costo esta el recurso.');
+    throw new ValidationError('Hay que decir en qué centro de costo está el recurso.');
   }
 
   const c = await query<any>(
@@ -214,49 +216,48 @@ export async function guardarRecurso(
   /* Las mismas reglas que los CHECK de la base, pero con el mensaje que explica
    * la consecuencia. Un CHECK dice "viola la restriccion"; esto dice por que el
    * dato hace falta. */
+  let vida = numeroOpcional(d.vidaUtilPiezas, 'la vida útil en piezas', 'no vale');
+  let horas = numeroOpcional(d.horasNormalesMes, 'las horas normales al mes', 'no vale');
   if (tipo === 'HERRAMIENTA') {
-    if (!d.vidaUtilPiezas || Number(d.vidaUtilPiezas) <= 0) {
-      throw new ValidationError(
-        'Una herramienta necesita su vida util en piezas. Un molde que dura 50,000 '
-        + 'inyecciones reparte su costo entre esas, no se carga al lote que lo estreno.',
-      );
-    }
-  } else if (!d.horasNormalesMes || Number(d.horasNormalesMes) <= 0) {
-    throw new ValidationError(
-      'Hacen falta las horas NORMALES al mes: lo que se espera que de en un mes '
-      + 'corriente, no lo que dio. Dividir entre lo real mete el costo de estar '
-      + 'parado dentro del producto.',
-    );
+    vida = exigirCantidad(d.vidaUtilPiezas, 'la vida útil en piezas',
+      'Un molde que dura 50,000 '
+      + 'inyecciones reparte su costo entre esas, no se carga al lote que lo estrenó.');
+  } else {
+    horas = exigirCantidad(d.horasNormalesMes, 'la capacidad en horas NORMALES al mes',
+      'Es lo que se espera que dé en un mes corriente, no lo que dio: dividir entre '
+      + 'lo real mete el costo de estar parado dentro del producto.');
   }
 
+  const potencia = numeroOpcional(d.potenciaKw, 'la potencia en kW');
+  const carga = numeroOpcional(d.factorCarga, 'el factor de carga');
+  const especifico = numeroOpcional(d.consumoEspecifico, 'el consumo específico');
   if (metodo === 'PLACA') {
-    if (!d.potenciaKw || !d.factorCarga) {
+    if (!potencia || !carga) {
       throw new ValidationError(
         'Para estimar por placa hacen falta la potencia en kW y el factor de carga.',
       );
     }
-    const f = Number(d.factorCarga);
+    const f = Number(carga);
     if (!(f > 0 && f <= 1)) {
       throw new ValidationError(
-        'El factor de carga va entre 0 y 1: es que parte de la placa usa de verdad. '
+        'El factor de carga va entre 0 y 1: es qué parte de la placa usa de verdad. '
         + 'Un 70% se captura como 0.70, no como 70.',
       );
     }
   }
   if (metodo === 'ESPECIFICO') {
-    if (!d.consumoEspecifico || !d.consumoEspecificoUnidad) {
+    if (!especifico || !d.consumoEspecificoUnidad) {
       throw new ValidationError(
-        'Para estimar por consumo especifico hacen falta los kWh por unidad y en '
-        + 'que unidad se mide lo procesado.',
+        'Para estimar por consumo específico hacen falta los kWh por unidad y en '
+        + 'qué unidad se mide lo procesado.',
       );
     }
   }
 
   const campos = [
     companyId, d.centroCostoId, codigo, nombre, tipo,
-    d.horasNormalesMes || null, d.vidaUtilPiezas || null,
-    d.potenciaKw || null, d.factorCarga || null,
-    d.consumoEspecifico || null, d.consumoEspecificoUnidad || null,
+    horas, vida, potencia, carga,
+    especifico, d.consumoEspecificoUnidad || null,
     metodo, d.activoFijoId || null, d.empleadoId || null, d.notas || null,
   ];
 
@@ -289,7 +290,7 @@ export async function guardarRecurso(
     return { id: r.rows[0].id, creado: true };
   } catch (e: any) {
     if (e.code === '23505') {
-      throw new ConflictError(`Ya hay un recurso con el codigo "${codigo}".`);
+      throw new ConflictError(`Ya hay un recurso con el código "${codigo}".`);
     }
     throw e;
   }
@@ -325,8 +326,8 @@ export async function depreciacionSugerida(companyId: string, recursoId: string)
   if (!x.activo_id) {
     return {
       hay: false,
-      motivo: 'Este recurso no esta ligado a ningun activo fijo. Ligalo y el motor '
-            + 'saca la depreciacion por hora del MOI y la tasa que ya tiene capturados.',
+      motivo: 'Este recurso no está ligado a ningún activo fijo. Lígalo y el motor '
+            + 'saca la depreciación por hora del MOI y la tasa que ya tiene capturados.',
     };
   }
   if (!x.horas_normales_mes) {
@@ -335,7 +336,7 @@ export async function depreciacionSugerida(companyId: string, recursoId: string)
   if (x.estado && x.estado !== 'ACTIVO') {
     return {
       hay: false,
-      motivo: `El activo esta en estado ${x.estado}: ya no se deprecia.`,
+      motivo: `El activo está en estado ${x.estado}: ya no se deprecia.`,
     };
   }
 
@@ -361,9 +362,9 @@ export async function depreciacionSugerida(companyId: string, recursoId: string)
     explicacion: `$${x.moi} x ${tasaPct}% / 12 meses `
                + `/ ${x.horas_normales_mes} horas normales`,
     nota: Number(x.valor_residual) > 0
-      ? `El valor residual de $${x.valor_residual} no baja la depreciacion mensual: `
-        + 'decide cuando se deja de depreciar, no cuanto. Es la misma regla que usa '
-        + 'la poliza mensual.'
+      ? `El valor residual de $${x.valor_residual} no baja la depreciación mensual: `
+        + 'decide cuándo se deja de depreciar, no cuánto. Es la misma regla que usa '
+        + 'la póliza mensual.'
       : undefined,
   };
 }
@@ -443,12 +444,13 @@ export async function guardarTarifa(
   if (!rec.rows[0]) throw new NotFoundError('Ese recurso no existe en esta empresa.');
 
   const comp = {
-    costoDirectoHora: d.costoDirectoHora || '0',
-    factorPrestaciones: d.factorPrestaciones || '0',
-    depreciacionHora: d.depreciacionHora || '0',
-    mantenimientoHora: d.mantenimientoHora || '0',
-    energiaHora: d.energiaHora || '0',
-    otrosHora: d.otrosHora || '0',
+    costoDirectoHora: numeroOpcional(d.costoDirectoHora, 'el costo directo por hora') ?? '0',
+    factorPrestaciones:
+      numeroOpcional(d.factorPrestaciones, 'el factor de prestaciones') ?? '0',
+    depreciacionHora: numeroOpcional(d.depreciacionHora, 'la depreciación por hora') ?? '0',
+    mantenimientoHora: numeroOpcional(d.mantenimientoHora, 'el mantenimiento por hora') ?? '0',
+    energiaHora: numeroOpcional(d.energiaHora, 'la energía por hora') ?? '0',
+    otrosHora: numeroOpcional(d.otrosHora, 'los otros costos por hora') ?? '0',
   };
 
   // Que la aritmetica valide antes de tocar la base.
@@ -456,8 +458,8 @@ export async function guardarTarifa(
 
   if (Number(calc.total) <= 0) {
     throw new ValidationError(
-      'La tarifa quedo en cero. Una hora que no cuesta nada deja el costo de '
-      + 'conversion fuera del producto: captura al menos un componente.',
+      'La tarifa quedó en cero. Una hora que no cuesta nada deja el costo de '
+      + 'conversión fuera del producto: captura al menos un componente.',
     );
   }
 
@@ -474,7 +476,7 @@ export async function guardarTarifa(
   }
   if (rec.rows[0].tipo === 'MAQUINA' && Number(comp.depreciacionHora) === 0) {
     avisos.push(
-      'Es una maquina y no lleva depreciacion. Si esta ligada a un activo fijo, '
+      'Es una máquina y no lleva depreciación. Si está ligada a un activo fijo, '
       + 'el motor la puede calcular del MOI y la tasa.',
     );
   }
@@ -482,9 +484,9 @@ export async function guardarTarifa(
   return transaction(async (c) => {
     const cerrada = await c.query(
       `UPDATE tarifas_recurso
-          SET vigente_hasta = CASE WHEN vigente_desde < CURRENT_DATE
-                                   THEN CURRENT_DATE - 1 ELSE vigente_hasta END,
-              deleted_at    = CASE WHEN vigente_desde >= CURRENT_DATE
+          SET vigente_hasta = CASE WHEN vigente_desde < ${HOY_MX}
+                                   THEN ${HOY_MX} - 1 ELSE vigente_hasta END,
+              deleted_at    = CASE WHEN vigente_desde >= ${HOY_MX}
                                    THEN NOW() ELSE deleted_at END
         WHERE company_id = $1 AND recurso_id = $2
           AND vigente_hasta IS NULL AND deleted_at IS NULL
@@ -495,8 +497,8 @@ export async function guardarTarifa(
       `INSERT INTO tarifas_recurso
          (company_id, recurso_id, costo_directo_hora, factor_prestaciones,
           depreciacion_hora, mantenimiento_hora, energia_hora, otros_hora,
-          origen, nota, autorizada_por, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING id`,
+          origen, nota, autorizada_por, created_by, vigente_desde)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,${HOY_MX}) RETURNING id`,
       [companyId, recursoId, comp.costoDirectoHora, comp.factorPrestaciones,
        comp.depreciacionHora, comp.mantenimientoHora, comp.energiaHora,
        comp.otrosHora, d.origen === 'CALCULADA' ? 'CALCULADA' : 'CAPTURA',
@@ -540,7 +542,7 @@ export async function absorcionDe(
       horasReales: String(horasReales),
       tarifaHora: '0', absorbido: '0', noAbsorbido: '0', ocupacionPct: '0',
       sinTarifa: 'Este recurso no tiene tarifa vigente. Sin ella no se puede saber '
-               + 'cuanto costo la capacidad usada ni la ociosa.',
+               + 'cuánto costó la capacidad usada ni la ociosa.',
     };
   }
 
@@ -574,20 +576,20 @@ export async function absorcionDe(
 export const REFERENCIAS_FUENTE = [
   { codigo: 'CFE', nombre: 'Electricidad', tipo: 'ELECTRICA', unidadCompra: 'KWH',
     kwhPorUnidad: '1', tieneCargoDemanda: true,
-    nota: 'Se compra en kWh y ademas por kW de demanda. El cargo por demanda no '
+    nota: 'Se compra en kWh y además por kW de demanda. El cargo por demanda no '
         + 'se reparte por consumo.' },
   { codigo: 'LP', nombre: 'Gas LP', tipo: 'COMBUSTIBLE', unidadCompra: 'LTR',
     densidadKgPorUnidad: '0.54', poderCalorificoMjKg: '46.1',
-    nota: 'La mezcla propano/butano cambia con la estacion: confirma la densidad '
-        + 'y el poder calorifico con tu proveedor.' },
+    nota: 'La mezcla propano/butano cambia con la estación: confirma la densidad '
+        + 'y el poder calorífico con tu proveedor.' },
   { codigo: 'GN', nombre: 'Gas natural', tipo: 'COMBUSTIBLE', unidadCompra: 'MTQ',
     poderCalorificoMjKg: '38.0', densidadKgPorUnidad: '0.717',
-    nota: 'Valor tipico por metro cubico; varia con la presion y la composicion.' },
+    nota: 'Valor típico por metro cúbico; varía con la presión y la composición.' },
   { codigo: 'DSL', nombre: 'Diesel', tipo: 'COMBUSTIBLE', unidadCompra: 'LTR',
     densidadKgPorUnidad: '0.832', poderCalorificoMjKg: '45.5',
-    nota: 'Un litro trae 10.5156 kWh termicos; por kilo son 12.6389.' },
+    nota: 'Un litro trae 10.5156 kWh térmicos; por kilo son 12.6389.' },
   { codigo: 'H2O', nombre: 'Agua de proceso', tipo: 'AGUA', unidadCompra: 'MTQ',
-    nota: 'No es energia: se mide por metro cubico y se cuenta como insumo de '
+    nota: 'No es energía: se mide por metro cúbico y se cuenta como insumo de '
         + 'proceso cuando se puede medir por lote.' },
 ];
 
@@ -646,30 +648,32 @@ export async function guardarFuente(
   const nombre = (d.nombre || '').trim();
   const tipo = d.tipo || 'COMBUSTIBLE';
 
-  if (!codigo) throw new ValidationError('La fuente necesita un codigo.');
+  if (!codigo) throw new ValidationError('La fuente necesita un código.');
   if (!nombre) throw new ValidationError('La fuente necesita nombre.');
   if (!TIPOS_FUENTE.includes(tipo as any)) {
     throw new ValidationError(`El tipo va entre ${TIPOS_FUENTE.join(', ')}.`);
   }
   if (!d.unidadCompra) {
-    throw new ValidationError('Hay que decir en que unidad se compra.');
+    throw new ValidationError('Hay que decir en qué unidad se compra.');
   }
 
   const u = await query<any>(
     `SELECT codigo FROM unidades_medida WHERE codigo = $1 AND activa`,
     [d.unidadCompra]);
   if (!u.rows[0]) {
-    throw new ValidationError(`La unidad "${d.unidadCompra}" no esta en el catalogo.`);
+    throw new ValidationError(`La unidad "${d.unidadCompra}" no está en el catálogo.`);
   }
+
+  const densidad = numeroOpcional(d.densidadKgPorUnidad, 'la densidad', 'no vale');
+  const poder = numeroOpcional(d.poderCalorificoMjKg, 'el poder calorífico', 'no vale');
+  const directo = numeroOpcional(d.kwhPorUnidad, 'los kWh por unidad', 'no vale');
 
   // Un combustible que no dice cuanta energia trae no sirve para comparar nada.
   if (tipo === 'COMBUSTIBLE') {
-    const tieneDirecto = d.kwhPorUnidad && Number(d.kwhPorUnidad) > 0;
-    const tieneFisicos = d.densidadKgPorUnidad && d.poderCalorificoMjKg;
-    if (!tieneDirecto && !tieneFisicos) {
+    if (!directo && !(densidad && poder)) {
       throw new ValidationError(
-        'Un combustible necesita saber cuanta energia trae: o los kWh por unidad, '
-        + 'o la densidad y el poder calorifico. Sin eso no se puede comparar con '
+        'Un combustible necesita saber cuánta energía trae: o los kWh por unidad, '
+        + 'o la densidad y el poder calorífico. Sin eso no se puede comparar con '
         + 'la electricidad ni costear lo que se quema.',
       );
     }
@@ -684,8 +688,7 @@ export async function guardarFuente(
 
   const campos = [
     companyId, codigo, nombre, tipo, d.unidadCompra,
-    d.densidadKgPorUnidad || null, d.poderCalorificoMjKg || null,
-    d.kwhPorUnidad || null, d.tieneCargoDemanda === true,
+    densidad, poder, directo, d.tieneCargoDemanda === true,
     d.fuenteDato || null,
   ];
 
@@ -714,7 +717,7 @@ export async function guardarFuente(
     return { id: r.rows[0].id, creado: true };
   } catch (e: any) {
     if (e.code === '23505') {
-      throw new ConflictError(`Ya hay una fuente con el codigo "${codigo}".`);
+      throw new ConflictError(`Ya hay una fuente con el código "${codigo}".`);
     }
     throw e;
   }
@@ -732,12 +735,11 @@ export async function guardarTarifaEnergia(
     [fuenteId, companyId]);
   if (!f.rows[0]) throw new NotFoundError('Esa fuente no existe en esta empresa.');
 
-  if (!d.precioUnidad || Number(d.precioUnidad) <= 0) {
-    throw new ValidationError('El precio por unidad tiene que ser mayor que cero.');
-  }
-  if (d.cargoDemandaKw && !f.rows[0].tiene_cargo_demanda) {
+  const precio = exigirCantidad(d.precioUnidad, 'el precio por unidad');
+  const demanda = numeroOpcional(d.cargoDemandaKw, 'el cargo por demanda');
+  if (demanda && !f.rows[0].tiene_cargo_demanda) {
     throw new ValidationError(
-      'Esta fuente no esta marcada con cargo por demanda. Marcala primero, para '
+      'Esta fuente no está marcada con cargo por demanda. Márcala primero, para '
       + 'que el motor sepa que hay dos cargos que se reparten por bases distintas.',
     );
   }
@@ -745,9 +747,9 @@ export async function guardarTarifaEnergia(
   return transaction(async (c) => {
     const cerrada = await c.query(
       `UPDATE energia_tarifas
-          SET vigente_hasta = CASE WHEN vigente_desde < CURRENT_DATE
-                                   THEN CURRENT_DATE - 1 ELSE vigente_hasta END,
-              deleted_at    = CASE WHEN vigente_desde >= CURRENT_DATE
+          SET vigente_hasta = CASE WHEN vigente_desde < ${HOY_MX}
+                                   THEN ${HOY_MX} - 1 ELSE vigente_hasta END,
+              deleted_at    = CASE WHEN vigente_desde >= ${HOY_MX}
                                    THEN NOW() ELSE deleted_at END
         WHERE fuente_id = $1 AND vigente_hasta IS NULL AND deleted_at IS NULL
         RETURNING (deleted_at IS NOT NULL) AS fue_correccion`,
@@ -756,9 +758,9 @@ export async function guardarTarifaEnergia(
     const nueva = await c.query(
       `INSERT INTO energia_tarifas
          (company_id, fuente_id, precio_unidad, cargo_demanda_kw, provisional,
-          nota, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [companyId, fuenteId, d.precioUnidad, d.cargoDemandaKw || null,
+          nota, created_by, vigente_desde)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,${HOY_MX}) RETURNING id`,
+      [companyId, fuenteId, precio, demanda,
        d.provisional === true, d.nota || null, userId || null]);
 
     return {
@@ -858,21 +860,22 @@ export async function guardarConsumo(
   if (!d.periodoDesde || !d.periodoHasta) {
     throw new ValidationError(
       'Hacen falta las fechas REALES del periodo que cubre la factura, no el mes '
-      + 'en que llego: CFE factura del 15 al 15 y el costo de produccion es mensual.',
+      + 'en que llegó: CFE factura del 15 al 15 y el costo de producción es mensual.',
     );
   }
-  if (!d.cantidad || Number(d.cantidad) <= 0) {
-    throw new ValidationError('La cantidad facturada tiene que ser mayor que cero.');
-  }
+  const cantidad = exigirCantidad(d.cantidad, 'la cantidad facturada');
   if (new Date(d.periodoHasta) < new Date(d.periodoDesde)) {
     throw new ValidationError('El periodo acaba antes de empezar.');
   }
 
-  const impDemanda = Number(d.importeDemanda || 0);
-  if (impDemanda > 0 && !d.demandaKw) {
+  const impEnergia = numeroOpcional(d.importeEnergia, 'el importe de la energía') ?? '0';
+  const impDemanda = numeroOpcional(d.importeDemanda, 'el importe de la demanda') ?? '0';
+  const demandaKw = numeroOpcional(d.demandaKw, 'los kW de demanda');
+  const otros = numeroOpcional(d.otrosCargos, 'los otros cargos') ?? '0';
+  if (Number(impDemanda) > 0 && !demandaKw) {
     throw new ValidationError(
-      'Hay cargo por demanda pero no se dice cuantos kW. Sin eso no se puede '
-      + 'repartir por capacidad instalada, y acabaria yendose por consumo, que es '
+      'Hay cargo por demanda pero no se dice cuántos kW. Sin eso no se puede '
+      + 'repartir por capacidad instalada, y acabaría yéndose por consumo, que es '
       + 'lo que distorsiona el costo del lote.',
     );
   }
@@ -884,16 +887,16 @@ export async function guardarConsumo(
           importe_energia, demanda_kw, importe_demanda, otros_cargos,
           cfdi_uuid, folio, nota, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-      [companyId, d.fuenteId, d.periodoDesde, d.periodoHasta, d.cantidad,
-       d.importeEnergia || 0, d.demandaKw || null, impDemanda,
-       d.otrosCargos || 0, d.cfdiUuid || null, d.folio || null,
+      [companyId, d.fuenteId, d.periodoDesde, d.periodoHasta, cantidad,
+       impEnergia, demandaKw, impDemanda,
+       otros, d.cfdiUuid || null, d.folio || null,
        d.nota || null, userId || null]);
     return { id: r.rows[0].id };
   } catch (e: any) {
     if (e.code === '23505') {
       throw new ConflictError(
         'Ya hay una factura de esta fuente para ese mismo periodo. Si es una '
-        + 'correccion, borra la anterior primero.',
+        + 'corrección, borra la anterior primero.',
       );
     }
     throw e;
@@ -1015,14 +1018,14 @@ export async function conciliacionDe(
     } else {
       estimadoPorRecurso.push({
         recurso: `${x.codigo} — ${x.nombre}`, kwh: null,
-        base: 'Sin metodo de estimacion completo: no entra en el estimado.',
+        base: 'Sin método de estimación completo: no entra en el estimado.',
       });
     }
   }
 
   // --- Lo que ya se decidio, si se decidio --------------------------------
   const g = await query<any>(
-    `SELECT c.*, TO_CHAR(c.decidida_at, 'DD/MM/YYYY') AS decidida_txt,
+    `SELECT c.*, TO_CHAR(${enMexico('c.decidida_at')}, 'DD/MM/YYYY') AS decidida_txt,
             NULLIF(TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')), '') AS decidida_nombre
        FROM energia_conciliacion c
        LEFT JOIN users u ON u.id = c.decidida_por
@@ -1054,8 +1057,8 @@ export async function conciliacionDe(
      * factura despues de decidir. Se ensena sin reparto para que se vuelva a
      * decidir, en vez de dar por buena una suma que ya no es. */
     base = conciliar(estimadoKwh.toFixed(6), facturadoKwh.toFixed(6));
-    base.aviso = 'El reparto que se guardo ya no cuadra con la diferencia: cambio '
-               + 'alguna factura o alguna estimacion despues de decidirlo. Hay que '
+    base.aviso = 'El reparto que se guardó ya no cuadra con la diferencia: cambió '
+               + 'alguna factura o alguna estimación después de decidirlo. Hay que '
                + 'volver a repartir. ' + base.aviso;
   }
 
@@ -1076,12 +1079,14 @@ export async function decidirConciliacion(
 ) {
   const actual = await conciliacionDe(companyId, fuenteId, anio, mes);
 
+  const partes = {
+    aIndirectos: numeroOpcional(d.aIndirectos, 'lo que va a indirectos de planta') ?? '0',
+    aGasto: numeroOpcional(d.aGasto, 'lo que va al gasto del periodo') ?? '0',
+    aOciosa: numeroOpcional(d.aOciosa, 'lo que va a capacidad ociosa') ?? '0',
+  };
+
   // Que la aritmetica valide el cuadre ANTES de escribir.
-  conciliar(actual.estimado, actual.facturado, {
-    aIndirectos: d.aIndirectos || '0',
-    aGasto: d.aGasto || '0',
-    aOciosa: d.aOciosa || '0',
-  });
+  conciliar(actual.estimado, actual.facturado, partes);
 
   const r = await query<any>(
     `INSERT INTO energia_conciliacion
@@ -1102,7 +1107,7 @@ export async function decidirConciliacion(
                      updated_at = NOW()
      RETURNING id`,
     [companyId, fuenteId, anio, mes, actual.estimado, actual.facturado,
-     actual.factor, d.aIndirectos || '0', d.aGasto || '0', d.aOciosa || '0',
+     actual.factor, partes.aIndirectos, partes.aGasto, partes.aOciosa,
      userId || null, d.nota || null]);
 
   return { id: r.rows[0].id, decidida: true };
@@ -1145,9 +1150,7 @@ export async function guardarConsumoEnergia(
     [d.fuenteId, companyId]);
   if (!f.rows[0]) throw new NotFoundError('Esa fuente no existe en esta empresa.');
 
-  if (!d.consumo || Number(d.consumo) <= 0) {
-    throw new ValidationError('El consumo tiene que ser mayor que cero.');
-  }
+  const consumo = exigirCantidad(d.consumo, 'el consumo');
   const base = d.base || 'HORA';
   if (base !== 'HORA' && base !== 'UNIDAD') {
     throw new ValidationError('La base va en HORA o UNIDAD.');
@@ -1161,7 +1164,7 @@ export async function guardarConsumoEnergia(
        DO UPDATE SET consumo = EXCLUDED.consumo, base = EXCLUDED.base,
                      nota = EXCLUDED.nota
      RETURNING id`,
-    [companyId, recursoId, d.fuenteId, d.consumo, base, d.nota || null]);
+    [companyId, recursoId, d.fuenteId, consumo, base, d.nota || null]);
   return { id: r.rows[0].id };
 }
 
@@ -1170,7 +1173,7 @@ export async function borrarConsumoEnergia(companyId: string, id: string) {
     `UPDATE recurso_consumo_energia SET deleted_at = NOW()
       WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
     [id, companyId]);
-  if (r.rowCount === 0) throw new NotFoundError('Ese renglon no existe en esta empresa.');
+  if (r.rowCount === 0) throw new NotFoundError('Ese renglón no existe en esta empresa.');
   return { borrado: true };
 }
 

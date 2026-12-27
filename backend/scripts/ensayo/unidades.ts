@@ -239,7 +239,7 @@ async function main() {
     await guardarPresentacion(companyId, productId,
       { nombre: 'Inventada', piezas: 10, claveSat: 'ZZZ' });
   } catch (e: any) {
-    claveMala = /no esta en el catalogo/i.test(e.message);
+    claveMala = /no está en el catálogo/i.test(e.message);
   }
   check('una clave que el SAT no tiene se rechaza', claveMala);
 
@@ -247,7 +247,7 @@ async function main() {
   try {
     await guardarPresentacion(companyId, productId, { nombre: 'par', piezas: 2 });
   } catch (e: any) {
-    dup = /ya tiene una presentacion/i.test(e.message);
+    dup = /ya tiene una presentación/i.test(e.message);
   }
   check('no deja dos con el mismo nombre (ni cambiando mayusculas)', dup);
 

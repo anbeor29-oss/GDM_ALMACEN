@@ -8,6 +8,7 @@
  *  · Kardex: bitácora inmutable de todos los movimientos
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Boxes, Search, ArrowLeftRight, SlidersHorizontal, History,
@@ -19,6 +20,9 @@ import { CAP, useCapacidades } from '@/utils/capacidades';
 import { fechaMx, fechaHoraMx } from '@/utils/fecha';
 import { CampoFecha } from '@/components/CampoFecha';
 import { claseOpcion } from '@/utils/coloresOpciones';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { useVeModulo } from '@/hooks/useVeModulo';
+import { PANTALLAS, rutaKardex, rutaOrden } from '@/utils/pantallasProduccion';
 
 interface StockRow {
   id: string;
@@ -31,6 +35,8 @@ interface StockRow {
   warehouse_code: string;
   warehouse_name: string;
   quantity: number;
+  /** De esa existencia, lo que las órdenes de producción ya tienen apartado. */
+  apartado_produccion: number;
   stock_minimum: number;
   stock_maximum: number;
   avg_cost: number;
@@ -51,6 +57,7 @@ interface KardexRow {
   warehouse_from_code?: string;
   warehouse_to_code?: string;
   reference_type?: string;
+  reference_id?: string;
 }
 
 const SEMAFORO_BADGE: Record<StockRow['semaforo'], string> = {
@@ -111,6 +118,8 @@ export function InventoryPage() {
         </div>
       </div>
 
+      <EnlacesRelacionados a={['kardex', 'productos', 'ordenes', 'faltantes']} />
+
       {tab === 'stock' && <StockTab />}
       {tab === 'kardex' && <KardexTab />}
       {tab === 'reports' && <ReportsTab />}
@@ -135,6 +144,7 @@ function TabButton({ active, onClick, icon, label }: {
 
 function StockTab() {
   const qc = useQueryClient();
+  const veOrdenes = useVeModulo()(PANTALLAS.ordenes.modulo);
   const { puede } = useCapacidades();
   /* Capacidades, no rol: el encargado de almacén es USER y aun así ajusta y
    * traspasa —el servidor pide `inventory:adjust` y `warehouse:transfer`—. Con
@@ -240,7 +250,21 @@ function StockTab() {
                     {r.warehouse_code}
                   </span>
                 </td>
-                <td className="px-4 py-2 text-right font-semibold">{num(r.quantity)}</td>
+                <td className="px-4 py-2 text-right font-semibold">
+                  <Link to={rutaKardex(r.product_id)} title="Ver su kardex" className="hover:underline">
+                    {num(r.quantity)}
+                  </Link>
+                  {Number(r.apartado_produccion) > 0 && (
+                    <span className="block text-xs font-normal text-amber-700 whitespace-nowrap"
+                      title="Las órdenes de producción lo tienen apartado y todavía no lo sacan. Sigue en el almacén, pero ya tiene dueño.">
+                      {veOrdenes
+                        ? <Link to={PANTALLAS.ordenes.to} className="hover:underline">
+                            {num(r.apartado_produccion)} apartado
+                          </Link>
+                        : <>{num(r.apartado_produccion)} apartado</>}
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-2 text-right text-sm text-gray-500">
                   {num(r.stock_minimum)} / {num(r.stock_maximum)}
                 </td>
@@ -314,6 +338,7 @@ function StockTab() {
 /* ================================ KARDEX ================================ */
 
 function KardexTab() {
+  const veOrdenes = useVeModulo()(PANTALLAS.ordenes.modulo);
   const [warehouseId, setWarehouseId] = useState('');
   const [type, setType] = useState('');
 
@@ -393,7 +418,11 @@ function KardexTab() {
                     {m.warehouse_from_code || '—'} → {m.warehouse_to_code || '—'}
                   </td>
                   <td className="px-4 py-2 text-sm text-gray-600 max-w-64 truncate" title={m.reason}>
-                    {m.reason || '—'}
+                    {m.reference_type === 'orden_produccion' && m.reference_id && veOrdenes
+                      ? <Link to={rutaOrden(m.reference_id)} className="text-sky-700 hover:underline">
+                          {m.reason || 'Orden de producción'}
+                        </Link>
+                      : m.reason || '—'}
                   </td>
                   <td className="px-4 py-2 text-xs text-gray-500">{m.user_email || '—'}</td>
                 </tr>

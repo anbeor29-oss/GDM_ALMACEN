@@ -61,6 +61,8 @@ export interface MovimientoKardex {
   costoUnitario: number | null;
   importe: number | null;
   documento: string;
+  /** La orden de produccion de la que viene, para poder abrirla. */
+  ordenId: string | null;
   almacen: string;
   usuario: string | null;
   nota: string | null;
@@ -149,14 +151,19 @@ export async function kardexDeProducto(opts: {
              *   · venta      → serie-folio de la factura
              *   · compra XML → el folio va dentro de "reason", porque
              *                  xml_imports no guarda folio, sólo el UUID
+             *   · producción → el folio de la orden
              *   · lo demás   → el tipo de referencia, para no inventar nada */
             i.serie AS inv_serie, i.folio AS inv_folio,
-            x.emisor_nombre AS proveedor, x.cfdi_uuid AS compra_uuid
+            x.emisor_nombre AS proveedor, x.cfdi_uuid AS compra_uuid,
+            op.folio AS orden_folio
        FROM inventory_movements m
        LEFT JOIN warehouses  wt ON wt.id = m.warehouse_to_id
        LEFT JOIN warehouses  wf ON wf.id = m.warehouse_from_id
        LEFT JOIN invoices     i ON m.reference_type = 'invoice'    AND i.id = m.reference_id
        LEFT JOIN xml_imports  x ON m.reference_type = 'xml_import' AND x.id = m.reference_id
+       LEFT JOIN ordenes_produccion op
+              ON m.reference_type = 'orden_produccion' AND op.id = m.reference_id
+             AND op.company_id = m.company_id
       WHERE m.company_id = $1 AND m.product_id = $2
         AND m.created_at >= $3::date
         AND m.created_at <  ($3::date + INTERVAL '1 month')
@@ -184,6 +191,8 @@ export async function kardexDeProducto(opts: {
        * ahí porque es el número con el que el almacenista busca el papel. */
       const m = String(r.reason || '').match(/Compra XML ([^\s·]+)/);
       documento = m ? m[1] : (r.compra_uuid ? r.compra_uuid.slice(0, 8) : '');
+    } else if (r.orden_folio) {
+      documento = r.orden_folio;
     } else if (r.reference_type) {
       documento = String(r.reference_type).replace(/_/g, ' ');
     }
@@ -198,6 +207,7 @@ export async function kardexDeProducto(opts: {
       costoUnitario: costo,
       importe: costo != null ? Math.round(costo * cant * 100) / 100 : null,
       documento,
+      ordenId: r.orden_folio ? r.reference_id : null,
       almacen: r.almacen_code ? `${r.almacen_code} · ${r.almacen_name}` : '',
       usuario: r.user_email,
       nota: r.reason,

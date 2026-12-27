@@ -27,6 +27,7 @@
  *    G12). El motor la ensena, la nombra y pide decidir.
  */
 
+import { ValidationError } from '../../middleware/errorHandler';
 import { _interno } from './unidades';
 
 const { aEntero, aTexto, mul, div } = _interno;
@@ -59,9 +60,9 @@ export function kwhPorUnidadCompra(
   const d = aEntero(densidadKgPorUnidad);
   const p = aEntero(poderCalorificoMjKg);
   if (d <= BigInt(0) || p <= BigInt(0)) {
-    throw new Error(
-      'La densidad y el poder calorifico tienen que ser mayores que cero. '
-      + 'Un combustible que no dice cuanta energia trae no sirve para comparar nada.',
+    throw new ValidationError(
+      'La densidad y el poder calorífico tienen que ser mayores que cero. '
+      + 'Un combustible que no dice cuánta energía trae no sirve para comparar nada.',
     );
   }
   const mj = mul(d, p);
@@ -78,7 +79,7 @@ export function kwhPorUnidadCompra(
 export function costoPorKwh(precioUnidad: string, kwhPorUnidad: string): string {
   const k = aEntero(kwhPorUnidad);
   if (k <= BigInt(0)) {
-    throw new Error('Sin saber cuantos kWh trae una unidad no se puede sacar el costo por kWh.');
+    throw new ValidationError('Sin saber cuántos kWh trae una unidad no se puede sacar el costo por kWh.');
   }
   return aTexto(div(aEntero(precioUnidad), k), 6);
 }
@@ -159,9 +160,9 @@ export function estimarConsumo(args: {
 }): EstimacionConsumo {
   if (args.metodo === 'ESPECIFICO') {
     if (!args.consumoEspecifico || !args.cantidadProcesada) {
-      throw new Error(
-        'Para estimar por consumo especifico hacen falta los kWh por unidad y '
-        + 'cuanto se proceso.',
+      throw new ValidationError(
+        'Para estimar por consumo específico hacen falta los kWh por unidad y '
+        + 'cuánto se procesó.',
       );
     }
     const kwh = mul(aEntero(args.consumoEspecifico), aEntero(args.cantidadProcesada));
@@ -174,15 +175,15 @@ export function estimarConsumo(args: {
   }
 
   if (!args.potenciaKw || !args.factorCarga || !args.horas) {
-    throw new Error(
+    throw new ValidationError(
       'Para estimar por placa hacen falta la potencia, el factor de carga y las horas.',
     );
   }
   const f = aEntero(args.factorCarga);
   const uno = aEntero('1');
   if (f <= BigInt(0) || f > uno) {
-    throw new Error(
-      'El factor de carga va entre 0 y 1: es que parte de la placa usa de verdad. '
+    throw new ValidationError(
+      'El factor de carga va entre 0 y 1: es qué parte de la placa usa de verdad. '
       + 'Un 70% se captura como 0.70, no como 70.',
     );
   }
@@ -191,9 +192,9 @@ export function estimarConsumo(args: {
     metodo: 'PLACA',
     kwh: aTexto(kwh, 6),
     explicacion: `${args.potenciaKw} kW x ${args.factorCarga} de carga x ${args.horas} h`,
-    aviso: 'La placa es el maximo que la maquina puede jalar, no lo que jala. '
-         + 'Para un proceso continuo -extrusion, inyeccion, horneado- el consumo '
-         + 'especifico en kWh por unidad procesada es mas fiel.',
+    aviso: 'La placa es el máximo que la máquina puede jalar, no lo que jala. '
+         + 'Para un proceso continuo -extrusión, inyección, horneado- el consumo '
+         + 'específico en kWh por unidad procesada es más fiel.',
   };
 }
 
@@ -282,14 +283,14 @@ export function repartirFactura(args: {
   const kwhTotal = aEntero(args.kwhFacturados);
 
   if (kwhTotal <= BigInt(0)) {
-    throw new Error('La factura no trae kWh: sin eso no hay nada que repartir.');
+    throw new ValidationError('La factura no trae kWh: sin eso no hay nada que repartir.');
   }
 
   // --- La energia: proporcional al consumo, que es lo correcto para ella ----
   const proporcion = div(kwhLote, kwhTotal);
   const porEnergia = mul(aEntero(args.importeEnergia), proporcion);
   explicacion.push(
-    `Energia: ${args.kwhDelLote} de ${args.kwhFacturados} kWh `
+    `Energía: ${args.kwhDelLote} de ${args.kwhFacturados} kWh `
     + `(${aTexto(mul(proporcion, aEntero('100')), 2)}%) sobre $${args.importeEnergia}`,
   );
 
@@ -302,16 +303,16 @@ export function repartirFactura(args: {
     const faltan = !args.demandaKwFacturada || !args.kwInstaladosDelRecurso
                 || !args.horasDelLote || !args.horasNormalesMes;
     if (faltan) {
-      throw new Error(
+      throw new ValidationError(
         'Hay cargo por demanda, pero faltan los datos para repartirlo por capacidad '
         + 'instalada y horas normales. No se reparte por consumo: la demanda es el '
-        + 'costo de tener la maquina conectada, no de usarla.',
+        + 'costo de tener la máquina conectada, no de usarla.',
       );
     }
     const dKw = aEntero(args.demandaKwFacturada!);
     const hNorm = aEntero(args.horasNormalesMes!);
     if (dKw <= BigInt(0) || hNorm <= BigInt(0)) {
-      throw new Error('Los kW de demanda y las horas normales tienen que ser mayores que cero.');
+      throw new ValidationError('Los kW de demanda y las horas normales tienen que ser mayores que cero.');
     }
     // parte del recurso en la demanda  x  parte del lote en sus horas normales
     const parteKw = div(aEntero(args.kwInstaladosDelRecurso!), dKw);
@@ -330,7 +331,7 @@ export function repartirFactura(args: {
       + `(${args.horasDelLote}/${args.horasNormalesMes} h normales)`,
     );
     explicacion.push(
-      'La demanda NO se reparte por consumo: es el costo de tener la maquina '
+      'La demanda NO se reparte por consumo: es el costo de tener la máquina '
       + 'conectada. Por eso va por capacidad instalada y horas normales.',
     );
     if (demandaOciosa > BigInt(0)) {
@@ -396,13 +397,13 @@ export function prorratearPorDias(
   const [a1, m1, d1] = desde.split('-').map(Number);
   const [a2, m2, d2] = hasta.split('-').map(Number);
   if (!a1 || !m1 || !d1 || !a2 || !m2 || !d2) {
-    throw new Error('Las fechas van en AAAA-MM-DD.');
+    throw new ValidationError('Las fechas van en AAAA-MM-DD.');
   }
 
   const ini = Date.UTC(a1, m1 - 1, d1);
   const fin = Date.UTC(a2, m2 - 1, d2);
   if (fin < ini) {
-    throw new Error('El periodo acaba antes de empezar.');
+    throw new ValidationError('El periodo acaba antes de empezar.');
   }
 
   // Cuantos dias cae en cada mes. Se cuenta el dia final: una factura del 15/02
@@ -525,8 +526,8 @@ export function conciliar(
     factor,
     candidatos: [
       'Alumbrado de nave y servicios de planta (va a indirectos)',
-      'Oficina, ventas y administracion (va al GASTO, no al inventario)',
-      'Compresor en vacio y maquinas prendidas sin producir (capacidad ociosa)',
+      'Oficina, ventas y administración (va al GASTO, no al inventario)',
+      'Compresor en vacío y máquinas prendidas sin producir (capacidad ociosa)',
     ],
     decidida: false,
     aviso: '',
@@ -535,7 +536,7 @@ export function conciliar(
   if (!reparto) {
     if (!factor) {
       base.aviso = 'No hay consumo estimado con que comparar la factura. Captura el '
-                 + 'metodo de estimacion de cada maquina.';
+                 + 'método de estimación de cada máquina.';
     } else if (dif < BigInt(0)) {
       /* LO ESTIMADO PASA A LA FACTURA, y eso casi nunca significa que las
        * maquinas gasten de menos. Lo que suele faltar es una factura: el
@@ -545,19 +546,19 @@ export function conciliar(
       base.aviso = `Lo estimado pasa a lo facturado en ${aTexto(-dif, 2)} kWh `
         + `(factor ${factor}). Antes de tocar las estimaciones, revisa si falta `
         + 'capturar alguna factura del mes: el estimado cubre el mes completo y '
-        + 'una factura del 15 al 15 solo aporta los dias que caen dentro. Si ya '
-        + 'estan todas, entonces si: las maquinas estan estimadas de mas, o no '
+        + 'una factura del 15 al 15 solo aporta los días que caen dentro. Si ya '
+        + 'están todas, entonces sí: las máquinas están estimadas de más, o no '
         + 'trabajaron las horas normales que tienen capturadas.';
       base.candidatos = [
-        'Falta capturar una factura del mes (lo mas comun)',
-        'Las maquinas no trabajaron las horas normales capturadas',
-        'El consumo por hora o el consumo especifico esta alto',
+        'Falta capturar una factura del mes (lo más común)',
+        'Las máquinas no trabajaron las horas normales capturadas',
+        'El consumo por hora o el consumo específico está alto',
       ];
     } else {
-      base.aviso = `La factura trae ${pctSobreEst}% mas de lo estimado -el `
+      base.aviso = `La factura trae ${pctSobreEst}% más de lo estimado -el `
         + `${pctSobreFac}% de la factura- (factor ${factor}). Esta diferencia NO `
-        + 'se reparte sola: hay que decir que parte es de planta, que parte es de '
-        + 'oficina -que va al gasto- y que parte es de maquinas prendidas sin '
+        + 'se reparte sola: hay que decir qué parte es de planta, qué parte es de '
+        + 'oficina -que va al gasto- y qué parte es de máquinas prendidas sin '
         + 'producir.';
     }
     return base;
@@ -570,10 +571,10 @@ export function conciliar(
    * cantidades negativas entre tres bolsas no arregla nada y mete numeros que
    * la base rechaza de todos modos. */
   if (dif < BigInt(0)) {
-    throw new Error(
+    throw new ValidationError(
       `Lo estimado pasa a lo facturado en ${aTexto(-dif, 2)} kWh: no hay diferencia `
       + 'que repartir. Revisa si falta capturar alguna factura del mes o si las '
-      + 'estimaciones estan altas, y vuelve a conciliar.',
+      + 'estimaciones están altas, y vuelve a conciliar.',
     );
   }
 
@@ -584,9 +585,9 @@ export function conciliar(
   ];
   for (const [nombre, v] of partes) {
     if (aEntero(v) < BigInt(0)) {
-      throw new Error(
+      throw new ValidationError(
         `El reparto a ${nombre} es negativo (${v} kWh). Las tres partes son `
-        + 'cantidades de energia: ninguna puede ser menor que cero.',
+        + 'cantidades de energía: ninguna puede ser menor que cero.',
       );
     }
   }
@@ -609,7 +610,7 @@ export function conciliar(
   const abs = sobra < BigInt(0) ? -sobra : sobra;
 
   if (abs > TOLERANCIA) {
-    throw new Error(
+    throw new ValidationError(
       `El reparto suma ${aTexto(sumaReparto, 6)} kWh y la diferencia es `
       + `${aTexto(dif, 6)} kWh: sobran ${aTexto(sobra, 6)}. Tienen que cuadrar: si `
       + 'no, quedan kilowatts sin explicar o explicados dos veces.',
@@ -662,12 +663,17 @@ export interface TarifaCalculada {
  * veces (garantia G2). Eso es de la fase 7; aqui solo se calcula.
  */
 export function armarTarifa(c: ComponentesTarifa): TarifaCalculada {
+  /* Para leer: siempre dos decimales, y mas solo si los trae. */
+  const pesos = (n: bigint) => {
+    const [entero, decimal = ''] = aTexto(n, 6).split('.');
+    return `$${entero}.${decimal.padEnd(2, '0')}/h`;
+  };
   const directo = aEntero(c.costoDirectoHora);
   const factor = aEntero(c.factorPrestaciones);
   const cien = aEntero('100');
 
   if (factor < BigInt(0)) {
-    throw new Error('El factor de prestaciones no puede ser negativo.');
+    throw new ValidationError('El factor de prestaciones no puede ser negativo.');
   }
 
   const prestaciones = div(mul(directo, factor), cien);
@@ -677,10 +683,10 @@ export function armarTarifa(c: ComponentesTarifa): TarifaCalculada {
 
   const desglose: string[] = [];
   if (directo > BigInt(0)) {
-    desglose.push(`Directo: $${aTexto(directo, 6)}/h`);
+    desglose.push(`Directo: ${pesos(directo)}`);
     if (factor > BigInt(0)) {
       desglose.push(
-        `Prestaciones y cargas (${c.factorPrestaciones}%): $${aTexto(prestaciones, 6)}/h`,
+        `Prestaciones y cargas (${c.factorPrestaciones}%): ${pesos(prestaciones)}`,
       );
     } else {
       desglose.push(
@@ -690,16 +696,16 @@ export function armarTarifa(c: ComponentesTarifa): TarifaCalculada {
     }
   }
   if (aEntero(c.depreciacionHora) > BigInt(0)) {
-    desglose.push(`Depreciacion: $${c.depreciacionHora}/h`);
+    desglose.push(`Depreciación: ${pesos(aEntero(c.depreciacionHora))}`);
   }
   if (aEntero(c.mantenimientoHora) > BigInt(0)) {
-    desglose.push(`Mantenimiento: $${c.mantenimientoHora}/h`);
+    desglose.push(`Mantenimiento: ${pesos(aEntero(c.mantenimientoHora))}`);
   }
   if (aEntero(c.energiaHora) > BigInt(0)) {
-    desglose.push(`Energia: $${c.energiaHora}/h`);
+    desglose.push(`Energía: ${pesos(aEntero(c.energiaHora))}`);
   }
   if (aEntero(c.otrosHora) > BigInt(0)) {
-    desglose.push(`Otros: $${c.otrosHora}/h`);
+    desglose.push(`Otros: ${pesos(aEntero(c.otrosHora))}`);
   }
 
   return {
@@ -746,16 +752,16 @@ export function depreciacionPorHora(
   const horas = aEntero(horasNormalesMes);
 
   if (horas <= BigInt(0)) {
-    throw new Error(
-      'Sin horas normales no se puede sacar la depreciacion por hora. '
-      + 'Y no se usan las horas reales: dividir entre lo que la maquina '
+    throw new ValidationError(
+      'Sin horas normales no se puede sacar la depreciación por hora. '
+      + 'Y no se usan las horas reales: dividir entre lo que la máquina '
       + 'trabajo mete el costo de estar parada dentro del producto.',
     );
   }
   if (tasa > aEntero('1')) {
-    throw new Error(
-      `La tasa anual va como fraccion: 0.10 para el 10%, no 10. Recibi ${tasaAnualFraccion}, `
-      + 'que seria depreciar el activo entero varias veces en un ano.',
+    throw new ValidationError(
+      `La tasa anual va como fracción: 0.10 para el 10%, no 10. Recibí ${tasaAnualFraccion}, `
+      + 'que sería depreciar el activo entero varias veces en un año.',
     );
   }
   if (base <= BigInt(0) || tasa <= BigInt(0)) return '0';
@@ -800,7 +806,7 @@ export function absorcion(
   const tar = aEntero(tarifaHora);
 
   if (hNorm <= BigInt(0)) {
-    throw new Error('Las horas normales tienen que ser mayores que cero.');
+    throw new ValidationError('Las horas normales tienen que ser mayores que cero.');
   }
 
   const absorbido = mul(hReal, tar);
@@ -823,7 +829,7 @@ export function absorcion(
             + 'van al resultado del periodo, NO al costo del producto.';
   } else if (noAbsorbido < BigInt(0)) {
     r.aviso = `Se trabajaron ${r.horasReales} horas sobre una capacidad normal de `
-            + `${r.horasNormales}. Se aplico de mas: o la capacidad normal esta `
+            + `${r.horasNormales}. Se aplicó de más: o la capacidad normal está `
             + 'baja, o hubo tiempo extra. Conviene revisarla.';
   }
 
@@ -839,9 +845,9 @@ export function absorcion(
 export function costoPorPiezaHerramienta(costo: string, vidaUtilPiezas: string): string {
   const v = aEntero(vidaUtilPiezas);
   if (v <= BigInt(0)) {
-    throw new Error(
-      'Sin vida util en piezas no se puede repartir el costo de una herramienta. '
-      + 'Cargarlo entero al lote que la estreno encarece ese lote y abarata los demas.',
+    throw new ValidationError(
+      'Sin vida útil en piezas no se puede repartir el costo de una herramienta. '
+      + 'Cargarlo entero al lote que la estrenó encarece ese lote y abarata los demás.',
     );
   }
   return aTexto(div(aEntero(costo), v), 6);

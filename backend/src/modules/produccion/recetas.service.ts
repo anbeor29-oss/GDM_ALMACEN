@@ -13,14 +13,18 @@
  */
 
 import { query, transaction } from '../../config/database';
+import { enMexico, HOY_MX } from '../../utils/fecha-mx';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
-import { unidad } from './unidades.service';
-import { Unidad, Equivalencia, Magnitud } from './unidades';
+import { exigirCantidad, numeroOpcional } from './captura';
+import { unidad, unidadDeInventario } from './unidades.service';
+import { Unidad, Equivalencia, Magnitud, convertir, _interno } from './unidades';
 import {
   costearLote, buscarCiclo, Simulacion, PoliticaCosto,
   RecetaParaCostear, InsumoReceta, SalidaReceta, OperacionReceta,
 } from './costeo';
+
+const { aEntero, aTexto, div } = _interno;
 
 /** Hasta donde se explota el arbol. Mas de tres niveles queda fuera del
  *  alcance de esta vuelta a proposito: es donde nace el doble conteo. */
@@ -74,7 +78,7 @@ export async function versionesDe(companyId: string, recetaId: string) {
     `SELECT v.id, v.version, v.estado,
             TO_CHAR(v.vigente_desde, 'DD/MM/YYYY') AS vigente_desde,
             TO_CHAR(v.vigente_hasta, 'DD/MM/YYYY') AS vigente_hasta,
-            TO_CHAR(v.autorizada_at, 'DD/MM/YYYY') AS autorizada,
+            TO_CHAR(${enMexico('v.autorizada_at')}, 'DD/MM/YYYY') AS autorizada,
             v.notas,
             NULLIF(TRIM(COALESCE(u.first_name,'') || ' ' || COALESCE(u.last_name,'')), '')
               AS autorizada_por,
@@ -109,7 +113,7 @@ export async function contenidoDeVersion(companyId: string, versionId: string) {
       WHERE v.company_id = $1 AND v.id = $2 AND v.deleted_at IS NULL`,
     [companyId, versionId]);
 
-  if (!v.rows[0]) throw new NotFoundError('Esa version de receta no existe en esta empresa.');
+  if (!v.rows[0]) throw new NotFoundError('Esa versión de receta no existe en esta empresa.');
   const cab = v.rows[0];
 
   const [ins, sal, ops] = await Promise.all([
@@ -178,13 +182,8 @@ export async function crearReceta(
   const nombre = String(datos.nombre || '').trim();
   if (!nombre) throw new ValidationError('La receta necesita nombre.');
 
-  const cant = Number(datos.cantidadBase);
-  if (!Number.isFinite(cant) || cant <= 0) {
-    throw new ValidationError(
-      'El lote base tiene que ser mayor que cero: es la cantidad sobre la que se '
-      + 'escriben los insumos.',
-    );
-  }
+  const cant = exigirCantidad(datos.cantidadBase, 'el lote base',
+    'Es la cantidad sobre la que se escriben los insumos.');
 
   const p = await query<any>(
     `SELECT id, unit_code FROM products
@@ -236,10 +235,10 @@ async function versionEditable(companyId: string, versionId: string) {
       WHERE v.company_id = $1 AND v.id = $2 AND v.deleted_at IS NULL`,
     [companyId, versionId]);
 
-  if (!v.rows[0]) throw new NotFoundError('Esa version de receta no existe en esta empresa.');
+  if (!v.rows[0]) throw new NotFoundError('Esa versión de receta no existe en esta empresa.');
   if (v.rows[0].estado !== 'BORRADOR') {
     throw new ConflictError(
-      'Esta version ya esta autorizada y no se edita. Saca una version nueva: '
+      'Esta versión ya está autorizada y no se edita. Saca una versión nueva: '
       + 'los lotes que se costearon con esta tienen que poder defenderse.',
     );
   }
@@ -254,16 +253,13 @@ export async function agregarInsumo(
 ) {
   const v = await versionEditable(companyId, versionId);
 
-  const cant = Number(datos.cantidad);
-  if (!Number.isFinite(cant) || cant <= 0) {
-    throw new ValidationError('La cantidad del insumo tiene que ser mayor que cero.');
-  }
+  const cant = exigirCantidad(datos.cantidad, 'la cantidad del insumo');
 
-  const merma = Number(datos.mermaPct ?? 0);
-  if (!Number.isFinite(merma) || merma < 0 || merma >= 95) {
+  const merma = numeroOpcional(datos.mermaPct, 'la merma, que va de 0 a 95 por ciento') ?? '0';
+  if (Number(merma) >= 95) {
     throw new ValidationError(
       'La merma va de 0 a 95 por ciento. Si pusiste el RENDIMIENTO -97, por '
-      + 'ejemplo- lo que va aqui es lo contrario: 3.',
+      + 'ejemplo- lo que va aquí es lo contrario: 3.',
     );
   }
 
@@ -283,8 +279,8 @@ export async function agregarInsumo(
   const ciclo = await detectarCiclo(companyId, v.product_id, datos.productId);
   if (ciclo) {
     throw new ConflictError(
-      `Esto cerraria un circulo: ${ciclo.join(' lleva ')}. Un producto no puede `
-      + 'acabar llevandose a si mismo, ni dando un rodeo.',
+      `Esto cerraría un círculo: ${ciclo.join(' lleva ')}. Un producto no puede `
+      + 'acabar llevándose a sí mismo, ni dando un rodeo.',
     );
   }
 
@@ -300,8 +296,8 @@ export async function agregarInsumo(
   } catch (e: any) {
     if (e.code === '23505') {
       throw new ConflictError(
-        `"${p.rows[0].name}" ya esta en esta receta. Si lleva mas, cambia la `
-        + 'cantidad del renglon que ya hay: dos renglones del mismo material se '
+        `"${p.rows[0].name}" ya está en esta receta. Si lleva más, cambia la `
+        + 'cantidad del renglón que ya hay: dos renglones del mismo material se '
         + 'cuentan dos veces al costear.',
       );
     }
@@ -330,10 +326,8 @@ export async function agregarSalida(
     throw new ValidationError('El tipo de salida es PRINCIPAL, SUBPRODUCTO o RECUPERABLE.');
   }
 
-  const cant = Number(datos.cantidad);
-  if (!Number.isFinite(cant) || cant <= 0) {
-    throw new ValidationError('La cantidad de la salida tiene que ser mayor que cero.');
-  }
+  const cant = exigirCantidad(datos.cantidad, 'la cantidad que sale');
+  const valor = numeroOpcional(datos.valorUnitario, 'el valor de lo que se recupera');
 
   const p = await query<any>(
     `SELECT id FROM products WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
@@ -350,15 +344,13 @@ export async function agregarSalida(
           valor_unitario, orden, notas)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
       [companyId, versionId, datos.productId, tipo, cant, u.codigo,
-       datos.valorUnitario == null || datos.valorUnitario === ''
-         ? null : Number(datos.valorUnitario),
-       datos.orden ?? 0, datos.notas || null]);
+       valor, datos.orden ?? 0, datos.notas || null]);
     return { id: r.rows[0].id };
   } catch (e: any) {
     if (e.code === '23505') {
       throw new ConflictError(
-        'Esta receta ya dice que produce. Cambia la salida principal que ya hay '
-        + 'en vez de agregar otra: con dos, el costo unitario dependeria de cual '
+        'Esta receta ya dice qué produce. Cambia la salida principal que ya hay '
+        + 'en vez de agregar otra: con dos, el costo unitario dependería de cuál '
         + 'leyera la consulta.',
       );
     }
@@ -375,8 +367,8 @@ export async function quitarSalida(companyId: string, versionId: string, salidaI
   if (!s.rows[0]) return { quitado: false };
   if (s.rows[0].tipo === 'PRINCIPAL') {
     throw new ConflictError(
-      'La salida principal no se quita: sin ella no hay entre que dividir el '
-      + 'costo. Cambiala si hace falta.',
+      'La salida principal no se quita: sin ella no hay entre qué dividir el '
+      + 'costo. Cámbiala si hace falta.',
     );
   }
 
@@ -389,19 +381,20 @@ export async function quitarSalida(companyId: string, versionId: string, salidaI
 export async function guardarOperacion(
   companyId: string,
   versionId: string,
-  datos: { secuencia: number; nombre: string;
+  datos: { secuencia: string | number; nombre: string;
            minutosMaquina?: string | number; minutosHombre?: string | number; notas?: string },
 ) {
   await versionEditable(companyId, versionId);
 
   const nombre = String(datos.nombre || '').trim();
-  if (!nombre) throw new ValidationError('La operacion necesita nombre: troquelado, extrusion, pegado.');
+  if (!nombre) throw new ValidationError('La operación necesita nombre: troquelado, extrusión, pegado.');
 
-  const maq = Number(datos.minutosMaquina ?? 0);
-  const hom = Number(datos.minutosHombre ?? 0);
-  if (!Number.isFinite(maq) || !Number.isFinite(hom) || maq < 0 || hom < 0) {
-    throw new ValidationError('Los minutos no pueden ser negativos.');
+  const secuencia = exigirCantidad(datos.secuencia, 'el orden de la etapa');
+  if (!Number.isInteger(Number(secuencia))) {
+    throw new ValidationError('El orden de la etapa va en enteros: 1, 2, 3.');
   }
+  const maq = numeroOpcional(datos.minutosMaquina, 'los minutos de máquina') ?? '0';
+  const hom = numeroOpcional(datos.minutosHombre, 'los minutos de persona') ?? '0';
 
   const r = await query<any>(
     `INSERT INTO receta_operaciones
@@ -413,8 +406,18 @@ export async function guardarOperacion(
            minutos_hombre = EXCLUDED.minutos_hombre,
            notas = EXCLUDED.notas
      RETURNING id`,
-    [companyId, versionId, datos.secuencia, nombre, maq, hom, datos.notas || null]);
+    [companyId, versionId, Number(secuencia), nombre, maq, hom, datos.notas || null]);
   return { id: r.rows[0].id };
+}
+
+export async function quitarOperacion(
+  companyId: string, versionId: string, operacionId: string,
+) {
+  await versionEditable(companyId, versionId);
+  const r = await query(
+    `DELETE FROM receta_operaciones WHERE id = $1 AND version_id = $2 AND company_id = $3`,
+    [operacionId, versionId, companyId]);
+  return { quitado: (r.rowCount || 0) > 0 };
 }
 
 /**
@@ -429,10 +432,10 @@ export async function autorizarVersion(
        FROM receta_versiones v
       WHERE v.company_id = $1 AND v.id = $2 AND v.deleted_at IS NULL`,
     [companyId, versionId]);
-  if (!v.rows[0]) throw new NotFoundError('Esa version no existe en esta empresa.');
+  if (!v.rows[0]) throw new NotFoundError('Esa versión no existe en esta empresa.');
   if (v.rows[0].estado === 'AUTORIZADA') return { autorizada: true, yaEstaba: true };
   if (v.rows[0].estado === 'CERRADA') {
-    throw new ConflictError('Esta version ya se cerro. Saca una nueva a partir de ella.');
+    throw new ConflictError('Esta versión ya se cerró. Saca una nueva a partir de ella.');
   }
 
   // No se autoriza una receta que no se puede costear: seria autorizar algo
@@ -440,31 +443,31 @@ export async function autorizarVersion(
   const ins = await query<any>(
     `SELECT count(*) AS n FROM receta_insumos WHERE version_id = $1`, [versionId]);
   if (Number(ins.rows[0].n) === 0) {
-    throw new ValidationError('Esta receta no lleva ningun material. Captura los insumos antes de autorizarla.');
+    throw new ValidationError('Esta receta no lleva ningún material. Captura los insumos antes de autorizarla.');
   }
 
   const sal = await query<any>(
     `SELECT count(*) AS n FROM receta_salidas WHERE version_id = $1 AND tipo = 'PRINCIPAL'`,
     [versionId]);
   if (Number(sal.rows[0].n) === 0) {
-    throw new ValidationError('Esta receta no dice que produce. Captura la salida principal.');
+    throw new ValidationError('Esta receta no dice qué produce. Captura la salida principal.');
   }
 
   return transaction(async (c) => {
     await c.query(
       `UPDATE receta_versiones
-          SET estado = 'CERRADA', vigente_hasta = GREATEST(CURRENT_DATE - 1, vigente_desde)
+          SET estado = 'CERRADA', vigente_hasta = GREATEST(${HOY_MX} - 1, vigente_desde)
         WHERE receta_id = $1 AND estado = 'AUTORIZADA' AND deleted_at IS NULL`,
       [v.rows[0].receta_id]);
 
     await c.query(
       `UPDATE receta_versiones
-          SET estado = 'AUTORIZADA', vigente_desde = CURRENT_DATE,
+          SET estado = 'AUTORIZADA', vigente_desde = ${HOY_MX},
               autorizada_at = NOW(), autorizada_por = $2
         WHERE id = $1`,
       [versionId, usuarioId || null]);
 
-    logger.info(`Receta ${v.rows[0].receta_id} version ${v.rows[0].version} autorizada (empresa ${companyId})`);
+    logger.info(`Receta ${v.rows[0].receta_id} versión ${v.rows[0].version} autorizada (empresa ${companyId})`);
     return { autorizada: true, yaEstaba: false };
   });
 }
@@ -477,7 +480,7 @@ export async function nuevaVersionDesde(
     `SELECT receta_id FROM receta_versiones
       WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL`,
     [companyId, versionId]);
-  if (!base.rows[0]) throw new NotFoundError('Esa version no existe en esta empresa.');
+  if (!base.rows[0]) throw new NotFoundError('Esa versión no existe en esta empresa.');
   const recetaId = base.rows[0].receta_id;
 
   const abierta = await query<any>(
@@ -486,8 +489,8 @@ export async function nuevaVersionDesde(
     [recetaId]);
   if (abierta.rows[0]) {
     throw new ConflictError(
-      `Ya hay un borrador abierto (version ${abierta.rows[0].version}). Termina ese `
-      + 'antes de sacar otro: dos borradores a la vez acaban en que nadie sabe cual vale.',
+      `Ya hay un borrador abierto (versión ${abierta.rows[0].version}). Termina ese `
+      + 'antes de sacar otro: dos borradores a la vez acaban en que nadie sabe cuál vale.',
     );
   }
 
@@ -583,54 +586,107 @@ async function detectarCiclo(
 // El simulador
 // ---------------------------------------------------------------------------
 
-/** El costo de referencia de un producto, segun la politica de la empresa. */
+const GRATIS = 'Hay existencia a costo cero, así que entra gratis al lote. Si no fue un '
+  + 'regalo, corrígelo en Almacén → Existencias con un ajuste: sale lo que hay y vuelve a '
+  + 'entrar con '
+  + 'su costo.';
+
+/**
+ * El costo de referencia de un producto, segun la politica de la empresa.
+ *
+ * `products.avg_cost` VALE CERO EN DOS CASOS QUE NO SON «CUESTA CERO»: el
+ * producto que nunca ha entrado -la columna nace en 0, no en nulo- y el que se
+ * acabo, porque al quedar sin existencia el inventario lo regresa a 0. Leido tal
+ * cual, una receta se abarataba sola cada vez que se terminaba un material, y
+ * encima salia «completa».
+ *
+ *   · Hay costo                       -> ese.
+ *   · Hay existencia y su costo es 0  -> 0, que si es un dato, y se avisa.
+ *   · No hay existencia               -> lo de la ultima compra, y se avisa.
+ *   · Nunca se ha comprado            -> no se sabe. Null, nunca cero.
+ *
+ * CON «ULTIMO COSTO» TAMBIEN SE LEE avg_cost. Con esa politica cada entrada
+ * revalua toda la existencia, asi que avg_cost ES el ultimo costo y con seis
+ * decimales; `last_cost` solo guarda dos, y una arandela de 0.0345 salia a 0.03.
+ */
 async function costoDeReferencia(
   companyId: string, productId: string, politica: PoliticaCosto,
 ): Promise<{ costo: string | null; nota?: string }> {
   const p = await query<any>(
-    `SELECT avg_cost, last_cost FROM products
-      WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
+    `SELECT p.avg_cost, p.last_cost,
+            COALESCE((SELECT SUM(ws.quantity) FROM warehouse_stock ws
+                        JOIN warehouses w ON w.id = ws.warehouse_id
+                       WHERE ws.product_id = p.id AND w.company_id = p.company_id), 0)
+              AS existencia
+       FROM products p
+      WHERE p.id = $1 AND p.company_id = $2 AND p.deleted_at IS NULL`,
     [productId, companyId]);
   if (!p.rows[0]) return { costo: null };
 
-  const avg = p.rows[0].avg_cost;
-  const last = p.rows[0].last_cost;
-
-  if (politica === 'ULTIMO') {
-    return { costo: last == null ? null : String(last) };
-  }
+  const { avg_cost: avg, last_cost: last, existencia } = p.rows[0];
 
   if (politica === 'CAPAS') {
-    // Promedio ponderado de lo que queda en capas: es lo que se consumiria.
+    /* Promedio ponderado de lo que queda en capas: es lo que se consumiria. La
+     * division la hace Postgres, en NUMERIC. */
     const c = await query<any>(
-      `SELECT COALESCE(SUM(quantity_remaining), 0) AS qty,
-              COALESCE(SUM(quantity_remaining * unit_cost), 0) AS valor,
+      `SELECT ROUND(SUM(quantity_remaining * unit_cost)
+                    / NULLIF(SUM(quantity_remaining), 0), 12) AS promedio,
               MIN(unit_cost) AS minimo, MAX(unit_cost) AS maximo
          FROM stock_cost_layers
         WHERE company_id = $1 AND product_id = $2 AND quantity_remaining > 0`,
       [companyId, productId]);
 
-    const qty = Number(c.rows[0].qty);
-    if (qty > 0.000001) {
-      const costo = Number(c.rows[0].valor) / qty;
-      const min = Number(c.rows[0].minimo);
-      const max = Number(c.rows[0].maximo);
+    const capa = c.rows[0];
+    if (capa?.promedio != null) {
+      const min = Number(capa.minimo);
+      const max = Number(capa.maximo);
       /* Si las capas estan muy dispersas, el promedio miente: el lote puede
        * consumir sobre todo la capa cara o sobre todo la barata. Se dice. */
-      const nota = max > 0 && (max - min) / max > 0.1
-        ? `Las capas de este material van de ${min.toFixed(4)} a ${max.toFixed(4)}: `
-          + 'el costo real del lote depende de cuales se consuman.'
-        : undefined;
-      return { costo: String(costo), nota };
+      const nota = max === 0 ? GRATIS
+        : (max - min) / max > 0.1
+          ? `Las capas de este material van de ${min.toFixed(4)} a ${max.toFixed(4)}: `
+            + 'el costo real del lote depende de cuáles se consuman.'
+          : undefined;
+      return { costo: String(capa.promedio), nota };
     }
     // Sin capas, cae al promedio.
-    return {
-      costo: avg == null ? null : String(avg),
-      nota: 'No hay capas de este material: se uso el costo promedio.',
-    };
+    if (Number(avg) > 0) {
+      return {
+        costo: String(avg),
+        nota: 'No hay capas de este material: se usó el costo promedio.',
+      };
+    }
   }
 
-  return { costo: avg == null ? null : String(avg) };
+  if (Number(avg) > 0) return { costo: String(avg) };
+  if (Number(existencia) > 0) return { costo: '0', nota: GRATIS };
+  if (Number(last) > 0) {
+    return {
+      costo: String(last),
+      nota: 'Hoy no hay existencia: se usó lo que costó en la última compra.',
+    };
+  }
+  return { costo: null };
+}
+
+/**
+ * Lo que cuesta fabricar UNA unidad de las que cuenta el almacen.
+ *
+ * La sub-receta se costea por unidad de lo que ELLA produce, y el almacen puede
+ * contarlo en otra: un compuesto que sale en gramos y se lleva en kilos entraba
+ * al costo del gramo, mil veces mas barato, y nadie avisaba.
+ *
+ * Se parte del total del lote y no del unitario: el unitario ya viene
+ * redondeado a seis decimales, y pasarlo de gramo a kilo multiplica ese
+ * redondeo por mil.
+ */
+async function porUnidadDeInventario(
+  sub: Simulacion, uInv: Unidad, equivalencias: Equivalencia[],
+): Promise<string> {
+  if (sub.unidadProducir === uInv.codigo) return sub.costoUnitario!;
+  const uSale = await unidadOFallo(sub.unidadProducir, 'Lo que produce la receta');
+  const { cantidad } = convertir(sub.cantidadProducir, uSale, uInv, equivalencias, 12);
+  return aTexto(div(aEntero(sub.costoDistribuible), aEntero(cantidad)), 6);
 }
 
 async function unidadOFallo(codigo: string, queEs: string): Promise<Unidad> {
@@ -682,13 +738,8 @@ export async function simular(
   const insumos: InsumoReceta[] = [];
   for (const i of cont.insumos) {
     const uReceta = await unidadOFallo(i.unidad, `El insumo "${i.producto}"`);
-    /* Si el producto no trae unidad, se asume que el inventario lo lleva en la
-     * misma de la receta: es lo unico que no inventa nada. */
-    const uInv = i.unidadInventario
-      ? (await unidad(i.unidadInventario)) || uReceta
-      : uReceta;
-
-    const [ref, eqs] = await Promise.all([
+    const [inv, ref, eqs] = await Promise.all([
+      unidadDeInventario(companyId, i.productId, i.unidadInventario),
       costoDeReferencia(companyId, i.productId, politica),
       equivalenciasCrudas(companyId, i.productId),
     ]);
@@ -696,43 +747,47 @@ export async function simular(
 
     // Explosion: si el insumo se fabrica, su costo sale de simularlo.
     let costoFabricado: string | null = null;
-    if (nivel < NIVELES_MAX) {
-      const sub = await versionAutorizadaDe(companyId, i.productId);
-      if (sub) {
-        try {
-          /* Se simula EL LOTE BASE, no una unidad. El costo unitario es el
-           * mismo -es proporcional- pero pedir "1" obliga a dividir entre la
-           * cantidad base, y cuando esa division es periodica -1/270- el
-           * truncado se arrastra hasta el sexto decimal del costo. Con el lote
-           * base la escala es exactamente 1 y no se pierde nada. */
-          const s = await simular(companyId, sub, null, undefined, nivel + 1);
-          costoFabricado = s.costoUnitario;
-          if (s.costoUnitario == null) {
-            notasCosto.push(
-              `${i.sku} se fabrica, pero su propia receta no se puede costear: se `
-              + 'uso el costo de inventario.',
-            );
-          } else {
-            notasCosto.push(
-              `${i.sku} se fabrica: entra a su costo de fabricacion `
-              + `(${s.costoUnitario}) y no al de inventario.`,
-            );
-          }
-        } catch (e: any) {
-          notasCosto.push(`${i.sku} se fabrica, pero su receta fallo: ${e.message}`);
-        }
-      }
-    } else {
+    const sub = await versionAutorizadaDe(companyId, i.productId);
+    if (sub && nivel >= NIVELES_MAX) {
       notasCosto.push(
-        `Se corto la explosion en ${NIVELES_MAX} niveles. Mas abajo se usan `
-        + 'costos de inventario.',
-      );
+        `${i.sku} también se fabrica, pero queda a más de ${NIVELES_MAX} niveles: entró a su `
+        + 'costo de inventario.');
+    } else if (sub) {
+      try {
+        /* Se simula EL LOTE BASE, no una unidad. El costo unitario es el
+         * mismo -es proporcional- pero pedir "1" obliga a dividir entre la
+         * cantidad base, y cuando esa division es periodica -1/270- el
+         * truncado se arrastra hasta el sexto decimal del costo. Con el lote
+         * base la escala es exactamente 1 y no se pierde nada. */
+        const s = await simular(companyId, sub, null, undefined, nivel + 1);
+        /* Lo que haya que saber del costo de abajo tambien hay que saberlo
+         * aqui: este numero sale de aquel. */
+        notasCosto.push(...s.notasCosto.map((n) => `${i.sku} → ${n}`));
+        if (s.costoUnitario == null) {
+          notasCosto.push(
+            `${i.sku} se fabrica, pero su propia receta no se puede costear: se `
+            + 'usó el costo de inventario.',
+          );
+        } else if (inv.unidad) {
+          costoFabricado = await porUnidadDeInventario(s, inv.unidad, eqs);
+          notasCosto.push(
+            `${i.sku} se fabrica: entra a su costo de fabricación `
+            + `(${costoFabricado} por ${inv.unidad.codigo}) y no al de inventario.`,
+          );
+        }
+      } catch (e: any) {
+        notasCosto.push(
+          `${i.sku} se fabrica, pero no se pudo usar lo que cuesta fabricarlo y entró a `
+          + `su costo de inventario. ${e.message}`);
+      }
     }
 
     insumos.push({
       productId: i.productId, sku: i.sku, nombre: i.producto,
       cantidad: i.cantidad, unidad: uReceta, mermaPct: i.mermaPct,
-      esOpcional: i.esOpcional, unidadInventario: uInv,
+      esOpcional: i.esOpcional, unidadInventario: inv.unidad,
+      claveInventario: i.unidadInventario,
+      motivoUnidad: inv.motivo, arregloUnidad: inv.comoSeArregla,
       costoUnitario: ref.costo, equivalencias: eqs, costoFabricado,
     });
   }

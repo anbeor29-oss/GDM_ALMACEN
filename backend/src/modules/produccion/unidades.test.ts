@@ -229,10 +229,10 @@ describe('cuando falta el factor, el motor SE DETIENE', () => {
     try {
       convertir('50', KGM, H87, [DENSIDAD_RESINA, PESO_LINEAL]);
     } catch (e: any) {
-      expect(e.message).toContain('Pieza');
-      expect(e.message).toContain('Captura');
+      expect(e.message).toContain(
+        'falta capturar cuántos kilogramos hay por cada pieza');
       // NO debe hablar de volumen ni de longitud, que es lo que habia a mano.
-      expect(e.message).not.toMatch(/VOLUMEN|LONGITUD/);
+      expect(e.message).not.toMatch(/volumen|longitud|litro|metro/i);
     }
   });
 

@@ -23,6 +23,7 @@ import {
   guardarPresentacion, revisar,
 } from './unidades.service';
 import { ConversionImposible } from './unidades';
+import { HOY_MX } from '../../utils/fecha-mx';
 
 const q = query as unknown as jest.Mock;
 const tx = transaction as unknown as jest.Mock;
@@ -76,6 +77,17 @@ describe('EL AVISO FRENA EL GUARDADO (S84)', () => {
     expect(r.guardada).toBe(true);
     expect(r.aviso.nivel).toBe('bien');
   });
+
+  it.each(['1,250', 'NaN', '0', '-0.08', ''])(
+    'UN FACTOR QUE NO SIRVE (%p) NO SE GUARDA NI CONFIRMANDO', async (factor) => {
+      /* El aviso se puede confirmar; esto no. Con «guardar de todos modos» el
+       * "1,250" llegaba a la base y el NaN se guardaba: para Postgres es mayor
+       * que cero y el CHECK lo deja pasar. */
+      await expect(guardarEquivalencia(EMPRESA, PRODUCTO, {
+        magnitudDe: 'SUPERFICIE', magnitudA: 'MASA', factor, confirmado: true,
+      } as any)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/el factor/) });
+      expect(tx).not.toHaveBeenCalled();
+    });
 
   it('el factor se guarda TAL CUAL se capturo, sin redondear', async () => {
     productoOk();
@@ -149,7 +161,7 @@ describe('la equivalencia nueva CIERRA la anterior', () => {
     /* Sin el CASE, corregir un factor capturado hoy deja vigente_hasta antes
      * de vigente_desde y el CHECK de la base lo rechaza: el guardado revienta
      * con un error que el usuario no entiende. */
-    expect(sqls[0]).toContain('vigente_desde < CURRENT_DATE');
+    expect(sqls[0]).toContain(`vigente_desde < ${HOY_MX}`);
     expect(sqls[0]).toContain('deleted_at');
   });
 });
@@ -270,7 +282,7 @@ describe('la clave del SAT de una presentacion se COTEJA', () => {
 
     await expect(
       guardarPresentacion(EMPRESA, PRODUCTO, { nombre: 'Caja', piezas: 10, claveSat: 'ZZZ' }),
-    ).rejects.toThrow(/no esta en el catalogo/i);
+    ).rejects.toThrow(/no está en el catálogo/i);
   });
 
   it('la busca en c_ClaveUnidad y no en otro catalogo', async () => {

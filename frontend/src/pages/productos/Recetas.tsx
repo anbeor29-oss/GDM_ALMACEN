@@ -14,13 +14,15 @@
  *
  * LO QUE EL SIMULADOR CUENTA HOY
  * Sólo MATERIALES. Los minutos de gente y de máquina se capturan y se escalan,
- * pero no cuestan hasta que existan las tarifas — eso es la fase 3. El aviso
- * lo dice en pantalla para que nadie tome el número por el definitivo.
+ * pero no cuestan hasta que cada etapa diga en qué recurso se hace: sin eso no
+ * se sabe qué tarifa por hora aplicar — eso es la fase 5. El aviso lo dice en
+ * pantalla para que nadie tome el número por el definitivo.
  *
  * LO QUE NO HACE
  * No toca inventarios ni contabilidad. Simular no descuenta nada.
  */
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ChefHat, Plus, Trash2, Loader2, Calculator, AlertTriangle,
@@ -30,6 +32,10 @@ import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import ComboBuscable from '@/components/ComboBuscable';
+import { useProductos } from '@/components/ComboCatalogo';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { SoloConsulta } from '@/components/SoloConsulta';
+import { PANTALLAS, rutaUnidades } from '@/utils/pantallasProduccion';
 
 const TABS = ['Materiales', 'Qué sale', 'Operaciones', 'Simular'] as const;
 type Tab = (typeof TABS)[number];
@@ -63,15 +69,10 @@ export function RecetasPage() {
     staleTime: 1000 * 60 * 60,
   });
 
-  const { data: productos } = useQuery({
-    queryKey: ['productos-para-recetas'],
-    queryFn: () => api.getProducts(1, 500),
-    staleTime: 1000 * 60 * 10,
-  });
-
+  const productos = useProductos();
   const opcionesProducto = useMemo(
-    () => (productos?.data || []).map((p: any) => ({
-      valor: p.id, etiqueta: `${p.sku} — ${p.name}`, registro: p,
+    () => productos.map((p: any) => ({
+      valor: p.id, etiqueta: `${p.sku} — ${p.name}`, dato: p,
     })),
     [productos],
   );
@@ -127,13 +128,15 @@ export function RecetasPage() {
         <ChefHat className="w-6 h-6 text-blue-600" />
         <h1 className="text-xl font-semibold">Recetas y simulador de costo</h1>
       </div>
-      <p className="text-sm text-gray-600 mb-4">
+      <p className="text-sm text-gray-600 mb-2">
         Qué lleva un producto y qué sale de fabricarlo. Con eso, el simulador dice
         cuánto costaría un lote <strong>antes</strong> de producirlo. Nada de esto
         toca el inventario.
       </p>
+      <EnlacesRelacionados a={['ordenes', 'unidades', 'recursos', 'energia', 'productos']} className="mb-4" />
+      <SoloConsulta cap="producto:manage" para="crear o cambiar recetas" className="mb-4" />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-4">
         {/* --- Lista de recetas -------------------------------------- */}
         <div className="bg-white border rounded-lg">
           <div className="flex items-center justify-between px-3 py-2 border-b">
@@ -184,7 +187,7 @@ export function RecetasPage() {
           {!versionId ? (
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900">
               <Info className="w-4 h-4 inline mr-1" />
-              Elige una receta de la izquierda, o crea una nueva.
+              Elige una receta de la lista, o crea una nueva.
             </div>
           ) : v ? (
             <>
@@ -214,7 +217,7 @@ export function RecetasPage() {
                       <select value={versionId}
                               onChange={(e) => setVersionId(e.target.value)}
                               className="border rounded px-2 py-1.5 text-sm"
-                              title="Ver otra version de esta receta">
+                              title="Ver otra versión de esta receta">
                         {(versiones?.data || []).map((x: any) => (
                           <option key={x.id} value={x.id}>
                             v{x.version} — {x.estado.toLowerCase()}
@@ -477,6 +480,7 @@ function Materiales({ v, opciones, unidades, recargar }: any) {
             Ninguno. Sin materiales no se puede costear ni autorizar la receta.
           </p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-gray-600 text-xs">
               <tr>
@@ -508,7 +512,7 @@ function Materiales({ v, opciones, unidades, recargar }: any) {
                       <span className="text-xs">misma unidad</span>
                     ) : (
                       <span className="text-xs text-amber-700">
-                        se lleva en {i.unidadInventario} · hace falta equivalencia
+                        el almacén lo lleva en {i.unidadInventario}
                       </span>
                     )}
                   </td>
@@ -523,6 +527,7 @@ function Materiales({ v, opciones, unidades, recargar }: any) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>
@@ -637,6 +642,7 @@ function Salidas({ v, opciones, unidades, recargar }: any) {
 
       <div className="bg-white border rounded-lg">
         <h3 className="font-medium text-sm px-3 py-2 border-b">Qué sale</h3>
+        <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-gray-600 text-xs">
             <tr>
@@ -683,6 +689,7 @@ function Salidas({ v, opciones, unidades, recargar }: any) {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
@@ -691,7 +698,12 @@ function Salidas({ v, opciones, unidades, recargar }: any) {
 // ===========================================================================
 
 function Operaciones({ v, recargar }: any) {
-  const [secuencia, setSecuencia] = useState('1');
+  /* En `null` va la que sigue. No arranca en '1' porque guardar con un número
+   * que ya existe REEMPLAZA esa etapa: al volver a abrir la pestaña, la etapa
+   * nueva se comía a la primera sin decir nada. */
+  const [orden, setOrden] = useState<string | null>(null);
+  const siguiente = 1 + Math.max(0, ...v.operaciones.map((o: any) => Number(o.secuencia)));
+  const secuencia = orden ?? String(siguiente);
   const [nombre, setNombre] = useState('');
   const [minutosMaquina, setMinutosMaquina] = useState('0');
   const [minutosHombre, setMinutosHombre] = useState('0');
@@ -699,14 +711,16 @@ function Operaciones({ v, recargar }: any) {
 
   async function guardar() {
     if (!nombre.trim()) { avisar('Ponle nombre: troquelado, extrusión, pegado.'); return; }
+    const previa = v.operaciones.find((o: any) => String(o.secuencia) === secuencia.trim());
+    if (previa && !(await confirmar(
+      `La etapa ${previa.secuencia} ya es "${previa.nombre}". ¿La cambio por "${nombre.trim()}"?`,
+    ))) return;
     setGuardando(true);
     try {
       await api.guardarOperacionReceta(v.id, {
-        secuencia: Number(secuencia), nombre: nombre.trim(),
-        minutosMaquina, minutosHombre,
+        secuencia, nombre: nombre.trim(), minutosMaquina, minutosHombre,
       });
-      setNombre(''); setMinutosMaquina('0'); setMinutosHombre('0');
-      setSecuencia(String(Number(secuencia) + 1));
+      setNombre(''); setMinutosMaquina('0'); setMinutosHombre('0'); setOrden(null);
       recargar();
     } catch (e: any) {
       avisar(e?.response?.data?.message || 'No se pudo guardar.');
@@ -715,13 +729,19 @@ function Operaciones({ v, recargar }: any) {
     }
   }
 
+  async function quitar(o: any) {
+    if (!(await confirmar(`¿Quito la etapa ${o.secuencia}, "${o.nombre}"?`))) return;
+    try { await api.quitarOperacionReceta(v.id, o.id); recargar(); }
+    catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo quitar.'); }
+  }
+
   return (
     <div className="space-y-3">
       <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900">
         <Clock className="w-4 h-4 inline mr-1" />
         Los tiempos se capturan desde ya porque se saben al escribir la receta, pero
-        <strong> todavía no cuestan</strong>: las tarifas por hora de gente y de
-        máquina llegan en la fase 3. Hasta entonces el simulador cuenta sólo materiales.
+        <strong> todavía no cuestan</strong>: falta poder decir qué máquina y qué gente
+        hace cada etapa. Mientras tanto el simulador cuenta sólo materiales.
       </div>
 
       {v.editable && (
@@ -730,7 +750,7 @@ function Operaciones({ v, recargar }: any) {
           <div className="grid grid-cols-1 md:grid-cols-5 gap-2 items-end">
             <div>
               <label className="block text-xs font-medium mb-1">Orden</label>
-              <input value={secuencia} onChange={(e) => setSecuencia(e.target.value)}
+              <input value={secuencia} onChange={(e) => setOrden(e.target.value)}
                      inputMode="numeric"
                      className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
             </div>
@@ -756,7 +776,7 @@ function Operaciones({ v, recargar }: any) {
           <div className="flex items-center justify-between mt-2">
             <p className="text-xs text-gray-500">
               Minutos para <strong>el lote base</strong>, no por pieza. Se escalan igual
-              que los materiales.
+              que los materiales. Para corregir una etapa, guárdala con su mismo orden.
             </p>
             <button onClick={guardar} disabled={guardando}
                     className="inline-flex items-center gap-1 bg-blue-600 text-white
@@ -775,6 +795,7 @@ function Operaciones({ v, recargar }: any) {
             Ninguna. La receta se puede costear igual: los materiales no dependen de esto.
           </p>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-gray-600 text-xs">
               <tr>
@@ -782,6 +803,7 @@ function Operaciones({ v, recargar }: any) {
                 <th className="text-left px-3 py-2">Etapa</th>
                 <th className="text-right px-3 py-2">Min. máquina</th>
                 <th className="text-right px-3 py-2">Min. gente</th>
+                {v.editable && <th />}
               </tr>
             </thead>
             <tbody>
@@ -791,10 +813,19 @@ function Operaciones({ v, recargar }: any) {
                   <td className="px-3 py-2">{o.nombre}</td>
                   <td className="px-3 py-2 text-right font-mono">{Number(o.minutosMaquina)}</td>
                   <td className="px-3 py-2 text-right font-mono">{Number(o.minutosHombre)}</td>
+                  {v.editable && (
+                    <td className="px-3 py-2 text-right">
+                      <button onClick={() => quitar(o)} className="text-red-600"
+                              title="Quitar esta etapa">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>
@@ -861,8 +892,10 @@ function Simulador({ v }: any) {
           <AlertTriangle className="w-4 h-4 inline mr-1" />
           <strong>Falta una equivalencia.</strong> {falta.mensaje}
           <div className="mt-1">
-            Captúrala en <strong>Productos → Unidades y equivalencias</strong>, de{' '}
-            <strong>{falta.de}</strong> a <strong>{falta.a}</strong>.
+            Captúrala en{' '}
+            <Link to={PANTALLAS.unidades.to} className="font-semibold underline">
+              Producción → Unidades y equivalencias
+            </Link>, de <strong>{falta.de}</strong> a <strong>{falta.a}</strong>.
           </div>
         </div>
       )}
@@ -923,6 +956,7 @@ function Simulador({ v }: any) {
 
           <div className="bg-white border rounded-lg">
             <h3 className="font-medium text-sm px-3 py-2 border-b">Materiales del lote</h3>
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-gray-600 text-xs">
                 <tr>
@@ -939,14 +973,24 @@ function Simulador({ v }: any) {
                   <tr key={k} className={`border-t ${i.problema && !i.esOpcional ? 'bg-amber-50' : ''}`}>
                     <td className="px-3 py-2">
                       {i.nombre}
-                      <span className="text-xs text-gray-500 block">{i.sku}</span>
+                      <span className="text-xs text-gray-500 block">
+                        {i.sku}{i.esOpcional && ' · opcional, incluido en el costo'}
+                      </span>
                       {i.origenCosto === 'fabricado' && (
                         <span className="text-xs text-blue-700">
                           a su costo de fabricación
                         </span>
                       )}
                       {i.problema && (
-                        <span className="text-xs text-amber-800 block mt-0.5">{i.problema}</span>
+                        <span className="text-xs text-amber-800 block mt-0.5">
+                          {i.problema} {i.comoSeArregla}
+                          {['UNIDAD', 'CONVERSION'].includes(i.tipoProblema) && (
+                            <Link to={rutaUnidades(i.productId)}
+                              className="ml-1 font-medium underline whitespace-nowrap">
+                              Abrir {i.sku} ahí
+                            </Link>
+                          )}
+                        </span>
                       )}
                       {i.conversion && (
                         <span className="text-xs text-gray-500 block font-mono">{i.conversion}</span>
@@ -962,8 +1006,17 @@ function Simulador({ v }: any) {
                       )}
                     </td>
                     <td className="px-3 py-2 text-right font-mono">
-                      {n(i.cantidadInventario, 4)}{' '}
-                      <span className="text-xs text-gray-500">{i.unidadInventario}</span>
+                      {/* Sin conversión, la cantidad que trae es la de la RECETA:
+                        * enseñarla con la unidad del almacén diría «5 cajas» donde
+                        * la receta pide 5 kilos. */}
+                      {['UNIDAD', 'CONVERSION'].includes(i.tipoProblema) ? (
+                        <span className="text-xs text-amber-800">no se sabe</span>
+                      ) : (
+                        <>
+                          {n(i.cantidadInventario, 4)}{' '}
+                          <span className="text-xs text-gray-500">{i.unidadInventario}</span>
+                        </>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-right font-mono">
                       {i.costoUnitario != null ? `$${n(i.costoUnitario, 4)}` : '—'}
@@ -981,6 +1034,7 @@ function Simulador({ v }: any) {
                 </tr>
               </tfoot>
             </table>
+            </div>
           </div>
 
           {sim.salidas.filter((s: any) => s.tipo !== 'PRINCIPAL').length > 0 && (
@@ -989,6 +1043,7 @@ function Simulador({ v }: any) {
                 Lo que se recupera <span className="font-normal text-gray-500">
                   (se resta antes de repartir)</span>
               </h3>
+              <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <tbody>
                   {sim.salidas.filter((s: any) => s.tipo !== 'PRINCIPAL').map((s: any, k: number) => (
@@ -1007,6 +1062,7 @@ function Simulador({ v }: any) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </>

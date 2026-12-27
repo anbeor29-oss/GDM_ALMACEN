@@ -7,13 +7,17 @@
 
 import { confirmar } from '@/utils/avisos';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Trash2, Edit2, FileUp, Loader2, X, CheckCircle, AlertCircle, Boxes, Download, Lock,
+  Scale,
 } from 'lucide-react';
 import api from '@/services/api';
 import { useCapacidades, CAP } from '@/utils/capacidades';
 import { SATPicker } from '@/components/SATPicker';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { rutaUnidades } from '@/utils/pantallasProduccion';
 
 /* ─── Helper: mapa preset → tasas visibles en la tabla ─── */
 function ratesFor(presetId?: string, taxType?: string, taxRate?: number): {
@@ -143,6 +147,7 @@ export function ProductsPage() {
           )}
         </div>
       </div>
+      <EnlacesRelacionados a={['existencias', 'unidades', 'recetas', 'ordenes']} />
 
       <div className="bg-white rounded-lg shadow-lg overflow-hidden">
         <table className="w-full">
@@ -242,6 +247,13 @@ export function ProductsPage() {
                   </td>
                   <td className="px-4 py-2">
                     <div className="flex items-center justify-center gap-1">
+                      <Link
+                        to={rutaUnidades(p.id)}
+                        className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg"
+                        title="Sus unidades y equivalencias"
+                      >
+                        <Scale size={18} />
+                      </Link>
                       {puedeEditar ? (
                         <>
                           <button

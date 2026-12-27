@@ -388,7 +388,7 @@ describe('cuando falta un costo, NO se pone cero', () => {
   it('y el aviso lo dice arriba, no solo en el renglon', () => {
     const r = receta({ insumos: [insumo({ costoUnitario: null })], salidas: [salida()] });
     const s = costearLote(r, '1000', H87, 'PROMEDIO');
-    expect(s.avisos.join(' ')).toMatch(/falta el costo/i);
+    expect(s.avisos.join(' ')).toMatch(/no se puede costear/i);
   });
 
   it('un material OPCIONAL sin costo no detiene nada', () => {
@@ -497,7 +497,7 @@ describe('los minutos se escalan pero todavia no cuestan', () => {
 
   it('y el aviso dice claramente que el costo es SOLO de materiales', () => {
     const s = costearLote(r, '13850', H87, 'PROMEDIO');
-    expect(s.avisos.join(' ')).toMatch(/solo de materiales|fase 3/i);
+    expect(s.avisos.join(' ')).toMatch(/todavía NO cuestan.*sólo de materiales/i);
   });
 
   it('sin operaciones tambien se avisa', () => {
@@ -598,7 +598,7 @@ describe('CICLOS: lo que impide que el simulador se cuelgue', () => {
     };
     const c = buscarCiclo('0', hijos, 5);
     expect(c).not.toBeNull();
-    expect(c!.join(' ')).toMatch(/mas de 5 niveles/);
+    expect(c!.join(' ')).toMatch(/más de 5 niveles/);
   });
 
   it('un arbol de tres niveles cabe en el tope por omision', () => {

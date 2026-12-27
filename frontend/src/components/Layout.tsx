@@ -17,9 +17,12 @@ import {
   ArrowDownToLine, ArrowRightLeft, CircleDot, ShoppingCart,
   Link2, CreditCard, DollarSign, Gift, Lock, Clock, X,
   type LucideIcon,
-  Ruler,
+  Ruler, Warehouse, ChefHat, Wrench, Zap, Globe, Percent,
 } from 'lucide-react';
 import { usuarioVe, type ModuleKey } from '@/utils/permissions';
+import {
+  PANTALLAS, MENU_PRODUCCION, DE_OTROS_MENUS, type ClavePantalla,
+} from '@/utils/pantallasProduccion';
 import { useState, useCallback, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth';
@@ -560,7 +563,7 @@ export function Layout() {
                 {show('inventory') && (
                   <NavGroup
                     to="/inventory"
-                    icon={emoji3D('🏭')}
+                    icon={emoji3D('🏚️')}
                     label="Almacén"
                     accent="amber"
                     open={sidebarOpen}
@@ -587,15 +590,10 @@ export function Layout() {
                          * por renglón. */
                         { to: '/products/descuentos', icon: emoji3D('🔖'), label: 'Descuentos N1-N5' },
                         /* Cuánto pesa una pieza, qué densidad tiene una resina,
-                         * cuántas piezas trae un millar. Cuelga de Productos
-                         * porque es un dato DEL PRODUCTO: sirve igual sin
-                         * fabricar nada, y de ahí saldrá el costo cuando se
-                         * fabrique. */
-                        { to: '/products/unidades', icon: emoji3D('⚖️'), label: 'Unidades y equivalencias' },
-                        { to: '/products/recetas', icon: emoji3D('🍳'), label: 'Recetas y costo de produccion' },
-                        { to: '/products/ordenes', icon: emoji3D('📋'), label: 'Ordenes de produccion' },
-                        { to: '/products/recursos', icon: emoji3D('🏭'), label: 'Centros de costo y recursos' },
-                        { to: '/products/energia', icon: emoji3D('⚡'), label: 'Energia' },
+                         * cuántas piezas trae un millar. La pantalla vive en
+                         * Producción, pero el dato es DEL PRODUCTO y sirve igual
+                         * sin fabricar nada: por eso también se llega desde aquí. */
+                        { to: PANTALLAS.unidades.to, icon: emoji3D(PANTALLAS.unidades.icono), label: PANTALLAS.unidades.rotulo },
                       ] : []),
                       { to: '/warehouses',       icon: emoji3D('🏬'), label: 'Almacenes' },
                       { to: '/physical-counts',  icon: emoji3D('📋'), label: 'Inventario físico' },
@@ -603,6 +601,40 @@ export function Layout() {
                     ]}
                   />
                 )}
+                {/* PRODUCCIÓN.
+                    Colgaba de Almacén, y ahí se perdía: son cinco pantallas de un
+                    trabajo distinto al de guardar mercancía. Va después de
+                    Almacén porque de ahí toma el material, y antes de Compras
+                    porque lo que falte se pide.
+
+                    Pide los MISMOS permisos que antes (Productos e Inventario): a
+                    quien ya las veía no se le esconde nada por el cambio de lugar.
+
+                    «Relacionado» son las pantallas de otros menús que producción
+                    toca. La lista vive en `pantallasProduccion` porque es la misma
+                    de la barra de enlaces que trae cada pantalla. */}
+                {show('inventory') && show('products') && (() => {
+                  const hoja = (k: ClavePantalla) => ({
+                    to: PANTALLAS[k].to, icon: emoji3D(PANTALLAS[k].icono), label: PANTALLAS[k].rotulo,
+                  });
+                  const relacionadas = DE_OTROS_MENUS.filter(
+                    // Sin catálogo de cuentas, Contabilidad tampoco ofrece Activo fijo.
+                    (k) => show(PANTALLAS[k].modulo) && (k !== 'activoFijo' || contabLista));
+                  return (
+                    <NavGroup
+                      to={PANTALLAS.ordenes.to}
+                      icon={emoji3D('🏭')}
+                      label="Producción"
+                      accent="amber"
+                      open={sidebarOpen}
+                      pathPrefix="/produccion"
+                      children={[
+                        ...MENU_PRODUCCION.map(hoja),
+                        { icon: emoji3D('🔗'), label: 'Relacionado', children: relacionadas.map(hoja) },
+                      ]}
+                    />
+                  );
+                })()}
                 {/* Compras y Proveedores comparten menú pero no grupo: tesorería
                     ve proveedores sin ver órdenes de compra, así que las hijas
                     se filtran una por una y el grupo aparece solo si queda alguna. */}
@@ -1019,6 +1051,9 @@ const NAV_ICON: Record<string, LucideIcon> = {
   '📜': ScrollText, '⬆️': ArrowUpFromLine, '⬇️': ArrowDownToLine, '💱': ArrowRightLeft,
   '🛒': ShoppingCart, '🏢': Building2, '🔗': Link2, '💳': CreditCard, '💰': DollarSign,
   '🎁': Gift, '🔒': Lock,
+  /* Almacén y Producción. La fábrica se fue con Producción y Almacén se quedó
+   * con la bodega: con el mismo dibujo no se distinguían con el menú cerrado. */
+  '🏚️': Warehouse, '🍳': ChefHat, '🔧': Wrench, '⚡': Zap, '🌐': Globe, '🔖': Percent,
 };
 
 /** Un icono de línea (Lucide) por su emoji histórico. Se usa en todo el sidebar,
@@ -1095,7 +1130,8 @@ function NavGroup({
           {children.map(ch => (
             ch.children
               ? <NavSubGroup key={ch.label} label={ch.label} icon={ch.icon} items={ch.children} c={c} />
-              : <NavLeaf key={ch.to} to={ch.to!} icon={ch.icon} label={ch.label} c={c} />
+              : <NavLeaf key={ch.to} to={ch.to!} icon={ch.icon} label={ch.label} c={c}
+                  exacta={esInicioDeOtra(ch, children)} />
           ))}
         </div>
       )}
@@ -1103,13 +1139,21 @@ function NavGroup({
   );
 }
 
+/** ¿La ruta de esta hoja es el principio de la de una hermana? («/nomina» y
+ *  «/nomina/calculo»). Entonces sólo se marca cuando es exactamente la abierta: si
+ *  no, «Dashboard» salía encendido en todas las pantallas de Nómina. */
+function esInicioDeOtra(hoja: NavChild, hermanas: NavChild[]): boolean {
+  return hermanas.some((h) => !!h.to && h.to !== hoja.to && h.to.startsWith(`${hoja.to}/`));
+}
+
 /** Una hoja del menú: un enlace con su rótulo, dentro de un grupo o subgrupo. */
-function NavLeaf({ to, icon, label, c }: {
-  to: string; icon: React.ReactNode; label: string; c: (typeof ACCENT_MAP)[AccentColor];
+function NavLeaf({ to, icon, label, c, exacta = false }: {
+  to: string; icon: React.ReactNode; label: string; c: (typeof ACCENT_MAP)[AccentColor]; exacta?: boolean;
 }) {
   return (
     <NavLink
       to={to}
+      end={exacta}
       className={({ isActive }) =>
         `flex items-center gap-2 px-2 py-1.5 rounded text-xs transition-colors ${
           isActive
@@ -1155,7 +1199,8 @@ function NavSubGroup({ label, icon, items, c }: {
       {abierto && (
         <div className="ml-3 mt-0.5 space-y-0.5 border-l border-slate-200 pl-2">
           {items.map(it => (
-            <NavLeaf key={it.to} to={it.to!} icon={it.icon} label={it.label} c={c} />
+            <NavLeaf key={it.to} to={it.to!} icon={it.icon} label={it.label} c={c}
+              exacta={esInicioDeOtra(it, items)} />
           ))}
         </div>
       )}

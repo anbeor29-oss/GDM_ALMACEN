@@ -19,6 +19,7 @@ import { useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PackageX, Loader2, AlertTriangle, ShoppingCart } from 'lucide-react';
 import api from '@/services/api';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -131,6 +132,7 @@ export function FaltantesPage() {
           </p>
         </div>
       </div>
+      <EnlacesRelacionados a={['compras', 'existencias', 'ordenes']} />
 
       {error && (
         <div className="flex gap-2 bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded text-sm">
@@ -143,7 +145,20 @@ export function FaltantesPage() {
 
       {q.isLoading && <p className="text-center text-slate-400 py-10"><Loader2 className="inline animate-spin" size={18} /> Revisando existencias…</p>}
 
-      {!q.isLoading && filas.length === 0 && (
+      {/* Que la consulta FALLE no es lo mismo que «no falta nada». Con una lista
+          vacía en los dos casos, la pantalla llegó a decir que todo estaba por
+          encima del mínimo sin haberlo revisado. */}
+      {q.isError && (
+        <div className="flex gap-2 bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded text-sm">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+          <span>
+            No se pudieron revisar las existencias, así que <b>no se sabe</b> si falta algo.{' '}
+            {(q.error as any)?.response?.data?.message || 'Vuelve a intentar.'}
+          </span>
+        </div>
+      )}
+
+      {!q.isLoading && !q.isError && filas.length === 0 && (
         <div className="text-center py-12">
           <p className="text-slate-500">No hay faltantes. Todo está por encima del mínimo.</p>
           {/* Si nadie configuró mínimos, esta pantalla puede verse vacía aunque

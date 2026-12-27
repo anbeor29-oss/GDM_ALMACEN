@@ -121,7 +121,7 @@ async function main() {
   check('escala 1', s1.escala === '1', s1.escala);
 
   check('los minutos se leen pero no cuestan',
-        s1.minutosHombre === '240' && s1.avisos.join(' ').includes('fase 3'),
+        s1.minutosHombre === '240' && /todavía NO cuestan/.test(s1.avisos.join(' ')),
         `${s1.minutosHombre} min`);
   check('avisa que es borrador', s1.avisos.join(' ').toLowerCase().includes('borrador'));
 
@@ -257,7 +257,7 @@ async function main() {
     await nuevaVersionDesde(companyId, rZap.versionId).catch(() => null);
     await agregarInsumo(companyId, rZap.versionId,
       { productId: idZapato, cantidad: 1, unidad: 'H87' });
-  } catch (e: any) { cicloDirecto = /circulo|si mismo/i.test(e.message); }
+  } catch (e: any) { cicloDirecto = /círculo|sí mismo/i.test(e.message); }
   check('un producto no puede ser insumo de su propia receta', cicloDirecto);
 
   let cicloIndirecto = false;
@@ -266,7 +266,7 @@ async function main() {
     const vS = await nuevaVersionDesde(companyId, rSuela.versionId);
     await agregarInsumo(companyId, vS.versionId,
       { productId: idZapato, cantidad: 1, unidad: 'H87' });
-  } catch (e: any) { cicloIndirecto = /circulo/i.test(e.message); }
+  } catch (e: any) { cicloIndirecto = /círculo/i.test(e.message); }
   check('NI DANDO UN RODEO: zapato lleva suela, suela no puede llevar zapato',
         cicloIndirecto);
 
@@ -292,7 +292,7 @@ async function main() {
     const vacia = await crearReceta(companyId, {
       productId: idPiel, nombre: 'Receta vacia', cantidadBase: 1, unidadBase: 'MTK' });
     await autorizarVersion(companyId, vacia.versionId);
-  } catch (e: any) { sinInsumos = /ningun material/i.test(e.message); }
+  } catch (e: any) { sinInsumos = /ningún material/i.test(e.message); }
   check('no se autoriza una receta sin materiales', sinInsumos);
 
   let principalProtegida = false;
@@ -305,8 +305,10 @@ async function main() {
 
   // =====================================================================
   console.log('\n8. Sin costo no se inventa cero');
-  const idSinCosto = await producto(companyId, 'ENS-PIEL', 'Piel', 'MTK', null);
-  await query(`UPDATE products SET avg_cost = NULL, last_cost = NULL WHERE id = $1`, [idSinCosto]);
+  /* Nunca comprado: costo en 0 y sin existencia, que es como nace un producto.
+   * Aqui se ponia NULL, que la base no produce nunca, y por eso el ensayo pasaba
+   * mientras en la vida real salia un costo de cero. */
+  await producto(companyId, 'ENS-PIEL', 'Piel', 'MTK', 0);
 
   const sSin = await simular(companyId, rZap.versionId, 264);
   const renPiel = sSin.insumos.find((i: any) => i.sku === 'ENS-PIEL')!;
@@ -317,8 +319,45 @@ async function main() {
   check('el costo del renglon es null, NO cero', renPiel.costoTotal === null,
         String(renPiel.costoTotal));
 
+  await query(`UPDATE products SET last_cost = 320 WHERE sku = 'ENS-PIEL' AND company_id = $1`,
+    [companyId]);
+  const sUlt = await simular(companyId, rZap.versionId, 264);
+  check('AGOTADO pero comprado antes: se usa la ultima compra, y se dice',
+        sUlt.completa === true
+        && sUlt.notasCosto.some((n: string) => /ENS-PIEL: .*última compra/.test(n)),
+        sUlt.notasCosto.join(' | '));
+
   // =====================================================================
-  console.log('\n9. Aislamiento');
+  console.log('\n9. Con costeo por CAPAS, el promedio es PONDERADO');
+  const alm = await query<any>(
+    `SELECT id FROM warehouses WHERE company_id = $1 AND deleted_at IS NULL LIMIT 1`, [companyId]);
+  if (!alm.rows[0]) check('hay un almacen con que probar las capas', false);
+  else {
+    /* 100 m2 a $30 y 300 a $40: lo que se consumiria cuesta 37.50, no 35. */
+    try {
+      await query(`UPDATE companies SET inventory_costing_method = 'CAPAS' WHERE id = $1`, [companyId]);
+      for (const [cuanto, costo] of [[100, 30], [300, 40]]) {
+        await query(
+          `INSERT INTO stock_cost_layers (company_id, warehouse_id, product_id, quantity_remaining, unit_cost)
+           VALUES ($1,$2,$3,$4,$5)`, [companyId, alm.rows[0].id, idPiel, cuanto, costo]);
+      }
+      const sCap = await simular(companyId, rZap.versionId, 264);
+      const piel = sCap.insumos.find((i: any) => i.sku === 'ENS-PIEL')!;
+      check('100 a $30 y 300 a $40 son $37.50 el metro',
+            Number(piel.costoTotal) / Number(piel.cantidadInventario) === 37.5,
+            `${piel.costoTotal} / ${piel.cantidadInventario}`);
+      check('y avisa que las capas estan dispersas',
+            sCap.notasCosto.some((n: string) => /van de 30\.0000 a 40\.0000/.test(n)),
+            sCap.notasCosto.join(' | '));
+    } finally {
+      await query(`UPDATE companies SET inventory_costing_method = $2 WHERE id = $1`,
+        [companyId, emp.rows[0].inventory_costing_method]);
+      await query(`DELETE FROM stock_cost_layers WHERE product_id = $1`, [idPiel]);
+    }
+  }
+
+  // =====================================================================
+  console.log('\n10. Aislamiento');
   const otra = await query<any>(
     `SELECT id FROM companies WHERE id <> $1 AND deleted_at IS NULL LIMIT 1`, [companyId]);
   if (otra.rows[0]) {

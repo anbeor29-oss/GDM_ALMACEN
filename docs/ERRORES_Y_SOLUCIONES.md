@@ -7587,3 +7587,314 @@ lista de la pantalla, que si ordena por fecha.
 serie**, no por la hora a la que se creo. Y cuando una consulta corre dentro de
 un lock, su plan deja de ser una cuestion de velocidad y pasa a ser una de
 concurrencia: mientras recorre la tabla, nadie mas puede dar de alta.
+
+**Correccion, el mismo dia.** Ese arreglo tenia su propio hueco: por prefijo
+tampoco basta. `LIKE 'OP-%'` tambien encuentra lo que alguien capturo a mano y se
+le parece: `OP-ESPECIAL` ordena despues de `OP-000123` y no acaba en numero, asi que
+ninguna orden automatica se podia volver a crear; con `OP-9` el siguiente salia
+`OP-10`, y el siguiente `OP-10` otra vez, chocando para siempre. Hoy se busca por el
+**formato completo**, `^OP-[0-9]{6}$`, donde el orden alfabetico y el numerico son
+el mismo. Y el candado paso de `FOR UPDATE` a `FOR NO KEY UPDATE`: el primero choca
+con cualquier alta que apunte a la empresa, o sea que crear una orden dejaba
+esperando a las ventas y a las facturas.
+
+---
+
+## 180. «No hay faltantes» lo decia siempre: la ruta estaba tapada
+
+**Sintoma:** Compras -> Faltantes contestaba «No hay faltantes. Todo esta por encima
+del minimo» hubiera lo que hubiera. Se encontro al enlazarla con Produccion.
+
+Dos defectos, y cada uno escondia al otro:
+
+1. En `purchasing.routes.ts`, `GET /:id` estaba declarada **antes** que `/faltantes`
+   y `/proveedores-a-medias`. Express contesta con la primera ruta que embona, y
+   `/:id` embona con todo: salia a buscar la orden de compra cuyo id es la palabra
+   «faltantes» y la base contestaba 500.
+2. La pantalla no miraba el error. Una lista que no llego y una lista vacia se veian
+   igual, y la vacia es una buena noticia.
+
+**Lo que se hizo:** `/:id` al final; la pantalla dice que no se pudo consultar; y
+`rutas-tapadas.test.ts` revisa el orden en **todos** los archivos de rutas, no solo
+en el de compras. Al abrir por fin, listaba servicios como «Agotado»: quedan fuera
+salvo que tengan un minimo capturado.
+
+**La leccion:** «no hay nada» y «no pude revisar» tienen que verse distinto. Y el
+orden de las rutas no se ve leyendo una ruta: hay que mirarlas todas juntas.
+
+---
+
+## 181. Un ensayo de «dos a la vez» que nunca las hizo chocar
+
+**Sintoma:** ninguno; el ensayo pasaba. Se vio al sabotearlo: se quito el
+`FOR UPDATE` de las existencias -lo unico que impide que dos ordenes aparten el
+mismo kilo- y el ensayo de dos liberaciones simultaneas siguio en verde.
+
+**Por que no chocaban:** se lanzaban con `Promise.all`, pero la segunda estrenaba
+conexion a la base, y abrir una toma unos 40 ms. Cuando llegaba, la primera ya habia
+terminado. Era una despues de la otra con nombre de simultaneas.
+
+**Intentos fallidos:** (1) una liberacion y luego la otra; (2) `Promise.all`, que es
+salir a la vez, no llegar a la vez.
+
+**Lo que se hizo:** una barrera (`chocando`, en `scripts/ensayo/ordenes.ts`). Toma el
+candado de las ordenes, lanza las acciones, **espera a ver con `pg_blocking_pids` que
+todas estan formadas**, y las suelta juntas. Si no llegaron a formarse, el ensayo
+falla en vez de pasar.
+
+El candado del codigo estaba bien; lo que no habia era prueba de ello. Los otros dos
+usos de `Promise.all` (cinco altas, cuatro envios repetidos) si chocan: caen al
+sabotearlos.
+
+**La leccion:** una prueba de concurrencia tiene que demostrar primero que hubo
+concurrencia.
+
+---
+
+## 182. Con permiso para dar de alta productos se podia vaciar el almacen
+
+**Sintoma:** ninguno. Salio de preguntarse que perfil podia llamar cada ruta.
+
+Sacar material de una orden pedia `producto:manage`, que Ventas y Compras traen **de
+base**. El ajuste manual de existencias pide `inventory:adjust`, que no traen. La
+puerta de atras del almacen pedia menos que la de enfrente. Ademas el modulo solo lo
+exigia la pantalla: por la API, un cajero podia consultar cuanto cuesta la hora de
+cada persona.
+
+Lo de las ordenes nunca se desplego. Lo de consultar recetas, recursos y unidades sin
+tener el modulo **si estaba desplegado** desde las fases 1 a 3.
+
+**Lo que se hizo:**
+
+- Ver: el modulo Productos, exigido al montar las cuatro rutas en `app.ts`.
+- Crear, autorizar, liberar y cancelar: `producto:manage`.
+- **Sacar y devolver material: `inventory:adjust`**, la misma que un ajuste.
+- La pantalla no ensena botones que van a rebotar. Dice que capacidad falta, con el
+  nombre exacto que tiene en Usuarios -> Permisos.
+
+Comprobado contra el servidor con cuatro perfiles (punto de venta, ventas, almacen, y
+tesoreria con el ajuste otorgado) y en pantalla con tres.
+
+**La leccion:** el permiso va con **lo que la accion hace**, no con el modulo donde
+vive. Si baja existencias, pide lo mismo que bajar existencias.
+
+---
+
+## 183. La hora salia seis horas adelante, y en local se veia bien
+
+**Sintoma:** en la maquina de desarrollo, ninguno. En Render, lo hecho a las 23:35
+del 26/12/2026 se habria leido «27/12/2026 05:35».
+
+`TO_CHAR(created_at, 'DD/MM/YYYY HH24:MI')` sobre un `timestamptz` escribe en la zona
+de la **sesion de la base**. La local esta en `America/Mexico_City`; la de Render, en
+UTC. Y `CURRENT_DATE` es el dia de la base: despues de las 18:00 ya es manana. Una
+receta autorizada a las 19:00 regia desde el dia siguiente, y las tarifas y
+equivalencias nacian con la fecha corrida porque la tabla trae `DEFAULT CURRENT_DATE`.
+
+Ninguna prueba podia verlo: donde corren, las dos zonas son la misma.
+
+**Lo que se hizo:**
+
+- `enMexico(columna)` y `HOY_MX`, en `utils/fecha-mx.ts`, usados en los cuatro
+  servicios de produccion y en el del impuesto sobre nomina.
+- Toda vigencia nueva dice desde que dia; no se le deja al valor de la tabla.
+- El ensayo de ordenes corre con la base **en UTC** (`PGOPTIONS='-c TimeZone=UTC'`),
+  como produccion, y comprueba «hoy» con un instante fijo: si mirara el reloj, solo
+  morderia de noche.
+- `hora-mexico.test.ts` no deja entrar otra marca de tiempo sin convertir.
+
+`enMexico` es SOLO para `timestamptz`. En un `timestamp` sin zona hace la cuenta al
+reves; por eso el Kardex, que usa ese tipo, **no se arreglo aqui** (ver PENDIENTES).
+
+**La leccion:** lo que depende de la zona del servidor no se puede probar en una
+maquina que esta en la misma zona. El ensayo corre como corre produccion.
+
+---
+
+## 184. La primera version de la fase 4 pasaba 478 pruebas y no se podia usar
+
+**Sintoma:** ninguno en las pruebas. El commit `efa1008` **nunca se empujo**: se
+reviso entero, leyendolo y usandolo, antes de darlo por bueno. Lo que traia:
+
+| Lo que hacia | Lo que habria pasado |
+|---|---|
+| La pantalla mandaba `clave`; el servidor leia `claveEvento` | **Ningun consumo se podia capturar** desde la pantalla |
+| Indice unico por `(orden, clave_evento)` | Una captura con dos insumos reventaba en el segundo |
+| Lo disponible se leia fuera de la transaccion que aparta | Dos ordenes apartaban el mismo material |
+| El consumo no miraba lo apartado por otros | Una orden se comia el material de otra |
+| Un consumo parcial no bajaba la reserva | Lo consumido se restaba dos veces de lo disponible |
+| Devolver sin tope | Se devolvia mas de lo que salio y el almacen se inflaba |
+| La devolucion se guardaba sin costo | La orden seguia cargando material que ya regreso |
+| Cancelar mandaba a capturar la devolucion, y una cancelada no la admitia | Lo reusable no tenia por donde volver |
+| `centro_costo_id = $5` siempre, al editar | Cambiar la fecha borraba el centro de costo |
+| Los opcionales no se congelaban | La orden no los ensenaba |
+| La merma y el factor no se guardaban | Decia «merma 0» y «factor 1» de todo insumo |
+| Almacen y centro sin comprobar de quien son | Una orden podia apuntar a los de otra empresa |
+| Misma clave con otro contenido: «ya estaba» | La segunda captura se perdia y se anunciaba como hecha |
+| Totales con `float` | Centavos que no cuadran |
+| Faltaba `orden_reservas(orden_id)` | Recorrido completo en cada consulta de una orden |
+| Soltar, editar y el centro solo existian en el servidor | No habia boton |
+
+**Por que las pruebas no lo vieron.** El mock contestaba lo que el codigo esperaba, y
+el frontend no tiene corredor: nadie juntaba los dos lados. El indice que faltaba lo
+encontro el `EXPLAIN` de **todas** las consultas, no el de la que se sospechaba.
+
+**Lo que se hizo:** se corrigio todo, y `pantallas-produccion.test.ts` compara lo que
+la pantalla manda con lo que el servidor lee, y cada peticion con una ruta que la
+conteste.
+
+**La leccion:** una cifra grande de pruebas en verde no dice que se pueda usar. Lo
+primero que se hace con una pantalla nueva es **usarla**.
+
+---
+
+## 185. Dos pantallas entregadas que reventaban al abrirse
+
+**Sintoma:** Unidades y equivalencias (fase 1) y Recetas (fase 2) no abrian. Las dos
+**estaban desplegadas**.
+
+Las dos armaban su lista de productos con `(productos?.data || []).map(...)`, pero la
+API contesta `{ data: { products: [...] } }`. `data` es un objeto, no una lista, y un
+objeto no tiene `.map`. El `|| []` no protege de nada: solo sirve si falta el dato, no
+si viene en otra forma.
+
+**Lo que se hizo:** usar `useProductos()`, que ya sabe leer esa respuesta y es el que
+usan los demas buscadores. Se abrieron y se usaron las dos.
+
+Y `getProducts` y `getWarehouses` ya dicen que forma tiene su respuesta: con eso, las
+pantallas como estaban **no compilan**.
+
+**La leccion:** compilar no es abrir, y menos si lo que llega es `any`. Un `any` en el
+cliente de la API apaga al compilador en todas las pantallas que lo usan.
+
+---
+
+## 186. «1,250» se volvia NaN, y NaN pasa casi todas las comprobaciones
+
+`Number('1,250')` es `NaN`, y `NaN` atraviesa lo que deberia frenarlo:
+
+- En JavaScript `NaN <= 0` es **falso**: «si es cero o menos, rechaza» lo deja pasar.
+- En Postgres `'NaN'::numeric > 0` es **verdadero**: el CHECK de la tabla tampoco.
+
+**Donde salio:** la merma y las cantidades de recetas y ordenes; el factor de una
+equivalencia, que con coma contestaba 500 y con `NaN` se habria podido guardar «de
+todos modos»; un consumo de energia que ensenaba «= NaN kWh»; `?anio=abc` y los
+decimales de «Convertir» (`-1`, `2.5`), que contestaban 500. Y `ConversionImposible`
+junto con unos veinte `Error` sin tipo llegaban como «error interno», con el mensaje
+util perdido en la bitacora.
+
+**Lo que se hizo:** un solo lector para todo numero capturado (`captura.ts`, y su par
+en la pantalla). Contesta el numero **como texto**, nunca como `float`; la coma se
+rechaza diciendo como se escribe, porque «1,250» puede ser mil doscientos cincuenta o
+uno y cuarto. Los errores llevan su tipo: 400 lo mal escrito, 422 lo que no se puede
+convertir. Y un tope superior en el CHECK (`tasa <= 9.99`) rechaza `NaN` de paso,
+porque en `NUMERIC` es mayor que cualquier numero.
+
+**La leccion:** una comprobacion de rango se escribe diciendo lo que SI se acepta. La
+que enumera lo que se rechaza deja pasar lo que no se compara con nada.
+
+---
+
+## 187. Un costo que no se sabe no es cero, y una unidad desconocida no es la misma
+
+**Sintoma:** el simulador daba un costo mas bajo, sin decir por que.
+
+- `products.avg_cost` nace en **0**, nunca en nulo. El aviso de «sin costo» preguntaba
+  por nulo, asi que **no podia salir nunca**: lo que jamas se compro entraba gratis.
+- Con «ultimo costo» se leia `last_cost`, que guarda **dos** decimales: una arandela de
+  $0.0345 salia a $0.03. `avg_cost` guarda seis y, con esa politica, ES el ultimo.
+- Si la unidad del almacen no se reconocia, se suponia igual a la de la receta: 5 kg
+  acababan siendo 5 cajas.
+- Los avisos de una sub-receta no subian: arriba se veia un costo completo.
+
+**Lo que se hizo:** hay costo -> ese. Existencia a costo cero -> cero, y se dice. Sin
+existencia -> la ultima compra, y se dice. Nunca comprado -> **no se sabe**, y la
+receta sale incompleta. Una unidad desconocida se dice; no se supone.
+
+**La leccion:** antes de escribir «si no hay dato», mirar en el esquema como se ve
+«no hay dato». Los ensayos usaban un costo nulo que esa columna nunca produce, y por
+eso pasaban.
+
+---
+
+## 188. Una nomina con faltas o prestamos no podia generar su poliza
+
+**Sintoma:** la poliza se detenia pidiendo la cuenta de un concepto que **no salia en
+la pantalla donde se asignan**. No habia forma de resolverlo.
+
+Faltaban en `CONCEPTOS_NOMINA`, entre otros: faltas (020), prestamos (012), cuotas
+sindicales (019), articulos de la empresa (017) y fondo de ahorro del trabajador (018).
+FONACOT si estaba, pero con ese nombre, y en el recibo viaja como `011`.
+
+Y varias cuentas sugeridas eran de otra cosa:
+
+| Concepto | Proponia | Es |
+|---|---|---|
+| 003 PTU | 601.13 (Indemnizaciones) | 601.21 |
+| 015 Vales de despensa | 601.10 (Gratificaciones) | 601.15 |
+| 022 Prima por antiguedad | 601.16 | 601.11 |
+| 023 y 025 Separacion e indemnizacion | 601.17 | 601.13 |
+| 050 Viaticos | 601.11 | 601.49 |
+| Deduccion 006 | «Caja / fondo de ahorro» | Descuento por incapacidad |
+| Percepcion 049 | «Ingresos asimilados» | Premios de asistencia |
+
+**Lo que se hizo:** toda clave que un recibo pueda traer tiene donde ponerle cuenta, y
+una desconocida cae en «otros». Las que no todos usan no cuentan como pendientes
+mientras no aparezcan. Donde el repositorio no tiene el detalle oficial no se propone
+cuenta: la elige el usuario. **No se cambio ninguna asignacion ya guardada.**
+
+**La leccion:** cuando un proceso se detiene pidiendo un dato, hay que comprobar que
+exista una pantalla donde ponerlo.
+
+---
+
+## 189. Siete comprobaciones que no decian lo que parecia
+
+Salieron al falsificar la fase 4 entera (149 sabotajes). Todas estaban en verde.
+
+1. **La tanda O decia «42 de 42» y no era fiable:** contaba como detectado cualquier
+   fallo, incluido el del sabotaje que ni compilaba. Se rehizo con copias aparte y
+   tres respuestas posibles: CAE, SOBREVIVE e INVALIDO.
+2. **Una comprobacion en negativo** buscaba que NO saliera un aviso, con el texto sin
+   acento. El aviso lo llevaba, asi que nunca lo iba a encontrar. Ahora el mismo
+   patron tiene que encontrarlo primero donde si va.
+3. **Un sabotaje que caia por otra razon:** quitar el filtro de empresa con `$1 = $1`
+   rompia los tipos («uuid = text») y tronaba todo. Hay que leer CON QUE cae, no solo
+   que caiga.
+4. **Un mock que contestaba por turno:** la primera consulta recibia la primera
+   respuesta, fuera cual fuera. Si el codigo preguntaba otra cosa, no se enteraba.
+5. **Un sabotaje corrido contra la prueba equivocada** sobrevivio y parecia un hueco.
+6. **`jest --json` con `BigInt`** reventaba al escribir el informe y todo salia
+   INVALIDO.
+7. La de concurrencia (#181).
+
+**Lo que se hizo:** 149 sabotajes, 148 caen y uno sobrevive a proposito (quita un
+filtro que otras dos consultas repiten).
+
+**La leccion:** ademas de #131 y #133, leer el **motivo** de cada caida. Una tanda que
+siempre dice que si vale lo mismo que ninguna.
+
+---
+
+## 190. Lo que solo se ve abriendo la pantalla
+
+Ninguna de estas la vio una prueba. Todas salieron de usarla:
+
+- Mensajes que mandaban a un menu que no existe, o con un nombre que ya no tiene.
+- Un mensaje que culpaba al costo cuando lo que faltaba era la conversion.
+- El Kardex decia «PRODUCCION» en vez del folio: el renglon no llevaba a ningun lado.
+- «Dashboard» de Nomina, encendido siempre: a un `NavLink` cuya direccion es el
+  principio de otras le falta `end`.
+- Recetas se desbordaba por debajo de 1280 px.
+- Un parrafo partido en tres columnas: dentro de un `flex`, cada trozo de texto entre
+  etiquetas es una columna. Va todo en un solo `<span>`.
+- Fechas AAAA-MM-DD en la tabla del subsidio, y el campo de fecha del navegador en
+  Energia y Ordenes, que en una maquina en ingles lee 03/07 como 7 de marzo.
+- Una etapa nueva de la receta reemplazaba en silencio a la primera.
+- Unas 220 lineas visibles sin acentos.
+
+Al poner los acentos se cayeron 15 comprobaciones de los ensayos. Estaba bien que se
+cayeran: **el texto que ve el usuario es parte del contrato.**
+
+**La leccion:** cada pantalla se abre, se usa entera y se mira a dos anchos antes de
+entregarla.

@@ -25,18 +25,58 @@ import { query, transaction, transactionQuery } from '../../config/database';
 import {
   ValidationError, NotFoundError, ConflictError,
 } from '../../middleware/errorHandler';
-import { applyMovementTx } from '../inventory/inventory.service';
+import { applyMovementTx, resolveCostingMethod } from '../inventory/inventory.service';
+import { exigirCantidad } from './captura';
+import { enMexico, HOY_MX } from '../../utils/fecha-mx';
 import { simular } from './recetas.service';
+import { unidad as leerUnidad } from './unidades.service';
+import { _interno } from './unidades';
 import {
   EstadoOrden, exigirTransicion, revisarTransicion, calcularDisponible,
-  normalizarClaveEvento, folioSiguiente, PREFIJO_FOLIO, avanceDeInsumo,
-  aCantidadDeInventario, admiteConsumo, sePuedeEditar, tieneReserva,
-  QUE_SIGNIFICA,
+  topeDeConsumo, normalizarClaveEvento, mismaCaptura,
+  folioSiguiente, PREFIJO_FOLIO, PATRON_FOLIO, avanceDeInsumo,
+  sumarMovimientos, importeDe, costoDeDevolucion, aCantidadDeInventario,
+  admiteConsumo, admiteDevolucion, sePuedeEditar, tieneReserva, QUE_SIGNIFICA,
 } from './ordenes';
+
+const { aEntero } = _interno;
 
 // ===========================================================================
 // LO DISPONIBLE
 // ===========================================================================
+
+/* Un solo texto para las dos versiones. Eran dos copias iguales, y dos copias
+ * de «cuanto hay disponible» acaban dando dos respuestas.
+ *
+ * El fisico pasa por `warehouses` porque `warehouse_stock` no tiene
+ * company_id: sin ese JOIN, el almacen de otra empresa contestaba su
+ * existencia (garantia G10). */
+const SQL_FISICO =
+  `COALESCE((SELECT ws.quantity FROM warehouse_stock ws
+               JOIN warehouses w ON w.id = ws.warehouse_id
+              WHERE ws.warehouse_id = $2 AND ws.product_id = $3
+                AND w.company_id = $1), 0) AS fisico`;
+
+const SQL_RESERVA_TIENDA =
+  `COALESCE((SELECT SUM(ec.cantidad) FROM ec_inventory_reservation ec
+              WHERE ec.company_id = $1 AND ec.product_id = $3
+                AND ec.estado = 'ACTIVA'
+                AND (ec.expira_at IS NULL OR ec.expira_at > NOW())), 0) AS res_ec`;
+
+const SQL_DISPONIBLE =
+  `SELECT ${SQL_FISICO},
+          COALESCE((SELECT SUM(res.cantidad) FROM orden_reservas res
+                     WHERE res.company_id = $1 AND res.warehouse_id = $2
+                       AND res.product_id = $3
+                       AND res.estado = 'ACTIVA' AND res.deleted_at IS NULL), 0) AS res_prod,
+          ${SQL_RESERVA_TIENDA}`;
+
+const aDisponible = (x: any, pedido?: string) => calcularDisponible({
+  fisico: String(x.fisico),
+  reservadoProduccion: String(x.res_prod),
+  reservadoEcommerce: String(x.res_ec),
+  pedido,
+});
 
 /**
  * Cuanto se puede comprometer de un producto en un almacen.
@@ -48,68 +88,40 @@ import {
 export async function disponibleDe(
   companyId: string, warehouseId: string, productId: string, pedido?: string,
 ) {
-  const r = await query<any>(
-    `SELECT
-       COALESCE((SELECT ws.quantity FROM warehouse_stock ws
-                  WHERE ws.warehouse_id = $2 AND ws.product_id = $3), 0) AS fisico,
-       COALESCE((SELECT SUM(res.cantidad) FROM orden_reservas res
-                  WHERE res.company_id = $1 AND res.warehouse_id = $2
-                    AND res.product_id = $3
-                    AND res.estado = 'ACTIVA' AND res.deleted_at IS NULL), 0) AS res_prod,
-       COALESCE((SELECT SUM(ec.cantidad) FROM ec_inventory_reservation ec
-                  WHERE ec.company_id = $1 AND ec.product_id = $3
-                    AND ec.estado = 'ACTIVA'
-                    AND (ec.expira_at IS NULL OR ec.expira_at > NOW())), 0) AS res_ec`,
-    [companyId, warehouseId, productId]);
-
-  const x = r.rows[0];
-  return calcularDisponible({
-    fisico: String(x.fisico),
-    reservadoProduccion: String(x.res_prod),
-    reservadoEcommerce: String(x.res_ec),
-    pedido,
-  });
+  const r = await query<any>(SQL_DISPONIBLE, [companyId, warehouseId, productId]);
+  return aDisponible(r.rows[0], pedido);
 }
 
-/** Igual, pero dentro de una transaccion ya abierta y con el stock bloqueado. */
-async function disponibleDeTx(
-  client: PoolClient, companyId: string, warehouseId: string,
-  productId: string, pedido?: string,
-) {
-  /* FOR UPDATE sobre el renglon de stock: sin esto, dos liberaciones a la vez
-   * leerian el mismo disponible y las dos creerian que les alcanza. El bloqueo
-   * las pone en fila (garantia G7). applyMovementTx vuelve a tomarlo despues,
-   * y FOR UPDATE es reentrante dentro de la misma transaccion. */
-  await transactionQuery(client,
-    `INSERT INTO warehouse_stock (warehouse_id, product_id)
-     VALUES ($1, $2) ON CONFLICT (warehouse_id, product_id) DO NOTHING`,
-    [warehouseId, productId]);
-  await transactionQuery(client,
-    `SELECT id FROM warehouse_stock
+/**
+ * Pone en fila a quien quiera tocar este producto en este almacen.
+ *
+ * Va en su propia consulta y ANTES de leer lo disponible. Si se bloqueara y se
+ * sumara en la misma, al despertar Postgres releeria el renglon bloqueado pero
+ * no las reservas, y la segunda orden decidiria con la foto vieja.
+ *
+ * Si el producto no tiene renglon en ese almacen no hay nada que bloquear, y
+ * no se crea uno: warehouse_stock solo lo escribe applyMovement. Sin existencia
+ * las dos ordenes ven que les falta, asi que ninguna aparta de mas.
+ */
+async function bloquearStock(
+  c: PoolClient, warehouseId: string, productId: string,
+): Promise<{ promedio: string }> {
+  const r = await transactionQuery<any>(c,
+    `SELECT avg_cost FROM warehouse_stock
       WHERE warehouse_id = $1 AND product_id = $2 FOR UPDATE`,
     [warehouseId, productId]);
+  return { promedio: String(r.rows[0]?.avg_cost ?? 0) };
+}
 
-  const r = await transactionQuery<any>(client,
-    `SELECT
-       COALESCE((SELECT ws.quantity FROM warehouse_stock ws
-                  WHERE ws.warehouse_id = $2 AND ws.product_id = $3), 0) AS fisico,
-       COALESCE((SELECT SUM(res.cantidad) FROM orden_reservas res
-                  WHERE res.company_id = $1 AND res.warehouse_id = $2
-                    AND res.product_id = $3
-                    AND res.estado = 'ACTIVA' AND res.deleted_at IS NULL), 0) AS res_prod,
-       COALESCE((SELECT SUM(ec.cantidad) FROM ec_inventory_reservation ec
-                  WHERE ec.company_id = $1 AND ec.product_id = $3
-                    AND ec.estado = 'ACTIVA'
-                    AND (ec.expira_at IS NULL OR ec.expira_at > NOW())), 0) AS res_ec`,
+/** Lo disponible, con el stock ya bloqueado (garantia G7). */
+async function disponibleDeTx(
+  c: PoolClient, companyId: string, warehouseId: string,
+  productId: string, pedido: string,
+) {
+  await bloquearStock(c, warehouseId, productId);
+  const r = await transactionQuery<any>(c, SQL_DISPONIBLE,
     [companyId, warehouseId, productId]);
-
-  const x = r.rows[0];
-  return calcularDisponible({
-    fisico: String(x.fisico),
-    reservadoProduccion: String(x.res_prod),
-    reservadoEcommerce: String(x.res_ec),
-    pedido,
-  });
+  return aDisponible(r.rows[0], pedido);
 }
 
 // ===========================================================================
@@ -117,14 +129,13 @@ async function disponibleDeTx(
 // ===========================================================================
 
 export async function ordenesDe(
-  companyId: string, filtros: { estado?: string; productId?: string; desde?: string } = {},
+  companyId: string, filtros: { estado?: string; productId?: string } = {},
 ) {
   const cond: string[] = ['o.company_id = $1', 'o.deleted_at IS NULL'];
   const params: any[] = [companyId];
 
   if (filtros.estado) { params.push(filtros.estado); cond.push(`o.estado = $${params.length}`); }
   if (filtros.productId) { params.push(filtros.productId); cond.push(`o.product_id = $${params.length}`); }
-  if (filtros.desde) { params.push(filtros.desde); cond.push(`o.created_at >= $${params.length}`); }
 
   const r = await query<any>(
     `SELECT o.id, o.folio, o.estado, o.cantidad, o.unidad,
@@ -134,7 +145,7 @@ export async function ordenesDe(
             TO_CHAR(o.fecha_plan, 'DD/MM/YYYY') AS fecha_plan_txt,
             TO_CHAR(o.fecha_inicio, 'DD/MM/YYYY') AS fecha_inicio_txt,
             TO_CHAR(o.fecha_fin, 'DD/MM/YYYY') AS fecha_fin_txt,
-            TO_CHAR(o.created_at, 'DD/MM/YYYY') AS creada_txt,
+            TO_CHAR(${enMexico('o.created_at')}, 'DD/MM/YYYY') AS creada_txt,
             p.sku, p.name AS producto,
             r.nombre AS receta, v.version,
             wi.name AS almacen_insumos, wt.name AS almacen_terminado,
@@ -184,8 +195,8 @@ export async function ordenDe(companyId: string, id: string) {
             r.nombre AS receta, v.version,
             wi.name AS almacen_insumos, wt.name AS almacen_terminado,
             cc.nombre AS centro,
-            TO_CHAR(o.created_at, 'DD/MM/YYYY') AS creada_txt,
-            TO_CHAR(o.liberada_at, 'DD/MM/YYYY') AS liberada_txt,
+            TO_CHAR(${enMexico('o.created_at')}, 'DD/MM/YYYY') AS creada_txt,
+            TO_CHAR(${enMexico('o.liberada_at')}, 'DD/MM/YYYY') AS liberada_txt,
             TO_CHAR(o.fecha_plan, 'DD/MM/YYYY') AS fecha_plan_txt,
             TO_CHAR(o.fecha_inicio, 'DD/MM/YYYY') AS fecha_inicio_txt,
             TO_CHAR(o.fecha_fin, 'DD/MM/YYYY') AS fecha_fin_txt,
@@ -221,7 +232,7 @@ export async function ordenDe(companyId: string, id: string) {
         ORDER BY p.name`, [id]),
     query<any>(
       `SELECT oc.*, p.sku, p.name AS producto, w.name AS almacen,
-              TO_CHAR(oc.created_at, 'DD/MM/YYYY HH24:MI') AS cuando,
+              TO_CHAR(${enMexico('oc.created_at')}, 'DD/MM/YYYY HH24:MI') AS cuando,
               u.first_name || ' ' || u.last_name AS quien
          FROM orden_consumos oc
          JOIN products p   ON p.id = oc.product_id
@@ -230,30 +241,40 @@ export async function ordenDe(companyId: string, id: string) {
         WHERE oc.orden_id = $1 AND oc.deleted_at IS NULL
         ORDER BY oc.created_at`, [id]),
     query<any>(
-      `SELECT ev.*, TO_CHAR(ev.created_at, 'DD/MM/YYYY HH24:MI') AS cuando,
+      `SELECT ev.*, TO_CHAR(${enMexico('ev.created_at')}, 'DD/MM/YYYY HH24:MI') AS cuando,
               u.first_name || ' ' || u.last_name AS quien
          FROM orden_eventos ev
          LEFT JOIN users u ON u.id = ev.created_by
         WHERE ev.orden_id = $1 ORDER BY ev.created_at DESC`, [id]),
   ]);
 
-  // Lo consumido y lo devuelto, por insumo.
-  const porProducto = new Map<string, { cons: number; dev: number }>();
+  // Lo consumido y lo devuelto, por producto.
+  const porProducto = new Map<string, any[]>();
   for (const c of cons.rows) {
-    const k = c.product_id;
-    const v = porProducto.get(k) || { cons: 0, dev: 0 };
-    if (c.tipo === 'DEVOLUCION') v.dev += Number(c.cantidad);
-    else v.cons += Number(c.cantidad);
-    porProducto.set(k, v);
+    porProducto.set(c.product_id, [...(porProducto.get(c.product_id) || []), c]);
   }
 
+  /* Lo que la orden tiene en su poder: lo que saco y no ha regresado. Es lo
+   * unico que se puede devolver, y no se arma desde los insumos de la receta
+   * porque tambien pudo sacar material que la receta no lleva. */
+  const enPoder = [...porProducto.values()]
+    .map((movs) => ({
+      productId: movs[0].product_id, sku: movs[0].sku, producto: movs[0].producto,
+      unidad: movs[0].unidad_almacen, cantidad: sumarMovimientos(movs).neto,
+    }))
+    .filter((m) => Number(m.cantidad) > 0);
+
+  const apartado = new Map<string, string>(
+    res.rows.filter((r) => r.estado === 'ACTIVA')
+      .map((r) => [r.product_id, String(r.cantidad)]));
+
   const insumos = ins.rows.map((i) => {
-    const mov = porProducto.get(i.product_id) || { cons: 0, dev: 0 };
+    const mov = sumarMovimientos(porProducto.get(i.product_id) || []);
     const { productId: _ignorado, ...av } = avanceDeInsumo({
       productId: i.product_id,
       requerido: String(i.cantidad_almacen),
-      consumido: String(mov.cons),
-      devuelto: String(mov.dev),
+      consumido: mov.consumido,
+      devuelto: mov.devuelto,
     });
     return {
       id: i.id,
@@ -268,6 +289,8 @@ export async function ordenDe(companyId: string, id: string) {
       factorUsado: String(i.factor_usado),
       factorOrigen: i.factor_origen,
       esOpcional: i.es_opcional,
+      /** Lo que sigue apartado para esta orden. */
+      apartado: apartado.get(i.product_id) ?? '0',
       ...av,
     };
   });
@@ -303,6 +326,7 @@ export async function ordenDe(companyId: string, id: string) {
     motivoCancela: x.motivo_cancela,
     sePuedeEditar: sePuedeEditar(x.estado),
     admiteConsumo: admiteConsumo(x.estado),
+    admiteDevolucion: admiteDevolucion(x.estado) && enPoder.length > 0,
     tieneReserva: tieneReserva(x.estado),
     /** A donde puede ir, para que la pantalla sepa que botones ensenar. */
     transiciones: (['AUTORIZADA', 'LIBERADA', 'EN_PROCESO', 'BORRADOR', 'CANCELADA'] as EstadoOrden[])
@@ -310,8 +334,15 @@ export async function ordenDe(companyId: string, id: string) {
       .filter((t) => t.legal)
       .map((t) => ({ a: t.a, efectos: t.efectos })),
     insumos,
+    enPoder,
+    /** Lo que esta orden lleva cargado en material: lo que saco menos lo que
+     *  devolvio, en pesos. Es la misma suma de arriba, exacta y sin `number`. */
+    costoMaterial: sumarMovimientos(cons.rows.map((c) => ({
+      tipo: c.tipo, cantidad: c.costo_total ?? 0,
+    }))).neto,
     reservas: res.rows.map((r) => ({
-      id: r.id, sku: r.sku, producto: r.producto, almacen: r.almacen,
+      id: r.id, productId: r.product_id, sku: r.sku, producto: r.producto,
+      almacen: r.almacen,
       cantidad: String(r.cantidad), unidad: r.unidad_almacen, estado: r.estado,
     })),
     consumos: cons.rows.map((c) => ({
@@ -323,7 +354,7 @@ export async function ordenDe(companyId: string, id: string) {
       nota: c.nota, cuando: c.cuando, quien: c.quien,
     })),
     eventos: evs.rows.map((e) => ({
-      antes: e.estado_antes, despues: e.estado_despues,
+      id: e.id, antes: e.estado_antes, despues: e.estado_despues,
       detalle: e.detalle, cuando: e.cuando, quien: e.quien,
     })),
   };
@@ -343,31 +374,29 @@ export async function crearOrden(
     folio?: string; notas?: string;
   },
 ) {
-  if (!d.versionId) throw new ValidationError('Hay que decir que receta se va a producir.');
-  if (!d.cantidad || Number(d.cantidad) <= 0) {
-    throw new ValidationError('La cantidad a producir tiene que ser mayor que cero.');
-  }
+  if (!d.versionId) throw new ValidationError('Hay que decir qué receta se va a producir.');
+  const cantidad = exigirCantidad(d.cantidad, 'la cantidad a producir');
   if (!d.almacenInsumosId) {
-    throw new ValidationError('Falta de que almacen sale la materia prima.');
+    throw new ValidationError('Falta decir de qué almacén sale la materia prima.');
   }
   if (!d.almacenTerminadoId) {
-    throw new ValidationError('Falta a que almacen entra el producto terminado.');
+    throw new ValidationError('Falta decir a qué almacén entra el producto terminado.');
   }
 
   // La version tiene que ser de esta empresa y estar AUTORIZADA.
   const v = await query<any>(
     `SELECT v.id, v.estado, v.receta_id, r.product_id, r.unidad_base, r.nombre
        FROM receta_versiones v
-       JOIN recetas r ON r.id = v.receta_id
+       JOIN recetas r ON r.id = v.receta_id AND r.deleted_at IS NULL
       WHERE v.id = $1 AND v.company_id = $2 AND v.deleted_at IS NULL`,
     [d.versionId, companyId]);
-  if (!v.rows[0]) throw new NotFoundError('Esa version de receta no existe en esta empresa.');
+  if (!v.rows[0]) throw new NotFoundError('Esa versión de receta no existe en esta empresa.');
 
   if (v.rows[0].estado !== 'AUTORIZADA') {
     throw new ValidationError(
-      `La receta "${v.rows[0].nombre}" esta en ${v.rows[0].estado}. Una orden solo `
-      + 'se puede basar en una version AUTORIZADA: producir contra un borrador es '
-      + 'producir contra algo que nadie reviso.',
+      `La receta "${v.rows[0].nombre}" está en ${v.rows[0].estado}. Una orden solo `
+      + 'se puede basar en una versión AUTORIZADA: producir contra un borrador es '
+      + 'producir contra algo que nadie revisó.',
     );
   }
 
@@ -378,42 +407,61 @@ export async function crearOrden(
     [[d.almacenInsumosId, d.almacenTerminadoId], companyId]);
   const ids = new Set(w.rows.map((x: any) => x.id));
   if (!ids.has(d.almacenInsumosId)) {
-    throw new NotFoundError('El almacen de insumos no existe en esta empresa.');
+    throw new NotFoundError('El almacén de insumos no existe en esta empresa.');
   }
   if (!ids.has(d.almacenTerminadoId)) {
-    throw new NotFoundError('El almacen de terminado no existe en esta empresa.');
+    throw new NotFoundError('El almacén de terminado no existe en esta empresa.');
   }
   const inactivo = w.rows.find((x: any) => !x.is_active);
   if (inactivo) {
-    throw new ValidationError(`El almacen "${inactivo.name}" esta inactivo.`);
+    throw new ValidationError(`El almacén "${inactivo.name}" está inactivo.`);
   }
 
-  const unidad = d.unidad || v.rows[0].unidad_base;
+  if (d.centroCostoId) await exigirCentro(companyId, d.centroCostoId);
+
+  /* La orden puede pedirse en otra unidad de la misma magnitud -millares, si la
+   * receta va por pieza-, pero no en kilos de algo que se cuenta: eso reventaba
+   * mucho despues, al repasar, y sin decir de donde venia. */
+  let unidad = v.rows[0].unidad_base as string;
+  if (d.unidad && d.unidad !== unidad) {
+    const [pide, base] = await Promise.all([leerUnidad(d.unidad), leerUnidad(unidad)]);
+    if (!pide) throw new ValidationError(`No conozco la unidad "${d.unidad}".`);
+    if (!base || pide.magnitud !== base.magnitud) {
+      throw new ValidationError(
+        `La receta "${v.rows[0].nombre}" produce en ${base?.nombre || unidad} y la orden `
+        + `viene en ${pide.nombre}: no se puede comparar una cosa con la otra.`);
+    }
+    unidad = pide.codigo;
+  }
 
   return transaction(async (c) => {
     let folio = (d.folio || '').trim();
     if (!folio) {
       /* El folio se calcula DENTRO de la transaccion y con el renglon de la
        * empresa bloqueado: si no, dos altas simultaneas sacarian el mismo
-       * numero y la segunda reventaria contra el indice unico. */
-      await transactionQuery(c, `SELECT id FROM companies WHERE id = $1 FOR UPDATE`, [companyId]);
-      /* SE BUSCA EL ULTIMO FOLIO DE ESTA SERIE, ORDENADO POR FOLIO.
+       * numero y la segunda reventaria contra el indice unico.
        *
-       * Antes esto decia `ORDER BY created_at DESC`, y estaba mal por dos
-       * razones. La de fondo: tomaba de base el ultimo folio CREADO, fuera de
-       * la serie que fuera. Si alguien capturaba a mano "LINEA1-0001" -que se
-       * permite a proposito-, la siguiente orden automatica salia "LINEA1-0002"
-       * en vez de "OP-000002", y la numeracion de la empresa se partia en dos.
+       * FOR NO KEY UPDATE y no FOR UPDATE: el segundo choca con el FOR KEY
+       * SHARE que toma cualquier INSERT que apunte a `companies`, o sea que dar
+       * de alta una orden dejaba esperando a las ventas y a las facturas de la
+       * misma empresa. Este sigue poniendo en fila a las ordenes entre si, que
+       * es lo unico que hace falta. */
+      await transactionQuery(c,
+        `SELECT id FROM companies WHERE id = $1 FOR NO KEY UPDATE`, [companyId]);
+
+      /* EL ULTIMO FOLIO DE ESTA SERIE, ORDENADO POR FOLIO.
        *
-       * La de forma: `created_at` no tiene indice, asi que era un Seq Scan de
-       * la tabla entera CON LA EMPRESA BLOQUEADA. Medido con 20,000 ordenes:
-       * 6.26 ms de Seq Scan contra 0.11 ms de Index Only Scan Backward sobre
-       * idx_orden_folio_unico, que ya existe y es (company_id, folio). Y el
-       * Seq Scan crece con la tabla; el otro no. */
+       * Por fecha de alta estaba mal: tomaba de base el ultimo folio creado,
+       * fuera de la serie que fuera, y un "LINEA1-0001" capturado a mano hacia
+       * que la siguiente automatica saliera "LINEA1-0002". Por prefijo tambien
+       * estaba mal -ver PATRON_FOLIO-. Se filtra por el formato completo.
+       *
+       * Sale de idx_orden_folio_unico, que ya es (company_id, folio), leido de
+       * atras para adelante. Importa porque corre con la empresa bloqueada. */
       const u = await transactionQuery<any>(c,
         `SELECT folio FROM ordenes_produccion
-          WHERE company_id = $1 AND deleted_at IS NULL AND folio LIKE $2
-          ORDER BY folio DESC LIMIT 1`, [companyId, `${PREFIJO_FOLIO}-%`]);
+          WHERE company_id = $1 AND deleted_at IS NULL AND folio ~ $2
+          ORDER BY folio DESC LIMIT 1`, [companyId, PATRON_FOLIO]);
       folio = folioSiguiente(u.rows[0]?.folio ?? null, PREFIJO_FOLIO);
     }
 
@@ -425,14 +473,14 @@ export async function crearOrden(
             fecha_plan, notas, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
         [companyId, folio, v.rows[0].receta_id, d.versionId, v.rows[0].product_id,
-         String(d.cantidad), unidad, d.almacenInsumosId, d.almacenTerminadoId,
+         cantidad, unidad, d.almacenInsumosId, d.almacenTerminadoId,
          d.centroCostoId || null, d.fechaPlan || null, d.notas || null, userId || null]);
 
       await transactionQuery(c,
         `INSERT INTO orden_eventos (company_id, orden_id, estado_despues, detalle, created_by)
          VALUES ($1,$2,'BORRADOR',$3,$4)`,
         [companyId, r.rows[0].id,
-         `Alta de la orden: ${d.cantidad} ${unidad} de ${v.rows[0].nombre}`, userId || null]);
+         `Alta de la orden: ${cantidad} ${unidad} de ${v.rows[0].nombre}`, userId || null]);
 
       return { id: r.rows[0].id, folio, creado: true };
     } catch (e: any) {
@@ -444,40 +492,92 @@ export async function crearOrden(
   });
 }
 
-/** Cambia lo editable de una orden. Solo en BORRADOR o AUTORIZADA. */
+/** El centro de costo tiene que ser de esta empresa (garantia G10). */
+async function exigirCentro(companyId: string, centroId: string) {
+  const r = await query<any>(
+    `SELECT id FROM centros_costo
+      WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`, [centroId, companyId]);
+  if (!r.rows[0]) throw new NotFoundError('Ese centro de costo no existe en esta empresa.');
+}
+
+/**
+ * Cambia lo editable de una orden. Solo en BORRADOR o AUTORIZADA.
+ *
+ * SOLO SE TOCA LO QUE VIENE. Antes el centro de costo se escribia siempre, asi
+ * que corregir las notas lo borraba sin decir nada.
+ *
+ * CAMBIAR LA CANTIDAD DE UNA AUTORIZADA LE QUITA LA AUTORIZACION. Lo que
+ * alguien reviso fueron 100 piezas, no 100,000: si la autorizacion sobreviviera
+ * al cambio, no querria decir nada.
+ */
 export async function editarOrden(
   companyId: string, userId: string | undefined, id: string,
   d: { cantidad?: string | number; fechaPlan?: string | null;
-       centroCostoId?: string | null; notas?: string },
+       centroCostoId?: string | null; notas?: string | null },
 ) {
-  const o = await query<any>(
-    `SELECT estado FROM ordenes_produccion
-      WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`, [id, companyId]);
-  if (!o.rows[0]) throw new NotFoundError('Esa orden no existe en esta empresa.');
+  const cantidad = d.cantidad == null
+    ? null : exigirCantidad(d.cantidad, 'la cantidad a producir');
+  if (d.centroCostoId) await exigirCentro(companyId, d.centroCostoId);
 
-  const estado = o.rows[0].estado as EstadoOrden;
-  if (!sePuedeEditar(estado)) {
-    throw new ValidationError(
-      `Una orden ${estado} ya no se edita. ${QUE_SIGNIFICA[estado]} Si hay que `
-      + 'cambiarle algo, cancelala y levanta otra.',
-    );
-  }
-  if (d.cantidad != null && Number(d.cantidad) <= 0) {
-    throw new ValidationError('La cantidad tiene que ser mayor que cero.');
-  }
+  return transaction(async (c) => {
+    /* Con la orden bloqueada: sin esto, alguien podia liberarla entre la
+     * lectura y el UPDATE, y quedaba una orden liberada pidiendo una cantidad
+     * distinta de la que aparto. */
+    const o = await transactionQuery<any>(c,
+      `SELECT estado, cantidad FROM ordenes_produccion
+        WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+      [id, companyId]);
+    if (!o.rows[0]) throw new NotFoundError('Esa orden no existe en esta empresa.');
 
-  await query(
-    `UPDATE ordenes_produccion
-        SET cantidad = COALESCE($3, cantidad),
-            fecha_plan = COALESCE($4, fecha_plan),
-            centro_costo_id = $5,
-            notas = COALESCE($6, notas),
-            updated_at = NOW()
-      WHERE id = $1 AND company_id = $2`,
-    [id, companyId, d.cantidad != null ? String(d.cantidad) : null,
-     d.fechaPlan || null, d.centroCostoId || null, d.notas ?? null]);
+    const estado = o.rows[0].estado as EstadoOrden;
+    if (!sePuedeEditar(estado)) {
+      throw new ValidationError(
+        `Una orden ${estado} ya no se edita. ${QUE_SIGNIFICA[estado]} Si hay que `
+        + 'cambiarle algo, cancélala y levanta otra.',
+      );
+    }
 
-  return { id, actualizado: true };
+    const cambiaCantidad = cantidad != null
+      && aEntero(cantidad) !== aEntero(String(o.rows[0].cantidad));
+    const pierdeAutorizacion = cambiaCantidad && estado === 'AUTORIZADA';
+
+    const sets = ['updated_at = NOW()'];
+    const params: any[] = [id, companyId];
+    const pon = (columna: string, valor: any) => {
+      params.push(valor);
+      sets.push(`${columna} = $${params.length}`);
+    };
+    if (cantidad != null) pon('cantidad', cantidad);
+    if (d.fechaPlan !== undefined) pon('fecha_plan', d.fechaPlan || null);
+    if (d.centroCostoId !== undefined) pon('centro_costo_id', d.centroCostoId || null);
+    if (d.notas !== undefined) pon('notas', d.notas || null);
+    if (pierdeAutorizacion) {
+      sets.push(`estado = 'BORRADOR'`, 'autorizada_por = NULL', 'autorizada_at = NULL');
+    }
+
+    await transactionQuery(c,
+      `UPDATE ordenes_produccion SET ${sets.join(', ')}
+        WHERE id = $1 AND company_id = $2`, params);
+
+    if (cambiaCantidad) {
+      await transactionQuery(c,
+        `INSERT INTO orden_eventos
+           (company_id, orden_id, estado_antes, estado_despues, detalle, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [companyId, id, estado, pierdeAutorizacion ? 'BORRADOR' : estado,
+         `Cambió la cantidad: de ${Number(o.rows[0].cantidad)} a ${Number(cantidad)}`
+         + (pierdeAutorizacion ? '. Pierde la autorización: era para otra cantidad' : ''),
+         userId || null]);
+    }
+
+    return {
+      id, actualizado: true,
+      aviso: pierdeAutorizacion
+        ? 'La orden regresó a borrador: estaba autorizada para otra cantidad y hay '
+          + 'que volver a autorizarla.'
+        : undefined,
+    };
+  });
 }
 
 // ===========================================================================
@@ -491,6 +591,9 @@ export interface ProblemaLiberacion {
   que: string;
   /** Que hay que capturar para arreglarlo. */
   comoSeArregla: string;
+  /** Se arregla en Unidades y equivalencias, con ESTE producto. La pantalla pone
+   *  ahi un enlace en vez de mandar a buscarlo. */
+  esDeUnidades: boolean;
 }
 
 /**
@@ -514,27 +617,76 @@ export async function revisarLiberacion(companyId: string, id: string) {
 
   const problemas: ProblemaLiberacion[] = [];
   const faltantes: any[] = [];
+  const sinCosto: any[] = [];
+  const avisos: string[] = [...sim.avisos];
 
-  for (const i of sim.insumos) {
-    if (i.esOpcional) continue;
-
+  const insumos = sim.insumos.map((i) => {
     /* GARANTIA G1 Y CRITERIO #4: sin la conversion, NO SE LIBERA.
      *
      * Aqui es donde de verdad muerde. El simulador avisa y sigue -es una
      * simulacion, no pasa nada-, pero una orden liberada aparta material de un
      * almacen real: si el motor no sabe cuantos kilos son 14,285 piezas, no
-     * puede apartar nada y adivinarlo seria mover existencias a ojo. */
-    if (i.problema) {
+     * puede apartar nada y adivinarlo seria mover existencias a ojo.
+     *
+     * QUE NO TENGA COSTO NO LO IMPIDE. Se sabe cuanto sacar; lo que no se sabe
+     * es a cuanto entra al lote. Un material nuevo que llega el lunes no tiene
+     * costo el viernes, y frenarlo pidiendo «captura la equivalencia» mandaba
+     * a arreglar algo que no estaba roto. Se avisa aparte.
+     *
+     * Se escribe al reves -todo problema impide, menos ese- para que uno nuevo
+     * que se agregue al costeo frene hasta que alguien decida que no. */
+    const muyPoco = !i.problema && Number(i.cantidadInventario) <= 0;
+    const impide = (!!i.problema && i.tipoProblema !== 'SIN_COSTO') || muyPoco;
+    return { ...i, impide, muyPoco };
+  });
+
+  /* LO QUE LA ORDEN VA A PAGAR ES EL COSTO DEL ALMACEN DEL QUE SALE, no la
+   * referencia del simulador. Existencia que entro con un ajuste sin costo esta
+   * en cero: se consume gratis y el lote sale barato sin que nada lo diga. */
+  const enCero = await query<any>(
+    `SELECT ws.product_id
+       FROM warehouse_stock ws
+       JOIN warehouses w ON w.id = ws.warehouse_id
+      WHERE w.company_id = $1 AND ws.warehouse_id = $2
+        AND ws.product_id = ANY($3::uuid[])
+        AND ws.quantity > 0 AND ws.avg_cost = 0`,
+    [companyId, orden.almacen_insumos_id, insumos.map((i) => i.productId)]);
+  const gratis = new Set(enCero.rows.map((x) => x.product_id));
+
+  for (const i of insumos) {
+    if (i.impide) {
+      const que = i.muyPoco
+        ? `Para esta cantidad sale menos de una millonésima de ${i.unidadInventario}, `
+          + 'y el almacén no la puede registrar.'
+        : i.problema!;
+      if (i.esOpcional) {
+        avisos.push(`El insumo opcional ${i.sku} no entra a la orden: ${que}`);
+        continue;
+      }
       problemas.push({
         productId: i.productId,
         sku: i.sku,
         producto: i.nombre,
-        que: i.problema,
-        comoSeArregla: 'Captura la equivalencia del producto en Productos -> '
-                     + 'Unidades y equivalencias, y vuelve a intentar.',
+        que,
+        comoSeArregla: i.muyPoco
+          ? 'Sube la cantidad de la orden, o lleva ese material en una unidad más chica.'
+          : i.comoSeArregla || '',
+        esDeUnidades: i.tipoProblema === 'UNIDAD' || i.tipoProblema === 'CONVERSION',
       });
       continue;
     }
+
+    if (i.tipoProblema === 'SIN_COSTO' || gratis.has(i.productId)) {
+      sinCosto.push({
+        productId: i.productId, sku: i.sku, producto: i.nombre,
+        que: gratis.has(i.productId)
+          ? 'Hay existencia en este almacén, pero a costo cero: entraría gratis al lote. Si '
+            + 'no fue un regalo, corrígelo en Almacén → Existencias con un ajuste: sale lo '
+            + 'que hay y vuelve a entrar con su costo.'
+          : i.problema,
+      });
+    }
+    if (i.esOpcional) continue;
 
     const disp = await disponibleDe(
       companyId, orden.almacen_insumos_id, i.productId, i.cantidadInventario);
@@ -551,18 +703,27 @@ export async function revisarLiberacion(companyId: string, id: string) {
     estado: orden.estado as EstadoOrden,
     sePuedeLiberar: t.legal && problemas.length === 0,
     transicion: t,
-    /* Lo que IMPIDE liberar: conversiones que faltan. */
+    /* Lo que IMPIDE liberar: no se sabe cuanto material sacar. */
     problemas,
     /* Lo que no impide pero hay que saber: material que no alcanza. Se puede
      * liberar igual -el material llega manana- pero se avisa. */
     faltantes,
-    insumos: sim.insumos.map((i) => ({
+    /* Tampoco impide: material que entraria al lote sin costo. */
+    sinCosto,
+    insumos: insumos.map((i) => ({
       productId: i.productId, sku: i.sku, producto: i.nombre,
       cantidadReceta: i.cantidadASurtir, unidadReceta: i.unidad,
+      mermaPct: i.mermaPct,
       cantidadAlmacen: i.cantidadInventario, unidadAlmacen: i.unidadInventario,
-      conversion: i.conversion, esOpcional: i.esOpcional, problema: i.problema,
+      factorConversion: i.factorConversion, conversion: i.conversion,
+      esOpcional: i.esOpcional, impide: i.impide,
     })),
-    avisos: sim.avisos,
+    avisos,
+    /** Con que datos de la orden se hizo este repaso. */
+    basadoEn: {
+      cantidad: String(orden.cantidad), unidad: orden.unidad,
+      versionId: orden.version_id, almacenId: orden.almacen_insumos_id,
+    },
   };
 }
 
@@ -592,53 +753,89 @@ export async function liberarOrden(
     throw new ValidationError(
       `No se puede liberar: ${p.que} (${p.sku} — ${p.producto}). ${p.comoSeArregla}`
       + (previo.problemas.length > 1
-        ? ` Y hay ${previo.problemas.length - 1} insumo(s) mas en la misma situacion.`
+        ? ` Y hay ${previo.problemas.length - 1} insumo(s) más en la misma situación.`
         : ''),
     );
   }
 
-  if (previo.faltantes.length > 0 && !opciones.aunqueFalteMaterial) {
-    const f = previo.faltantes[0];
-    throw new ConflictError(
-      `No alcanza el material: ${f.sku} — ${f.producto}. ${f.aviso} `
-      + 'Si el material va a llegar antes de empezar, puedes liberar de todos modos; '
-      + 'el apartado quedara en negativo y se vera.',
-    );
-  }
-
   return transaction(async (c) => {
-    /* Se vuelve a leer el estado DENTRO de la transaccion. Entre el repaso de
+    /* Se vuelve a leer la orden DENTRO de la transaccion. Entre el repaso de
      * arriba y este punto pudo pasar cualquier cosa, incluida otra liberacion
      * de la misma orden. */
     const o = await transactionQuery<any>(c,
-      `SELECT estado, almacen_insumos_id FROM ordenes_produccion
+      `SELECT estado, cantidad, unidad, version_id, almacen_insumos_id
+         FROM ordenes_produccion
         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL FOR UPDATE`,
       [id, companyId]);
     if (!o.rows[0]) throw new NotFoundError('Esa orden no existe en esta empresa.');
     exigirTransicion(o.rows[0].estado, 'LIBERADA');
 
-    const almacen = o.rows[0].almacen_insumos_id;
+    const hoy = o.rows[0];
+    const almacen = hoy.almacen_insumos_id;
+    if (String(hoy.cantidad) !== previo.basadoEn.cantidad
+        || hoy.unidad !== previo.basadoEn.unidad
+        || hoy.version_id !== previo.basadoEn.versionId
+        || almacen !== previo.basadoEn.almacenId) {
+      throw new ConflictError(
+        'Alguien cambió la orden mientras se revisaba. Repásala otra vez: lo que se '
+        + 'iba a apartar ya no corresponde a lo que la orden pide.');
+    }
 
-    for (const i of previo.insumos) {
+    /* LO DISPONIBLE SE DECIDE AQUI, CON EL STOCK BLOQUEADO (garantia G7).
+     *
+     * El repaso sirve para avisar, no para decidir: corre sin bloquear nada.
+     * Decidiendo alla, dos encargados que liberaban a la vez veian los dos los
+     * mismos 500 kg y apartaban 400 cada uno.
+     *
+     * Siempre en el mismo orden: dos liberaciones que comparten insumos y los
+     * bloquean al reves se quedarian esperando la una a la otra. */
+    const porProducto = [...previo.insumos]
+      .sort((a, b) => (a.productId < b.productId ? -1 : 1));
+
+    const faltantes: Array<{ sku: string; producto: string; aviso: string }> = [];
+    for (const i of porProducto) {
       if (i.esOpcional) continue;
+      const d = await disponibleDeTx(c, companyId, almacen, i.productId, i.cantidadAlmacen);
+      if (d.aviso) faltantes.push({ sku: i.sku, producto: i.producto, aviso: d.aviso });
+    }
+
+    if (faltantes.length > 0 && !opciones.aunqueFalteMaterial) {
+      const f = faltantes[0];
+      throw new ConflictError(
+        `No alcanza el material: ${f.sku} — ${f.producto}. ${f.aviso} `
+        + 'Si el material va a llegar antes de empezar, puedes liberar de todos modos: '
+        + 'lo disponible quedará en negativo, a la vista, hasta que llegue.',
+      );
+    }
+
+    let congelados = 0;
+    for (const [n, i] of previo.insumos.entries()) {
+      // Aqui solo puede ser un opcional: los demas ya frenaron arriba.
+      if (i.impide) continue;
 
       await transactionQuery(c,
         `INSERT INTO orden_insumos
-           (company_id, orden_id, product_id, cantidad_receta, unidad_receta,
-            cantidad_almacen, unidad_almacen, factor_origen)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         ON CONFLICT (orden_id, product_id) DO NOTHING`,
-        [companyId, id, i.productId, i.cantidadReceta, i.unidadReceta,
-         i.cantidadAlmacen, i.unidadAlmacen, i.conversion || null]);
+           (company_id, orden_id, product_id, cantidad_receta, unidad_receta, merma_pct,
+            cantidad_almacen, unidad_almacen, factor_usado, factor_origen,
+            es_opcional, orden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [companyId, id, i.productId, i.cantidadReceta, i.unidadReceta, i.mermaPct,
+         i.cantidadAlmacen, i.unidadAlmacen, i.factorConversion, i.conversion || null,
+         i.esOpcional, n]);
+      congelados += 1;
 
-      // Y se aparta. Una reserva activa por producto y almacen.
+      /* Un opcional se congela -para poder sacarlo si se usa- pero no se aparta:
+       * seria bloquear material por si acaso. */
+      if (i.esOpcional) continue;
+
+      /* `created_at` lleva la hora del reloj y no la del inicio de la
+       * transaccion: es lo que decide quien aparto primero, y eso es quien tomo
+       * antes el candado, no quien empezo antes. */
       await transactionQuery(c,
         `INSERT INTO orden_reservas
-           (company_id, orden_id, product_id, warehouse_id, cantidad, unidad_almacen, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (orden_id, product_id, warehouse_id)
-           WHERE estado = 'ACTIVA' AND deleted_at IS NULL
-         DO UPDATE SET cantidad = EXCLUDED.cantidad`,
+           (company_id, orden_id, product_id, warehouse_id, cantidad, unidad_almacen,
+            created_by, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,clock_timestamp())`,
         [companyId, id, i.productId, almacen, i.cantidadAlmacen, i.unidadAlmacen,
          userId || null]);
     }
@@ -655,24 +852,23 @@ export async function liberarOrden(
          (company_id, orden_id, estado_antes, estado_despues, detalle, created_by)
        VALUES ($1,$2,$3,'LIBERADA',$4,$5)`,
       [companyId, id, previo.estado,
-       `Receta congelada (${previo.insumos.filter((i) => !i.esOpcional).length} insumos) `
-       + 'y material apartado'
-       + (previo.faltantes.length > 0
-         ? `. Se libero aunque falte material en ${previo.faltantes.length} insumo(s)`
+       `Receta congelada (${congelados} insumos) y material apartado`
+       + (faltantes.length > 0
+         ? `. Se liberó aunque falte material en ${faltantes.length} insumo(s)`
          : ''),
        userId || null]);
 
     return {
       id,
       liberada: true,
-      insumosCongelados: previo.insumos.filter((i) => !i.esOpcional).length,
-      faltantes: previo.faltantes.length,
+      insumosCongelados: congelados,
+      faltantes: faltantes.length,
     };
   });
 }
 
 // ===========================================================================
-// CONSUMIR — donde el almacen baja de verdad
+// CONSUMIR Y DEVOLVER — donde el almacen se mueve de verdad
 // ===========================================================================
 
 export interface LineaConsumo {
@@ -682,7 +878,93 @@ export interface LineaConsumo {
 }
 
 /**
- * Saca material del almacen a cuenta de la orden.
+ * Lo que hay y de quien es, visto desde una orden.
+ *
+ * `anteriores` y `posteriores` se separan por cuando se aparto, no por el folio:
+ * quien aparto antes tiene derecho antes (ver `topeDeConsumo`). Si la orden no
+ * tiene nada apartado de este producto, todas las demas cuentan como ajenas y
+ * da lo mismo de que lado caigan.
+ */
+const SQL_TOPE =
+  `WITH act AS (
+     SELECT res.id, res.orden_id, res.cantidad, res.created_at
+       FROM orden_reservas res
+      WHERE res.company_id = $1 AND res.warehouse_id = $2 AND res.product_id = $3
+        AND res.estado = 'ACTIVA' AND res.deleted_at IS NULL),
+   mia AS (SELECT * FROM act WHERE orden_id = $4)
+   SELECT ${SQL_FISICO},
+          COALESCE((SELECT SUM(cantidad) FROM mia), 0) AS propia,
+          COALESCE((SELECT SUM(a.cantidad) FROM act a
+                     WHERE a.orden_id <> $4
+                       AND EXISTS (SELECT 1 FROM mia m
+                                    WHERE (a.created_at, a.id) < (m.created_at, m.id))), 0)
+            AS anteriores,
+          COALESCE((SELECT SUM(a.cantidad) FROM act a
+                     WHERE a.orden_id <> $4
+                       AND NOT EXISTS (SELECT 1 FROM mia m
+                                        WHERE (a.created_at, a.id) < (m.created_at, m.id))), 0)
+            AS posteriores,
+          (SELECT STRING_AGG(o.folio, ', ' ORDER BY o.folio)
+             FROM act a JOIN ordenes_produccion o ON o.id = a.orden_id
+            WHERE a.orden_id <> $4) AS folios,
+          ${SQL_RESERVA_TIENDA}`;
+
+/** Revienta si la orden no puede sacar esa cantidad (garantia G7). */
+async function exigirQueAlcance(
+  c: PoolClient, companyId: string, almacen: string, ordenId: string,
+  prod: { id: string; sku: string; name: string }, cantidad: string,
+) {
+  const r = await transactionQuery<any>(c, SQL_TOPE,
+    [companyId, almacen, prod.id, ordenId]);
+  const x = r.rows[0];
+  const t = topeDeConsumo({
+    fisico: x.fisico, propia: x.propia,
+    anteriores: x.anteriores, posteriores: x.posteriores,
+    ecommerce: x.res_ec, pide: cantidad,
+  });
+  if (t.alcanza) return;
+  throw new ConflictError(
+    `${prod.sku} — ${prod.name}: ${t.motivo}`
+    + (x.folios
+      ? ` Lo tiene apartado: ${x.folios}. Si esa orden ya no lo va a usar, suelta su `
+        + 'apartado y vuelve a intentar.'
+      : ''));
+}
+
+/** A que costo regresa, y de paso revienta si la orden no tiene tanto. */
+async function exigirQueLoTenga(
+  c: PoolClient, companyId: string, ordenId: string,
+  prod: { id: string; sku: string; name: string }, unidad: string,
+  cantidad: string, promedioAlmacen: string,
+): Promise<string> {
+  const r = await transactionQuery<any>(c,
+    `SELECT COALESCE(SUM(m.signo * m.cantidad), 0) AS neto,
+            COALESCE(SUM(m.signo * m.cantidad * COALESCE(m.costo_unitario, 0)), 0) AS cargado
+       FROM (SELECT CASE WHEN tipo = 'DEVOLUCION' THEN -1 ELSE 1 END AS signo,
+                    cantidad, costo_unitario
+               FROM orden_consumos
+              WHERE orden_id = $1 AND product_id = $2 AND deleted_at IS NULL) m`,
+    [ordenId, prod.id]);
+  const { neto, cargado } = r.rows[0];
+
+  if (aEntero(cantidad) > aEntero(String(neto))) {
+    throw new ConflictError(
+      Number(neto) > 0
+        ? `${prod.sku} — ${prod.name}: se quieren devolver ${Number(cantidad)} ${unidad} y `
+          + `esta orden solo tiene ${Number(neto)} en su poder. Devolver de más inventaria `
+          + 'existencia que no hay.'
+        : `${prod.sku} — ${prod.name}: esta orden no tiene nada de ese producto que `
+          + 'devolver. Si sobró material de otro lado, entra con un ajuste de inventario.');
+  }
+
+  return costoDeDevolucion({
+    metodo: await resolveCostingMethod(c, companyId),
+    neto: String(neto), cargado: String(cargado), promedioAlmacen,
+  });
+}
+
+/**
+ * Saca material del almacen a cuenta de la orden, o lo regresa.
  *
  * TODO VA EN UNA SOLA TRANSACCION: la comprobacion de idempotencia, el
  * movimiento de inventario y el renglon de `orden_consumos`. Si el movimiento
@@ -694,27 +976,39 @@ export interface LineaConsumo {
  * le da dos veces al boton porque la primera «no hizo nada»; un reintento que
  * contesta «ya estaba» es un reintento que no da miedo.
  */
-export async function consumir(
+async function moverMaterial(
   companyId: string,
   userId: string | undefined,
   userEmail: string | undefined,
   ordenId: string,
   lineas: LineaConsumo[],
   claveEvento: string,
-  tipo: 'CONSUMO' | 'DEVOLUCION' = 'CONSUMO',
+  tipo: 'CONSUMO' | 'DEVOLUCION',
 ) {
   const clave = normalizarClaveEvento(claveEvento);
+  const verbo = tipo === 'CONSUMO' ? 'consumir' : 'devolver';
 
   if (!Array.isArray(lineas) || lineas.length === 0) {
-    throw new ValidationError('No hay nada que consumir: la lista viene vacia.');
+    throw new ValidationError(`No hay nada que ${verbo}: la lista viene vacía.`);
   }
 
-  const repetidos = lineas.map((l) => l.productId)
+  const pedidas = lineas.map((l, n) => {
+    if (!l?.productId) {
+      throw new ValidationError(`Al renglón ${n + 1} le falta decir qué producto es.`);
+    }
+    const cantidad = exigirCantidad(l.cantidad, `la cantidad del renglón ${n + 1}`);
+    return {
+      productId: l.productId, nota: l.nota || null,
+      cantidad, mueve: aCantidadDeInventario(cantidad),
+    };
+  });
+
+  const repetidos = pedidas.map((l) => l.productId)
     .filter((p, i, a) => a.indexOf(p) !== i);
   if (repetidos.length > 0) {
     throw new ValidationError(
-      'El mismo producto viene dos veces en la misma captura. Sumalo en un solo '
-      + 'renglon: dos renglones del mismo insumo acaban siendo dos movimientos '
+      'El mismo producto viene dos veces en la misma captura. Súmalo en un solo '
+      + 'renglón: dos renglones del mismo insumo acaban siendo dos movimientos '
       + 'que parecen un duplicado.',
     );
   }
@@ -727,21 +1021,15 @@ export async function consumir(
     if (!o.rows[0]) throw new NotFoundError('Esa orden no existe en esta empresa.');
 
     const estado = o.rows[0].estado as EstadoOrden;
-    if (!admiteConsumo(estado)) {
-      throw new ValidationError(
-        `Una orden ${estado} no admite consumos. ${QUE_SIGNIFICA[estado]}`
-        + (estado === 'AUTORIZADA' || estado === 'BORRADOR'
-          ? ' Libérala primero: liberar es lo que aparta el material y congela la receta.'
-          : ''),
-      );
-    }
-
     const almacen = o.rows[0].almacen_insumos_id;
 
-    /* IDEMPOTENCIA. Se mira ANTES de mover nada. El indice unico sobre
-     * (orden_id, clave_evento) es lo que lo garantiza de verdad si dos
-     * peticiones corren a la vez; esta consulta es para el caso normal, que es
-     * el reintento secuencial. */
+    /* IDEMPOTENCIA, ANTES QUE EL ESTADO. Si el consumo se aplico, la respuesta
+     * se perdio y entre tanto alguien cancelo la orden, el reintento tiene que
+     * contestar «si quedo», no «una orden CANCELADA no admite consumos».
+     *
+     * Dos peticiones a la vez no se cuelan: la orden esta bloqueada, asi que la
+     * segunda espera aqui arriba y al llegar ya ve lo que escribio la primera.
+     * El indice unico queda de respaldo. */
     const ya = await transactionQuery<any>(c,
       `SELECT oc.id, oc.product_id, oc.cantidad, oc.unidad_almacen, oc.tipo,
               oc.costo_unitario, oc.costo_total, oc.movement_id,
@@ -752,24 +1040,50 @@ export async function consumir(
       [ordenId, clave]);
 
     if (ya.rows.length > 0) {
+      const antes = ya.rows.map((x) => ({
+        productId: x.product_id, cantidad: String(x.cantidad), tipo: x.tipo }));
+      if (!mismaCaptura(tipo, pedidas, antes)) {
+        const queda = ya.rows
+          .map((x) => `${x.tipo === 'DEVOLUCION' ? 'devolución' : 'consumo'} de `
+                    + `${Number(x.cantidad)} ${x.unidad_almacen} de ${x.sku}`)
+          .join(', ');
+        throw new ConflictError(
+          `Esa captura ya se había aplicado, pero con otros datos: ${queda}. Lo que mandas `
+          + 'ahora es distinto y NO se aplicó. Recarga la orden y captura solo la '
+          + 'diferencia.');
+      }
       return {
         yaEstaba: true,
         clave,
         movimientos: ya.rows.map((x) => ({
-          productId: x.product_id, sku: x.sku, producto: x.producto,
+          id: x.id, productId: x.product_id, sku: x.sku, producto: x.producto,
           cantidad: String(x.cantidad), unidad: x.unidad_almacen, tipo: x.tipo,
           costoUnitario: x.costo_unitario == null ? null : String(x.costo_unitario),
           costoTotal: x.costo_total == null ? null : String(x.costo_total),
           movementId: x.movement_id,
         })),
-        aviso: 'Este consumo ya se habia aplicado con esta misma clave. No se '
-             + 'duplico nada: esto es lo que quedo registrado la primera vez.',
+        aviso: 'Este movimiento ya se había aplicado con esta misma clave. No se '
+             + 'duplicó nada: esto es lo que quedó registrado la primera vez.',
       };
     }
 
-    const movimientos: any[] = [];
+    const seAdmite = tipo === 'CONSUMO' ? admiteConsumo(estado) : admiteDevolucion(estado);
+    if (!seAdmite) {
+      const porque = estado === 'AUTORIZADA' || estado === 'BORRADOR'
+        ? ' Libérala primero: liberar es lo que aparta el material y congela la receta.'
+        : estado === 'LIBERADA' ? ' Todavía no ha sacado nada que devolver.' : '';
+      throw new ValidationError(
+        `Una orden ${estado} no admite ${tipo === 'CONSUMO' ? 'consumos' : 'devoluciones'}. `
+        + `${QUE_SIGNIFICA[estado]}${porque}`);
+    }
 
-    for (const l of lineas) {
+    /* Se mueve siempre en el mismo orden de producto, se haya capturado como se
+     * haya capturado. Dos ordenes que comparten insumos y los tocan al reves se
+     * quedarian esperando la una a la otra. */
+    const enOrden = [...pedidas].sort((a, b) => (a.productId < b.productId ? -1 : 1));
+    const hechos = new Map<string, any>();
+
+    for (const l of enOrden) {
       const p = await transactionQuery<any>(c,
         `SELECT p.id, p.sku, p.name, p.unit_code,
                 (SELECT oi.unidad_almacen FROM orden_insumos oi
@@ -787,67 +1101,91 @@ export async function consumir(
        * orden sigue hablando en la unidad con que se aparto el material. */
       const unidad = prod.unidad_congelada || prod.unit_code;
 
-      const cantidad = aCantidadDeInventario(String(l.cantidad));
+      const { promedio } = await bloquearStock(c, almacen, l.productId);
+
+      let regresaA: string | undefined;
+      if (tipo === 'CONSUMO') {
+        await exigirQueAlcance(c, companyId, almacen, ordenId, prod, l.cantidad);
+      } else {
+        regresaA = await exigirQueLoTenga(
+          c, companyId, ordenId, prod, unidad, l.cantidad, promedio);
+      }
 
       const mov = await applyMovementTx(c, {
         companyId,
         productId: l.productId,
         movementType: tipo === 'DEVOLUCION' ? 'PRODUCTION_RETURN' : 'PRODUCTION_OUT',
-        quantity: cantidad,
+        quantity: l.mueve,
         ...(tipo === 'DEVOLUCION'
-          ? { warehouseToId: almacen }
+          ? { warehouseToId: almacen, unitCost: Number(regresaA) }
           : { warehouseFromId: almacen }),
-        referenceType: 'PRODUCCION',
+        referenceType: 'orden_produccion',
         referenceId: ordenId,
         reason: `Orden ${o.rows[0].folio}${l.nota ? ` — ${l.nota}` : ''}`,
         userId,
         userEmail,
       });
 
-      const costoUnit = mov.appliedUnitCost;
-      const costoTotal = costoUnit == null ? null : (costoUnit * cantidad);
+      /* El importe sale del costo que quedo EN EL MOVIMIENTO, no de otro
+       * calculo: asi el kardex y la orden dicen la misma cifra. */
+      const imp = mov.appliedUnitCost == null
+        ? null : importeDe(l.cantidad, mov.appliedUnitCost);
 
       const ins = await transactionQuery<any>(c,
         `INSERT INTO orden_consumos
            (company_id, orden_id, product_id, warehouse_id, cantidad, unidad_almacen,
             tipo, costo_unitario, costo_total, movement_id, clave_evento, nota, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-        [companyId, ordenId, l.productId, almacen, String(cantidad), unidad,
-         tipo, costoUnit, costoTotal == null ? null : costoTotal.toFixed(2),
-         mov.movementId, clave, l.nota || null, userId || null]);
+        [companyId, ordenId, l.productId, almacen, l.cantidad, unidad,
+         tipo, imp?.unitario ?? null, imp?.total ?? null,
+         mov.movementId, clave, l.nota, userId || null]);
 
-      movimientos.push({
+      hechos.set(l.productId, {
         id: ins.rows[0].id,
         productId: l.productId,
         sku: prod.sku,
         producto: prod.name,
-        cantidad: String(cantidad),
+        cantidad: l.cantidad,
         unidad,
         tipo,
-        costoUnitario: costoUnit == null ? null : String(costoUnit),
-        costoTotal: costoTotal == null ? null : costoTotal.toFixed(2),
+        costoUnitario: imp?.unitario ?? null,
+        costoTotal: imp?.total ?? null,
         movementId: mov.movementId,
         existenciaQueda: String(mov.newQuantity),
         metodoCosteo: mov.costingMethod,
       });
     }
 
-    /* La reserva se marca consumida cuando ya no queda pendiente. Se hace
-     * despues de mover, no antes: si el movimiento falla, la reserva sigue
-     * apartando el material, que es lo correcto. */
-    if (tipo === 'CONSUMO') {
+    /* LO APARTADO ES SIEMPRE LO QUE FALTA POR SACAR.
+     *
+     * El apartado se quedaba completo hasta que se consumia todo, y mientras
+     * tanto el material se descontaba dos veces: sacar 60 de 100 bajaba la
+     * existencia en 60 y seguia apartando 100, asi que a las demas ordenes les
+     * faltaban 60 kg que si estaban.
+     *
+     * Vale para los dos sentidos: al devolver, la orden vuelve a tener derecho
+     * a ese material. Si de verdad sobro, se suelta a mano.
+     *
+     * Solo mientras la orden siga viva. Una CANCELADA solto lo suyo, y devolver
+     * lo que tenia en el piso no puede volver a apartarselo. */
+    if (tieneReserva(estado)) {
       await transactionQuery(c,
         `UPDATE orden_reservas res
-            SET estado = 'CONSUMIDA', cerrada_at = NOW()
-          WHERE res.orden_id = $1 AND res.estado = 'ACTIVA' AND res.deleted_at IS NULL
-            AND res.product_id = ANY($2::uuid[])
-            AND res.cantidad <= (
-              SELECT COALESCE(SUM(CASE WHEN oc.tipo = 'DEVOLUCION'
-                                       THEN -oc.cantidad ELSE oc.cantidad END), 0)
-                FROM orden_consumos oc
-               WHERE oc.orden_id = res.orden_id AND oc.product_id = res.product_id
-                 AND oc.deleted_at IS NULL)`,
-        [ordenId, lineas.map((l) => l.productId)]);
+            SET cantidad   = CASE WHEN f.pendiente > 0 THEN f.pendiente ELSE f.requerido END,
+                estado     = CASE WHEN f.pendiente > 0 THEN 'ACTIVA' ELSE 'CONSUMIDA' END,
+                cerrada_at = CASE WHEN f.pendiente > 0 THEN NULL ELSE NOW() END
+           FROM (SELECT oi.product_id, oi.cantidad_almacen AS requerido,
+                        oi.cantidad_almacen - COALESCE((
+                          SELECT SUM(CASE WHEN oc.tipo = 'DEVOLUCION'
+                                          THEN -oc.cantidad ELSE oc.cantidad END)
+                            FROM orden_consumos oc
+                           WHERE oc.orden_id = oi.orden_id AND oc.product_id = oi.product_id
+                             AND oc.deleted_at IS NULL), 0) AS pendiente
+                   FROM orden_insumos oi
+                  WHERE oi.orden_id = $1 AND oi.product_id = ANY($2::uuid[])) f
+          WHERE res.orden_id = $1 AND res.product_id = f.product_id
+            AND res.estado IN ('ACTIVA', 'CONSUMIDA') AND res.deleted_at IS NULL`,
+        [ordenId, pedidas.map((l) => l.productId)]);
     }
 
     // Primer consumo: la orden pasa a EN_PROCESO.
@@ -855,7 +1193,7 @@ export async function consumir(
       await transactionQuery(c,
         `UPDATE ordenes_produccion
             SET estado = 'EN_PROCESO',
-                fecha_inicio = COALESCE(fecha_inicio, CURRENT_DATE),
+                fecha_inicio = COALESCE(fecha_inicio, ${HOY_MX}),
                 updated_at = NOW()
           WHERE id = $1 AND company_id = $2`,
         [ordenId, companyId]);
@@ -863,11 +1201,23 @@ export async function consumir(
         `INSERT INTO orden_eventos
            (company_id, orden_id, estado_antes, estado_despues, detalle, created_by)
          VALUES ($1,$2,'LIBERADA','EN_PROCESO',$3,$4)`,
-        [companyId, ordenId, 'Primer consumo: el almacen bajo', userId || null]);
+        [companyId, ordenId, 'Primer consumo: el almacén bajó', userId || null]);
     }
 
-    return { yaEstaba: false, clave, movimientos };
+    return {
+      yaEstaba: false,
+      clave,
+      movimientos: pedidas.map((l) => hechos.get(l.productId)),
+    };
   });
+}
+
+/** Saca material del almacen a cuenta de la orden. */
+export async function consumir(
+  companyId: string, userId: string | undefined, userEmail: string | undefined,
+  ordenId: string, lineas: LineaConsumo[], claveEvento: string,
+) {
+  return moverMaterial(companyId, userId, userEmail, ordenId, lineas, claveEvento, 'CONSUMO');
 }
 
 /** Devuelve material al almacen. Es un consumo al reves. */
@@ -875,7 +1225,7 @@ export async function devolver(
   companyId: string, userId: string | undefined, userEmail: string | undefined,
   ordenId: string, lineas: LineaConsumo[], claveEvento: string,
 ) {
-  return consumir(companyId, userId, userEmail, ordenId, lineas, claveEvento, 'DEVOLUCION');
+  return moverMaterial(companyId, userId, userEmail, ordenId, lineas, claveEvento, 'DEVOLUCION');
 }
 
 // ===========================================================================
@@ -907,7 +1257,7 @@ export async function cancelarOrden(
   const m = (motivo || '').trim();
   if (!m) {
     throw new ValidationError(
-      'Hace falta decir por que se cancela. Dentro de seis meses, una orden '
+      'Hace falta decir por qué se cancela. Dentro de seis meses, una orden '
       + 'cancelada sin motivo es una pregunta sin respuesta.',
     );
   }
@@ -943,16 +1293,23 @@ export async function cancelarOrden(
        VALUES ($1,$2,$3,'CANCELADA',$4,$5)`,
       [companyId, id, antes, m, userId || null]);
 
+    const enElPiso = await transactionQuery<any>(c,
+      `SELECT product_id FROM orden_consumos
+        WHERE orden_id = $1 AND deleted_at IS NULL
+        GROUP BY product_id
+       HAVING SUM(CASE WHEN tipo = 'DEVOLUCION' THEN -cantidad ELSE cantidad END) > 0`,
+      [id]);
+
     return {
       id, cancelada: true,
       reservasSoltadas: sueltas.rows.length,
       efectos: t.efectos,
       /* Lo consumido NO se devuelve solo. Si ya salio material, alguien tiene
        * que decidir si vuelve al almacen o se quedo en el piso. */
-      aviso: antes === 'EN_PROCESO'
-        ? 'Esta orden ya habia consumido material. Lo consumido NO se devolvio al '
-          + 'almacen: si parte de ese material se puede reusar, captura la '
-          + 'devolucion a mano.'
+      aviso: enElPiso.rows.length > 0
+        ? 'Esta orden ya había sacado material y NO se devolvió solo al almacén. Si parte '
+          + 'se puede reusar, captura la devolución en la misma orden: aunque esté '
+          + 'cancelada, la acepta.'
         : undefined,
     };
   });
@@ -1010,27 +1367,47 @@ async function cambiarEstado(
   });
 }
 
-/** Suelta a mano una reserva, sin cancelar la orden. */
+/**
+ * Suelta a mano una reserva, sin cancelar la orden.
+ *
+ * Primero se bloquea la ORDEN y luego la reserva, igual que al consumir. Al
+ * reves, soltar y consumir a la vez se quedarian esperando el uno al otro.
+ */
 export async function soltarReserva(
   companyId: string, userId: string | undefined, reservaId: string,
 ) {
-  const r = await query<any>(
-    `UPDATE orden_reservas
-        SET estado = 'SOLTADA', cerrada_at = NOW()
-      WHERE id = $1 AND company_id = $2 AND estado = 'ACTIVA' AND deleted_at IS NULL
-      RETURNING orden_id, product_id`,
-    [reservaId, companyId]);
-  if (!r.rows[0]) {
-    throw new NotFoundError(
-      'Esa reserva no existe, no es de esta empresa o ya no estaba activa.');
-  }
+  return transaction(async (c) => {
+    const o = await transactionQuery<any>(c,
+      `SELECT o.id, o.estado FROM ordenes_produccion o
+        WHERE o.company_id = $2
+          AND o.id = (SELECT res.orden_id FROM orden_reservas res
+                       WHERE res.id = $1 AND res.company_id = $2)
+          FOR UPDATE`,
+      [reservaId, companyId]);
 
-  await query(
-    `INSERT INTO orden_eventos
-       (company_id, orden_id, estado_antes, estado_despues, detalle, created_by)
-     SELECT $1, $2, estado, estado, 'Se solto a mano el material apartado de un insumo', $3
-       FROM ordenes_produccion WHERE id = $2`,
-    [companyId, r.rows[0].orden_id, userId || null]);
+    const r = o.rows[0] ? await transactionQuery<any>(c,
+      `UPDATE orden_reservas res
+          SET estado = 'SOLTADA', cerrada_at = NOW()
+         FROM products p
+        WHERE res.id = $1 AND res.company_id = $2 AND res.estado = 'ACTIVA'
+          AND res.deleted_at IS NULL AND p.id = res.product_id
+        RETURNING res.cantidad, res.unidad_almacen, p.sku`,
+      [reservaId, companyId]) : { rows: [] as any[] };
 
-  return { soltada: true };
+    if (!r.rows[0]) {
+      throw new NotFoundError(
+        'Esa reserva no existe, no es de esta empresa o ya no estaba activa.');
+    }
+
+    const { cantidad, unidad_almacen: unidad, sku } = r.rows[0];
+    await transactionQuery(c,
+      `INSERT INTO orden_eventos
+         (company_id, orden_id, estado_antes, estado_despues, detalle, created_by)
+       VALUES ($1,$2,$3,$3,$4,$5)`,
+      [companyId, o.rows[0].id, o.rows[0].estado,
+       `Se soltó a mano lo apartado: ${Number(cantidad)} ${unidad} de ${sku}`,
+       userId || null]);
+
+    return { soltada: true, cantidad: String(cantidad), unidad, sku };
+  });
 }

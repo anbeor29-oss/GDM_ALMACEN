@@ -270,10 +270,11 @@ export function createApp(): Express {
   // una ruta genérica del módulo inventory y nunca llega al reporte.
   app.use(`/api/${config.apiVersion}/inventory/reports`, inventoryReportsRoutes);
   app.use(`/api/${config.apiVersion}/inventory`,       inventoryRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/unidades`, produccionUnidadesRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/recetas`,  produccionRecetasRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/recursos`, produccionRecursosRoutes);
-  app.use(`/api/${config.apiVersion}/produccion/ordenes`, produccionOrdenesRoutes);
+  // Con el modulo exigido aqui: enseña costos y lo que cuesta la hora de la gente.
+  app.use(`/api/${config.apiVersion}/produccion/unidades`, ...gated('products'), produccionUnidadesRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/recetas`,  ...gated('products'), produccionRecetasRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/recursos`, ...gated('products'), produccionRecursosRoutes);
+  app.use(`/api/${config.apiVersion}/produccion/ordenes`,  ...gated('products'), produccionOrdenesRoutes);
   app.use(`/api/${config.apiVersion}/purchase-orders`, purchasingRoutes);
   app.use(`/api/${config.apiVersion}/treasury`,        treasuryRoutes);
   app.use(`/api/${config.apiVersion}/auditoria`,       ...gated('auditoria'), auditoriaRoutes);

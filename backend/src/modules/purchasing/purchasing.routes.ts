@@ -77,53 +77,6 @@ router.get(
   })
 );
 
-/** GET /purchase-orders/:id — detalle con items */
-router.get(
-  '/:id',
-  asyncHandler(async (req: Request, res: Response) => {
-    const po = await query<any>(
-      `SELECT po.*, w.code AS warehouse_code, w.name AS warehouse_name,
-              s.business_name AS supplier_name, s.rfc AS supplier_rfc
-         FROM purchase_orders po
-         JOIN warehouses w ON w.id = po.warehouse_id
-         LEFT JOIN customers s ON s.id = po.supplier_id
-        WHERE po.id = $1 AND po.company_id = $2`,
-      [req.params.id, companyId(req)]
-    );
-    if (po.rows.length === 0) throw new NotFoundError('Orden no encontrada');
-
-    const items = await query<any>(
-      `SELECT poi.id, poi.product_id, poi.quantity_suggested, poi.quantity_ordered,
-              poi.quantity_received, poi.last_purchase_price,
-              p.sku, p.name AS product_name, p.unit_code,
-              sp.business_name AS supplier_suggested_name
-         FROM purchase_order_items poi
-         JOIN products p ON p.id = poi.product_id
-         LEFT JOIN customers sp ON sp.id = poi.supplier_suggested_id
-        WHERE poi.purchase_order_id = $1
-        ORDER BY p.name`,
-      [req.params.id]
-    );
-    /* Las facturas ya registradas de esta orden: sin esto, quien abre una
-     * orden surtida no puede saber si la deuda ya se generó o sigue pendiente
-     * de capturar, y acaba registrándola dos veces "por si acaso". */
-    const facturas = await query<any>(
-      `SELECT sps.id, sps.invoice_number, sps.amount, sps.due_date, sps.status,
-              sps.paid_at, c.business_name AS supplier_name
-         FROM supplier_payments_schedule sps
-         LEFT JOIN customers c ON c.id = sps.supplier_id
-        WHERE sps.purchase_order_id = $1
-        ORDER BY sps.created_at`,
-      [req.params.id]
-    );
-
-    res.json({
-      success: true,
-      data: { order: po.rows[0], items: items.rows, facturas: facturas.rows },
-    });
-  })
-);
-
 /**
  * GET /purchase-orders/faltantes — qué hay que comprar, SIN generar nada.
  *
@@ -191,6 +144,57 @@ router.get(
   '/proveedores-a-medias',
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ success: true, data: { proveedores: await listarPreregistros(companyId(req)) } });
+  })
+);
+
+/* VA DESPUES DE LAS QUE TIENEN NOMBRE, Y NO ES GUSTO. Express contesta con la
+ * PRIMERA ruta que embona, y `/:id` embona con todo: declarada arriba se quedaba
+ * con `/faltantes` y con `/proveedores-a-medias`, buscaba una orden con id
+ * «faltantes» y tronaba. La pantalla lo leia como «no hay faltantes». */
+/** GET /purchase-orders/:id — detalle con items */
+router.get(
+  '/:id',
+  asyncHandler(async (req: Request, res: Response) => {
+    const po = await query<any>(
+      `SELECT po.*, w.code AS warehouse_code, w.name AS warehouse_name,
+              s.business_name AS supplier_name, s.rfc AS supplier_rfc
+         FROM purchase_orders po
+         JOIN warehouses w ON w.id = po.warehouse_id
+         LEFT JOIN customers s ON s.id = po.supplier_id
+        WHERE po.id = $1 AND po.company_id = $2`,
+      [req.params.id, companyId(req)]
+    );
+    if (po.rows.length === 0) throw new NotFoundError('Orden no encontrada');
+
+    const items = await query<any>(
+      `SELECT poi.id, poi.product_id, poi.quantity_suggested, poi.quantity_ordered,
+              poi.quantity_received, poi.last_purchase_price,
+              p.sku, p.name AS product_name, p.unit_code,
+              sp.business_name AS supplier_suggested_name
+         FROM purchase_order_items poi
+         JOIN products p ON p.id = poi.product_id
+         LEFT JOIN customers sp ON sp.id = poi.supplier_suggested_id
+        WHERE poi.purchase_order_id = $1
+        ORDER BY p.name`,
+      [req.params.id]
+    );
+    /* Las facturas ya registradas de esta orden: sin esto, quien abre una
+     * orden surtida no puede saber si la deuda ya se generó o sigue pendiente
+     * de capturar, y acaba registrándola dos veces "por si acaso". */
+    const facturas = await query<any>(
+      `SELECT sps.id, sps.invoice_number, sps.amount, sps.due_date, sps.status,
+              sps.paid_at, c.business_name AS supplier_name
+         FROM supplier_payments_schedule sps
+         LEFT JOIN customers c ON c.id = sps.supplier_id
+        WHERE sps.purchase_order_id = $1
+        ORDER BY sps.created_at`,
+      [req.params.id]
+    );
+
+    res.json({
+      success: true,
+      data: { order: po.rows[0], items: items.rows, facturas: facturas.rows },
+    });
   })
 );
 

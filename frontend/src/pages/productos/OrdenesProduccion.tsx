@@ -3,42 +3,51 @@
  *
  * ESTA ES LA PRIMERA PANTALLA QUE MUEVE EL ALMACÉN DE VERDAD.
  * Hasta la fase 3 todo era cálculo: lo que costaría, lo que haría falta. Aquí
- * se baja material del almacén. Por eso la pantalla insiste en tres cosas:
+ * se baja material del almacén. Por eso la pantalla insiste en cuatro cosas:
  *
- * 1. ANTES DE LIBERAR SE ENSEÑA EL REPASO. Qué conversiones faltan (eso
- *    impide liberar) y qué material no alcanza (eso sólo avisa). El botón no
- *    es nunca una sorpresa.
+ * 1. ANTES DE LIBERAR SE ENSEÑA EL REPASO. Qué se va a apartar, qué
+ *    conversiones faltan (eso impide liberar) y qué material no alcanza (eso
+ *    sólo avisa). El botón no es nunca una sorpresa.
  *
- * 2. CADA CAPTURA DE CONSUMO LLEVA UNA CLAVE, GENERADA UNA SOLA VEZ. Si el
- *    internet se cae a media captura y el operador vuelve a dar «Consumir»,
- *    la clave viaja igual y el servidor contesta «esto ya se aplicó» en vez
- *    de bajar el material dos veces. La clave se renueva sólo cuando la
- *    captura se aplica o se vacía.
+ * 2. CADA CAPTURA LLEVA UNA CLAVE, GENERADA UNA SOLA VEZ. Si el internet se cae
+ *    a media captura y el operador vuelve a dar al botón, la clave viaja igual y
+ *    el servidor contesta «esto ya se aplicó» en vez de bajar el material dos
+ *    veces. Sacar y devolver tienen cada uno su clave: cambiar de pestaña con
+ *    una captura en duda no puede tirarla.
  *
  * 3. LO DISPONIBLE NO ES LO QUE HAY. De las existencias se resta lo que otras
- *    órdenes ya apartaron y lo que la tienda tiene vendido sin entregar. La
- *    pantalla enseña las tres cifras por separado, porque «hay 500 y sólo
- *    puedes usar 80» es una frase que hay que poder explicar.
+ *    órdenes ya apartaron y lo que la tienda tiene vendido sin entregar.
+ *
+ * 4. NADA DE LO TECLEADO SE DESCARTA EN SILENCIO. «1,250» con coma no es un
+ *    número para JavaScript: antes ese renglón se caía de la captura y se movían
+ *    los demás sin decirlo. Ahora se detiene y dice cuál es.
  *
  * LAS FECHAS LLEGAN YA EN DD/MM/AAAA DESDE EL SERVIDOR, formateadas con
  * TO_CHAR en Postgres. No se vuelven a tocar aquí: un DATE que viaja como
  * objeto Date pasa por la zona horaria y un 01/03 puede acabar enseñándose
  * como 28/02.
  *
- * LO QUE AQUÍ NO SE HACE
- * Dar entrada al producto terminado y armar la póliza. Eso es la fase 5 y la
- * 7. Una orden llega hasta EN PROCESO y de momento se cierra a mano.
+ * LO QUE AQUÍ NO SE HACE TODAVÍA
+ * Terminar la orden, dar entrada al producto y costearlo es la fase 6; la
+ * póliza, la 7. Hoy una orden llega hasta EN PROCESO y ahí se queda.
  */
 import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ClipboardList, Plus, Loader2, AlertTriangle, Info, CheckCircle2,
-  PackageMinus, PackagePlus, Ban, Lock, Unlock, ArrowLeft, RefreshCw,
+  PackageMinus, PackagePlus, Ban, Lock, Unlock, ArrowLeft, RefreshCw, Pencil,
 } from 'lucide-react';
 import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
+import { esCantidad } from '@/utils/captura';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import ComboBuscable from '@/components/ComboBuscable';
+import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
+import { SoloConsulta } from '@/components/SoloConsulta';
+import CampoFecha from '@/components/CampoFecha';
+import { CAP, useCapacidades } from '@/utils/capacidades';
+import { rutaUnidades } from '@/utils/pantallasProduccion';
 
 const TABS = ['Órdenes', 'Nueva orden'] as const;
 type Tab = (typeof TABS)[number];
@@ -72,9 +81,26 @@ function cifra(v: any): string {
 const dinero = (v: any) =>
   num(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
+/** Un costo unitario puede valer menos de un centavo: $0.0035 no es $0.00. */
+const dineroFino = (v: any) =>
+  num(v).toLocaleString('es-MX', {
+    style: 'currency', currency: 'MXN', maximumFractionDigits: 6 });
+
+/** De DD/MM/AAAA, como llega, a lo que pide CampoFecha. Por texto y
+ *  sin objeto Date: así la zona horaria no puede correrla un día. */
+const aFechaISO = (f?: string | null) => (f ? f.split('/').reverse().join('-') : '');
+
+const mensajeDe = (e: any): string =>
+  e?.response?.data?.message || e?.message || 'No se pudo.';
+
 export function OrdenesProduccionPage() {
   const [tab, setTab] = useState<Tab>('Órdenes');
-  const [abierta, setAbierta] = useState<string | null>(null);
+  /* La orden abierta va en la dirección (?orden=…), no en la memoria de la
+   * pantalla: así el Kardex puede mandar a UNA orden y «atrás» regresa a la lista. */
+  const [params, setParams] = useSearchParams();
+  const abierta = params.get('orden');
+  const setAbierta = (id: string | null) => setParams(id ? { orden: id } : {});
+  const { puede } = useCapacidades();
 
   return (
     <div className="p-6 max-w-[1200px] mx-auto">
@@ -82,17 +108,19 @@ export function OrdenesProduccionPage() {
         <ClipboardList className="w-7 h-7 text-indigo-600" />
         <h1 className="text-2xl font-bold">Órdenes de producción</h1>
       </div>
-      <p className="text-sm text-gray-600 mb-5">
+      <p className="text-sm text-gray-600 mb-2">
         Lo que se va a fabricar, con qué material y cuánto se lleva consumido.
         Liberar aparta el material; consumir lo baja del almacén.
       </p>
+      <EnlacesRelacionados a={['recetas', 'existencias', 'kardex', 'faltantes', 'compras']} className="mb-5" />
+      <SoloConsulta cap="producto:manage" para="crear, autorizar o liberar órdenes" className="mb-5" />
 
       {abierta ? (
-        <DetalleOrden id={abierta} onCerrar={() => setAbierta(null)} />
+        <DetalleOrden key={abierta} id={abierta} onCerrar={() => setAbierta(null)} />
       ) : (
         <>
           <div className="flex gap-1 mb-5">
-            {TABS.map((t, i) => (
+            {TABS.filter((t) => t !== 'Nueva orden' || puede(CAP.producto)).map((t, i) => (
               <button key={t} onClick={() => setTab(t)} className={claseOpcion(i, tab === t)}>
                 {t}
               </button>
@@ -115,7 +143,7 @@ export function OrdenesProduccionPage() {
 function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
   const [estado, setEstado] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['ordenes-produccion', estado],
     queryFn: () => api.ordenesProduccion(estado ? { estado } : {}),
   });
@@ -129,8 +157,8 @@ function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
   return (
     <div>
       <div className="flex items-center gap-3 mb-4">
-        <label className="text-sm text-gray-700">Estado</label>
-        <select value={estado} onChange={(e) => setEstado(e.target.value)}
+        <label className="text-sm text-gray-700" htmlFor="filtro-estado">Estado</label>
+        <select id="filtro-estado" value={estado} onChange={(e) => setEstado(e.target.value)}
           className="border rounded px-3 py-1.5 text-sm">
           <option value="">Todas</option>
           {(estados?.data || []).map((e: any) => (
@@ -144,11 +172,9 @@ function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
         )}
       </div>
 
-      {isLoading ? (
-        <div className="flex items-center gap-2 text-gray-500 py-8">
-          <Loader2 className="w-4 h-4 animate-spin" /> Cargando…
-        </div>
-      ) : filas.length === 0 ? (
+      {isLoading ? <Cargando que="las órdenes" />
+      : error ? <NoCargo error={error} />
+      : filas.length === 0 ? (
         <div className="text-center py-12 text-gray-500">
           <ClipboardList className="w-10 h-10 mx-auto mb-2 opacity-40" />
           <p>No hay órdenes{estado ? ` en ${nombreEstado(estado)}` : ''}.</p>
@@ -167,7 +193,7 @@ function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
                 <th className="px-3 py-2 text-right">Cantidad</th>
                 <th className="px-3 py-2">Estado</th>
                 <th className="px-3 py-2">Planeada</th>
-                <th className="px-3 py-2 text-right">Avance</th>
+                <th className="px-3 py-2 text-right">Movimientos</th>
               </tr>
             </thead>
             <tbody>
@@ -175,7 +201,10 @@ function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
                 <tr key={o.id}
                   onClick={() => onAbrir(o.id)}
                   className="border-t hover:bg-indigo-50 cursor-pointer">
-                  <td className="px-3 py-2 font-mono">{o.folio}</td>
+                  <td className="px-3 py-2 font-mono whitespace-nowrap">
+                    {/* Un botón, para que también se llegue con el teclado. */}
+                    <button className="text-indigo-700 hover:underline">{o.folio}</button>
+                  </td>
                   <td className="px-3 py-2">
                     <div className="font-medium">{o.producto}</div>
                     <div className="text-xs text-gray-500">{o.sku}</div>
@@ -183,17 +212,9 @@ function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
                   <td className="px-3 py-2 text-right">
                     {cifra(o.cantidad)} <span className="text-gray-500">{o.unidad}</span>
                   </td>
-                  <td className="px-3 py-2">
-                    <span className={`px-2 py-0.5 rounded border text-xs font-medium ${COLOR_ESTADO[o.estado] || ''}`}>
-                      {nombreEstado(o.estado)}
-                    </span>
-                  </td>
+                  <td className="px-3 py-2"><Etiqueta estado={o.estado} /></td>
                   <td className="px-3 py-2">{o.fechaPlan || '—'}</td>
-                  <td className="px-3 py-2 text-right">
-                    {o.consumos > 0
-                      ? <span className="text-gray-700">{o.consumos} mov.</span>
-                      : <span className="text-gray-400">—</span>}
-                  </td>
+                  <td className="px-3 py-2 text-right text-gray-700">{o.consumos || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -204,15 +225,62 @@ function ListaOrdenes({ onAbrir }: { onAbrir: (id: string) => void }) {
   );
 }
 
+function Etiqueta({ estado }: { estado: string }) {
+  return (
+    <span className={`px-2 py-0.5 rounded border text-xs font-medium ${COLOR_ESTADO[estado] || ''}`}>
+      {nombreEstado(estado)}
+    </span>
+  );
+}
+
+function Cargando({ que }: { que: string }) {
+  return (
+    <div className="flex items-center gap-2 text-gray-500 py-8">
+      <Loader2 className="w-4 h-4 animate-spin" /> Cargando {que}…
+    </div>
+  );
+}
+
+function NoCargo({ error }: { error: any }) {
+  return (
+    <div className="flex items-start gap-2 bg-rose-50 border border-rose-200 rounded p-3 text-sm">
+      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+      <span>{mensajeDe(error)}</span>
+    </div>
+  );
+}
+
 // ===========================================================================
 // EL ALTA
 // ===========================================================================
+
+/** Los centros de costo, para elegir uno. Es opcional: si la empresa todavía no
+ *  los tiene capturados, el campo no estorba. */
+function CentroCosto({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { data } = useQuery({
+    queryKey: ['centros-costo'],
+    queryFn: () => api.centrosCosto(),
+  });
+  const centros: any[] = (data?.data || []).filter((c: any) => c.activo || c.id === value);
+  if (centros.length === 0) return null;
+  return (
+    <div>
+      <label className="block text-sm font-medium mb-1">Centro de costo (opcional)</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)}
+        className="w-full border rounded px-3 py-2">
+        <option value="">Sin asignar</option>
+        {centros.map((c) => <option key={c.id} value={c.id}>{c.codigo} — {c.nombre}</option>)}
+      </select>
+    </div>
+  );
+}
 
 function NuevaOrden({ onCreada }: { onCreada: (id: string) => void }) {
   const [versionId, setVersionId] = useState('');
   const [cantidad, setCantidad] = useState('');
   const [almacenInsumosId, setAlmacenInsumos] = useState('');
   const [almacenTerminadoId, setAlmacenTerminado] = useState('');
+  const [centroCostoId, setCentro] = useState('');
   const [fechaPlan, setFechaPlan] = useState('');
   const [notas, setNotas] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -243,29 +311,34 @@ function NuevaOrden({ onCreada }: { onCreada: (id: string) => void }) {
       })),
     [recetas],
   );
+  const elegida = opcionesReceta.find((r: any) => r.valor === versionId)?.dato;
 
   /* getWarehouses() ya deja fuera los inactivos: no hace falta filtrar aqui.
    * Y un filtro sobre un campo que no viene -`w.isActive !== false` cuando el
    * campo es undefined- deja pasar todo y da falsa tranquilidad. */
-  const listaAlmacenes: any[] = almacenes?.data || [];
+  const listaAlmacenes: any[] = almacenes?.data?.warehouses || [];
 
   const guardar = async () => {
     if (!versionId) return avisar('Falta decir qué receta se va a producir.');
-    if (num(cantidad) <= 0) return avisar('La cantidad tiene que ser mayor que cero.');
+    if (!esCantidad(cantidad)) {
+      return avisar('Escribe cuánto se va a producir sólo con números y punto decimal, '
+        + 'sin comas: 1250 o 12.5.');
+    }
     if (!almacenInsumosId) return avisar('Falta el almacén de donde sale la materia prima.');
     if (!almacenTerminadoId) return avisar('Falta el almacén donde entra el terminado.');
 
     setGuardando(true);
     try {
       const r = await api.crearOrdenProduccion({
-        versionId, cantidad, almacenInsumosId, almacenTerminadoId,
+        versionId, cantidad: cantidad.trim(), almacenInsumosId, almacenTerminadoId,
+        centroCostoId: centroCostoId || undefined,
         fechaPlan: fechaPlan || undefined, notas: notas || undefined,
       });
-      await avisar(`Orden ${r.data.folio} creada en borrador. Autorízala y libérala `
+      avisar(`Orden ${r.data.folio} creada en borrador. Autorízala y libérala `
         + 'para apartar el material.');
       onCreada(r.data.id);
     } catch (e: any) {
-      await avisar(e?.response?.data?.message || e.message || 'No se pudo crear.');
+      avisar(mensajeDe(e));
     } finally {
       setGuardando(false);
     }
@@ -294,9 +367,12 @@ function NuevaOrden({ onCreada }: { onCreada: (id: string) => void }) {
 
         <div>
           <label className="block text-sm font-medium mb-1">Cuánto se va a producir</label>
-          <input value={cantidad} onChange={(e) => setCantidad(e.target.value)}
-            inputMode="decimal" placeholder="14285"
-            className="w-full border rounded px-3 py-2" />
+          <div className="flex items-center gap-2">
+            <input value={cantidad} onChange={(e) => setCantidad(e.target.value)}
+              inputMode="decimal" placeholder="14285" aria-label="Cantidad a producir"
+              className="flex-1 border rounded px-3 py-2" />
+            {elegida && <span className="text-gray-600">{elegida.unidadBase}</span>}
+          </div>
           <p className="text-xs text-gray-500 mt-1">
             En la unidad de la receta. El material se calcula a escala: la mitad
             del lote lleva la mitad de cada insumo.
@@ -304,32 +380,17 @@ function NuevaOrden({ onCreada }: { onCreada: (id: string) => void }) {
         </div>
 
         <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium mb-1">Material sale de</label>
-            <select value={almacenInsumosId} onChange={(e) => setAlmacenInsumos(e.target.value)}
-              className="w-full border rounded px-3 py-2">
-              <option value="">Elige…</option>
-              {listaAlmacenes.map((w: any) => (
-                <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Terminado entra a</label>
-            <select value={almacenTerminadoId} onChange={(e) => setAlmacenTerminado(e.target.value)}
-              className="w-full border rounded px-3 py-2">
-              <option value="">Elige…</option>
-              {listaAlmacenes.map((w: any) => (
-                <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
-              ))}
-            </select>
-          </div>
+          <SelectAlmacen titulo="Material sale de" lista={listaAlmacenes}
+            value={almacenInsumosId} onChange={setAlmacenInsumos} />
+          <SelectAlmacen titulo="Terminado entra a" lista={listaAlmacenes}
+            value={almacenTerminadoId} onChange={setAlmacenTerminado} />
         </div>
 
+        <CentroCosto value={centroCostoId} onChange={setCentro} />
+
         <div>
-          <label className="block text-sm font-medium mb-1">Fecha planeada (opcional)</label>
-          <input type="date" value={fechaPlan} onChange={(e) => setFechaPlan(e.target.value)}
-            className="border rounded px-3 py-2" />
+          <label htmlFor="orden-fecha" className="block text-sm font-medium mb-1">Fecha planeada (opcional)</label>
+          <CampoFecha id="orden-fecha" value={fechaPlan} onChange={setFechaPlan} className="w-44" />
         </div>
 
         <div>
@@ -338,13 +399,28 @@ function NuevaOrden({ onCreada }: { onCreada: (id: string) => void }) {
             className="w-full border rounded px-3 py-2" />
         </div>
 
-        <button onClick={guardar} disabled={guardando}
-          className="px-5 py-2.5 bg-indigo-600 text-white rounded-md font-medium
-                     hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2">
-          {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+        <Boton onClick={guardar} cargando={guardando} color="indigo"
+          icono={<Plus className="w-4 h-4" />}>
           Crear en borrador
-        </button>
+        </Boton>
       </div>
+    </div>
+  );
+}
+
+function SelectAlmacen({ titulo, lista, value, onChange }: {
+  titulo: string; lista: any[]; value: string; onChange: (v: string) => void;
+}) {
+  return (
+    <div>
+      <label className="block text-sm font-medium mb-1">{titulo}</label>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={titulo}
+        className="w-full border rounded px-3 py-2">
+        <option value="">Elige…</option>
+        {lista.map((w: any) => (
+          <option key={w.id} value={w.id}>{w.code} — {w.name}</option>
+        ))}
+      </select>
     </div>
   );
 }
@@ -356,8 +432,9 @@ function NuevaOrden({ onCreada }: { onCreada: (id: string) => void }) {
 function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
   const qc = useQueryClient();
   const [ocupado, setOcupado] = useState('');
+  const { puede } = useCapacidades();
 
-  const { data, isLoading, refetch } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['orden-produccion', id],
     queryFn: () => api.ordenProduccion(id),
   });
@@ -368,34 +445,41 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
     qc.invalidateQueries({ queryKey: ['ordenes-produccion'] });
   };
 
-  const accion = async (nombre: string, fn: () => Promise<any>, exito?: string) => {
+  /** Hace algo, avisa cómo salió y vuelve a leer la orden. Contesta si se pudo.
+   *  Relee también cuando falla: si falló es que la orden ya no estaba como la
+   *  pantalla la enseñaba. */
+  const accion = async (
+    nombre: string, fn: () => Promise<any>, exito?: string,
+  ): Promise<boolean> => {
     setOcupado(nombre);
     try {
       const r = await fn();
-      if (r?.data?.aviso) await avisar(r.data.aviso);
-      else if (exito) await avisar(exito);
-      await refrescar();
+      const texto = r?.data?.aviso || exito;
+      if (texto) avisar(texto);
+      return true;
     } catch (e: any) {
-      await avisar(e?.response?.data?.message || e.message || 'No se pudo.');
+      avisar(mensajeDe(e));
+      return false;
     } finally {
       setOcupado('');
+      await refrescar();
     }
   };
 
-  if (isLoading || !o) {
-    return (
-      <div className="flex items-center gap-2 text-gray-500 py-8">
-        <Loader2 className="w-4 h-4 animate-spin" /> Cargando la orden…
-      </div>
-    );
+  const volver = (
+    <button onClick={onCerrar}
+      className="text-sm text-gray-600 hover:text-gray-900 flex items-center gap-1 mb-4">
+      <ArrowLeft className="w-4 h-4" /> Volver a la lista
+    </button>
+  );
+
+  if (!o) {
+    return <div>{volver}{isLoading ? <Cargando que="la orden" /> : <NoCargo error={error} />}</div>;
   }
 
   return (
     <div>
-      <button onClick={onCerrar}
-        className="text-sm text-gray-600 hover:text-gray-900 flex items-center gap-1 mb-4">
-        <ArrowLeft className="w-4 h-4" /> Volver a la lista
-      </button>
+      {volver}
 
       {/* Cabecera */}
       <div className="border rounded-lg p-4 mb-5">
@@ -403,9 +487,7 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
           <div>
             <div className="flex items-center gap-3">
               <span className="font-mono text-lg font-bold">{o.folio}</span>
-              <span className={`px-2 py-0.5 rounded border text-xs font-medium ${COLOR_ESTADO[o.estado] || ''}`}>
-                {nombreEstado(o.estado)}
-              </span>
+              <Etiqueta estado={o.estado} />
             </div>
             <div className="mt-1 text-gray-800">
               {cifra(o.cantidad)} {o.unidad} de <strong>{o.producto}</strong>
@@ -422,10 +504,16 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 text-sm">
           <Dato titulo="Material sale de" valor={o.almacenInsumos} />
           <Dato titulo="Terminado entra a" valor={o.almacenTerminado} />
+          <Dato titulo="Receta" valor={`${o.receta} · versión ${o.version}`} />
           <Dato titulo="Planeada" valor={o.fechaPlan} />
-          <Dato titulo="Receta" valor={o.receta} />
+          {o.centro && <Dato titulo="Centro de costo" valor={o.centro} />}
+          {o.autorizadaPor && <Dato titulo="Autorizó" valor={o.autorizadaPor} />}
+          {o.liberadaPor && <Dato titulo="Liberó" valor={`${o.liberadaPor} · ${o.liberada}`} />}
+          {o.consumos?.length > 0
+            && <Dato titulo="Material cargado a la orden" valor={dinero(o.costoMaterial)} />}
         </div>
 
+        {o.notas && <p className="mt-3 text-sm text-gray-700">{o.notas}</p>}
         {o.motivoCancela && (
           <div className="mt-3 bg-rose-50 border border-rose-200 rounded p-2 text-sm">
             <strong>Cancelada:</strong> {o.motivoCancela}
@@ -433,13 +521,20 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
         )}
       </div>
 
-      <Acciones orden={o} ocupado={ocupado} accion={accion} />
+      {puede(CAP.producto) && <Acciones orden={o} ocupado={ocupado} accion={accion} />}
 
-      {o.insumos?.length > 0 && <Insumos orden={o} />}
+      {o.insumos?.length > 0 && (
+        <Insumos orden={o} ocupado={ocupado} accion={accion}
+          puedeSoltar={puede(CAP.producto)} />
+      )}
 
-      {o.estado === 'LIBERADA' || o.estado === 'EN_PROCESO' ? (
-        <CapturaConsumo orden={o} onHecho={refrescar} />
-      ) : null}
+      {/* Sacar material baja existencias: pide lo mismo que un ajuste de inventario. */}
+      {(o.admiteConsumo || o.admiteDevolucion) && (
+        <>
+          {puede(CAP.inventarioAjustar) && <CapturaMaterial orden={o} refrescar={refrescar} />}
+          <SoloConsulta cap="inventory:adjust" para="sacar o devolver material" className="mb-5" />
+        </>
+      )}
 
       {o.consumos?.length > 0 && <Movimientos orden={o} />}
       {o.eventos?.length > 0 && <Bitacora orden={o} />}
@@ -458,43 +553,39 @@ function Dato({ titulo, valor }: { titulo: string; valor: any }) {
 
 // ---------------------------------------------------------------------------
 
-function Acciones({ orden, ocupado, accion }: any) {
+type Accion = (nombre: string, fn: () => Promise<any>, exito?: string) => Promise<boolean>;
+
+function Acciones({ orden: o, ocupado, accion }: {
+  orden: any; ocupado: string; accion: Accion;
+}) {
   const [repaso, setRepaso] = useState<any>(null);
   const [mirando, setMirando] = useState(false);
-  const o = orden;
+  const [panel, setPanel] = useState<'' | 'editar' | 'cancelar'>('');
 
   /* EL REPASO ANTES DEL BOTÓN. Liberar es lo que aparta el material, así que
-   * la pantalla enseña primero qué va a pasar: qué conversiones faltan (y eso
-   * frena) y qué material no alcanza (y eso sólo avisa). */
+   * la pantalla enseña primero qué va a pasar. */
   const repasar = async () => {
+    setPanel('');
     setMirando(true);
     try {
-      const r = await api.revisarLiberacionOrden(o.id);
-      setRepaso(r.data);
+      setRepaso((await api.revisarLiberacionOrden(o.id)).data);
     } catch (e: any) {
-      await avisar(e?.response?.data?.message || e.message);
+      avisar(mensajeDe(e));
     } finally {
       setMirando(false);
     }
   };
 
   const liberar = async (aunqueFalte: boolean) => {
-    await accion('liberar',
+    const ok = await accion('liberar',
       () => api.liberarOrdenProduccion(o.id, aunqueFalte),
       'Material apartado y receta congelada. Ya se puede consumir.');
-    setRepaso(null);
+    if (ok) setRepaso(null);
+    else await repasar();          // algo cambió desde el repaso: se vuelve a mirar
   };
 
-  const cancelar = async () => {
-    const motivo = window.prompt(
-      'Por qué se cancela. Dentro de seis meses esto va a ser la única '
-      + 'explicación de por qué esta orden no se hizo:');
-    if (motivo == null) return;
-    if (!motivo.trim()) return avisar('Hace falta el motivo.');
-    if (!(await confirmar(`¿Cancelar la orden ${o.folio}? Lo que ya se consumió NO `
-      + 'se devuelve solo: hay que capturar la devolución a mano.'))) return;
-    await accion('cancelar', () => api.cancelarOrdenProduccion(o.id, motivo));
-  };
+  const abrir = (p: 'editar' | 'cancelar') => { setRepaso(null); setPanel(p); };
+  const viva = ['BORRADOR', 'AUTORIZADA', 'LIBERADA', 'EN_PROCESO'].includes(o.estado);
 
   return (
     <div className="mb-5">
@@ -505,98 +596,262 @@ function Acciones({ orden, ocupado, accion }: any) {
             cargando={ocupado === 'autorizar'} icono={<CheckCircle2 className="w-4 h-4" />}
             color="sky">Autorizar</Boton>
         )}
-
         {o.estado === 'AUTORIZADA' && (
-          <>
-            <Boton onClick={repasar} cargando={mirando}
-              icono={<Info className="w-4 h-4" />} color="slate">
-              Repasar antes de liberar
-            </Boton>
-            <Boton onClick={() => accion('borrador',
-              () => api.regresarOrdenABorrador(o.id), 'De vuelta en borrador.')}
-              cargando={ocupado === 'borrador'} icono={<Unlock className="w-4 h-4" />}
-              color="slate">Regresar a borrador</Boton>
-          </>
+          <Boton onClick={repasar} cargando={mirando}
+            icono={<Info className="w-4 h-4" />} color="amber">
+            Repasar antes de liberar
+          </Boton>
         )}
-
-        {(o.estado === 'BORRADOR' || o.estado === 'AUTORIZADA'
-          || o.estado === 'LIBERADA' || o.estado === 'EN_PROCESO') && (
-          <Boton onClick={cancelar} cargando={ocupado === 'cancelar'}
-            icono={<Ban className="w-4 h-4" />} color="rose">Cancelar</Boton>
+        {o.sePuedeEditar && (
+          <Boton onClick={() => abrir('editar')} icono={<Pencil className="w-4 h-4" />}
+            color="slate">Cambiar datos</Boton>
+        )}
+        {o.estado === 'AUTORIZADA' && (
+          <Boton onClick={() => accion('borrador',
+            () => api.regresarOrdenABorrador(o.id), 'De vuelta en borrador.')}
+            cargando={ocupado === 'borrador'} icono={<Unlock className="w-4 h-4" />}
+            color="slate">Regresar a borrador</Boton>
+        )}
+        {viva && (
+          <Boton onClick={() => abrir('cancelar')} icono={<Ban className="w-4 h-4" />}
+            color="rose">Cancelar orden</Boton>
         )}
       </div>
 
-      {repaso && (
-        <div className="mt-4 border rounded-lg p-4">
-          <h3 className="font-semibold mb-2">Lo que pasaría al liberar</h3>
-
-          {repaso.problemas?.length > 0 && (
-            <div className="bg-rose-50 border border-rose-200 rounded p-3 mb-3">
-              <div className="flex gap-2 font-medium text-rose-800">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                Esto impide liberar
-              </div>
-              <ul className="mt-2 space-y-2 text-sm">
-                {repaso.problemas.map((p: any, i: number) => (
-                  <li key={i} className="border-l-2 border-rose-300 pl-2">
-                    <strong>{p.sku}</strong> — {p.nombre}
-                    <div className="text-gray-700">{p.problema}</div>
-                    <div className="text-gray-600 italic">{p.comoSeArregla}</div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {repaso.faltantes?.length > 0 && (
-            <div className="bg-amber-50 border border-amber-200 rounded p-3 mb-3">
-              <div className="flex gap-2 font-medium text-amber-800">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                No alcanza el material (se puede liberar igual)
-              </div>
-              <ul className="mt-2 space-y-1 text-sm">
-                {repaso.faltantes.map((f: any, i: number) => (
-                  <li key={i}>
-                    <strong>{f.sku}</strong>: {f.aviso}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {repaso.sePuedeLiberar && repaso.faltantes?.length === 0 && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded p-3 mb-3 text-sm
-                            flex gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-              Todo el material alcanza y las conversiones están.
-            </div>
-          )}
-
-          <div className="flex gap-2">
-            {repaso.sePuedeLiberar && (
-              <Boton onClick={() => liberar(repaso.faltantes?.length > 0)}
-                cargando={ocupado === 'liberar'} icono={<Lock className="w-4 h-4" />}
-                color="amber">
-                {repaso.faltantes?.length > 0
-                  ? 'Liberar aunque falte material'
-                  : 'Liberar y apartar el material'}
-              </Boton>
-            )}
-            <button onClick={() => setRepaso(null)}
-              className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">
-              Cerrar
-            </button>
-          </div>
-        </div>
+      {panel === 'editar' && o.sePuedeEditar && (
+        <EditarOrden key={o.id} orden={o} ocupado={ocupado} accion={accion}
+          cerrar={() => setPanel('')} />
+      )}
+      {panel === 'cancelar' && viva && (
+        <CancelarOrden orden={o} ocupado={ocupado} accion={accion}
+          cerrar={() => setPanel('')} />
+      )}
+      {repaso && o.estado === 'AUTORIZADA' && (
+        <Repaso repaso={repaso} cargando={ocupado === 'liberar'}
+          liberar={liberar} cerrar={() => setRepaso(null)} />
       )}
     </div>
   );
 }
 
-function Boton({ onClick, cargando, icono, color, children }: any) {
+function EditarOrden({ orden, ocupado, accion, cerrar }: {
+  orden: any; ocupado: string; accion: Accion; cerrar: () => void;
+}) {
+  const [cantidad, setCantidad] = useState(String(num(orden.cantidad)));
+  const [fechaPlan, setFechaPlan] = useState(aFechaISO(orden.fechaPlan));
+  const [centroCostoId, setCentro] = useState<string>(orden.centroCostoId || '');
+  const [notas, setNotas] = useState<string>(orden.notas || '');
+  const cambiaCantidad = num(cantidad) !== num(orden.cantidad);
+
+  const guardar = async () => {
+    if (!esCantidad(cantidad)) {
+      return avisar('Escribe la cantidad sólo con números y punto decimal, sin comas: '
+        + '1250 o 12.5.');
+    }
+    const ok = await accion('editar', () => api.editarOrdenProduccion(orden.id, {
+      cantidad: cantidad.trim(), fechaPlan: fechaPlan || null,
+      centroCostoId: centroCostoId || null, notas: notas.trim() || null,
+    }), 'Cambios guardados.');
+    if (ok) cerrar();
+  };
+
+  return (
+    <div className="mt-4 border rounded-lg p-4 max-w-2xl space-y-3">
+      <h3 className="font-semibold">Cambiar datos de la orden</h3>
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-medium mb-1">Cantidad ({orden.unidad})</label>
+          <input value={cantidad} onChange={(e) => setCantidad(e.target.value)}
+            inputMode="decimal" aria-label="Cantidad" className="w-full border rounded px-3 py-2" />
+        </div>
+        <div>
+          <label htmlFor="orden-fecha-cambio" className="block text-sm font-medium mb-1">Fecha planeada</label>
+          <CampoFecha id="orden-fecha-cambio" value={fechaPlan} onChange={setFechaPlan} />
+        </div>
+      </div>
+      {cambiaCantidad && orden.estado === 'AUTORIZADA' && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+          Si cambias la cantidad, la orden regresa a borrador: la autorización era para{' '}
+          {cifra(orden.cantidad)} {orden.unidad}.
+        </p>
+      )}
+      <CentroCosto value={centroCostoId} onChange={setCentro} />
+      <div>
+        <label className="block text-sm font-medium mb-1">Notas</label>
+        <textarea value={notas} onChange={(e) => setNotas(e.target.value)} rows={2}
+          className="w-full border rounded px-3 py-2" />
+      </div>
+      <div className="flex gap-2">
+        <Boton onClick={guardar} cargando={ocupado === 'editar'} color="indigo"
+          icono={<CheckCircle2 className="w-4 h-4" />}>Guardar</Boton>
+        <BotonTexto onClick={cerrar}>No cambiar nada</BotonTexto>
+      </div>
+    </div>
+  );
+}
+
+function CancelarOrden({ orden, ocupado, accion, cerrar }: {
+  orden: any; ocupado: string; accion: Accion; cerrar: () => void;
+}) {
+  const [motivo, setMotivo] = useState('');
+
+  const cancelar = async () => {
+    if (!motivo.trim()) return avisar('Escribe por qué se cancela.');
+    if (await accion('cancelar',
+      () => api.cancelarOrdenProduccion(orden.id, motivo), 'Orden cancelada.')) cerrar();
+  };
+
+  return (
+    <div className="mt-4 border border-rose-200 rounded-lg p-4 max-w-2xl space-y-3">
+      <h3 className="font-semibold">Cancelar la orden {orden.folio}</h3>
+      <p className="text-sm text-gray-700">
+        No tiene vuelta atrás. Se suelta el material que tenga apartado.
+        {orden.enPoder?.length > 0 && (
+          <> Lo que ya sacó <strong>no regresa solo</strong>: después de cancelar podrás
+          capturar aquí mismo la devolución de lo que se pueda reusar.</>
+        )}
+      </p>
+      <div>
+        <label className="block text-sm font-medium mb-1">Por qué se cancela</label>
+        <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2}
+          aria-label="Motivo" placeholder="El cliente canceló el pedido…"
+          className="w-full border rounded px-3 py-2" />
+        <p className="text-xs text-gray-500 mt-1">
+          Dentro de seis meses va a ser la única explicación de por qué no se hizo.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Boton onClick={cancelar} cargando={ocupado === 'cancelar'} color="rose"
+          icono={<Ban className="w-4 h-4" />}>Sí, cancelar la orden</Boton>
+        <BotonTexto onClick={cerrar}>No, dejarla como está</BotonTexto>
+      </div>
+    </div>
+  );
+}
+
+function Repaso({ repaso, cargando, liberar, cerrar }: {
+  repaso: any; cargando: boolean; liberar: (aunqueFalte: boolean) => void; cerrar: () => void;
+}) {
+  const falta = repaso.faltantes.length > 0;
+  return (
+    <div className="mt-4 border rounded-lg p-4">
+      <h3 className="font-semibold mb-2">Lo que pasaría al liberar</h3>
+
+      {repaso.problemas.length > 0 && (
+        <Recuadro tono="rosa" titulo="Esto impide liberar">
+          {repaso.problemas.map((p: any) => (
+            <li key={p.productId} className="border-l-2 border-rose-300 pl-2">
+              <strong>{p.sku}</strong> — {p.producto}
+              <div className="text-gray-700">{p.que}</div>
+              <div className="text-gray-600 italic">
+                {p.comoSeArregla}
+                {p.esDeUnidades && (
+                  <Link to={rutaUnidades(p.productId)}
+                    className="ml-1 not-italic font-medium text-indigo-700 underline whitespace-nowrap">
+                    Abrir {p.sku} ahí
+                  </Link>
+                )}
+              </div>
+            </li>
+          ))}
+        </Recuadro>
+      )}
+      {falta && (
+        <Recuadro tono="ambar" titulo="No alcanza el material (se puede liberar igual)">
+          {repaso.faltantes.map((f: any) => (
+            <li key={f.productId}><strong>{f.sku}</strong>: {f.aviso}</li>
+          ))}
+        </Recuadro>
+      )}
+      {repaso.sinCosto.length > 0 && (
+        <Recuadro tono="ambar" titulo="Material sin costo (se puede liberar igual)">
+          {repaso.sinCosto.map((f: any) => (
+            <li key={f.productId}><strong>{f.sku}</strong>: {f.que}</li>
+          ))}
+        </Recuadro>
+      )}
+      {repaso.sePuedeLiberar && !falta && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded p-3 mb-3 text-sm flex gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          Todo el material alcanza y las conversiones están.
+        </div>
+      )}
+
+      <div className="overflow-x-auto border rounded-lg mb-3">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50 text-left">
+            <tr>
+              <th className="px-3 py-2">Insumo</th>
+              <th className="px-3 py-2 text-right">Pide la receta</th>
+              <th className="px-3 py-2 text-right">Se aparta del almacén</th>
+            </tr>
+          </thead>
+          <tbody>
+            {repaso.insumos.map((i: any) => (
+              <tr key={i.productId} className="border-t">
+                <td className="px-3 py-2">
+                  <span className="font-medium">{i.sku}</span>
+                  <span className="text-gray-600"> — {i.producto}</span>
+                </td>
+                <td className="px-3 py-2 text-right text-gray-600">
+                  {cifra(i.cantidadReceta)} {i.unidadReceta}
+                  {num(i.mermaPct) > 0 && (
+                    <div className="text-xs">incluye {cifra(i.mermaPct)}% de merma</div>
+                  )}
+                </td>
+                <td className="px-3 py-2 text-right">
+                  {i.impide ? <span className="text-rose-700">no se puede calcular</span>
+                    : i.esOpcional
+                      ? <span className="text-gray-500">opcional: no se aparta</span>
+                      : <strong>{cifra(i.cantidadAlmacen)} {i.unidadAlmacen}</strong>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {repaso.avisos.length > 0 && (
+        <ul className="text-xs text-gray-600 list-disc pl-4 mb-3 space-y-0.5">
+          {repaso.avisos.map((a: string, i: number) => <li key={i}>{a}</li>)}
+        </ul>
+      )}
+
+      <div className="flex gap-2">
+        {repaso.sePuedeLiberar && (
+          <Boton onClick={() => liberar(falta)} cargando={cargando}
+            icono={<Lock className="w-4 h-4" />} color="amber">
+            {falta ? 'Liberar aunque falte material' : 'Liberar y apartar el material'}
+          </Boton>
+        )}
+        <BotonTexto onClick={cerrar}>Cerrar</BotonTexto>
+      </div>
+    </div>
+  );
+}
+
+function Recuadro({ tono, titulo, children }: {
+  tono: 'rosa' | 'ambar'; titulo: string; children: any;
+}) {
+  const c = tono === 'rosa'
+    ? { caja: 'bg-rose-50 border-rose-200', texto: 'text-rose-800' }
+    : { caja: 'bg-amber-50 border-amber-200', texto: 'text-amber-800' };
+  return (
+    <div className={`border rounded p-3 mb-3 ${c.caja}`}>
+      <div className={`flex gap-2 font-medium ${c.texto}`}>
+        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {titulo}
+      </div>
+      <ul className="mt-2 space-y-2 text-sm">{children}</ul>
+    </div>
+  );
+}
+
+function Boton({ onClick, cargando = false, icono, color, children }: {
+  onClick: () => void; cargando?: boolean; icono: any; color: string; children: any;
+}) {
   const colores: Record<string, string> = {
-    sky: 'bg-sky-600 hover:bg-sky-700 text-white',
-    amber: 'bg-amber-600 hover:bg-amber-700 text-white',
+    sky: 'bg-sky-700 hover:bg-sky-800 text-white',
+    amber: 'bg-amber-700 hover:bg-amber-800 text-white',
     rose: 'bg-rose-600 hover:bg-rose-700 text-white',
     slate: 'bg-white hover:bg-gray-50 text-gray-800 border border-gray-300',
     indigo: 'bg-indigo-600 hover:bg-indigo-700 text-white',
@@ -611,9 +866,31 @@ function Boton({ onClick, cargando, icono, color, children }: any) {
   );
 }
 
+function BotonTexto({ onClick, children }: { onClick: () => void; children: any }) {
+  return (
+    <button onClick={onClick} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">
+      {children}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------------------
 
-function Insumos({ orden }: any) {
+function Insumos({ orden, ocupado, accion, puedeSoltar }: {
+  orden: any; ocupado: string; accion: Accion; puedeSoltar: boolean;
+}) {
+  const soltar = async (i: any) => {
+    const r = orden.reservas.find(
+      (x: any) => x.productId === i.productId && x.estado === 'ACTIVA');
+    if (!r) return;
+    if (!(await confirmar(
+      `¿Soltar los ${cifra(r.cantidad)} ${r.unidad} de ${i.sku} que esta orden tiene `
+      + 'apartados?\n\nQuedan libres para cualquier otra. Esta orden podrá seguir sacando, '
+      + 'pero sólo de lo que nadie más tenga apartado.'))) return;
+    await accion(`soltar-${i.productId}`, () => api.soltarReservaOrden(r.id),
+      'Material suelto.');
+  };
+
   return (
     <div className="mb-5">
       <h3 className="font-semibold mb-2">Material de la orden</h3>
@@ -627,9 +904,9 @@ function Insumos({ orden }: any) {
             <tr>
               <th className="px-3 py-2">Insumo</th>
               <th className="px-3 py-2 text-right">Pide la receta</th>
-              <th className="px-3 py-2 text-right">Baja del almacén</th>
+              <th className="px-3 py-2 text-right">Son del almacén</th>
               <th className="px-3 py-2 text-right">Consumido</th>
-              <th className="px-3 py-2 text-right">Falta</th>
+              <th className="px-3 py-2 text-right">Apartado</th>
               <th className="px-3 py-2">Avance</th>
             </tr>
           </thead>
@@ -638,27 +915,38 @@ function Insumos({ orden }: any) {
               <tr key={i.productId} className="border-t">
                 <td className="px-3 py-2">
                   <div className="font-medium">{i.producto}</div>
-                  <div className="text-xs text-gray-500">{i.sku}</div>
+                  <div className="text-xs text-gray-500">
+                    {i.sku}{i.esOpcional && ' · opcional'}
+                  </div>
                 </td>
                 <td className="px-3 py-2 text-right text-gray-600">
                   {cifra(i.cantidadReceta)} {i.unidadReceta}
                   {num(i.mermaPct) > 0 && (
-                    <div className="text-xs text-amber-700">+{cifra(i.mermaPct)}% merma</div>
+                    <div className="text-xs">incluye {cifra(i.mermaPct)}% de merma</div>
                   )}
                 </td>
                 <td className="px-3 py-2 text-right font-medium">
                   {cifra(i.cantidadAlmacen)} {i.unidadAlmacen}
                   {i.factorOrigen && (
-                    <div className="text-xs text-gray-500" title={i.factorOrigen}>
-                      convertido
+                    <div className="text-xs font-normal text-gray-500" title={i.factorOrigen}>
+                      1 {i.unidadReceta} = {cifra(i.factorUsado)} {i.unidadAlmacen}
                     </div>
                   )}
                 </td>
                 <td className="px-3 py-2 text-right">{cifra(i.consumidoNeto)}</td>
                 <td className="px-3 py-2 text-right">
-                  {num(i.pendiente) > 0
-                    ? cifra(i.pendiente)
-                    : <span className="text-emerald-700">completo</span>}
+                  {num(i.apartado) > 0 ? (
+                    <>
+                      {cifra(i.apartado)}
+                      {puedeSoltar && (
+                        <button onClick={() => soltar(i)}
+                          disabled={ocupado === `soltar-${i.productId}`}
+                          className="block ml-auto text-xs text-indigo-700 hover:underline">
+                          soltar
+                        </button>
+                      )}
+                    </>
+                  ) : <span className="text-gray-400">—</span>}
                 </td>
                 <td className="px-3 py-2">
                   <div className="flex items-center gap-2">
@@ -666,12 +954,12 @@ function Insumos({ orden }: any) {
                       <div className={i.excedido ? 'h-full bg-amber-500' : 'h-full bg-emerald-500'}
                         style={{ width: `${Math.min(100, num(i.avancePct))}%` }} />
                     </div>
-                    <span className={`text-xs ${i.excedido ? 'text-amber-700 font-medium' : 'text-gray-600'}`}>
+                    <span className={`text-xs ${i.excedido ? 'text-amber-800 font-medium' : 'text-gray-600'}`}>
                       {cifra(i.avancePct)}%
                     </span>
                   </div>
                   {i.excedido && (
-                    <div className="text-xs text-amber-700">se pasó de lo planeado</div>
+                    <div className="text-xs text-amber-800">se pasó de lo planeado</div>
                   )}
                 </td>
               </tr>
@@ -685,52 +973,107 @@ function Insumos({ orden }: any) {
 
 // ---------------------------------------------------------------------------
 
-function CapturaConsumo({ orden, onHecho }: any) {
-  const [cantidades, setCantidades] = useState<Record<string, string>>({});
-  /* LA CLAVE SE GENERA UNA VEZ POR CAPTURA Y NO CAMBIA MIENTRAS SE EDITA.
-   * Es lo que hace que dar «Consumir» dos veces no baje el material dos veces:
-   * la segunda llamada trae la misma clave y el servidor contesta «esto ya se
-   * aplicó». Sólo se renueva cuando la captura se aplicó. */
-  const [clave, setClave] = useState(claveNueva);
+type Modo = 'CONSUMO' | 'DEVOLUCION';
+
+interface Captura {
+  cantidades: Record<string, string>;
+  /** LA CLAVE SE GENERA UNA VEZ POR CAPTURA Y NO CAMBIA MIENTRAS SE EDITA. Es lo
+   *  que hace que dar el botón dos veces no mueva el material dos veces. */
+  clave: string;
+  /** Se mandó, no hubo respuesta y tampoco se pudo volver a leer la orden. */
+  incierta: boolean;
+}
+
+const capturaVacia = (): Captura => ({ cantidades: {}, clave: claveNueva(), incierta: false });
+
+function CapturaMaterial({ orden, refrescar }: { orden: any; refrescar: () => Promise<void> }) {
+  const [modoElegido, setModo] = useState<Modo>('CONSUMO');
+  /* Una captura POR MODO. Si compartieran estado, cambiar de pestaña con un
+   * envío en duda tiraría su clave, y al volver se mandaría como si fuera otro. */
+  const [capturas, setCapturas] = useState<Record<Modo, Captura>>(
+    () => ({ CONSUMO: capturaVacia(), DEVOLUCION: capturaVacia() }));
   const [ocupado, setOcupado] = useState(false);
 
-  const lineas = useMemo(
-    () => Object.entries(cantidades)
-      .filter(([, v]) => num(v) > 0)
-      .map(([productId, cantidad]) => ({ productId, cantidad })),
-    [cantidades],
-  );
+  // Una cancelada sólo devuelve; una recién liberada sólo saca.
+  const modo: Modo = !orden.admiteConsumo ? 'DEVOLUCION'
+    : !orden.admiteDevolucion ? 'CONSUMO' : modoElegido;
+  const sacar = modo === 'CONSUMO';
+  const cap = capturas[modo];
 
-  const aplicar = async (tipo: 'CONSUMO' | 'DEVOLUCION') => {
-    if (lineas.length === 0) return avisar('No hay nada capturado.');
+  const poner = (cambio: Partial<Captura>) =>
+    setCapturas((c) => ({ ...c, [modo]: { ...c[modo], ...cambio } }));
+  const limpiar = () => setCapturas((c) => ({ ...c, [modo]: capturaVacia() }));
 
-    const verbo = tipo === 'CONSUMO' ? 'bajar del almacén' : 'regresar al almacén';
-    if (!(await confirmar(
-      `Se van a ${verbo} ${lineas.length} insumo(s). Esto mueve existencias de verdad.`
-    ))) return;
+  /* Al sacar, los insumos de la receta. Al devolver, lo que la orden tiene en
+   * su poder, que puede no ser lo mismo. */
+  const renglones: any[] = sacar
+    ? orden.insumos.map((i: any) => ({
+        productId: i.productId, sku: i.sku, producto: i.producto, unidad: i.unidadAlmacen,
+        todo: num(i.pendiente) > 0 ? i.pendiente : null,
+        nota: num(i.pendiente) > 0
+          ? `${i.esOpcional ? 'opcional, hasta' : 'falta'} ${cifra(i.pendiente)} ${i.unidadAlmacen}`
+          : 'completo',
+      }))
+    : orden.enPoder.map((m: any) => ({
+        ...m, todo: m.cantidad, nota: `tiene ${cifra(m.cantidad)} ${m.unidad}`,
+      }));
+
+  const escritos = renglones.filter((r) => (cap.cantidades[r.productId] || '').trim() !== '');
+
+  const aplicar = async () => {
+    if (escritos.length === 0) return avisar('No hay nada capturado.');
+
+    const malo = escritos.find((r) => !esCantidad(cap.cantidades[r.productId]));
+    if (malo) {
+      return avisar(`«${cap.cantidades[malo.productId]}» no sirve como cantidad de `
+        + `${malo.sku}.\n\nEscríbela sólo con números y punto decimal, sin comas `
+        + '(1250 o 12.5), o borra el renglón si no se va a mover.');
+    }
+
+    const lineas = escritos.map((r) => ({
+      productId: r.productId, cantidad: cap.cantidades[r.productId].trim() }));
+    const detalle = escritos.map((r) =>
+      `${cifra(cap.cantidades[r.productId])} ${r.unidad} de ${r.sku}`).join('\n');
+    /* En un reintento no se vuelve a preguntar: ya se confirmó, y leer «va a SALIR»
+     * asusta cuando lo más probable es que ya haya salido. */
+    if (!cap.incierta && !(await confirmar(
+      `${sacar ? 'Va a SALIR del almacén' : 'Va a REGRESAR al almacén'}:\n\n${detalle}`))) return;
 
     setOcupado(true);
     try {
-      const r = tipo === 'CONSUMO'
-        ? await api.consumirEnOrden(orden.id, lineas, clave)
-        : await api.devolverDeOrden(orden.id, lineas, clave);
-
+      const r = sacar
+        ? await api.consumirEnOrden(orden.id, lineas, cap.clave)
+        : await api.devolverDeOrden(orden.id, lineas, cap.clave);
+      limpiar();
       if (r.data?.yaEstaba) {
-        await avisar(r.data.aviso || 'Esto ya se había aplicado con esta misma clave. '
-          + 'No se duplicó nada.');
+        avisar('Esto ya se había aplicado. No se duplicó nada.');
       } else {
         const total = (r.data?.movimientos || [])
           .reduce((a: number, m: any) => a + num(m.costoTotal), 0);
-        await avisar(`Listo. ${tipo === 'CONSUMO' ? 'Consumo' : 'Devolución'} de `
-          + `${dinero(total)} en material.`);
+        avisar(`Listo: ${sacar ? 'salieron' : 'regresaron'} ${dinero(total)} de material.`);
       }
-      setCantidades({});
-      setClave(claveNueva());        // la captura se aplicó: clave nueva
-      await onHecho();
+      await refrescar();
     } catch (e: any) {
-      /* NO se renueva la clave: si esto fue un fallo de red, el operador
-       * tiene que poder reintentar con la MISMA clave. */
-      await avisar(e?.response?.data?.message || e.message || 'No se pudo aplicar.');
+      /* FALLÓ, ¿PERO QUEDÓ O NO? Se le pregunta al servidor en vez de suponerlo:
+       * si la orden ya trae un movimiento con esta clave, sí quedó. Se llama a la
+       * API directamente porque react-query, sin conexión, se queda esperando. */
+      const fresca = await api.ordenProduccion(orden.id).then((r) => r.data).catch(() => null);
+      if (!fresca) {
+        poner({ incierta: true });
+        avisar('Se perdió la conexión y no se sabe si alcanzó a quedar.\n\nCuando vuelva, da '
+          + 'otra vez al botón SIN cambiar las cantidades: si ya había quedado, el sistema '
+          + 'lo reconoce y no lo duplica.');
+      } else {
+        const quedo = fresca.consumos.some((x: any) => x.claveEvento === cap.clave);
+        if (quedo) limpiar(); else poner({ incierta: false });
+        /* El 409 es la excepción: ahí sí quedó algo, pero con OTRAS cantidades, y
+         * el mensaje del servidor dice cuáles. */
+        avisar(quedo && e?.response?.status !== 409
+          ? 'Se perdió la respuesta, pero el movimiento SÍ quedó. Lo ves abajo, en «Lo que '
+            + 'ya se movió».'
+          : mensajeDe(e));
+        await refrescar();
+      }
     } finally {
       setOcupado(false);
     }
@@ -738,53 +1081,71 @@ function CapturaConsumo({ orden, onHecho }: any) {
 
   return (
     <div className="mb-5 border rounded-lg p-4 bg-indigo-50/30">
-      <h3 className="font-semibold mb-1">Capturar consumo</h3>
+      <h3 className="font-semibold mb-2">Mover material</h3>
+
+      {orden.admiteConsumo && orden.admiteDevolucion && (
+        <div className="flex gap-1 mb-3">
+          {(['CONSUMO', 'DEVOLUCION'] as Modo[]).map((m, i) => (
+            <button key={m} onClick={() => setModo(m)} disabled={ocupado}
+              className={claseOpcion(i, modo === m)}>
+              {m === 'CONSUMO' ? 'Sacar del almacén' : 'Devolver al almacén'}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="text-sm text-gray-600 mb-3">
-        Lo que se capture aquí <strong>baja del almacén de verdad</strong>. Si la
-        conexión falla, vuelve a dar al botón: la captura lleva una marca y el
-        sistema reconoce que ya se aplicó en vez de bajarlo dos veces.
+        {sacar ? (
+          <>Lo que captures aquí <strong>baja del almacén de verdad</strong>. Puedes sacar
+          una parte hoy y el resto después.</>
+        ) : (
+          <>Lo que sobró y se puede reusar: <strong>regresa al almacén</strong> y se le
+          descuenta a la orden. Sólo aparece lo que la orden sacó.</>
+        )}
       </p>
 
+      {cap.incierta && (
+        <Recuadro tono="ambar" titulo="No se sabe si esta captura quedó">
+          <li>
+            Vuelve a dar al botón sin cambiar las cantidades: si ya había quedado, el sistema
+            lo reconoce y no lo duplica.
+          </li>
+        </Recuadro>
+      )}
+
       <div className="space-y-2">
-        {orden.insumos.map((i: any) => (
-          <div key={i.productId} className="flex items-center gap-3 flex-wrap">
+        {renglones.map((r) => (
+          <div key={r.productId} className="flex items-center gap-3 flex-wrap">
             <div className="flex-1 min-w-[200px]">
-              <span className="font-medium">{i.sku}</span>
-              <span className="text-gray-600"> — {i.producto}</span>
-              <span className="text-xs text-gray-500 ml-2">
-                falta {cifra(i.pendiente)} {i.unidadAlmacen}
-              </span>
+              <span className="font-medium">{r.sku}</span>
+              <span className="text-gray-600"> — {r.producto}</span>
+              {r.nota && <div className="text-xs text-gray-500">{r.nota}</div>}
             </div>
-            <input value={cantidades[i.productId] || ''}
-              onChange={(e) => setCantidades((c) => ({ ...c, [i.productId]: e.target.value }))}
-              inputMode="decimal" placeholder="0"
-              className="w-32 border rounded px-2 py-1 text-right" />
-            <span className="text-sm text-gray-500 w-12">{i.unidadAlmacen}</span>
-            <button
-              onClick={() => setCantidades((c) => ({
-                ...c, [i.productId]: String(i.pendiente),
-              }))}
-              className="text-xs text-indigo-600 hover:underline">
-              lo que falta
+            <input value={cap.cantidades[r.productId] || ''}
+              onChange={(e) => poner({
+                cantidades: { ...cap.cantidades, [r.productId]: e.target.value } })}
+              inputMode="decimal" placeholder="0" disabled={ocupado || cap.incierta}
+              aria-label={`Cantidad de ${r.sku}`}
+              className="w-32 border rounded px-2 py-1 text-right disabled:bg-gray-100" />
+            <span className="text-sm text-gray-500 w-12">{r.unidad}</span>
+            <button onClick={() => poner({
+                cantidades: { ...cap.cantidades, [r.productId]: String(r.todo) } })}
+              disabled={r.todo == null || ocupado || cap.incierta}
+              className="text-xs text-indigo-700 hover:underline w-20 text-left
+                         disabled:invisible">
+              {sacar ? 'lo que falta' : 'todo'}
             </button>
           </div>
         ))}
       </div>
 
       <div className="flex gap-2 mt-4">
-        <Boton onClick={() => aplicar('CONSUMO')} cargando={ocupado}
-          icono={<PackageMinus className="w-4 h-4" />} color="indigo">
-          Consumir ({lineas.length})
+        <Boton onClick={aplicar} cargando={ocupado} color="indigo"
+          icono={sacar ? <PackageMinus className="w-4 h-4" /> : <PackagePlus className="w-4 h-4" />}>
+          {sacar ? 'Sacar del almacén' : 'Devolver al almacén'}
+          {escritos.length > 0 && ` (${escritos.length})`}
         </Boton>
-        <Boton onClick={() => aplicar('DEVOLUCION')} cargando={ocupado}
-          icono={<PackagePlus className="w-4 h-4" />} color="slate">
-          Devolver al almacén
-        </Boton>
-        {lineas.length > 0 && (
-          <button onClick={() => { setCantidades({}); setClave(claveNueva()); }}
-            className="px-3 py-2 text-sm text-gray-600 hover:text-gray-900">
-            Limpiar
-          </button>
+        {escritos.length > 0 && !cap.incierta && (
+          <BotonTexto onClick={limpiar}>Limpiar</BotonTexto>
         )}
       </div>
     </div>
@@ -793,7 +1154,7 @@ function CapturaConsumo({ orden, onHecho }: any) {
 
 // ---------------------------------------------------------------------------
 
-function Movimientos({ orden }: any) {
+function Movimientos({ orden }: { orden: any }) {
   return (
     <div className="mb-5">
       <h3 className="font-semibold mb-2">Lo que ya se movió</h3>
@@ -807,36 +1168,47 @@ function Movimientos({ orden }: any) {
               <th className="px-3 py-2 text-right">Cantidad</th>
               <th className="px-3 py-2 text-right">Costo unitario</th>
               <th className="px-3 py-2 text-right">Costo</th>
+              <th className="px-3 py-2">Quién</th>
             </tr>
           </thead>
           <tbody>
-            {orden.consumos.map((c: any) => (
-              <tr key={c.id} className="border-t">
-                <td className="px-3 py-2 text-gray-600">{c.cuando}</td>
-                <td className="px-3 py-2">
-                  <div>{c.producto}</div>
-                  <div className="text-xs text-gray-500">{c.sku}</div>
-                </td>
-                <td className="px-3 py-2">
-                  <span className={`px-2 py-0.5 rounded text-xs font-medium border ${
-                    c.tipo === 'DEVOLUCION'
+            {orden.consumos.map((c: any) => {
+              const dev = c.tipo === 'DEVOLUCION';
+              return (
+                <tr key={c.id} className="border-t">
+                  <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{c.cuando}</td>
+                  <td className="px-3 py-2">
+                    <div>{c.producto}</div>
+                    <div className="text-xs text-gray-500">{c.sku}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className={`px-2 py-0.5 rounded text-xs font-medium border ${dev
                       ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                       : 'bg-amber-100 text-amber-800 border-amber-300'}`}>
-                    {c.tipo === 'DEVOLUCION' ? 'Devolución' : 'Consumo'}
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-right">
-                  {cifra(c.cantidad)} <span className="text-gray-500">{c.unidad}</span>
-                </td>
-                <td className="px-3 py-2 text-right text-gray-600">
-                  {c.costoUnitario == null ? '—' : dinero(c.costoUnitario)}
-                </td>
-                <td className="px-3 py-2 text-right font-medium">
-                  {c.costoTotal == null ? '—' : dinero(c.costoTotal)}
-                </td>
-              </tr>
-            ))}
+                      {dev ? 'Devolución' : 'Consumo'}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    {cifra(c.cantidad)} <span className="text-gray-500">{c.unidad}</span>
+                  </td>
+                  <td className="px-3 py-2 text-right text-gray-600">
+                    {c.costoUnitario == null ? '—' : dineroFino(c.costoUnitario)}
+                  </td>
+                  <td className="px-3 py-2 text-right font-medium">
+                    {c.costoTotal == null ? '—' : `${dev ? '−' : ''}${dinero(c.costoTotal)}`}
+                  </td>
+                  <td className="px-3 py-2 text-gray-600">{c.quien || '—'}</td>
+                </tr>
+              );
+            })}
           </tbody>
+          <tfoot>
+            <tr className="border-t bg-gray-50 font-medium">
+              <td className="px-3 py-2" colSpan={5}>Material cargado a la orden</td>
+              <td className="px-3 py-2 text-right">{dinero(orden.costoMaterial)}</td>
+              <td />
+            </tr>
+          </tfoot>
         </table>
       </div>
       <p className="text-xs text-gray-500 mt-1">
@@ -848,7 +1220,7 @@ function Movimientos({ orden }: any) {
   );
 }
 
-function Bitacora({ orden }: any) {
+function Bitacora({ orden }: { orden: any }) {
   return (
     <div className="mb-5">
       <h3 className="font-semibold mb-2">Historia de la orden</h3>
@@ -857,7 +1229,8 @@ function Bitacora({ orden }: any) {
           <div key={e.id} className="px-3 py-2 text-sm flex gap-3 items-start">
             <span className="text-gray-500 shrink-0 w-36">{e.cuando}</span>
             <span className="shrink-0">
-              {e.antes && <span className="text-gray-500">{nombreEstado(e.antes)} → </span>}
+              {e.antes && e.antes !== e.despues
+                && <span className="text-gray-500">{nombreEstado(e.antes)} → </span>}
               <strong>{nombreEstado(e.despues)}</strong>
             </span>
             <span className="text-gray-600 flex-1">{e.detalle}</span>

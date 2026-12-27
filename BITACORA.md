@@ -13411,49 +13411,108 @@ Pantallas en **Productos -> Centros de costo y recursos** y
 **La primera fase que mueve el almacen de verdad.** Hasta la 3 todo era
 calculo. Aqui se baja material.
 
+Se hizo en dos vueltas. La primera (`efa1008`) pasaba sus pruebas y **no se podia
+usar**: la lista entera esta en ERRORES #184. No se empujo. Esto describe la segunda.
+
 **Lo que se entrego**
 
 - `2026-12-26e_ordenes_produccion.sql`: cinco tablas (`ordenes_produccion`,
-  `orden_insumos`, `orden_reservas`, `orden_consumos`, `orden_eventos`) y la
-  **ampliacion del CHECK de `inventory_movements`** con los tres tipos de
-  produccion. Corrida dos veces: idempotente. 8 restricciones verificadas con
-  INSERT y control positivo.
-- `ordenes.ts`: las reglas puras. Maquina de estados de los 7 estados, calculo
-  de lo disponible restando las dos clases de reserva, clave de idempotencia,
-  folio, avance por insumo y la frontera con `applyMovement`.
-- `ordenes.service.ts`, `ordenes.routes.ts` y la pantalla
-  `OrdenesProduccion.tsx`, en el menu como **Ordenes de produccion**.
-- `tipos-movimiento.test.ts`: la prueba que impide que la lista de tipos vuelva
-  a descuadrarse entre los cuatro sitios donde vive.
+  `orden_insumos`, `orden_reservas`, `orden_consumos`, `orden_eventos`) y los tres
+  tipos de movimiento de produccion en el CHECK de `inventory_movements`.
+- `ordenes.ts` (reglas puras), `ordenes.service.ts`, `ordenes.routes.ts` y la pantalla
+  `OrdenesProduccion.tsx`: crear, editar, autorizar, repasar, liberar, sacar, devolver,
+  soltar y cancelar.
+- `captura.ts`: un solo lector para todo numero que se captura en produccion.
+- Existencias ensena lo **apartado** ademas de lo que hay, y el Kardex dice el folio de
+  la orden y lleva a ella.
+
+**Hasta donde llega una orden:** EN PROCESO. Terminarla y darle entrada al producto es
+la fase 6.
+
+**Lo que el inventario garantiza, probado contra la base**
+
+- El consumo **baja la existencia de verdad** y sale en el kardex como
+  `PRODUCTION_OUT`, no como un ajuste.
+- **Reintentar con la misma clave no duplica** (G6), y la misma clave con otro
+  contenido se rechaza en vez de darse por hecha.
+- **Dos ordenes no apartan el mismo kilo** ni se comen lo apartado por otra o por la
+  tienda (G7), aunque lleguen a la vez.
+- **No se devuelve mas de lo que salio**, y regresa al costo que la orden cargo.
+- **Sin la equivalencia no se libera**, y al fallar no se aparta nada (G1).
+- **Una empresa no ve ni usa lo de otra** (G10).
+
+**Quien puede que:** ver, quien tenga el modulo Productos; crear, autorizar, liberar y
+cancelar, `producto:manage`; **sacar y devolver material, `inventory:adjust`** (ERRORES
+#182 y `docs/PERFILES_DE_USUARIO.md`).
 
 **Como se verifico**
 
 | Que | Resultado |
 |---|---|
-| `ordenes.test.ts` (reglas puras) | 57 verdes |
-| `ordenes.service.test.ts` (mock de BD) | 64 verdes |
-| `tipos-movimiento.test.ts` | 10 verdes |
-| Modulo produccion + inventory | **478 verdes** |
-| `scripts/ensayo/ordenes.ts` contra Postgres | **78 comprobaciones, todo bien** |
-| Tanda O de sabotajes | **42 de 42 tumbados** |
-| `EXPLAIN` con 20,000 ordenes | folio por Index Only Scan Backward |
+| Reglas puras (`ordenes.test.ts`) | 107 verdes |
+| Servicio (`ordenes.service.test.ts`) | 151 verdes |
+| Modulos produccion + inventory | 753 verdes |
+| Ensayos contra Postgres, **con la base en UTC** como en Render | unidades 55, recetas 48, recursos 76, ordenes 96: todo bien |
+| Tanda Q: sabotajes de toda la fase, el menu, el kardex y faltantes | 149: 148 caen, 1 sobrevive a proposito |
+| Tanda R: permisos, horas y campos de fecha | 17 de 17 caen |
+| `EXPLAIN` de **todas** las consultas de produccion | 230 de 230 |
+| En pantalla | el ciclo completo como administrador; los avisos como ventas y como tesoreria |
 
-**Lo que el inventario garantiza ahora, probado contra la base**
+La cifra de la primera vuelta, «tanda O: 42 de 42», **no era fiable**: daba por
+detectado hasta el sabotaje que no compilaba (ERRORES #189).
 
-- El consumo **baja el stock de verdad** y sale en el kardex como
-  `PRODUCTION_OUT`, no como un ajuste.
-- **Reintentar con la misma clave no duplica**: devuelve lo que ya paso, sin
-  error y sin volver a mover nada (G6).
-- **Dos ordenes no apartan el mismo kilo**: lo disponible resta lo apartado por
-  otras ordenes y por la tienda (G7).
-- **Sin la equivalencia no se libera**, y al fallar no se aparta nada
-  (G1, criterio #4).
-- **Una empresa no ve ordenes de otra** (G10).
+---
 
-**Cinco cosas que salieron mal y quedaron documentadas**
+## 26/12/2026 — Menu lateral «Produccion»
 
-ERRORES #175 (los tipos de movimiento en cuatro sitios: el saldo habria salido
-mal en silencio), #176 (una bateria de CHECKs sin control positivo no prueba
-nada), #177 (una comprobacion de decimales que comparaba dos redondeos), #178
-(un parametro de mas que jest no podia ver) y #179 (buscar el ultimo folio por
-fecha parte la numeracion de la empresa en dos).
+Lo pidio el usuario: las pantallas de produccion estaban dentro de Almacen. Ahora
+tienen su propio menu y las que tocan de otros quedaron enlazadas.
+
+- **Produccion:** Ordenes de produccion, Recetas y costo, Centros de costo y recursos,
+  Energia, Unidades y equivalencias. Y «Relacionado»: Productos, Existencias, Kardex,
+  Faltantes, Ordenes de compra y Activo fijo.
+- **De ida y vuelta:** cada pantalla lleva arriba una barra «Relacionado:», y Productos,
+  Existencias, Kardex, Faltantes, Ordenes de compra y Activo fijo enlazan de regreso.
+  Un enlace solo sale si el usuario puede abrirlo.
+- **Las direcciones viejas redirigen**, conservando lo que llevaran detras: un marcador
+  guardado sigue sirviendo.
+- El menu y los enlaces salen de **una sola lista** (`utils/pantallasProduccion.ts`).
+- Sale a quien tiene Inventario **y** Productos, como antes en Almacen. No es un modulo
+  contratable aparte: eso es decision comercial.
+- Se abrio cada pantalla y de ahi salieron ERRORES #180, #185 y #190. El primero no es
+  de produccion: **Faltantes llevaba tiempo diciendo que no faltaba nada.**
+
+---
+
+## 26/12/2026 — Impuesto Sobre Nomina: tasa por estado, calculo y pasivo
+
+Lo pidio el usuario, en Nomina -> Parametros, debajo del formulario.
+
+- **Captura:** el catalogo de los 32 estados y la tasa con un entero y dos decimales,
+  con la fecha desde la que aplica. Una tasa nueva no reescribe la anterior: lo ya
+  pagado se queda con la suya. Opcionalmente, los conceptos que ese estado no grava.
+- **NEXO no trae ninguna tasa puesta.** Un estado con trabajadores y sin tasa **no se
+  calcula con la de otro**: se dice cual falta y donde se captura.
+- **Base:** todo lo pagado (gravado y exento de ISR), menos faltas e incapacidades,
+  menos lo que la empresa marco como no gravado. Se redondea una vez por estado.
+- **Lo paga la empresa:** no se descuenta, no va en el CFDI, no mueve el neto.
+- **El estado del trabajador se congela en su recibo:** cambiarlo de plaza en marzo no
+  mueve la nomina de febrero.
+- **Pasivo:** en la poliza de la nomina, cargo a 601.29 y abono a 212.01. Sin esas
+  cuentas asignadas, la poliza se detiene y dice cual falta.
+- Se ve en la corrida, en el Excel de prenomina, en reportes y en Polizas -> Nomina.
+
+| Que | Resultado |
+|---|---|
+| Pruebas del impuesto y de su poliza | 93 verdes |
+| Ensayo contra Postgres (`scripts/ensayo/isn.ts`) | 35 de 35, con la base en UTC |
+| Tanda P de sabotajes | 45: 44 caen, 1 sobrevive a proposito |
+| Migracion `2026-12-26g` | corrida dos veces |
+| En pantalla | captura, calculo, poliza y «Quitar tasa» |
+
+**Al probar la poliza salio algo que ya estaba:** una nomina con faltas, prestamos o
+FONACOT **no podia generar su poliza nunca**, y varias cuentas sugeridas eran de otro
+concepto. Corregido (ERRORES #188). No se cambio ninguna asignacion ya guardada.
+
+**Suite completa del backend al cerrar el dia:** 123 suites, 2,575 pruebas, en verde
+con el reloj local y otra vez con el de Render (UTC).

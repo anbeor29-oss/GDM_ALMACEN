@@ -157,7 +157,7 @@ async function main() {
 
   let noBorra = false;
   try { await borrarCentro(companyId, maq.id); }
-  catch (e: any) { noBorra = /Muevelos o dalos de baja/i.test(e.message); }
+  catch (e: any) { noBorra = /Muévelos o dalos de baja/i.test(e.message); }
   check('no se borra un centro con recursos dentro', noBorra);
 
   // =====================================================================
@@ -186,15 +186,22 @@ async function main() {
 
   let enCeros = false;
   try { await guardarTarifa(companyId, userId, extrusora.id, {}); }
-  catch (e: any) { enCeros = /quedo en cero/i.test(e.message); }
+  catch (e: any) { enCeros = /quedó en cero/i.test(e.message); }
   check('una tarifa en ceros se rechaza', enCeros);
+
+  /* El control positivo: sin el, la comprobacion de abajo pasaba siempre, porque
+   * buscaba el aviso con un texto que ya no era el suyo. */
+  const sinDepreciar = /no lleva depreciación/i;
+  const t0 = await guardarTarifa(companyId, userId, extrusora.id, { mantenimientoHora: '4' });
+  check('la extrusora SIN depreciacion lo avisa',
+        t0.avisos.some((a: string) => sinDepreciar.test(a)), t0.avisos.join(' | '));
 
   const t2 = await guardarTarifa(companyId, userId, extrusora.id,
     { depreciacionHora: '20.833333', mantenimientoHora: '4', energiaHora: '91.56' });
   check('la hora de la extrusora suma sus componentes',
         t2.calculada.total === '116.393333', t2.calculada.total);
   check('la extrusora CON depreciacion ya no avisa de eso',
-        !t2.avisos.some((a: string) => /no lleva depreciacion/i.test(a)),
+        !t2.avisos.some((a: string) => sinDepreciar.test(a)),
         t2.avisos.join(' | '));
 
   // =====================================================================
@@ -274,7 +281,7 @@ async function main() {
   try {
     await guardarTarifaEnergia(companyId, userId, gas.id,
       { precioUnidad: '15', cargoDemandaKw: '50' });
-  } catch (e: any) { demandaSinMarcar = /Marcala primero/i.test(e.message); }
+  } catch (e: any) { demandaSinMarcar = /Márcala primero/i.test(e.message); }
   check('no se pone cargo por demanda a una fuente sin marcar', demandaSinMarcar);
 
   // =====================================================================
@@ -304,7 +311,7 @@ async function main() {
     await guardarConsumo(companyId, userId, {
       fuenteId: luz.id, periodoDesde: '2026-04-15', periodoHasta: '2026-05-15',
       cantidad: '100', importeEnergia: '245', importeDemanda: '500' });
-  } catch (e: any) { sinKw = /no se dice cuantos kW/i.test(e.message); }
+  } catch (e: any) { sinKw = /no se dice cuántos kW/i.test(e.message); }
   check('un cargo por demanda sin los kW se rechaza', sinKw);
 
   let mismoPeriodo = false;
@@ -382,7 +389,7 @@ async function main() {
     const d = Number(con.diferencia);
     await decidirConciliacion(companyId, userId, luz.id, 2026, 3,
       { aIndirectos: (d + 100).toFixed(6), aGasto: '-100', aOciosa: '0' });
-  } catch (e: any) { negativa = /ninguna puede ser menor que cero/i.test(e.message); }
+  } catch (e: any) { negativa = /no puede ser menor que cero/i.test(e.message); }
   check('una parte negativa se rechaza aunque la suma cuadre', negativa);
 
   // Repartir bien: el 50/30/20 deja residuo y la tolerancia lo absorbe
@@ -420,7 +427,7 @@ async function main() {
   console.log('\n8. La depreciacion sugerida');
   const sug = await depreciacionSugerida(companyId, extrusora.id);
   check('sin activo ligado, lo dice en vez de inventar',
-        sug.hay === false && /no esta ligado a ningun activo/i.test(sug.motivo || ''),
+        sug.hay === false && /no está ligado a ningún activo/i.test(sug.motivo || ''),
         sug.motivo || '');
 
   // Ligarlo a un activo de verdad
