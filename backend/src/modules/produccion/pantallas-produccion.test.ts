@@ -37,7 +37,7 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
       .matchAll(/'(\w+)'/g)].map((m) => m[1]);
 
   it('se leyeron de verdad las pantallas y las rutas', () => {
-    expect(Object.keys(pantallas)).toHaveLength(12);
+    expect(Object.keys(pantallas)).toHaveLength(13);
     expect(Object.keys(conPermiso).length).toBeGreaterThan(40);
   });
 
@@ -86,6 +86,7 @@ const lee = (...p: string[]) => fs.readFileSync(path.join(...p), 'utf8');
     const archivo: Record<string, string> = {
       ordenes: 'pages/productos/OrdenesProduccion.tsx', recetas: 'pages/productos/Recetas.tsx',
       manoObra: 'pages/productos/ManoObraCapacidad.tsx',
+      contabilizacion: 'pages/productos/ContabilidadProduccion.tsx',
       recursos: 'pages/productos/CentrosYRecursos.tsx', energia: 'pages/productos/Energia.tsx',
       unidades: 'pages/productos/UnidadesEquivalencias.tsx',
       productos: 'pages/Products.tsx', existencias: 'pages/Inventory.tsx', kardex: 'pages/Kardex.tsx',

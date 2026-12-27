@@ -11,6 +11,44 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 27/12/2026 — Producción, fase 7: la contabilización
+
+**Contexto.** El usuario pidió la fase 7. Decidió: **una póliza por orden, al
+cerrarla**; **costo de ventas sólo de lo fabricado**; y que los **puentes se salden
+cada mes** contra la cuenta de gasto que elija la empresa.
+
+**Qué se hizo.**
+- Migración 29c: `produccion_polizas` (qué póliza salió de qué evento, una por
+  evento), origen `PRODUCCION` en `journal_entries`, y `agrupador` de las cuentas
+  fijas a 40 caracteres (arregla «Una sola cuenta», ERRORES #207).
+- Diez papeles `PROD_*` que la empresa asigna en Asignación de cuentas →
+  Producción. Ningún número de cuenta ni agrupador SAT en el código, y sin
+  respaldo por agrupador: si falta la cuenta, la póliza espera.
+- Al cerrar una orden sale su póliza: material (abono materias primas), mano de
+  obra (abono puente), máquina y energía (abono puente), terminados, merma
+  anormal y variación (cargo o abono); producción en proceso se carga y se
+  descarga completa. Si falta una cuenta o el mes está cerrado, la orden se cierra
+  igual y la póliza queda pendiente con su motivo.
+- Pantalla Producción → **Contabilización**: órdenes por contabilizar (con la
+  póliza a la vista), costo de ventas del mes, puentes del mes (aplicado contra
+  nómina real de la gente ligada y depreciación + energía de las máquinas; saldar
+  deja el puente en cero y recoge restos de meses anteriores) y cuadre orden por
+  orden (póliza = orden = kardex, producción en proceso en cero, material de
+  órdenes abiertas aparte).
+- El aviso de cierre de la orden dice qué pasó con su póliza.
+
+**Comprobación.** 21 pruebas puras; ensayo contra Postgres en UTC (45 OK):
+criterios 6, 7 y 10 del plan, dos contabilizaciones a la vez, mes cerrado,
+borrar la póliza en el libro diario y costo de ventas sin reventa; 10 sabotajes
+detectados con control positivo. Ensayos de las otras fases: todos bien menos el
+de recursos, viejo desde la fase 5 (ERRORES #208). Pantallas abiertas en el
+navegador con datos del ensayo.
+
+**No se hizo:** salidas de terminados que no son venta, costo de ventas de la
+reventa, pestaña en el hub de Pólizas. Ver PENDIENTES.
+
+---
+
 ## 27/12/2026 — Indicadores 2026/2027 y estímulo fiscal al diésel (DOF)
 
 **Contexto.** El usuario subió una especificación para separar los indicadores por

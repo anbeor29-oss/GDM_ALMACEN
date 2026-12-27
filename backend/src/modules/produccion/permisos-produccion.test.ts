@@ -26,6 +26,7 @@ import recetas from './recetas.routes';
 import recursos from './recursos.routes';
 import unidades from './unidades.routes';
 import manoObra from './conversion.routes';
+import contabilidad from './contabilidad.routes';
 import { CAPABILITIES, GROUP_CAPABILITIES, NO_HEREDA_MANAGER } from '../auth/capabilities';
 import { ALL_MODULES, GROUP_MODULES } from '../../middleware/permissions';
 
@@ -43,6 +44,8 @@ const TODAS = [
   ...rutasDe(unidades).map(([r, c]) => [`unidades ${r}`, c] as const),
   ...rutasDe(manoObra).map(([r, c]) => [`mano-obra ${r}`, c] as const),
 ];
+/* La fase 7 va aparte: todo lo suyo es dinero. */
+const CONTABILIDAD = rutasDe(contabilidad);
 /* Donde VER tambien pide capacidad: un reparto ensena a que hora entro y salio
  * cada trabajador; la lista de trabajadores dice quien trabaja en la empresa; y
  * lo que es puro dinero (tarifas, facturas de energia) es de quien ve costos. */
@@ -126,14 +129,22 @@ describe('LO QUE PIDE CADA RUTA', () => {
     expect(TODAS.filter(([r, c]) => / GET /.test(r) && c && !conPermiso.includes(r))).toEqual([]);
     const app = fs.readFileSync(path.join(__dirname, '../../app.ts'), 'utf8');
     const montajes = app.match(/app\.use\([^\n]*\/produccion\/[^\n]*/g) || [];
-    expect(montajes).toHaveLength(5);
+    expect(montajes).toHaveLength(6);
     for (const m of montajes) {
       expect(m).toContain(m.includes('/produccion/unidades') ? "...gated('products')" : "...gated('produccion')");
     }
     /* Los importes se quitan en todos los que devuelven pesos; unidades no lleva
      * el filtro porque su «peso» son gramos. */
     expect(montajes.filter((m) => m.includes('costosVisibles')).map((m) => m.match(/produccion\/([\w-]+)/)![1]))
-      .toEqual(['recetas', 'recursos', 'ordenes', 'mano-obra']);
+      .toEqual(['recetas', 'recursos', 'ordenes', 'mano-obra', 'contabilidad']);
+  });
+});
+
+describe('FASE 7: LA CONTABILIZACION', () => {
+  it('se leyeron sus rutas', () => expect(CONTABILIDAD.length).toBe(10));
+  it('TODO ES DINERO: cada ruta pide produccion:costos, menos la lista de papeles y cuentas', () => {
+    expect(CONTABILIDAD.filter(([r, c]) => r !== 'GET /cuentas' && c !== 'produccion:costos')).toEqual([]);
+    expect(CONTABILIDAD.find(([r]) => r === 'GET /cuentas')?.[1]).toBeUndefined();
   });
 });
 

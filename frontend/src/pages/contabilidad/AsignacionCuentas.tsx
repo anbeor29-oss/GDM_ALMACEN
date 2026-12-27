@@ -7,6 +7,8 @@
  *   Ventas   — cada ClaveProdServ (producto) a su cuenta de ingreso 401.
  *   Compras  — cada ClaveProdServ a su 115 (inventario) / 601 (gasto).
  *   Nómina   — cada concepto (percepción/deducción/provisión) a su cuenta.
+ *   Producción — los papeles de la póliza de producción (PROD_*). Sólo aparece si
+ *              la empresa tiene el módulo Producción.
  *   Pagos    — cobros y pagos no se asignan por partida: usan cuentas fijas por
  *              agrupador (208/209 y 118/119 del IVA, banco 102.01). Aquí sólo se
  *              comprueba que esas cuentas existan.
@@ -15,7 +17,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Tag, Truck, Users, Building2, HeartPulse, ArrowLeftRight, CheckCircle2, AlertTriangle, Layers, Brain } from 'lucide-react';
+import { Tag, Truck, Users, Building2, HeartPulse, ArrowLeftRight, CheckCircle2, AlertTriangle, Layers, Brain, Factory } from 'lucide-react';
 import api from '@/services/api';
 import { useMascara } from '@/utils/cuenta';
 import { SelectorCuentaId } from '@/components/SelectorCuenta';
@@ -29,13 +31,14 @@ import { usePeriodoTrabajo } from '@/utils/periodoActivo';
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-type Pest = 'ventas' | 'clientes' | 'compras' | 'proveedores' | 'nomina' | 'pagos' | 'memoria';
+type Pest = 'ventas' | 'clientes' | 'compras' | 'proveedores' | 'nomina' | 'produccion' | 'pagos' | 'memoria';
 const PESTANAS: Array<{ id: Pest; nombre: string; icono: any }> = [
   { id: 'ventas', nombre: 'Ventas (401)', icono: Tag },
   { id: 'clientes', nombre: 'Clientes', icono: Users },
   { id: 'compras', nombre: 'Compras (115/601)', icono: Truck },
   { id: 'proveedores', nombre: 'Proveedores', icono: Building2 },
   { id: 'nomina', nombre: 'Nómina', icono: HeartPulse },
+  { id: 'produccion', nombre: 'Producción', icono: Factory },
   { id: 'pagos', nombre: 'Cobros y pagos', icono: ArrowLeftRight },
   { id: 'memoria', nombre: 'Memoria por RFC', icono: Brain },
 ];
@@ -51,6 +54,10 @@ export function AsignacionCuentasPage() {
     const p = PESTANAS.find((x) => x.id === params.get('pestana') && !OCULTAS.has(x.id));
     return p ? p.id : 'ventas';
   });
+  /* Producción sólo si la empresa tiene el módulo: la ruta contesta 403 si no,
+   * y entonces la pestaña no se pinta. */
+  const prodQ = useQuery({ queryKey: ['cuentas-prod'], queryFn: () => api.cuentasProduccion(), retry: false });
+  const conProduccion = prodQ.isSuccess;
   // Compras: la vista principal es FACTURA POR FACTURA (motor por RFC); la lista por
   // producto queda como vista secundaria (sigue alimentando al motor).
   const [vistaCompras, setVistaCompras] = useState<'facturas' | 'productos'>('facturas');
@@ -73,7 +80,7 @@ export function AsignacionCuentasPage() {
 
       <div className="flex flex-wrap items-center gap-2 justify-between">
         <div className="flex flex-wrap gap-1.5 flex-1">
-          {PESTANAS.filter((p) => !OCULTAS.has(p.id)).map((p, i) => {
+          {PESTANAS.filter((p) => !OCULTAS.has(p.id) && (p.id !== 'produccion' || conProduccion)).map((p, i) => {
             const Ico = p.icono;
             return (
               <button key={p.id} onClick={() => setPest(p.id)}
@@ -124,6 +131,9 @@ export function AsignacionCuentasPage() {
       {pest === 'proveedores' && <TabProveedores />}
       {pest === 'nomina' && <ConceptosCuentasNomina />}
       {pest === 'pagos' && <PagosInfo cuentas={cuentas} />}
+      {pest === 'produccion' && (conProduccion
+        ? <ProduccionCuentas cuentas={cuentas} roles={prodQ.data?.data || []} />
+        : <p className="text-sm text-gray-500">Esta empresa no tiene el módulo Producción.</p>)}
     </div>
   );
 }
@@ -186,6 +196,57 @@ function PagosInfo({ cuentas }: { cuentas: any[] }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/* Producción: un renglón por papel de la póliza. SIN respaldo por agrupador SAT:
+ * si la empresa no elige la cuenta, la póliza de la orden espera (Producción →
+ * Contabilización dice cuál falta). Nunca se adivina una cuenta. */
+function ProduccionCuentas({ cuentas, roles }: { cuentas: any[]; roles: any[] }) {
+  const qc = useQueryClient();
+  const mascara = useMascara();
+  const asignar = useMutation({
+    mutationFn: (v: { rol: string; id: string | null }) => api.setCuentaFija(v.rol, v.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cuentas-prod'] }),
+  });
+  const grupos: Array<[string, string]> = [
+    ['Activo', 'Inventarios'], ['Puente', 'Cuentas puente (se saldan cada mes)'], ['Resultado', 'Resultado y gasto'],
+  ];
+  const faltan = roles.filter((r) => !r.cuenta).length;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-gray-600 bg-gray-50 border rounded p-3">
+        Cada orden de producción hace <b>una póliza al cerrarse</b> con estas cuentas. Elige la cuenta de tu
+        catálogo que hace cada papel. {faltan > 0
+          ? <span className="text-rose-700">Faltan {faltan}: mientras falte una que la póliza use, la póliza espera.</span>
+          : <span className="text-emerald-700">Están todas.</span>}
+      </p>
+      {grupos.map(([nat, titulo]) => (
+        <div key={nat}>
+          <h3 className="text-sm font-semibold text-gray-700 mb-1">{titulo}</h3>
+          <div className="bg-white rounded-lg shadow border divide-y">
+            {roles.filter((r) => r.naturaleza === nat).map((r) => (
+              <div key={r.rol} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
+                <div className="flex-1 min-w-[16rem]">
+                  <div className="text-gray-800">{r.nombre}</div>
+                  <div className="text-xs text-gray-500">{r.para}</div>
+                </div>
+                <div className="w-72">
+                  <SelectorCuentaId cuentas={cuentas} value={r.cuenta?.id || null} mascara={mascara} permitirCrear={false}
+                    placeholder="— Elegir cuenta —" onChange={(id) => asignar.mutate({ rol: r.rol, id: id || null })} />
+                </div>
+                {r.cuenta
+                  ? <span className="flex items-center gap-1 text-emerald-700 text-xs"><CheckCircle2 size={13} /> asignada</span>
+                  : <span className="flex items-center gap-1 text-rose-600 text-xs"><AlertTriangle size={13} /> sin cuenta</span>}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+      {asignar.isError && (
+        <p className="text-sm text-rose-700">{(asignar.error as any)?.response?.data?.message || 'No se pudo guardar.'}</p>
+      )}
     </div>
   );
 }

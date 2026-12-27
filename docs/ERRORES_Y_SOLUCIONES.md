@@ -8179,3 +8179,42 @@ portal del SAT que nadie verificó.
 
 **Arreglo:** se cambió por `https://dof.gob.mx/` (la tarifa se publica en el DOF,
 Anexo 8 de la RMF). Regla de siempre: nunca adivinar rutas del SAT.
+
+---
+
+## 207. «Una sola cuenta» de ventas y compras nunca se guardaba
+
+**Sintoma:** en Asignación de cuentas → Ventas (o Compras), elegir «una sola
+cuenta» no hacía nada: al recargar, la empresa seguía separando por producto.
+
+**Causa:** `accounting_cuentas_fijas.agrupador` era `VARCHAR(10)` (pensado para
+«208.01») y los roles `VENTA_CUENTA_UNICA` / `COMPRA_CUENTA_UNICA` miden 18 y 19.
+Postgres contestaba «value too long» y la pantalla no enseñaba el error (la
+mutación no tenía `onError`). Salió al meter los papeles de producción (`PROD_*`),
+que tampoco cabían.
+
+**Arreglo:** migración `2026-12-29c` agranda la columna a `VARCHAR(40)` (no toca
+ningún dato). El ensayo de la fase 7 guarda `VENTA_CUENTA_UNICA` y lo comprueba.
+La pestaña nueva de Producción sí enseña el error si no se puede guardar.
+
+---
+
+## 208. El ensayo de recursos (fase 3) quedó viejo desde la fase 5
+
+**Sintoma:** al correr los ensayos de TODAS las fases para cerrar la 7,
+`scripts/ensayo/recursos.ts` da 71 bien y 5 MAL, todos en la conciliación de
+energía de marzo de 2026: «el estimado sale de los recursos — 0».
+
+**Causa:** la fase 5 cambió a propósito el estimado de energía: ya no son las
+horas NORMALES de cada máquina sino lo que pidieron las órdenes que empezaron en
+el mes (`kwhDeOrdenesDelMes`). El ensayo de la fase 3 sigue esperando
+19.375 kWh/h × 160 h y no crea ninguna orden en marzo, así que el estimado da cero.
+El motor hace lo que la fase 5 decidió; el que está viejo es el ensayo. No lo
+causó la fase 7 (no toca energía ni recursos).
+
+**Pendiente:** actualizar la sección 7 del ensayo para que cree una orden que
+empiece en marzo de 2026 con la extrusora (160 h estándar) y vuelva a esperar el
+déficit de 3,100 contra 2,172 kWh. Anotado en PENDIENTES.
+
+**Lección:** la regla #199 (correr los ensayos de todas las fases al cerrar una)
+no se cumplió al cerrar la fase 5 o la 6; si se hubiera corrido, esto salía ahí.

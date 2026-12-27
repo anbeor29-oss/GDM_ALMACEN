@@ -5872,6 +5872,60 @@ class APIClient {
     return r.data;
   }
 
+  // --- Produccion: contabilizacion (fase 7) ----------------------------------
+  /** Los papeles PROD_* y la cuenta que la empresa eligio para cada uno. */
+  async cuentasProduccion() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/contabilidad/cuentas');
+    return r.data;
+  }
+
+  /** Las ordenes cerradas que aun no tienen poliza, con el motivo. */
+  async polizasProduccionPendientes() {
+    const r = await this.client.get<APIResponse<any>>('/produccion/contabilidad/pendientes');
+    return r.data;
+  }
+
+  async contabilizarProduccionPendientes() {
+    const r = await this.client.post<APIResponse<any>>('/produccion/contabilidad/pendientes', {});
+    return r.data;
+  }
+
+  /** Los renglones que llevaria la poliza de una orden cerrada. */
+  async asientoOrdenProduccion(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/contabilidad/ordenes/${id}/asiento`);
+    return r.data;
+  }
+
+  async contabilizarOrdenProduccion(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/produccion/contabilidad/ordenes/${id}`, {});
+    return r.data;
+  }
+
+  async costoVentasProduccion(anio: number, mes: number) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/contabilidad/costo-ventas', { params: { anio, mes } });
+    return r.data;
+  }
+
+  async contabilizarCostoVentasProduccion(anio: number, mes: number) {
+    const r = await this.client.post<APIResponse<any>>('/produccion/contabilidad/costo-ventas', { anio, mes });
+    return r.data;
+  }
+
+  async conciliacionPuentesProduccion(anio: number, mes: number) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/contabilidad/conciliacion', { params: { anio, mes } });
+    return r.data;
+  }
+
+  async saldarPuenteProduccion(anio: number, mes: number, puente: 'MO' | 'IND') {
+    const r = await this.client.post<APIResponse<any>>('/produccion/contabilidad/conciliacion', { anio, mes, puente });
+    return r.data;
+  }
+
+  async cuadreProduccion(anio: number, mes: number) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/contabilidad/cuadre', { params: { anio, mes } });
+    return r.data;
+  }
+
   /** La merma normal de la receta (%). null la borra. Solo en borrador. */
   async guardarToleranciaReceta(versionId: string, mermaNormalPct: string | null) {
     const r = await this.client.put<APIResponse<any>>(

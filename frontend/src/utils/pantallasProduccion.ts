@@ -21,7 +21,7 @@ export interface Pantalla {
 }
 
 export type ClavePantalla =
-  | 'ordenes' | 'manoObra' | 'recetas' | 'recursos' | 'energia' | 'unidades'
+  | 'ordenes' | 'manoObra' | 'contabilizacion' | 'recetas' | 'recursos' | 'energia' | 'unidades'
   | 'productos' | 'existencias' | 'kardex' | 'faltantes' | 'compras' | 'activoFijo';
 
 export const PANTALLAS: Record<ClavePantalla, Pantalla> = {
@@ -33,6 +33,10 @@ export const PANTALLAS: Record<ClavePantalla, Pantalla> = {
   manoObra: {
     to: '/produccion/mano-obra', icono: '⏱️', rotulo: 'Mano de obra y capacidad', modulo: 'produccion',
     para: 'Las horas del checador repartidas a las órdenes, y lo que no se usó del mes',
+  },
+  contabilizacion: {
+    to: '/produccion/contabilidad', icono: '🧾', rotulo: 'Contabilización', modulo: 'produccion',
+    para: 'La póliza de cada orden cerrada, el costo de ventas y los puentes del mes',
   },
   recetas: {
     to: '/produccion/recetas', icono: '🍳', rotulo: 'Recetas y costo', modulo: 'produccion',
@@ -79,7 +83,7 @@ export const PANTALLAS: Record<ClavePantalla, Pantalla> = {
 
 /** El menú «Producción», en este orden: primero lo de todos los días. */
 export const MENU_PRODUCCION: ClavePantalla[] =
-  ['ordenes', 'manoObra', 'recetas', 'recursos', 'energia', 'unidades'];
+  ['ordenes', 'manoObra', 'contabilizacion', 'recetas', 'recursos', 'energia', 'unidades'];
 
 /** Lo que producción toca y vive en otro menú. */
 export const DE_OTROS_MENUS: ClavePantalla[] =

@@ -269,6 +269,8 @@ async function ensayar(companyId: string, userId: string, almacenId: string) {
 async function limpiar(companyId: string) {
   const prods = (await query<any>(`SELECT id FROM products WHERE company_id = $1 AND sku LIKE 'ENS-CR-%'`, [companyId])).rows.map((p) => p.id);
   const ords = (await query<any>(`SELECT id FROM ordenes_produccion WHERE receta_id = $1`, [RECETA])).rows.map((o) => o.id);
+  // Fase 7: si la empresa ya tiene cuentas de produccion, cerrar asienta poliza; se va con la orden.
+  await query(`DELETE FROM journal_entries WHERE id IN (SELECT entry_id FROM produccion_polizas WHERE orden_id = ANY($1::uuid[]))`, [ords]);
   await query(`DELETE FROM repartos_mano_obra WHERE centro_costo_id = $1`, [L1]);
   for (const t of ['orden_costos', 'orden_entregas', 'orden_eventos', 'orden_consumos', 'orden_reservas', 'orden_insumos']) {
     await query(`DELETE FROM ${t} WHERE orden_id = ANY($1::uuid[])`, [ords]);

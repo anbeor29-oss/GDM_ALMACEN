@@ -27,6 +27,7 @@ import { convertirDeProducto } from './unidades.service';
 import { ConversionImposible, _interno } from './unidades';
 import { conversionDeOrden, conversionDeLote, manoObraEstandarDeLote } from './conversion.service';
 import { calcularCierre, valorAlEstandar, valorDeSubproducto, ResultadoCierre } from './cierre';
+import { contabilizarOrdenSinFallar } from './contabilidad.service';
 import {
   EstadoOrden, exigirTransicion, normalizarClaveEvento, aCantidadDeInventario, QUE_SIGNIFICA,
 } from './ordenes';
@@ -465,7 +466,7 @@ export async function cerrarOrden(
   const cap = leerCaptura(d, secundarias);
   const motivo = String(d.motivo || '').trim();
 
-  return transaction(async (c) => {
+  const res: any = await transaction(async (c) => {
     const o = await leerOrden(companyId, ordenId, c);
 
     // Cerrar dos veces: la misma foto (criterio 6 del plan, del lado del costo).
@@ -573,4 +574,11 @@ export async function cerrarOrden(
     return { yaEstaba: false, vistaPrevia: false, resultado: r, desglose, movimientos: hechos,
       fechaCierre: aMx((await transactionQuery<any>(c, `SELECT TO_CHAR(${HOY_MX}, 'YYYY-MM-DD') AS h`)).rows[0].h) };
   });
+
+  /* FASE 7: la poliza de la orden. Va DESPUES de la transaccion del cierre y
+   * no la puede tumbar: si falta una cuenta, la orden queda cerrada y la poliza
+   * espera en Produccion → Contabilizacion. Reintentar el cierre la vuelve a
+   * intentar; nunca hace dos (G6). */
+  if (!res.vistaPrevia) res.poliza = await contabilizarOrdenSinFallar(companyId, ordenId, userId);
+  return res;
 }

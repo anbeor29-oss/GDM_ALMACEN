@@ -733,7 +733,7 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 | 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No | Hecha: la orden llega hasta EN PROCESO |
 | 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No | Hecha: reparto del checador, máquina y energía estándar, capacidad del mes |
 | 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | Hecha: entregas parciales al estándar, ajuste al cierre, merma con tolerancia, foto del costo. **Sin los agentes A4 y A5** |
-| 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | |
+| 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | Hecha: una póliza por orden al cerrar, costo de ventas de lo fabricado, puentes saldados cada mes, cuadre |
 | 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | |
 
 ### 9.1 Lo que se decidió en la fase 6 (27/12/2026)
@@ -761,6 +761,27 @@ Lo que el motor asegura por diseño, cada una con su prueba:
   `orden_costos`, ya no se mueve). Cerrar dos veces devuelve la misma foto.
 - No se cierra con un reparto de mano de obra PROPUESTO que toque la orden, ni
   con la conversión incompleta.
+
+### 9.2 Lo que se decidió en la fase 7 (27/12/2026)
+
+- **Una póliza por orden, al cerrarla** (`origen='PRODUCCION'`, `origen_uuid`
+  `PROD-OP:<orden>`). Lleva todo lo de la orden y producción en proceso queda en
+  cero. Consecuencia: mientras la orden no se cierra, la contabilidad no ve el
+  material sacado; el kardex sí. La pestaña Cuadre enseña esa diferencia esperada.
+- La póliza va **después** de la transacción del cierre y no lo puede tumbar: sin
+  cuentas, o con el mes cerrado, la orden se cierra y la póliza espera.
+- **Costo de ventas sólo de lo fabricado** (lo que sale de una receta o de una
+  orden), una póliza por **mes terminado** (`PROD-CV-AAAA-MM`): el kardex de un
+  mes pasado ya no cambia, así que no hay que reversar.
+- **Los puentes se saldan cada mes** (`PROD-CONC-MO|IND-AAAA-MM`) contra la cuenta
+  de gasto que elija la empresa. Se salda el saldo ACUMULADO al cierre del mes,
+  así que lo contabilizado tarde en un mes ya saldado lo recoge el siguiente. Lo
+  no absorbido se queda en el gasto. No hay asiento aparte de capacidad ociosa.
+- Diez papeles en `accounting_cuentas_fijas` (`PROD_MP`, `PROD_PEP`, `PROD_TERM`,
+  `PROD_MO_APL`, `PROD_IND_APL`, `PROD_MERMA`, `PROD_VARIACION`,
+  `PROD_COSTO_VENTA`, `PROD_MO_GASTO`, `PROD_IND_GASTO`). La depreciación de las
+  máquinas productivas se sigue cargando a gasto; al saldar el puente de
+  indirectos se le resta lo que pasó al producto.
 
 **Las fases 1 a 3 no tocan nada vivo.** Se pueden hacer enseguida y ya dan
 valor: un simulador que dice cuánto costaría un lote antes de fabricarlo.

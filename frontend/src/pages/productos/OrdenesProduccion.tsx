@@ -1296,7 +1296,14 @@ function Cierre({ orden, refrescar }: { orden: any; refrescar: () => Promise<voi
     const r = await correr('cerrar', () => api.cerrarOrden(orden.id,
       { ...d, motivo: motivo.trim() || undefined, claveEvento: clave }));
     if (r) {
-      avisar(r.data?.aviso || 'Orden cerrada. Su costo quedó fijo.');
+      /* Fase 7: la póliza sale sola al cerrar. Si no pudo, la orden queda
+       * cerrada igual y la póliza espera; se dice aquí para que nadie la busque. */
+      const pol = r.data?.poliza;
+      const dePoliza = !pol ? ''
+        : pol.estado === 'HECHA' || pol.estado === 'YA_ESTABA' ? `\n\nSe asentó la póliza ${pol.folio} del ${pol.fecha}.`
+        : pol.estado === 'PENDIENTE' ? `\n\nLa póliza quedó PENDIENTE: ${pol.motivo}\nLa ves en Producción → Contabilización.`
+        : '';
+      avisar((r.data?.aviso || 'Orden cerrada. Su costo quedó fijo.') + dePoliza);
       limpiar();
       await recargar();
     }

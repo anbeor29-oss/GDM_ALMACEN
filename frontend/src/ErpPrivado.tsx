@@ -109,6 +109,7 @@ import { RecetasPage } from '@/pages/productos/Recetas';
 import { CentrosYRecursosPage } from '@/pages/productos/CentrosYRecursos';
 import { EnergiaPage } from '@/pages/productos/Energia';
 import { ManoObraCapacidadPage } from '@/pages/productos/ManoObraCapacidad';
+import { ContabilidadProduccionPage } from '@/pages/productos/ContabilidadProduccion';
 import { OrdenesProduccionPage } from '@/pages/productos/OrdenesProduccion';
 import { PanelFiscalPage } from '@/pages/contabilidad/PanelFiscal';
 import { PldPage } from '@/pages/contabilidad/PLD';
@@ -235,6 +236,7 @@ export default function ErpPrivado() {
         <Route path="produccion/recursos"           element={<ModuleRoute module="produccion"><CentrosYRecursosPage /></ModuleRoute>} />
         <Route path="produccion/energia"            element={<ModuleRoute module="produccion"><EnergiaPage /></ModuleRoute>} />
         <Route path="produccion/mano-obra"          element={<ModuleRoute module="produccion"><ManoObraCapacidadPage /></ModuleRoute>} />
+        <Route path="produccion/contabilidad"       element={<ModuleRoute module="produccion"><ContabilidadProduccionPage /></ModuleRoute>} />
         <Route path="produccion/unidades"           element={<ModuleRoute module="products"><UnidadesEquivalenciasPage /></ModuleRoute>} />
         {/* Nacieron colgadas de Productos. Quien guardó esas direcciones llega igual. */}
         <Route path="products/ordenes"              element={<Navigate to="/produccion/ordenes" replace />} />
