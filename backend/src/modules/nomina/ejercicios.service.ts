@@ -389,5 +389,15 @@ export async function confirmar(anio: number, userId: string) {
     [anio, userId]
   );
   if (r.rowCount === 0) throw new NotFoundError(`No existe el ejercicio ${anio}`);
+  // Una sola firma, dos reflejos: la evidencia de Indicadores pasa a VALIDADO
+  // para lo que esta firma cubre (los valores del ejercicio; la tarifa y el
+  // subsidio solo si ya no son presuntos).
+  await query(
+    `UPDATE fiscal_indicador_evidencia SET estado = 'VALIDADO', validado_por = $2, validado_at = NOW(), updated_at = NOW()
+      WHERE anio = $1 AND (indicador IN ('UMA','SMG','SMG_ZLFN','UMI')
+         OR (indicador = 'ISR' AND NOT EXISTS (SELECT 1 FROM nomina_tarifa_isr WHERE anio = $1 AND presunta))
+         OR (indicador = 'SUBSIDIO' AND NOT EXISTS (SELECT 1 FROM nomina_subsidio WHERE anio = $1 AND presunta)))`,
+    [anio, userId]
+  ).catch(() => undefined);   // sin la tabla (migracion pendiente) la firma de nomina no se pierde
   return detalle(anio);
 }

@@ -50,7 +50,7 @@ manual de existencias; `warehouse:transfer`, el traspaso entre almacenes;
 aplicando los ajustes al kardex (y lo cancela). Dárselas las cuatro es el
 encargado de almacén completo; sin las dos últimas, cuenta pero no concilia.
 
-**Producción es un módulo aparte (desde el 28/12/2026).** No todos los clientes
+**Producción es un módulo aparte (desde el 27/12/2026).** No todos los clientes
 fabrican, así que el menú **Producción** sólo aparece si la empresa tiene el módulo
 `produccion` (Super Admin → Empresas → «Producción») y el usuario también. La
 migración se lo puso sola a las empresas que ya tenían recetas u órdenes; a una

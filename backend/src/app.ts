@@ -54,6 +54,7 @@ import adminPrepaidRoutes   from './modules/admin/admin-prepaid.routes';
 import adminTimbresRoutes   from './modules/admin/admin-timbres.routes';
 import adminNormalizadorRoutes from './modules/admin/admin-normalizador.routes';
 import adminPromocionRoutes from './modules/admin/admin-promocion.routes';
+import adminEstimulosRoutes from './modules/fiscal-dof/admin-estimulos.routes';
 import manifestRoutes       from './modules/manifest/manifest.routes';
 import posRoutes            from './modules/pos/pos.routes';
 import cfdiImportRoutes     from './modules/cfdi-import/cfdi-import.routes';
@@ -251,6 +252,7 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/admin/timbres`,   adminTimbresRoutes);
   app.use(`/api/${config.apiVersion}/admin/normalizador`, adminNormalizadorRoutes);
   app.use(`/api/${config.apiVersion}/admin/promocion`, adminPromocionRoutes);
+  app.use(`/api/${config.apiVersion}/admin/estimulos-combustibles`, adminEstimulosRoutes);
   app.use(`/api/${config.apiVersion}/manifest`,        manifestRoutes);
   app.use(`/api/${config.apiVersion}/pos`,             posRoutes);
   app.use(`/api/${config.apiVersion}/cfdi-import`,     cfdiImportRoutes);

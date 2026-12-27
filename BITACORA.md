@@ -11,7 +11,42 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
-## 28/12/2026 — Producción, fase 6: cierre de órdenes y módulo aparte
+## 27/12/2026 — Indicadores 2026/2027 y estímulo fiscal al diésel (DOF)
+
+**Contexto.** El usuario subió una especificación para separar los indicadores por
+ejercicio y traer del DOF el estímulo semanal a combustibles, sin publicar nada
+sin aprobación. Con «Continúa» aprobó las seis recomendaciones del plan.
+
+**Qué se hizo.**
+- Migraciones 29a (DOF: configuración, corridas, publicaciones, estímulo, cuotas
+  IEPS anuales, bitácora con justificación; triggers que impiden aprobar dos
+  periodos encimados) y 29b (evidencia por ejercicio: estado, vigencia y fuente de
+  UMA, salarios, UMI, INPC, ISR, subsidio, IMSS y recargos; sin cifras).
+- Módulo `fiscal-dof`: cliente del SIDOF (sólo lectura, respeta robots.txt, una
+  petición por segundo), extractor del acuerdo semanal y de las cuotas anuales,
+  validador con cotejo exacto (BigInt / NUMERIC, nunca float) y servicio.
+- Todo entra PENDIENTE. Super Admin aprueba en lote (todo o nada), rechaza o
+  corrige con justificación; corregir lo aprobado crea una versión nueva y deja la
+  anterior SUSTITUIDA. Aprobar una cuota recoteja los semanales pendientes.
+- Reloj diario (`ENABLE_DOF_ESTIMULOS_CRON`, hora en Super Admin, 08:30 por
+  omisión) e «Importar histórico».
+- Pantallas: Super Admin → «Estímulos a combustibles (DOF)» (cinco pestañas) y, en
+  Contabilidad → Indicadores, «Fuente y estado por ejercicio» y, al final,
+  «Estímulo fiscal al diésel» (vigente, histórico y calculadora con leyenda).
+
+**Comprobación.** 28 pruebas nuevas con copias reales del SIDOF; ensayo contra
+Postgres en UTC (46 OK); 8 sabotajes detectados con control positivo; jest
+2727/2727. Contra el DOF vivo (base local): el histórico 2026 trajo 53 acuerdos y
+las cuotas, sin errores de extracción, con 2026 cubierto día por día sin huecos ni
+encimes. Se encontraron y arreglaron el 406 del SIDOF (ERRORES #203), los avisos
+cruzados (#204) y el cotejo viejo (#205).
+
+**No se hizo:** fase 7 (ligar a CFDI, tesorería y vehículos), extracción de región
+fronteriza y UMA con vigencia por fecha dentro de la nómina.
+
+---
+
+## 27/12/2026 — Producción, fase 6: cierre de órdenes y módulo aparte
 
 **Contexto.** El usuario pidió la fase 6 (costeo y cierre) y que Producción fuera
 un módulo aparte con habilidades finas, porque no todos los clientes fabrican.

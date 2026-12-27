@@ -126,6 +126,15 @@ async function bootstrap() {
       logger.warn(`No se pudo registrar inpc-cron: ${e.message}`);
     }
 
+    // DOF: acuerdos de estimulo a combustibles y cuotas IEPS. Solo detecta y deja
+    // PENDIENTE; aprobar es de Super Admin (solo si ENABLE_DOF_ESTIMULOS_CRON=true)
+    try {
+      const { registerDofEstimulosCron } = await import('./jobs/dof-estimulos-cron');
+      registerDofEstimulosCron();
+    } catch (e: any) {
+      logger.warn(`No se pudo registrar dof-estimulos-cron: ${e.message}`);
+    }
+
     // Cumplimiento (Opinión 32-D/CSF/IMSS/INFONAVIT): refresca las opiniones de
     // las empresas con config activa cuando vence su próxima ejecución
     // (solo si ENABLE_COMPLIANCE_CRON=true — usa las credenciales guardadas)

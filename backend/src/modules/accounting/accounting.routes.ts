@@ -28,6 +28,7 @@ import * as ventas from './ventas-cuentas.service';
 import * as compras from './compras-cuentas.service';
 import * as activos from './activos-fijos.service';
 import * as activosExport from './activos-export.service';
+import * as estimulosDof from '../fiscal-dof/estimulos.service';
 import * as reportesExport from './reportes-export.service';
 import * as contpaqi from './contpaqi-import.service';
 import * as cambioCuenta from './cambio-cuenta.service';
@@ -150,6 +151,69 @@ router.get(
   '/indicadores',
   asyncHandler(async (_req: Request, res: Response) => {
     res.json({ success: true, data: await indicadores.resumen() });
+  })
+);
+
+/** GET /accounting/indicadores/evidencia?anio — fuente, vigencia y estado por indicador. */
+router.get(
+  '/indicadores/evidencia',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await indicadores.evidencia(req.query.anio ? Number(req.query.anio) : undefined) });
+  })
+);
+
+/** PUT /accounting/indicadores/evidencia/:anio/:indicador — SUPER_ADMIN. No toca valores. */
+router.put(
+  '/indicadores/evidencia/:anio/:indicador',
+  authorize('SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await indicadores.guardarEvidencia(
+      Number(req.params.anio), String(req.params.indicador), req.body || {}, String(req.user!.userId)) });
+  })
+);
+
+/* ── Estimulo fiscal a combustibles (DOF) — SOLO lo aprobado ──────────── */
+
+/** GET /accounting/indicadores/estimulos/vigente?combustible=DIESEL
+ *  El registro aprobado que cubre HOY (hora de Mexico) y, aparte, el ultimo
+ *  aprobado. Uno vencido nunca se presenta como vigente. */
+router.get(
+  '/indicadores/estimulos/vigente',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimulosDof.vigente(String(req.query.combustible || 'DIESEL')) });
+  })
+);
+
+/** GET /accounting/indicadores/estimulos?ejercicio&mes&combustible — historico aprobado. */
+router.get(
+  '/indicadores/estimulos',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimulosDof.historico({
+      ejercicio: req.query.ejercicio ? Number(req.query.ejercicio) : undefined,
+      mes: req.query.mes ? Number(req.query.mes) : undefined,
+      combustible: req.query.combustible ? String(req.query.combustible) : undefined,
+    }) });
+  })
+);
+
+/** GET /accounting/indicadores/estimulos/cuotas?anio — cuotas IEPS anuales aprobadas. */
+router.get(
+  '/indicadores/estimulos/cuotas',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimulosDof.cuotasDelAnio(Number(req.query.anio)) });
+  })
+);
+
+/** POST /accounting/indicadores/estimulos/calcular — estimacion informativa. No guarda. */
+router.post(
+  '/indicadores/estimulos/calcular',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimulosDof.calcular({
+      fecha: String(req.body?.fecha || ''), litros: String(req.body?.litros ?? ''),
+      precioLitro: req.body?.precioLitro ? String(req.body.precioLitro) : undefined,
+      combustible: String(req.body?.combustible || 'DIESEL'),
+      uuidCfdi: req.body?.uuidCfdi ? String(req.body.uuidCfdi) : undefined,
+    }) });
   })
 );
 

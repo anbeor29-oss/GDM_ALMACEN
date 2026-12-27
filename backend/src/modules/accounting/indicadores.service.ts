@@ -19,6 +19,7 @@
  */
 
 import { query } from '../../config/database';
+import { ValidationError } from '../../middleware/errorHandler';
 import { ExcelJS } from '../nomina/estilo-excel';
 import { tokenBanxico } from '../exchange-rates/banxico-token.service';
 
@@ -44,12 +45,13 @@ export async function resumen() {
   /* La tarifa del Art. 96 NO se consulta aquí: se captura en Nómina →
    * Parámetros y se mostraba en esta tabla sólo como un conteo de renglones,
    * que no dice nada útil y hacía pensar que se editaba desde aquí. */
-  const [inpc, ejercicios] = await Promise.all([
+  const [inpc, ejercicios, evid] = await Promise.all([
     ultimoInpc(),
     query<any>(
       `SELECT anio, uma_diaria::float, uma_mensual::float, umi_diaria::float,
               smg_general::float, smg_frontera::float, fuente, confirmado
          FROM nomina_ejercicios ORDER BY anio DESC LIMIT 20`),
+    evidencia(),
   ]);
   const anios = ejercicios.rows.map((e: any) => ({
     anio: Number(e.anio),
@@ -61,6 +63,7 @@ export async function resumen() {
   return {
     inpc: inpc ? { anio: Number(inpc.anio), mes: Number(inpc.mes), valor: inpc.valor } : null,
     ejercicios: anios,
+    evidencia: evid,
     fuentes: FUENTES_INDICADORES,
     // Hay conexión para actualizar el INPC si está el INEGI (token/URL) O Banxico (su
     // token, el mismo del tipo de cambio) — Banxico es el respaldo oficial del INEGI.
@@ -105,7 +108,63 @@ export const FUENTES_INDICADORES = [
     automatico: false,
     nota: 'Se captura a mano: el INFONAVIT la publica en su portal y en el DOF, sin API.',
   },
+  {
+    clave: 'isr',
+    nombre: 'Tarifa del Art. 96 LISR y subsidio para el empleo',
+    quien: 'SAT (Anexo 8 de la RMF) y decreto del subsidio en el DOF',
+    cuando: 'A finales de diciembre, para el año siguiente.',
+    url: 'https://dof.gob.mx/',
+    automatico: false,
+    nota: 'El Anexo 8 de la RMF y el decreto del subsidio salen en el DOF. Se capturan en Nómina → Parámetros (la tarifa se lee del PDF del Anexo 8 que subas).',
+  },
+  {
+    clave: 'dof',
+    nombre: 'Estímulo fiscal a combustibles y cuotas IEPS',
+    quien: 'SHCP, en el Diario Oficial de la Federación',
+    cuando: 'El estímulo, cada semana (normalmente el viernes); las cuotas, en diciembre para el año siguiente.',
+    url: 'https://sidof.segob.gob.mx/',
+    automatico: true,
+    nota: 'NEXO consulta el DOF y deja lo que encuentra PENDIENTE; sólo se muestra lo que aprueba Super Admin.',
+  },
 ] as const;
+
+/** Fuente, vigencia y estado de cada indicador por ejercicio (no trae cifras). */
+export async function evidencia(anio?: number) {
+  const r = await query<any>(
+    `SELECT anio, indicador, estado, vigente_desde::text AS "vigenteDesde",
+            to_char(vigente_desde,'DD/MM/YYYY') AS desde, to_char(vigente_hasta,'DD/MM/YYYY') AS hasta,
+            fuente_nombre AS fuente, fuente_url AS url, dof_codigo AS "dofCodigo",
+            to_char(fecha_publicacion,'DD/MM/YYYY') AS publicacion, nota,
+            to_char(validado_at AT TIME ZONE 'America/Mexico_City','DD/MM/YYYY') AS validado
+       FROM fiscal_indicador_evidencia
+      ${anio ? 'WHERE anio = $1' : ''}
+      ORDER BY anio DESC, indicador`, anio ? [anio] : []);
+  return r.rows;
+}
+
+const ESTADOS_EVIDENCIA = ['PENDIENTE_PUBLICACION', 'PRESUNTO', 'CAPTURADO', 'VALIDADO'];
+const INDICADORES_EVIDENCIA = ['UMA', 'SMG', 'SMG_ZLFN', 'UMI', 'INPC', 'ISR', 'SUBSIDIO', 'CUOTAS_IMSS', 'RECARGOS'];
+
+/** SUPER_ADMIN: fija fuente, vigencia, publicacion y estado de un indicador. No toca su valor. */
+export async function guardarEvidencia(anio: number, indicador: string, d: any, userId: string) {
+  if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) throw new ValidationError('El año no es válido.');
+  if (!INDICADORES_EVIDENCIA.includes(indicador)) throw new ValidationError('Indicador desconocido.');
+  if (!ESTADOS_EVIDENCIA.includes(d?.estado)) throw new ValidationError('Estado desconocido.');
+  const fecha = (v: any) => (v ? (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : (() => { throw new ValidationError('Fecha no válida.'); })()) : null);
+  if (d.url && !/^https:\/\//.test(String(d.url))) throw new ValidationError('El enlace de la fuente debe empezar con https://');
+  const validado = d.estado === 'VALIDADO';
+  await query(
+    `INSERT INTO fiscal_indicador_evidencia (anio, indicador, estado, vigente_desde, vigente_hasta, fuente_nombre,
+        fuente_url, dof_codigo, fecha_publicacion, nota, validado_por, validado_at, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11 THEN $12::uuid END, CASE WHEN $11 THEN NOW() END, $12)
+     ON CONFLICT (anio, indicador) DO UPDATE SET estado = EXCLUDED.estado, vigente_desde = EXCLUDED.vigente_desde,
+        vigente_hasta = EXCLUDED.vigente_hasta, fuente_nombre = EXCLUDED.fuente_nombre, fuente_url = EXCLUDED.fuente_url,
+        dof_codigo = EXCLUDED.dof_codigo, fecha_publicacion = EXCLUDED.fecha_publicacion, nota = EXCLUDED.nota,
+        validado_por = EXCLUDED.validado_por, validado_at = EXCLUDED.validado_at, updated_by = $12, updated_at = NOW()`,
+    [anio, indicador, d.estado, fecha(d.vigenteDesde), fecha(d.vigenteHasta), d.fuente || null, d.url || null,
+      d.dofCodigo ? Number(d.dofCodigo) : null, fecha(d.fechaPublicacion), d.nota || null, validado, userId]);
+  return evidencia(anio);
+}
 
 /**
  * Propone la UMA de un año con el MISMO método que publica el INEGI:

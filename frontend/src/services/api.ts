@@ -2333,6 +2333,80 @@ class APIClient {
     const r = await this.client.post<APIResponse<any>>('/accounting/indicadores/ajuste-inflacion', payload);
     return r.data;
   }
+  /* ── Estímulo fiscal a combustibles (DOF): sólo lo APROBADO ── */
+  async estimuloVigente(combustible = 'DIESEL') {
+    const r = await this.client.get<APIResponse<any>>('/accounting/indicadores/estimulos/vigente', { params: { combustible } });
+    return r.data;
+  }
+  async estimulosHistorico(params: { ejercicio?: number; mes?: number; combustible?: string }) {
+    const r = await this.client.get<APIResponse<any>>('/accounting/indicadores/estimulos', { params });
+    return r.data;
+  }
+  async calcularEstimulo(payload: { fecha: string; litros: string; precioLitro?: string; combustible: string; uuidCfdi?: string }) {
+    const r = await this.client.post<APIResponse<any>>('/accounting/indicadores/estimulos/calcular', payload);
+    return r.data;
+  }
+  async cuotasIepsDelAnio(anio: number) {
+    const r = await this.client.get<APIResponse<any>>('/accounting/indicadores/estimulos/cuotas', { params: { anio } });
+    return r.data;
+  }
+  async indicadoresEvidencia(anio?: number) {
+    const r = await this.client.get<APIResponse<any>>('/accounting/indicadores/evidencia', { params: anio ? { anio } : {} });
+    return r.data;
+  }
+  async guardarIndicadorEvidencia(anio: number, indicador: string, payload: any) {
+    const r = await this.client.put<APIResponse<any>>(`/accounting/indicadores/evidencia/${anio}/${indicador}`, payload);
+    return r.data;
+  }
+  /* ── Super Admin: revisión de lo que se leyó del DOF ── */
+  async adminEstimulos(params: { estado?: string; ejercicio?: number; combustible?: string }) {
+    const r = await this.client.get<APIResponse<any>>('/admin/estimulos-combustibles/registros', { params });
+    return r.data;
+  }
+  async adminEstimuloHistorial(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/admin/estimulos-combustibles/registros/${id}/historial`);
+    return r.data;
+  }
+  async adminEstimuloSimular(id: string) {
+    const r = await this.client.post<APIResponse<any>>(`/admin/estimulos-combustibles/registros/${id}/simular`, {});
+    return r.data;
+  }
+  async adminEstimulosAprobar(tabla: 'ESTIMULO' | 'CUOTA', ids: string[]) {
+    const r = await this.client.post<APIResponse<any>>('/admin/estimulos-combustibles/aprobar', { tabla, ids });
+    return r.data;
+  }
+  async adminEstimuloRechazar(tabla: 'ESTIMULO' | 'CUOTA', id: string, justificacion: string) {
+    const r = await this.client.post<APIResponse<any>>('/admin/estimulos-combustibles/rechazar', { tabla, id, justificacion });
+    return r.data;
+  }
+  async adminEstimuloCorregir(tabla: 'ESTIMULO' | 'CUOTA', id: string, cambios: Record<string, string>, justificacion: string) {
+    const r = await this.client.post<APIResponse<any>>('/admin/estimulos-combustibles/corregir', { tabla, id, cambios, justificacion });
+    return r.data;
+  }
+  async adminDofPublicaciones(params: { desde?: string; hasta?: string; tipo?: string }) {
+    const r = await this.client.get<APIResponse<any>>('/admin/estimulos-combustibles/publicaciones', { params });
+    return r.data;
+  }
+  async adminDofCorridas() {
+    const r = await this.client.get<APIResponse<any>>('/admin/estimulos-combustibles/corridas');
+    return r.data;
+  }
+  async adminDofEjecutar(payload: { desde?: string; hasta?: string }) {
+    const r = await this.client.post<APIResponse<any>>('/admin/estimulos-combustibles/ejecutar', payload, { timeout: 600000 });
+    return r.data;
+  }
+  async adminDofImportarHistorico(anio: number) {
+    const r = await this.client.post<APIResponse<any>>('/admin/estimulos-combustibles/importar-historico', { anio });
+    return r.data;
+  }
+  async adminDofConfig() {
+    const r = await this.client.get<APIResponse<any>>('/admin/estimulos-combustibles/config');
+    return r.data;
+  }
+  async adminDofGuardarConfig(payload: { activo?: boolean; hora?: string; diasAtras?: number }) {
+    const r = await this.client.put<APIResponse<any>>('/admin/estimulos-combustibles/config', payload);
+    return r.data;
+  }
   async calcPerdidaFiscal(payload: { perdida: number; anioPerdida: number; anioAplicacion: number }) {
     const r = await this.client.post<APIResponse<any>>('/accounting/indicadores/perdida-fiscal', payload);
     return r.data;

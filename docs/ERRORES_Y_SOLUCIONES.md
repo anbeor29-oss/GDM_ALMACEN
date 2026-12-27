@@ -8098,3 +8098,84 @@ La transaccion se revirtio completa; no quedo nada a medias.
 
 **La leccion:** antes de culpar a la app por una llave foranea en pruebas, revisar
 si el usuario o la empresa del token siguen existiendo.
+
+---
+
+## 202. `migrate-up.js` dice «DATABASE_URL no está definido» en local
+
+**Sintoma:** `node scripts/migrate-up.js` en `backend/` truena antes de aplicar nada.
+
+**Causa:** el script no carga `.env` por su cuenta; en Render la variable viene del
+entorno y en local no.
+
+**Arreglo:** en local se corre `node -r dotenv/config scripts/migrate-up.js`. No se
+toca el script (en Render funciona como está).
+
+---
+
+## 203. El SIDOF contesta 406 a un `Accept: application/json` estricto
+
+**Sintoma:** la primera consulta REAL al DOF desde Super Admin terminó en
+`ERROR_FUENTE — El SIDOF contestó HTTP 406`. Las pruebas pasaban porque usan
+copias guardadas (no hay red).
+
+**Causa:** el servidor del SIDOF responde `application/json;charset=UTF-8`, pero
+rechaza (406) una petición cuyo `Accept` es exactamente `application/json`. Con
+`application/json, text/plain, */*` (lo que manda axios por omisión) contesta 200.
+Probado con curl y con axios el 27/12/2026.
+
+**Intento fallido:** después de corregir el cliente, la consulta siguió dando 406.
+No era el arreglo: el servidor de desarrollo (`npm run dev`) no recarga solo; hubo
+que reiniciarlo.
+
+**Arreglo:** `dof-cliente.ts` manda `ACCEPT = 'application/json, text/plain, */*'`
+y sigue comprobando que la respuesta sea JSON. Prueba nueva con un http falso que
+fija la cabecera, y otra que exige ErrorFuente ante 406/500/HTML/caída. El error
+se manejó como debía: corrida ERROR_FUENTE, nada guardado.
+
+**La leccion:** un cliente de una fuente oficial se prueba al menos una vez contra
+la fuente viva antes de entregarlo; las copias guardadas no ven las cabeceras.
+
+---
+
+## 204. Los avisos de un combustible se pegaban a los tres
+
+**Sintoma:** en «Por revisar», cada renglón del acuerdo 194/2026 traía los tres
+avisos «sin cuota IEPS anual … para cotejar Diésel / Gasolina …».
+
+**Causa:** el servicio repartía los avisos por el PREFIJO del texto («Diésel: …»);
+el aviso de cuota faltante no empezaba con el nombre, así que contaba como general
+y se copiaba a todos. El ensayo lo dejó pasar: buscaba «Gasolina» sólo al inicio
+del mensaje, y el mensaje nunca empezaba así (comprobación débil, cf. #176).
+
+**Arreglo:** `validarSemanal` devuelve los avisos YA separados (`generales` y
+`porCombustible`); nadie adivina por el texto. La prueba exige que el diésel tenga
+exactamente su aviso, y el ensayo que el renglón traiga uno y ninguno mencione
+«gasolina». El sabotaje «aviso de un combustible a todos» lo detecta jest.
+
+---
+
+## 205. El cotejo contra la cuota anual se quedaba viejo
+
+**Sintoma:** con el histórico real de 2026 importado, los 159 renglones decían
+«no se cotejó» aunque después se aprobaron las cuotas 2026, como pide la pantalla.
+
+**Causa:** el cotejo (cuota − estímulo = cuota disminuida; % × cuota = estímulo) se
+hacía sólo al leer del DOF. El histórico trae acuerdos y cuotas en la misma corrida,
+antes de que nadie apruebe nada.
+
+**Arreglo:** `recotejarPendientes` vuelve a cotejar los semanales PENDIENTES al
+aprobar o corregir una cuota (y al corregir un semanal pendiente). Reemplaza sólo
+los avisos del cotejo de SU combustible; los generales se quedan. En la
+publicación sólo se guardan los generales. Con eso, 156 de 156 renglones de 2026
+cuadraron contra la cuota sin un aviso.
+
+---
+
+## 206. Una URL «del SAT» inventada en las fuentes de indicadores
+
+**Sintoma:** al agregar la fuente de la tarifa del ISR se escribió una ruta del
+portal del SAT que nadie verificó.
+
+**Arreglo:** se cambió por `https://dof.gob.mx/` (la tarifa se publica en el DOF,
+Anexo 8 de la RMF). Regla de siempre: nunca adivinar rutas del SAT.

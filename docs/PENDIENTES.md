@@ -2,7 +2,7 @@
 
 > Lista viva de lo que falta. Actualizada 2026-12-15 noche (buzón del SAT guardado con purga a 2 años; lista de vigencias en super admin). Lo hecho se documenta en `BITACORA.md`.
 
-## 🟡 PRODUCCIÓN: lo que quedó después de la fase 6 (28/12/2026)
+## 🟡 PRODUCCIÓN: lo que quedó después de la fase 6 (27/12/2026)
 
 1. **Fase 7 — póliza de producción** (`origen='PRODUCCION'`): entrada del
    terminado, consumo, mano de obra contra la cuenta puente y su conciliación.
@@ -16,11 +16,22 @@
    a las que ya tenían datos).
 4. Piloto (fase 8): una empresa, un producto, un mes, cuadrado a mano.
 
-## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — esperando respuestas
+## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 
-Plan en `docs/PLAN_INDICADORES_DIESEL.md` (no implementado). Seis preguntas
-abiertas al usuario antes de tocar código; nada se publica sin aprobación de
-Super Admin.
+Hecho (ver BITACORA 27/12/2026 y `docs/PLAN_INDICADORES_DIESEL.md` §Desvíos).
+Lo que queda:
+
+1. **Al desplegar:** en Render poner `ENABLE_DOF_ESTIMULOS_CRON=true` y reiniciar.
+2. **Super Admin → Estímulos a combustibles → Configuración:** «Importar histórico»
+   2026 (y 2027 cuando haya acuerdos). La consulta diaria trae las cuotas 2027
+   (DOF 22/12/2026). Aprobar **primero las cuotas** y luego los semanales.
+3. **Fase 7 del plan:** ligar el estímulo a la compra (CFDI de combustible,
+   tesorería, vehículos). Hoy la calculadora es informativa y no guarda nada.
+4. **Región fronteriza** (norte y sur): se guardan las publicaciones pero no se
+   extraen.
+5. **Cuotas IMSS 2027** (tabla de la reforma de 2020): marcadas «pendiente de
+   publicación»; capturar cuando salgan.
+6. La UMA no tiene vigencia por fecha dentro del motor de nómina (decisión P5).
 
 ## 🔴 COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF
 

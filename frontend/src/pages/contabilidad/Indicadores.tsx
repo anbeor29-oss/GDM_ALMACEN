@@ -11,6 +11,8 @@
  *     Los salarios mínimos (CONASAMI) y la UMI (INFONAVIT) no tienen API y se
  *     capturan a mano; la pantalla enlaza la fuente oficial de cada uno.
  *   · La tarifa del Art. 96 NO está aquí: vive en Nómina → Parámetros.
+ *   · Al final, el estímulo fiscal al diésel (acuerdos semanales del DOF que
+ *     aprobó Super Admin) con su calculadora.
  */
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,6 +21,8 @@ import { TrendingUp, RefreshCw, Landmark, ExternalLink, AlertTriangle, CheckCirc
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { useAuthStore } from '@/store/auth';
 import api from '@/services/api';
+import EstimuloDiesel from './EstimuloDiesel';
+import EvidenciaEjercicios from './EvidenciaEjercicios';
 
 const MESES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const money = (n: any) =>
@@ -163,8 +167,14 @@ export function IndicadoresPage() {
         onCambio={() => qc.invalidateQueries({ queryKey: ['indicadores'] })}
       />
 
+      {/* ── Fuente, vigencia y estado de cada indicador, por ejercicio ── */}
+      <EvidenciaEjercicios />
+
       {/* ── Herramientas fiscales que usan el INPC ── */}
       <HerramientasFiscales />
+
+      {/* ── Estímulo fiscal al diésel: SIEMPRE el último bloque de la página ── */}
+      <EstimuloDiesel />
     </div>
   );
 }

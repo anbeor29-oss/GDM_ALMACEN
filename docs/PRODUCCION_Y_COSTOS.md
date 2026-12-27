@@ -736,7 +736,7 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 | 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | |
 | 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | |
 
-### 9.1 Lo que se decidió en la fase 6 (28/12/2026)
+### 9.1 Lo que se decidió en la fase 6 (27/12/2026)
 
 - **Producción es un módulo contratable aparte** (`produccion`), con ocho
   capacidades finas: catálogos, recetas, autorizar, órdenes, consumir, mano de

@@ -868,6 +868,8 @@ export function Layout() {
               {/* Cuándo caduca el certificado de cada cliente. Dentro de cada
                   empresa ya se avisa, pero eso lo ve el cliente, no nosotros. */}
               <NavItem to="/admin/vigencias" icon={navIcon('🔐')} accent="rose" label="Vigencias (e.firma y sellos)"  open={sidebarOpen} />
+              {/* Lo que se lee del DOF entra pendiente; aquí se aprueba. */}
+              <NavItem to="/admin/estimulos-combustibles" icon={navIcon('⛽')} accent="amber" label="Estímulos a combustibles (DOF)"  open={sidebarOpen} />
               <NavItem to="/admin/users"     icon={navIcon('🛡️')} accent="emerald" label="Usuarios"              open={sidebarOpen} />
               <NavItem to="/admin/rendimiento" icon={navIcon('📈')} accent="rose" label="Rendimiento (Render)"  open={sidebarOpen} />
               {/* "Accesos por empresa" se retiró del sidebar: cada cliente da

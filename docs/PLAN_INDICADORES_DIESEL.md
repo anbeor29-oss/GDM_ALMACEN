@@ -483,3 +483,24 @@ Investigación del 27/12/2026, con pocas peticiones y sólo a rutas que `robots.
 | 7 | Integración con CFDI, tesorería y unidades | L | 12–20 h, se diseña aparte |
 
 **Orden sugerido:** 0 → 1 → 2 → 3 → 4 → 5 → 6 → 8. Primero se puede aprobar y después se enseña; el cron se enciende al último, cuando la pantalla de aprobación ya existe. **Ningún dato real se publica sin que una persona lo apruebe en Super Admin.**
+
+---
+
+## Desvíos al implementar (27/12/2026)
+
+Lo construido difiere del plan en esto:
+
+- **Dos migraciones, no cuatro:** `2026-12-29a_fiscal_dof.sql` (todo lo del DOF) y
+  `2026-12-29b_indicadores_evidencia.sql`.
+- **Bitácora genérica** `fiscal_dof_auditoria` (tabla ESTIMULO o CUOTA) en lugar de
+  `fiscal_estimulo_auditoria`.
+- **Sin columna `cuota_ieps`** en el estímulo: la cuota anual aprobada se une al
+  leer, así una corrección de la cuota no deja copias viejas.
+- **Corregir lo aprobado** crea la versión nueva ya APROBADA en la misma
+  transacción (la anterior queda SUSTITUIDA). Lo pendiente se corrige en su lugar.
+- **Recotejo:** aprobar o corregir una cuota vuelve a cotejar los semanales
+  pendientes (ERRORES #205).
+- **Cabecera Accept** amplia: el SIDOF da 406 con `application/json` a secas
+  (ERRORES #203).
+- Super Admin tiene **cinco pestañas**: Por revisar, Publicados, Publicaciones del
+  DOF, Corridas, Configuración.
