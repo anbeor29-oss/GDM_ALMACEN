@@ -1989,6 +1989,9 @@ Caso concreto para el reporte: comunicado «Te invitamos a cumplir con la
 presentacion de tus declaraciones», 14/12/2026, `descargaExitosa: false`,
 `fileContent` vacio, `enlace` vacio, `errorDescarga` vacio.
 
+Y de una vez preguntarles: ¿en que formato mandan `enlace`, y por que llega vacio en
+los comunicados? (WhatsApp de soporte de SatGo; sin mandar datos del cliente.)
+
 ## Lo que la coleccion Postman de SatGo destapo y NO se ha hecho
 
 La coleccion oficial (17/12/2026) trae endpoints que no usamos. En orden de
