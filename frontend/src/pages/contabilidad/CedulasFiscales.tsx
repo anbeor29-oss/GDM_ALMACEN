@@ -17,6 +17,7 @@ import { claseOpcion } from '@/utils/coloresOpciones';
 import { aniosContables } from '@/utils/anios';
 import { PapelCapituloX } from './PapelCapituloX';
 import { PanelDiesel } from './PanelDiesel';
+import { PanelCasetas } from './PanelCasetas';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${((Number(n) || 0) * 100).toFixed(2)}%`;
@@ -490,6 +491,8 @@ export function CedulasFiscalesPage() {
     isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
     ret: 'retenciones', capx: 'capitulo-x',
   };
+  /* Dentro de la pestaña de estímulos al transporte: diésel (fr. I y IV) o casetas (fr. V). */
+  const [subEstimulo, setSubEstimulo] = useState<'diesel' | 'casetas'>('diesel');
   const [bajando, setBajando] = useState<'excel' | 'pdf' | null>(null);
   const [errorBaja, setErrorBaja] = useState('');
 
@@ -501,7 +504,10 @@ export function CedulasFiscalesPage() {
     try {
       // El diésel tiene su propia puerta: el botón de arriba baja la cédula ANUAL;
       // la mensual sale de los botones del panel.
-      if (tab === 'diesel') await api.descargarDiesel(anio, formato);
+      if (tab === 'diesel') {
+        if (subEstimulo === 'casetas') await api.descargarCasetas(anio, formato);
+        else await api.descargarDiesel(anio, formato);
+      }
       else await api.descargarCedula(CEDULA_DE[tab as keyof typeof CEDULA_DE], anio, formato, origenEfectivo);
     }
     catch (e: any) { setErrorBaja(e?.response?.data?.message || e?.message || 'No se pudo descargar.'); }
@@ -603,7 +609,7 @@ export function CedulasFiscalesPage() {
     /* El diésel no es de UN régimen: lo puede aplicar cualquiera con ISR propio y
      * actividad (transporte o maquinaria). El backend dice si el de la empresa
      * entra (estimulo-diesel.ts → aplicaRegimen). */
-    { k: 'diesel', label: 'Acreditamiento IEPS diésel', propio: dieselAplica },
+    { k: 'diesel', label: 'Estímulos diésel y casetas', propio: dieselAplica },
   ];
   const regimenConocido = !!regimen;
   const leToca = (t: { propio: boolean; universal?: boolean; retencion?: boolean }) => {
@@ -762,7 +768,18 @@ export function CedulasFiscalesPage() {
       )}
       {tab === 'plat' && <PanelPlataformas anio={anio} origen={origen} />}
       {tab === 'ret' && <PanelRetenciones anio={anio} mesVigente={mesVigente} />}
-      {tab === 'diesel' && <PanelDiesel anio={anio} mesVigente={mesVigente} />}
+      {tab === 'diesel' && (
+        <div className="space-y-3">
+          <div className="flex gap-1.5">
+            {([['diesel', 'Diésel (fr. I y IV)'], ['casetas', 'Casetas (fr. V)']] as const).map(([k, t], i) => (
+              <button key={k} onClick={() => setSubEstimulo(k)} className={claseOpcion(i, subEstimulo === k)}>{t}</button>
+            ))}
+          </div>
+          {subEstimulo === 'diesel'
+            ? <PanelDiesel anio={anio} mesVigente={mesVigente} />
+            : <PanelCasetas anio={anio} mesVigente={mesVigente} />}
+        </div>
+      )}
       {tab === 'iva' && (
         <div className="space-y-2">
           <div className="flex justify-end">

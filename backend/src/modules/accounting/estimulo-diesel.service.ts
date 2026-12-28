@@ -44,7 +44,7 @@ export interface CedulaDiesel {
   empresa: { nombre: string; rfc: string; regimen: string };
   aplica: { aplica: boolean; razon: string };
   parametros: { topeIngresosMaquinaria: string; fuente: string } | null;
-  perfil: { destinoOmision: Destino; parteRelacionada: boolean };
+  perfil: { destinoOmision: Destino; parteRelacionada: boolean; transporteExclusivo: boolean | null };
   ingresosEjercicio: string;
   renglones: RenglonDiesel[];
   meses: MesDiesel[];
@@ -52,24 +52,37 @@ export interface CedulaDiesel {
   avisos: string[];
 }
 
-async function perfilDe(companyId: string) {
-  const r = await query<any>(`SELECT destino_omision, parte_relacionada FROM fiscal_diesel_perfil WHERE company_id=$1`, [companyId]);
+export async function perfilDe(companyId: string) {
+  const r = await query<any>(`SELECT destino_omision, parte_relacionada, transporte_exclusivo FROM fiscal_diesel_perfil WHERE company_id=$1`, [companyId]);
+  const te = r.rows[0]?.transporte_exclusivo;
   return {
     destinoOmision: (r.rows[0]?.destino_omision || 'TRANSPORTE') as Destino,
     parteRelacionada: r.rows[0]?.parte_relacionada === true,
+    /** fr. V: null = la empresa no lo ha dicho. */
+    transporteExclusivo: te === true ? true : te === false ? false : null as boolean | null,
   };
 }
 
-export async function setPerfil(companyId: string, userId: string | null, p: { destinoOmision?: string; parteRelacionada?: boolean }) {
-  const d = String(p.destinoOmision || 'TRANSPORTE');
+export async function setPerfil(
+  companyId: string, userId: string | null,
+  p: { destinoOmision?: string; parteRelacionada?: boolean; transporteExclusivo?: boolean | null },
+) {
+  const actual = await perfilDe(companyId);
+  const d = String(p.destinoOmision || actual.destinoOmision);
   if (!DESTINOS.includes(d as Destino)) throw new ValidationError('Destino inválido.');
   if (p.parteRelacionada !== undefined && typeof p.parteRelacionada !== 'boolean') throw new ValidationError('«Parte relacionada» debe ser sí o no.');
+  if (p.transporteExclusivo !== undefined && p.transporteExclusivo !== null && typeof p.transporteExclusivo !== 'boolean') {
+    throw new ValidationError('«Transporte exclusivo» debe ser sí, no o sin indicar.');
+  }
+  const pr = p.parteRelacionada === undefined ? actual.parteRelacionada : p.parteRelacionada;
+  const te = p.transporteExclusivo === undefined ? actual.transporteExclusivo : p.transporteExclusivo;
   await query(
-    `INSERT INTO fiscal_diesel_perfil (company_id, destino_omision, parte_relacionada, updated_by, updated_at)
-     VALUES ($1,$2,$3,$4,NOW())
+    `INSERT INTO fiscal_diesel_perfil (company_id, destino_omision, parte_relacionada, transporte_exclusivo, updated_by, updated_at)
+     VALUES ($1,$2,$3,$4,$5,NOW())
      ON CONFLICT (company_id) DO UPDATE SET destino_omision=EXCLUDED.destino_omision,
-       parte_relacionada=EXCLUDED.parte_relacionada, updated_by=EXCLUDED.updated_by, updated_at=NOW()`,
-    [companyId, d, p.parteRelacionada === true, userId]);
+       parte_relacionada=EXCLUDED.parte_relacionada, transporte_exclusivo=EXCLUDED.transporte_exclusivo,
+       updated_by=EXCLUDED.updated_by, updated_at=NOW()`,
+    [companyId, d, pr, te, userId]);
   return perfilDe(companyId);
 }
 

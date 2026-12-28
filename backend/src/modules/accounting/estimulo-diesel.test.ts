@@ -103,3 +103,49 @@ describe('parámetros con fuente', () => {
     expect(PARAMETROS[2027].fuente).toMatch(/LIF 2027.*13\/11\/2026/);
   });
 });
+
+import { evaluarCaseta, evaluarFormasCaseta, restaImporte, montoCaseta, PARAMETROS_CASETAS, EntradaCaseta } from './estimulo-diesel';
+
+describe('casetas (fr. V; RMF 9.1.8)', () => {
+  const c: EntradaCaseta = {
+    destino: 'TRANSPORTE', moneda: 'MXN', importe: '431.03', descuento: '', formas: ['04'],
+    regimenAplica: true, parteRelacionada: false, transporteExclusivo: true, sobreTope: false, factor: '0.5',
+  };
+  it('parámetros por año con su fuente: 300 M en 2026, 250 M en 2027, factor 0.5', () => {
+    expect(PARAMETROS_CASETAS[2026]).toMatchObject({ topeIngresos: '300000000', factor: '0.5' });
+    expect(PARAMETROS_CASETAS[2027]).toMatchObject({ topeIngresos: '250000000', factor: '0.5' });
+    expect(PARAMETROS_CASETAS[2026].fuenteFactor).toMatch(/9\.1\.8/);
+  });
+  it('importe sin IVA × 0.5, un solo redondeo', () => {
+    expect(evaluarCaseta(c)).toMatchObject({ estado: 'PROCEDE', base: '431.03', monto: '215.52' });  // 215.515 → arriba
+    expect(montoCaseta('100.00', '0.5')).toBe('50.00');
+    expect(montoCaseta('0.01', '0.5')).toBe('0.01');                                                   // 0.005 → arriba
+  });
+  it('resta el descuento del concepto', () => {
+    expect(restaImporte('500.00', '100.00')).toBe('400.00');
+    expect(evaluarCaseta({ ...c, importe: '500', descuento: '100' })).toMatchObject({ base: '400.00', monto: '200.00' });
+    expect(restaImporte('10', '20')).toBeNull();
+    expect(restaImporte('x', '')).toBeNull();
+  });
+  it('formas: efectivo no, cheque se revisa, electrónicas sí', () => {
+    expect(evaluarFormasCaseta(['01']).estado).toBe('NO_PROCEDE');
+    expect(evaluarFormasCaseta(['02']).estado).toBe('REVISAR');
+    for (const f of ['03', '04', '05', '06', '28', '29']) expect(evaluarFormasCaseta([f]).estado).toBe('OK');
+    expect(evaluarFormasCaseta([]).estado).toBe('REVISAR');
+  });
+  it('requisitos del contribuyente', () => {
+    expect(evaluarCaseta({ ...c, transporteExclusivo: false }).estado).toBe('NO_PROCEDE');
+    expect(evaluarCaseta({ ...c, transporteExclusivo: null }).estado).toBe('REVISAR');
+    expect(evaluarCaseta({ ...c, parteRelacionada: true }).estado).toBe('NO_PROCEDE');
+    expect(evaluarCaseta({ ...c, regimenAplica: false }).estado).toBe('NO_PROCEDE');
+    expect(evaluarCaseta({ ...c, sobreTope: true }).estado).toBe('REVISAR');
+    expect(evaluarCaseta({ ...c, factor: null }).estado).toBe('REVISAR');
+  });
+  it('destino, moneda, importe', () => {
+    expect(evaluarCaseta({ ...c, destino: 'NO_APLICA' }).estado).toBe('EXCLUIDO');
+    expect(evaluarCaseta({ ...c, destino: 'MAQUINARIA' }).estado).toBe('EXCLUIDO');
+    expect(evaluarCaseta({ ...c, moneda: 'USD' }).estado).toBe('REVISAR');
+    expect(evaluarCaseta({ ...c, importe: 'abc' }).estado).toBe('REVISAR');
+    expect(evaluarCaseta({ ...c, formas: ['01'] }).estado).toBe('NO_PROCEDE');
+  });
+});

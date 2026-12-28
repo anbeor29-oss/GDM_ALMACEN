@@ -24,7 +24,7 @@
 5. A4 y A5 son aritmética, sin modelo de lenguaje; si algún día se quiere la
    explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
 
-## 🟡 ACREDITAMIENTO DEL IEPS DEL DIÉSEL — v1 hecha (27/12/2026)
+## 🟡 ACREDITAMIENTO DEL IEPS DEL DIÉSEL Y CASETAS — v1 hecha (27/12/2026)
 
 Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMIENTO_DIESEL.md` §2 y §6).
 
@@ -32,9 +32,13 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
    **APROBADOS** en Super Admin, todo sale en «Revisar»: aprobar el año completo primero.
 2. **Cotejar con un transportista real** un mes completo (litros, cuota, formas de pago) contra su papel.
 3. **RMF 2027:** cuando se publique, revisar el Título 9 (avisos, casetas) y quitar el aviso de la cédula 2027.
-4. Siguen fuera: casetas (fr. V, factor 0.5 de la regla 9.1.8), agro (fr. II num. 2 y III), biodiésel con
-   pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y liga con la declaración anual.
-5. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
+4. **Casetas (fr. V) hechas** (27/12/2026, plan §7). Pendiente: cotejar las claves de peaje 95111602 y
+   95111603 contra el catCFDI oficial del SAT (el PDF de sugerencias no respondió); bitácora de viaje y
+   cotejo contra el estado de cuenta del TAG; nombre comercial, capacidad y número de serie de los
+   vehículos para el aviso de marzo.
+5. Siguen fuera: agro (fr. II num. 2 y III), biodiésel con pedimento, registro de maquinaria, póliza
+   propuesta del ingreso acumulable y liga con la declaración anual.
+6. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
 
 ## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 

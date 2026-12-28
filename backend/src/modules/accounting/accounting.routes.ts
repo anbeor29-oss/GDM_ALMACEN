@@ -39,6 +39,7 @@ import * as opinionCumpl from './opinion-cumplimiento.service';
 import * as cedulas from './cedulas-fiscales.service';
 import * as estimuloDiesel from './estimulo-diesel.service';
 import * as dieselExport from './estimulo-diesel-export';
+import * as estimuloCasetas from './estimulo-casetas.service';
 import { cedulaRetenciones } from './retenciones.service';
 import * as validacion from './validacion-contable.service';
 import * as especiales from './reportes-especiales.service';
@@ -1174,6 +1175,25 @@ router.get('/cedulas/diesel/:anio/:formato(excel|pdf)', asyncHandler(async (req:
   const { buffer, nombre } = esPdf
     ? await dieselExport.dieselPdf(companyId(req), anio, mes)
     : await dieselExport.dieselExcel(companyId(req), anio, mes);
+  res.setHeader('Content-Type', esPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+  res.send(buffer);
+}));
+
+/* ── Casetas (LIF art. 20-A fr. V; RMF 2026 regla 9.1.8). Antes de la genérica. */
+router.get('/cedulas/casetas/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await estimuloCasetas.cedulaCasetas(companyId(req), anio) });
+}));
+router.get('/cedulas/casetas/:anio/:formato(excel|pdf)', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  const mes = req.query.mes !== undefined && req.query.mes !== '' ? Number(req.query.mes) : undefined;
+  const esPdf = req.params.formato === 'pdf';
+  const { buffer, nombre } = esPdf
+    ? await dieselExport.casetasPdf(companyId(req), anio, mes)
+    : await dieselExport.casetasExcel(companyId(req), anio, mes);
   res.setHeader('Content-Type', esPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
   res.send(buffer);

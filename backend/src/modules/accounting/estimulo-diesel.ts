@@ -98,7 +98,7 @@ const attr = (tag: string, n: string): string => {
 
 export interface ConceptoXml {
   indice: number; clave: string; descripcion: string; cantidad: string; claveUnidad: string;
-  unidad: string; valorUnitario: string; importe: string; pedimento: string;
+  unidad: string; valorUnitario: string; importe: string; descuento: string; pedimento: string;
 }
 
 /** Conceptos del CFDI con cantidad, unidad y pedimento (si lo trae). */
@@ -113,7 +113,8 @@ export function conceptosDiesel(xml: string): ConceptoXml[] {
     out.push({
       indice: i++, clave: attr(tag, 'ClaveProdServ'), descripcion: attr(tag, 'Descripcion'),
       cantidad: attr(tag, 'Cantidad'), claveUnidad: attr(tag, 'ClaveUnidad'), unidad: attr(tag, 'Unidad'),
-      valorUnitario: attr(tag, 'ValorUnitario'), importe: attr(tag, 'Importe'), pedimento: ped ? ped[1] : '',
+      valorUnitario: attr(tag, 'ValorUnitario'), importe: attr(tag, 'Importe'), descuento: attr(tag, 'Descuento'),
+      pedimento: ped ? ped[1] : '',
     });
   }
   return out;
@@ -201,4 +202,68 @@ export function evaluarRenglon(e: Entrada): Resultado {
   if (e.acuerdosEnFecha > 1) return { ...base, estado: 'REVISAR', motivo: 'Hay más de un acuerdo aprobado para la fecha: avisa a Super Admin.' };
   if (!e.cuotaDisminuida) return { ...base, estado: 'REVISAR', motivo: 'No hay acuerdo semanal APROBADO que cubra la fecha (Super Admin → Estímulos a combustibles).' };
   return { ...base, estado: 'PROCEDE', motivo: '', monto: montoAcreditable(e.cantidad, e.cuotaDisminuida) };
+}
+
+/* ══ CASETAS (fr. V) ═══════════════════════════════════════════════════════
+ * LIF 2026 y 2027, art. 20, apartado A, fr. V: quien se dedique EXCLUSIVAMENTE al
+ * transporte terrestre publico o privado de carga o pasaje (o turistico), con
+ * ingresos totales anuales menores al tope del año (sin venta de activo fijo),
+ * acredita hasta el 50 % de lo pagado en la Red Nacional de Autopistas de Cuota,
+ * contra el ISR causado del mismo ejercicio. No aplica a personas morales partes
+ * relacionadas (art. 179 LISR).
+ * RMF 2026, regla 9.1.8: pago con TAG u otro sistema electronico de pago (III);
+ * monto = importe pagado SIN IVA x 0.5, para toda la red (IV); aviso en marzo del
+ * año siguiente con el inventario de vehiculos (I); bitacora de viaje que cuadre
+ * con el estado de cuenta del TAG (II).
+ */
+export interface ParametrosCasetas { topeIngresos: string; factor: string; fuenteTope: string; fuenteFactor: string }
+export const PARAMETROS_CASETAS: Record<number, ParametrosCasetas> = {
+  2026: { topeIngresos: '300000000', factor: '0.5', fuenteTope: 'LIF 2026, art. 20, apartado A, fr. V (DOF 07/11/2025)', fuenteFactor: 'RMF 2026, regla 9.1.8, fr. IV' },
+  2027: { topeIngresos: '250000000', factor: '0.5', fuenteTope: 'LIF 2027, art. 20, apartado A, fr. V (DOF 13/11/2026)', fuenteFactor: 'RMF 2026, regla 9.1.8, fr. IV (la RMF 2027 aún no se publicaba)' },
+};
+export const parametrosCasetasDe = (anio: number): ParametrosCasetas | null => PARAMETROS_CASETAS[anio] || null;
+
+/** Pago electronico (regla 9.1.8-III): transferencia, tarjetas, monedero, dinero electronico. */
+export const FORMAS_ELECTRONICAS = new Set(['03', '04', '05', '06', '28', '29']);
+export function evaluarFormasCaseta(formas: string[]): { estado: 'OK' | 'NO_PROCEDE' | 'REVISAR'; motivo?: string } {
+  const fs = [...new Set(formas.filter(Boolean))];
+  if (!fs.length) return { estado: 'REVISAR', motivo: 'No se pudo saber con qué se pagó (PPD sin complemento de pago en la bóveda).' };
+  if (fs.includes('01')) return { estado: 'NO_PROCEDE', motivo: 'Pagado en efectivo: la regla 9.1.8 exige TAG u otro sistema electrónico de pago.' };
+  const otras = fs.filter((f) => !FORMAS_ELECTRONICAS.has(f));
+  if (otras.length) return { estado: 'REVISAR', motivo: `Forma de pago ${otras.map((f) => `${f} (${NOMBRE_FORMA[f] || 'otra'})`).join(', ')}: no es TAG ni medio electrónico.` };
+  return { estado: 'OK' };
+}
+
+/** a − b, exacto, en texto con 2 decimales; null si no son numeros validos o da negativo. */
+export function restaImporte(a: string, b: string): string | null {
+  try {
+    const r = aEntero(a || '0') - aEntero(b || '0');
+    return r < 0n ? null : aTexto(r, 2);
+  } catch { return null; }
+}
+/** base × factor, redondeado una vez a centavos (mitad hacia arriba). */
+export const montoCaseta = (base: string, factor: string) => montoAcreditable(base, factor);
+
+export interface EntradaCaseta {
+  destino: Destino; moneda: string; importe: string; descuento: string; formas: string[];
+  regimenAplica: boolean; parteRelacionada: boolean; transporteExclusivo: boolean | null;
+  sobreTope: boolean; factor: string | null;
+}
+export interface ResultadoCaseta { estado: Estado; motivo: string; base: string; monto: string }
+
+export function evaluarCaseta(e: EntradaCaseta): ResultadoCaseta {
+  const base = restaImporte(e.importe, e.descuento);
+  const r = (estado: Estado, motivo: string): ResultadoCaseta => ({ estado, motivo, base: base || '0.00', monto: '0.00' });
+  if (e.destino !== 'TRANSPORTE') return r('EXCLUIDO', 'Marcado como «no aplica» (no se usó en el transporte).');
+  if (!e.regimenAplica) return r('NO_PROCEDE', 'El régimen fiscal de la empresa no permite aplicar el estímulo.');
+  if (e.parteRelacionada) return r('NO_PROCEDE', 'Parte relacionada (art. 179 LISR): la fr. V la excluye.');
+  if (e.transporteExclusivo === false) return r('NO_PROCEDE', 'La empresa no se dedica exclusivamente al transporte terrestre: la fr. V no le aplica.');
+  if (e.transporteExclusivo === null) return r('REVISAR', 'Falta indicar si la empresa se dedica exclusivamente al transporte terrestre (casilla arriba).');
+  if (!e.factor) return r('REVISAR', 'No hay parámetros verificados para este ejercicio.');
+  if (e.sobreTope) return r('REVISAR', 'Los ingresos del ejercicio (según los CFDI emitidos) llegan al tope de la fr. V; revisa si incluyen venta de activo fijo.');
+  if (String(e.moneda || 'MXN').toUpperCase() !== 'MXN') return r('REVISAR', `El CFDI viene en ${e.moneda}: el peaje se paga en pesos; revísalo a mano.`);
+  if (base === null) return r('REVISAR', `El importe «${e.importe}» o el descuento «${e.descuento}» no son válidos.`);
+  const f = evaluarFormasCaseta(e.formas);
+  if (f.estado !== 'OK') return r(f.estado, f.motivo!);
+  return { estado: 'PROCEDE', motivo: '', base, monto: montoCaseta(base, e.factor) };
 }

@@ -133,3 +133,38 @@ Leído en los textos oficiales; las fuentes secundarias sólo se citan cuando co
 **Fuera de la v1:** casetas (fr. V), factor agro (fr. II num. 2), devolución agro (fr. III), biodiésel
 (queda en «Revisar»), registro de maquinaria, póliza propuesta del ingreso acumulable, liga con la
 declaración y notas de crédito (se avisan; se marcan a mano).
+
+## 7. Casetas (fr. V) — hecho el 27/12/2026
+
+**Fuentes leídas:**
+- **LIF 2026, art. 20-A fr. V** (DOF 07/11/2025): sólo quien se dedique **exclusivamente** al transporte
+  terrestre público o privado, de carga o pasaje, o turístico, que use la Red Nacional de Autopistas de
+  Cuota, con **ingresos totales anuales menores a 300 millones** (sin venta de activo fijo afecto a la
+  actividad). Hasta 50 % del gasto. No aplica a personas morales partes relacionadas (art. 179 LISR).
+  Sólo contra el ISR causado del mismo ejercicio en que se hace el gasto; si no, se pierde.
+- **LIF 2027, art. 20-A fr. V** (DOF 13/11/2026): mismo texto, tope **menor a 250 millones**.
+- **RMF 2026, regla 9.1.8:** (I) aviso por buzón tributario en **marzo del año siguiente** con el
+  inventario de vehículos usados en la red (denominación técnica y comercial, capacidad, modelo, número de
+  control o serie y placa, altas y bajas); (II) bitácora de viaje que coincida con el estado de cuenta del
+  TAG; (III) pago con **TAG u otro sistema electrónico** y conservar los estados de cuenta; (IV) **monto =
+  importe pagado sin IVA × 0.5** para toda la red. Regla 9.1.7: qué carreteras cuentan.
+- **IV y V se acumulan entre sí** y con ningún otro estímulo (párrafos finales del apartado A).
+- **Claves de peaje:** 95111602 «Carretera o autopista o autopista de peaje interestatal» (cuota en
+  carreteras federales) y 95111603 (en carreteras concesionadas), catálogo c_ClaveProdServ del Anexo 20
+  4.0. El catálogo de la base es el de Carta Porte y no trae el segmento 95; el PDF de sugerencias del SAT
+  (pys.sat.gob.mx) no respondió. Se tomaron de copias del catálogo (gncys.com, veinte.mx) y coinciden con
+  facturas reales de peaje. **Cotejar contra el catCFDI oficial.**
+
+**Lo programado:** `estimulo-casetas.service.ts` (detección, forma de pago con complementos, base =
+Importe − Descuento del concepto, tope de ingresos por año, inventario desde `cp_vehiculos`), reglas
+puras en `estimulo-diesel.ts` (`evaluarCaseta`), migración `2026-12-30b` (columna
+`transporte_exclusivo` en el perfil: sin indicar / sí / no). La pestaña de Cédulas fiscales pasa a
+«Estímulos diésel y casetas», con dos sub-pestañas. PDF y Excel mensual y anual; el Excel anual trae
+la hoja «Inventario aviso marzo».
+
+**Decisiones:** efectivo → no procede; cheque → «Revisar» (no es electrónico); moneda distinta de MXN →
+«Revisar»; ingresos del año ≥ tope → «Revisar» (los ingresos salen de los CFDI emitidos y pueden incluir
+venta de activo fijo). Sin indicar «transporte exclusivo» nada procede.
+
+**Fuera:** la bitácora de viaje (origen, destino y ruta) y el cotejo contra el estado de cuenta del TAG;
+el nombre comercial, la capacidad y el número de serie de cada vehículo (no están en Carta Porte).

@@ -1574,13 +1574,24 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/diesel/${anio}`);
     return r.data;
   }
-  async setPerfilDiesel(datos: { destinoOmision: string; parteRelacionada: boolean }) {
+  async setPerfilDiesel(datos: { destinoOmision?: string; parteRelacionada?: boolean; transporteExclusivo?: boolean | null }) {
     const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/perfil', datos);
     return r.data;
   }
   async asignarDiesel(filas: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
     const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/asignacion', { filas });
     return r.data;
+  }
+  /* Casetas (LIF art. 20-A fr. V; RMF 2026 regla 9.1.8). */
+  async getCedulaCasetas(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/casetas/${anio}`);
+    return r.data;
+  }
+  async descargarCasetas(anio: number, formato: 'excel' | 'pdf', mes?: number) {
+    const r = await this.client.get(`/accounting/cedulas/casetas/${anio}/${formato}${mes ? `?mes=${mes}` : ''}`,
+      { responseType: 'blob' });
+    const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
+    await this.downloadFile(r.data as Blob, `Casetas_${anio}${mes ? '_' + String(mes).padStart(2, '0') : ''}.${ext}`);
   }
   async descargarDiesel(anio: number, formato: 'excel' | 'pdf', mes?: number) {
     const r = await this.client.get(`/accounting/cedulas/diesel/${anio}/${formato}${mes ? `?mes=${mes}` : ''}`,

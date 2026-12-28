@@ -11,6 +11,27 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 27/12/2026 — Estímulo de casetas (LIF art. 20-A fr. V) en Cédulas fiscales
+
+**Contexto.** El usuario pidió arrancar las casetas del estímulo, con base en las leyes aplicables.
+
+**Fuentes.** LIF 2026 y 2027 fr. V (tope 300 M en 2026, 250 M en 2027; sólo transportista exclusivo; no
+partes relacionadas); RMF 2026 regla 9.1.8 (aviso en marzo con inventario, bitácora, pago con TAG o
+medio electrónico, importe sin IVA × 0.5). Claves de peaje 95111602 y 95111603 del c_ClaveProdServ:
+tomadas de copias del catálogo porque el PDF del SAT no respondió y el catálogo de la base es el de Carta
+Porte (sin segmento 95); quedan por cotejar.
+
+**Decisión.** Mismo patrón que el diésel: se detecta en los XML recibidos, la forma de pago sale del
+comprobante o de sus complementos, base = Importe − Descuento del concepto. La empresa declara si es
+transportista exclusiva (sin indicar = nada procede). La pestaña pasa a «Estímulos diésel y casetas» con
+dos sub-pestañas y muestra el total acumulable fr. IV + fr. V. El Excel anual trae el inventario de
+vehículos (Carta Porte) para el aviso de marzo.
+
+**Consecuencia.** Jest 30 en las reglas, ensayo de casetas 28 contra Postgres (sabotaje del «menores a»
+del tope: falla como debe), jest completo 2810/2810, revisión en navegador (perfil, parte relacionada
+compartida con el diésel, cuatro descargas en 200, PDF revisado a ojo; se aclaró el total «que procede»).
+Fuera: bitácora de viaje y cotejo contra el estado de cuenta del TAG.
+
 ## 27/12/2026 — Acreditamiento del IEPS del diésel: fase 0 y v1 en Cédulas fiscales
 
 **Contexto.** El usuario eligió el camino B (acreditamiento real, para transportistas) y pidió arrancar

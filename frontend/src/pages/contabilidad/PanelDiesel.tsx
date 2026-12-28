@@ -7,7 +7,7 @@
  * APROBADO en Super Admin. Mes 0 = el ejercicio completo.
  */
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import api from '@/services/api';
 import { avisar } from '@/utils/avisos';
@@ -26,6 +26,7 @@ const ESTADO: Record<string, { t: string; c: string }> = {
 const llave = (r: any) => `${r.uuid}#${r.concepto}`;
 
 export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: number }) {
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ['cedula-diesel', anio], queryFn: () => api.getCedulaDiesel(anio) });
   const [mes, setMes] = useState(mesVigente);
   useEffect(() => { setMes(mesVigente); }, [mesVigente]);
@@ -48,12 +49,12 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
 
   async function guardar(lista: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
     setGuardando(true);
-    try { await api.asignarDiesel(lista); await q.refetch(); setMarcados(new Set()); }
+    try { await api.asignarDiesel(lista); await q.refetch(); qc.invalidateQueries({ queryKey: ['cedula-casetas', anio] }); setMarcados(new Set()); }
     catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo guardar.'); }
     finally { setGuardando(false); }
   }
   async function perfil(cambio: { destinoOmision?: string; parteRelacionada?: boolean }) {
-    try { await api.setPerfilDiesel({ ...d.perfil, ...cambio }); await q.refetch(); }
+    try { await api.setPerfilDiesel(cambio); await q.refetch(); qc.invalidateQueries({ queryKey: ['cedula-casetas', anio] }); }
     catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo guardar.'); }
   }
   async function bajar(formato: 'excel' | 'pdf') {
