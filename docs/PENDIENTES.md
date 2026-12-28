@@ -2374,8 +2374,9 @@ oficial; INFONAVIT = 009. Lo guardado se tradujo con la migración `2026-12-31a`
 Del usuario, después de desplegar:
 - **Recibos ya timbrados con clave vieja:** no se tocan. Listarlos en el Web Shell de Render
   con `node scripts/claves-nomina-afectadas.js` y decidir con el contador si alguno se
-  cancela y se vuelve a timbrar. El mismo listado dice qué cuentas quizá quedaron en el concepto
-  equivocado: se corrigen en Contabilidad → Asignación de cuentas → Nómina.
+  cancela y se vuelve a timbrar. El mismo listado dice cuánto movió la migración `31a` y qué
+  cuentas revisar: se corrigen en Contabilidad → Asignación de cuentas → Nómina. Ojo con la 038,
+  que juntó bonos y otros ingresos: a quien tenía una cuenta para cada uno le quedó la segunda.
 - **Recibos cerrados con el subsidio sumado al neto:** `node scripts/subsidio-de-mas.js` (con
   `detalle`, por trabajador). Los que no se timbraron no se pueden timbrar así, y un periodo
   cerrado no se reabre. **Falta la herramienta que los corrija**, si sale alguno.

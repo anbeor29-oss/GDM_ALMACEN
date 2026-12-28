@@ -20,6 +20,10 @@
  * el botón que las asigna desde el respaldo siguió unas horas con las claves viejas
  * (ERRORES #215).
  *
+ * Y empieza por decir cuánto tradujo aquella migración, que sí movió lo guardado. Un dato
+ * lo perdió: los bonos y los «otros ingresos» eran dos conceptos y hoy son uno, la 038; a
+ * quien tenía una cuenta para cada uno le quedó la de otros ingresos.
+ *
  * Ojo al leer: la clave que se ve es la que quedó en el SAT, y el significado
  * que se pensó es el de la columna «se quiso decir».
  *
@@ -93,6 +97,29 @@ const CUENTA_CRUZADA = [
     for (const x of r.rows) cuentas.push({ ...x, clave, era, debe, hoyEs });
   }
 
+  const juntas = await pool.query(
+    `SELECT c.business_name AS empresa,
+            'su cuenta es la ' || n.cuenta_codigo || COALESCE(' «' || a.nombre || '»', '') AS que
+       FROM nomina_concepto_cuenta n
+       JOIN companies c ON c.id = n.company_id
+       LEFT JOIN accounting_accounts a ON a.company_id = n.company_id AND a.codigo = n.cuenta_codigo
+      WHERE n.grupo = 'PERCEPCION' AND n.clave = '038'
+      UNION ALL
+     SELECT c.business_name, 'no paga impuesto sobre nómina en ' || t.estado
+       FROM nomina_isn_tasas t
+       JOIN companies c ON c.id = t.company_id
+      WHERE '038' = ANY(t.excluye)
+      ORDER BY 1, 2`);
+  const { rows: [movida] } = await pool.query(
+    `SELECT TO_CHAR(aplicado_at AT TIME ZONE 'America/Mexico_City', 'DD/MM/YYYY HH24:MI') AS cuando, nota
+       FROM nomina_remapeos WHERE nombre = 'claves_sat_2026_12'`);
+
+  if (movida) {
+    const n = Object.fromEntries((movida.nota || '').split(' ').map((x) => x.split('=')));
+    console.log(`LO GUARDADO se tradujo el ${movida.cuando}: ${n.captura} capturas sin cerrar, ` +
+      `${n.cuentas} cuentas de concepto, ${n.isn} exclusiones del impuesto sobre nómina y ` +
+      `${n.recibos_pendientes} recibos sin timbrar.\n`);
+  }
   if (rows.length === 0 && infonavit.rows.length === 0) {
     console.log('Ningún recibo timbrado por NEXO trae una clave vieja.');
   }
@@ -116,6 +143,10 @@ const CUENTA_CRUZADA = [
       console.log(`  ${x.empresa}: la ${x.codigo} «${x.nombre}» está en ${x.clave} (${x.hoyEs}); ` +
         `si es la de ${x.era}, va en ${x.debe}`);
     }
+  }
+  if (juntas.rows.length) {
+    console.log('\nBONOS Y OTROS INGRESOS hoy son un solo concepto, la 038. Si eran distintos, revisa:');
+    for (const x of juntas.rows) console.log(`  ${x.empresa}: ${x.que}`);
   }
   console.log('\nNada se cambió. Cancelar y volver a timbrar es decisión del contador.');
   await pool.end();
