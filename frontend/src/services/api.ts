@@ -1574,7 +1574,10 @@ class APIClient {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/diesel/${anio}`);
     return r.data;
   }
-  async setPerfilDiesel(datos: { destinoOmision?: string; parteRelacionada?: boolean; transporteExclusivo?: boolean | null }) {
+  async setPerfilDiesel(datos: {
+    destinoOmision?: string; parteRelacionada?: boolean; transporteExclusivo?: boolean | null;
+    agroExclusivo?: boolean | null; agroModalidad?: 'ACREDITAMIENTO' | 'DEVOLUCION'; agroSocios?: number | null;
+  }) {
     const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/perfil', datos);
     return r.data;
   }
@@ -1592,6 +1595,17 @@ class APIClient {
       { responseType: 'blob' });
     const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
     await this.downloadFile(r.data as Blob, `Casetas_${anio}${mes ? '_' + String(mes).padStart(2, '0') : ''}.${ext}`);
+  }
+  /* Diésel agropecuario (LIF art. 20-A fr. II num. 2 y fr. III). */
+  async getCedulaAgro(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/agro/${anio}`);
+    return r.data;
+  }
+  async descargarAgro(anio: number, formato: 'excel' | 'pdf', mes?: number) {
+    const r = await this.client.get(`/accounting/cedulas/agro/${anio}/${formato}${mes ? `?mes=${mes}` : ''}`,
+      { responseType: 'blob' });
+    const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
+    await this.downloadFile(r.data as Blob, `Diesel_agro_${anio}${mes ? '_' + String(mes).padStart(2, '0') : ''}.${ext}`);
   }
   async descargarDiesel(anio: number, formato: 'excel' | 'pdf', mes?: number) {
     const r = await this.client.get(`/accounting/cedulas/diesel/${anio}/${formato}${mes ? `?mes=${mes}` : ''}`,

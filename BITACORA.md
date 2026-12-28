@@ -11,6 +11,26 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 27/12/2026 — Diésel agropecuario (LIF art. 20-A fr. II num. 2 y fr. III) en Cédulas fiscales
+
+**Contexto.** El usuario pidió arrancar el estímulo del diésel agropecuario.
+
+**Fuentes.** LIF 2026 y 2027 fr. I, II num. 2 y III; RMF 2026 reglas 9.1.3 a 9.1.5; LISR arts. 74 (90 %)
+y 27-III; cuotas del IEPS art. 2o.-A del diésel de los acuerdos del DOF 22/12/2025 (49.0817 ¢/l) y
+22/12/2026 (50.9811 ¢/l). Detalle en `docs/PLAN_ACREDITAMIENTO_DIESEL.md` §8.
+
+**Decisión.** «Agropecuario» es un destino más del diésel: la compra sale de la cédula del diésel y entra a
+la nueva sub-pestaña con el factor 0.355 sobre el precio con IVA menos el IEPS del 2o.-A. La empresa
+declara si es exclusiva y si acredita o pide devolución; con devolución captura los socios y la cédula
+aplica los topes de la fr. III (UMA de Indicadores fiscales), arma los cuatro trimestres con el mes de
+solicitud y la fecha de vencimiento, y el Excel anual trae el registro de control de consumo.
+
+**Consecuencia.** Jest 14 nuevas (44 en el archivo), ensayo `scripts/ensayo/agro.ts` 31 contra Postgres;
+sabotaje (quitar el IVA de la base y cambiar «no exceder» por «menor que») lo detectan 3 pruebas y 7 checks
+del ensayo. Suite completa 2824, ensayos de diésel 31, casetas 28 y estímulos 46. Pantalla probada en
+el navegador con datos inventados (montos a mano, devolución con 3 socios, 6 descargas en 200). Error #209
+(entidades del XML en la leyenda de la regla 9.1.3).
+
 ## 27/12/2026 — Estímulo de casetas (LIF art. 20-A fr. V) en Cédulas fiscales
 
 **Contexto.** El usuario pidió arrancar las casetas del estímulo, con base en las leyes aplicables.

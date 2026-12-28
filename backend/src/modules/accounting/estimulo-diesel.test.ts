@@ -149,3 +149,146 @@ describe('casetas (fr. V; RMF 9.1.8)', () => {
     expect(evaluarCaseta({ ...c, formas: ['01'] }).estado).toBe('NO_PROCEDE');
   });
 });
+
+/* ══ Agropecuario (fr. II num. 2 y fr. III) ═══════════════════════════════ */
+import {
+  evaluarAgro, EntradaAgro, montoAgro, evaluarFormasAgro, traeLeyendaTarjeta, PARAMETROS_AGRO,
+  umaAnual, topeIngresosDevolucion, topeDevolucionMensual, devolucionDelMes, solicitudTrimestre, evaluarDevolucion,
+} from './estimulo-diesel';
+
+const p26 = PARAMETROS_AGRO[2026];
+const ag: EntradaAgro = {
+  destino: 'AGROPECUARIO', esBiodiesel: false, claveUnidad: 'LTR', cantidad: '100', moneda: 'MXN',
+  importe: '2155.17', descuento: '0', iva: '344.83', iepsDesglosado: false, leyendaTarjeta: false,
+  formas: ['04'], regimenAplica: true, parteRelacionada: false, agroExclusivo: true, sobreTope: false, parametros: p26,
+};
+
+describe('agropecuario: parámetros con fuente', () => {
+  it('factor 0.355 y cuota del art. 2o.-A de cada año', () => {
+    expect(p26.factor).toBe('0.355');
+    expect(p26.cuota2A).toBe('0.490817');                 // 49.0817 centavos (DOF 22/12/2025)
+    expect(PARAMETROS_AGRO[2027].cuota2A).toBe('0.509811'); // 50.9811 centavos (DOF 22/12/2026)
+    expect(p26.umaAnio).toBe(2025);
+    expect(PARAMETROS_AGRO[2027].umaAnio).toBe(2026);
+    for (const a of [2026, 2027]) expect(PARAMETROS_AGRO[a].fuenteFactor).toMatch(/fr\. II, num\. 2/);
+  });
+});
+
+describe('agropecuario: monto = (precio con IVA − litros × IEPS 2o.-A) × 0.355', () => {
+  it('a mano', () => {
+    // 2155.17 + 344.83 = 2500.00; 100 × 0.490817 = 49.0817; base 2450.9183; × 0.355 = 870.0759965
+    expect(montoAgro('2155.17', '0', '344.83', '100', '0.490817', '0.355'))
+      .toEqual({ bruto: '2500.00', ieps2A: '49.08', base: '2450.92', monto: '870.08' });
+    expect(evaluarAgro(ag)).toMatchObject({ estado: 'PROCEDE', monto: '870.08', base: '2450.92' });
+  });
+  it('resta el descuento antes del IVA y usa los litros exactos', () => {
+    // 1000 − 100 + 144 = 1044; 37.123 × 0.490817 = 18.220599... ; base 1025.779400...; × 0.355 = 364.1516...
+    expect(montoAgro('1000', '100', '144', '37.123', '0.490817', '0.355'))
+      .toEqual({ bruto: '1044.00', ieps2A: '18.22', base: '1025.78', monto: '364.15' });
+  });
+  it('un solo redondeo', () => {
+    // base exacta 0.014000 → 0.01; × 0.355 = 0.00497 → 0.00 (redondear la base primero daría 0.01 × 0.355 = 0.00355 → 0.00 igual)
+    // base exacta 1.4084507 … : 1.408451 × 0.355 = 0.5000001 → 0.50; con la base redondeada (1.41) daría 0.50055 → 0.50
+    expect(montoAgro('1.408451', '0', '0', '0', '0.490817', '0.355')).toMatchObject({ monto: '0.50' });
+    // 0.014085 × 0.355 = 0.005000175 → 0.01 ; base redondeada 0.01 × 0.355 = 0.00355 → 0.00
+    expect(montoAgro('0.014085', '0', '0', '0', '0.490817', '0.355')).toMatchObject({ base: '0.01', monto: '0.01' });
+  });
+  it('null si no hay base positiva o hay basura', () => {
+    expect(montoAgro('10', '0', '0', '100', '0.490817', '0.355')).toBeNull();   // el IEPS se come el precio
+    expect(montoAgro('abc', '0', '0', '1', '0.490817', '0.355')).toBeNull();
+    expect(montoAgro('10', '20', '0', '1', '0.490817', '0.355')).toBeNull();
+  });
+});
+
+describe('agropecuario: requisitos', () => {
+  it('orden de revisión', () => {
+    expect(evaluarAgro({ ...ag, destino: 'MAQUINARIA' }).estado).toBe('EXCLUIDO');
+    expect(evaluarAgro({ ...ag, regimenAplica: false }).estado).toBe('NO_PROCEDE');
+    expect(evaluarAgro({ ...ag, parteRelacionada: true }).estado).toBe('NO_PROCEDE');
+    expect(evaluarAgro({ ...ag, agroExclusivo: false }).estado).toBe('NO_PROCEDE');
+    expect(evaluarAgro({ ...ag, agroExclusivo: null }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, parametros: null }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, sobreTope: true }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, leyendaTarjeta: true }).estado).toBe('NO_PROCEDE');
+    expect(evaluarAgro({ ...ag, esBiodiesel: true }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, moneda: 'USD' }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, claveUnidad: 'H87' }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, iepsDesglosado: true }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, iva: '' }).estado).toBe('REVISAR');
+    expect(evaluarAgro({ ...ag, cantidad: 'x' }).estado).toBe('REVISAR');
+  });
+  it('lo que no procede no suma', () => {
+    for (const x of [{ agroExclusivo: null }, { formas: ['01'] }, { leyendaTarjeta: true }] as Partial<EntradaAgro>[]) {
+      expect(evaluarAgro({ ...ag, ...x }).monto).toBe('0.00');
+    }
+  });
+  it('formas: efectivo y otras se revisan (deducibilidad, LISR 27-III)', () => {
+    expect(evaluarFormasAgro(['01']).estado).toBe('REVISAR');
+    expect(evaluarFormasAgro(['08']).estado).toBe('REVISAR');
+    expect(evaluarFormasAgro([]).estado).toBe('REVISAR');
+    for (const f of ['02', '03', '04', '05', '28', '29']) expect(evaluarFormasAgro([f]).estado).toBe('OK');
+  });
+  it('leyenda de la regla 9.1.3', () => {
+    expect(traeLeyendaTarjeta('<x Leyenda="... de conformidad con lo dispuesto en la regla 9.1.3., de la RMF"/>')).toBe(true);
+    expect(traeLeyendaTarjeta('El monto total consignado en el presente comprobante no deber&#225; considerarse para el c&#225;lculo del est&#237;mulo')).toBe(true);
+    expect(traeLeyendaTarjeta('<cfdi:Comprobante Total="100"/>')).toBe(false);
+  });
+});
+
+describe('agropecuario: IVA del concepto en el XML', () => {
+  const xml = `<cfdi:Comprobante><cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="15101505" Cantidad="100" ClaveUnidad="LTR" Importe="2155.17" Descripcion="DIESEL">
+      <cfdi:Impuestos><cfdi:Traslados>
+        <cfdi:Traslado Base="2155.17" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="344.83"/>
+      </cfdi:Traslados><cfdi:Retenciones><cfdi:Retencion Base="1" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.04" Importe="9.99"/></cfdi:Retenciones></cfdi:Impuestos>
+    </cfdi:Concepto>
+    <cfdi:Concepto ClaveProdServ="15101505" Cantidad="10" ClaveUnidad="LTR" Importe="200" Descripcion="DIESEL IEPS">
+      <cfdi:Impuestos><cfdi:Traslados>
+        <cfdi:Traslado Base="10" Impuesto="003" TipoFactor="Cuota" TasaOCuota="7.000000" Importe="70.00"/>
+        <cfdi:Traslado Base="270" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="43.20"/>
+      </cfdi:Traslados></cfdi:Impuestos>
+    </cfdi:Concepto>
+    <cfdi:Concepto ClaveProdServ="15101505" Cantidad="5" ClaveUnidad="LTR" Importe="100"/>
+  </cfdi:Conceptos></cfdi:Comprobante>`;
+  it('suma sólo los traslados 002, sin retenciones, y marca el IEPS desglosado', () => {
+    const cs = conceptosDiesel(xml);
+    expect(cs.map((c) => [c.iva, c.iepsDesglosado])).toEqual([['344.830000', false], ['43.200000', true], ['0.000000', false]]);
+  });
+});
+
+describe('devolución (fr. III)', () => {
+  it('UMA anual y topes', () => {
+    expect(umaAnual('3439.46')).toBe('41273.52');
+    expect(topeIngresosDevolucion('41273.52', 3)).toBe('2476411.20');      // 20 × 3 socios
+    expect(topeIngresosDevolucion('41273.52', 15)).toBe('8254704.00');     // se topa en 200 UMA
+    expect(topeDevolucionMensual(p26, 3)).toBe('4486.17');
+    expect(topeDevolucionMensual(p26, 9)).toBe('13458.51');
+    expect(topeDevolucionMensual(p26, 10)).toBe('14947.81');               // 14,953.90 se topa
+    expect(devolucionDelMes('20000.00', '14947.81')).toBe('14947.81');
+    expect(devolucionDelMes('870.08', '4486.17')).toBe('870.08');
+  });
+  it('meses de solicitud', () => {
+    expect([1, 2, 3, 4].map((t) => solicitudTrimestre(2026, t))).toEqual(['abril de 2026', 'julio de 2026', 'octubre de 2026', 'enero de 2027']);
+  });
+  const dv = { rfc: 'AGR010101AA1', regimen: '622', agroExclusivo: true as boolean | null, socios: 3 as number | null,
+    ingresosAnterior: '1000000.00' as string | null, umaAnual: '41273.52' as string | null, parametros: p26 };
+  it('quién puede', () => {
+    expect(evaluarDevolucion(dv)).toEqual({ estado: 'OK', motivo: '', topeIngresos: '2476411.20', topeMensual: '4486.17' });
+    expect(evaluarDevolucion({ ...dv, rfc: 'AGRO010101AA1' }).estado).toBe('NO');        // persona física
+    expect(evaluarDevolucion({ ...dv, regimen: '601' }).estado).toBe('NO');
+    expect(evaluarDevolucion({ ...dv, agroExclusivo: false }).estado).toBe('NO');
+    expect(evaluarDevolucion({ ...dv, agroExclusivo: null }).estado).toBe('REVISAR');
+    expect(evaluarDevolucion({ ...dv, socios: null }).estado).toBe('REVISAR');
+    expect(evaluarDevolucion({ ...dv, umaAnual: null }).estado).toBe('REVISAR');
+    expect(evaluarDevolucion({ ...dv, ingresosAnterior: null }).estado).toBe('REVISAR');
+    expect(evaluarDevolucion({ ...dv, ingresosAnterior: '2476411.20' }).estado).toBe('OK');   // «no hayan excedido»
+    expect(evaluarDevolucion({ ...dv, ingresosAnterior: '2476411.21' }).estado).toBe('NO');
+    expect(evaluarDevolucion({ ...dv, parametros: null }).estado).toBe('REVISAR');
+  });
+});
+
+describe('diésel de la fr. I/IV ignora lo agropecuario', () => {
+  it('renglón agropecuario queda fuera de la cédula de diésel', () => {
+    expect(evaluarRenglon({ ...base, destino: 'AGROPECUARIO' }).estado).toBe('EXCLUIDO');
+  });
+});

@@ -16,7 +16,7 @@ const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', cu
 const litros = (n: any) => new Intl.NumberFormat('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(Number(n) || 0);
 const ddmm = (iso: string) => iso.split('-').reverse().join('/');
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const DESTINOS: Array<[string, string]> = [['TRANSPORTE', 'Transporte (fr. IV)'], ['MAQUINARIA', 'Maquinaria (fr. I)'], ['NO_APLICA', 'No aplica']];
+const DESTINOS: Array<[string, string]> = [['TRANSPORTE', 'Transporte (fr. IV)'], ['MAQUINARIA', 'Maquinaria (fr. I)'], ['AGROPECUARIO', 'Agropecuario (fr. II-2)'], ['NO_APLICA', 'No aplica']];
 const ESTADO: Record<string, { t: string; c: string }> = {
   PROCEDE: { t: 'Procede', c: 'bg-emerald-100 text-emerald-800' },
   REVISAR: { t: 'Revisar', c: 'bg-amber-100 text-amber-800' },
@@ -47,14 +47,19 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
   const algunos = filas.some((r) => marcados.has(llave(r)));
   const resumen = mes ? d.meses[mes - 1] : null;
 
+  // Casetas y agropecuario leen el mismo perfil y las mismas asignaciones.
+  const otras = () => {
+    qc.invalidateQueries({ queryKey: ['cedula-casetas', anio] });
+    qc.invalidateQueries({ queryKey: ['cedula-agro', anio] });
+  };
   async function guardar(lista: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
     setGuardando(true);
-    try { await api.asignarDiesel(lista); await q.refetch(); qc.invalidateQueries({ queryKey: ['cedula-casetas', anio] }); setMarcados(new Set()); }
+    try { await api.asignarDiesel(lista); await q.refetch(); otras(); setMarcados(new Set()); }
     catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo guardar.'); }
     finally { setGuardando(false); }
   }
   async function perfil(cambio: { destinoOmision?: string; parteRelacionada?: boolean }) {
-    try { await api.setPerfilDiesel(cambio); await q.refetch(); qc.invalidateQueries({ queryKey: ['cedula-casetas', anio] }); }
+    try { await api.setPerfilDiesel(cambio); await q.refetch(); otras(); }
     catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo guardar.'); }
   }
   async function bajar(formato: 'excel' | 'pdf') {

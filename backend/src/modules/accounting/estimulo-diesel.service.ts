@@ -24,7 +24,7 @@ export const CLAVES_DIESEL: Record<string, { nombre: string; biodiesel: boolean 
   '15101513': { nombre: 'Combustible diesel para uso fuera de carretera', biodiesel: false },
   '15101801': { nombre: 'Biodiesel', biodiesel: true },
 };
-const DESTINOS: Destino[] = ['TRANSPORTE', 'MAQUINARIA', 'NO_APLICA'];
+const DESTINOS: Destino[] = ['TRANSPORTE', 'MAQUINARIA', 'AGROPECUARIO', 'NO_APLICA'];
 
 export interface RenglonDiesel {
   uuid: string; concepto: number; fecha: string; mes: number;
@@ -44,7 +44,7 @@ export interface CedulaDiesel {
   empresa: { nombre: string; rfc: string; regimen: string };
   aplica: { aplica: boolean; razon: string };
   parametros: { topeIngresosMaquinaria: string; fuente: string } | null;
-  perfil: { destinoOmision: Destino; parteRelacionada: boolean; transporteExclusivo: boolean | null };
+  perfil: Perfil;
   ingresosEjercicio: string;
   renglones: RenglonDiesel[];
   meses: MesDiesel[];
@@ -52,20 +52,39 @@ export interface CedulaDiesel {
   avisos: string[];
 }
 
-export async function perfilDe(companyId: string) {
-  const r = await query<any>(`SELECT destino_omision, parte_relacionada, transporte_exclusivo FROM fiscal_diesel_perfil WHERE company_id=$1`, [companyId]);
-  const te = r.rows[0]?.transporte_exclusivo;
+export interface Perfil {
+  destinoOmision: Destino; parteRelacionada: boolean;
+  /** fr. V: null = la empresa no lo ha dicho. */
+  transporteExclusivo: boolean | null;
+  /** fr. II num. 2: dedicada exclusivamente a actividades agropecuarias o silvícolas (art. 74 LISR). */
+  agroExclusivo: boolean | null;
+  /** fr. III: la persona moral del art. 74 puede pedir devolución en lugar de acreditar. */
+  agroModalidad: 'ACREDITAMIENTO' | 'DEVOLUCION';
+  agroSocios: number | null;
+}
+const triestado = (v: any): boolean | null => (v === true ? true : v === false ? false : null);
+
+export async function perfilDe(companyId: string): Promise<Perfil> {
+  const r = await query<any>(
+    `SELECT destino_omision, parte_relacionada, transporte_exclusivo, agro_exclusivo, agro_modalidad, agro_socios
+       FROM fiscal_diesel_perfil WHERE company_id=$1`, [companyId]);
+  const x = r.rows[0] || {};
   return {
-    destinoOmision: (r.rows[0]?.destino_omision || 'TRANSPORTE') as Destino,
-    parteRelacionada: r.rows[0]?.parte_relacionada === true,
-    /** fr. V: null = la empresa no lo ha dicho. */
-    transporteExclusivo: te === true ? true : te === false ? false : null as boolean | null,
+    destinoOmision: (x.destino_omision || 'TRANSPORTE') as Destino,
+    parteRelacionada: x.parte_relacionada === true,
+    transporteExclusivo: triestado(x.transporte_exclusivo),
+    agroExclusivo: triestado(x.agro_exclusivo),
+    agroModalidad: x.agro_modalidad === 'DEVOLUCION' ? 'DEVOLUCION' : 'ACREDITAMIENTO',
+    agroSocios: Number.isInteger(x.agro_socios) ? x.agro_socios : null,
   };
 }
 
 export async function setPerfil(
   companyId: string, userId: string | null,
-  p: { destinoOmision?: string; parteRelacionada?: boolean; transporteExclusivo?: boolean | null },
+  p: {
+    destinoOmision?: string; parteRelacionada?: boolean; transporteExclusivo?: boolean | null;
+    agroExclusivo?: boolean | null; agroModalidad?: string; agroSocios?: number | null;
+  },
 ) {
   const actual = await perfilDe(companyId);
   const d = String(p.destinoOmision || actual.destinoOmision);
@@ -74,15 +93,29 @@ export async function setPerfil(
   if (p.transporteExclusivo !== undefined && p.transporteExclusivo !== null && typeof p.transporteExclusivo !== 'boolean') {
     throw new ValidationError('«Transporte exclusivo» debe ser sí, no o sin indicar.');
   }
+  if (p.agroExclusivo !== undefined && p.agroExclusivo !== null && typeof p.agroExclusivo !== 'boolean') {
+    throw new ValidationError('«Agropecuario exclusivo» debe ser sí, no o sin indicar.');
+  }
+  if (p.agroModalidad !== undefined && !['ACREDITAMIENTO', 'DEVOLUCION'].includes(String(p.agroModalidad))) {
+    throw new ValidationError('Modalidad inválida: acreditamiento o devolución.');
+  }
+  if (p.agroSocios !== undefined && p.agroSocios !== null && (!Number.isInteger(p.agroSocios) || p.agroSocios < 1 || p.agroSocios > 100000)) {
+    throw new ValidationError('El número de socios debe ser un entero de 1 en adelante.');
+  }
   const pr = p.parteRelacionada === undefined ? actual.parteRelacionada : p.parteRelacionada;
   const te = p.transporteExclusivo === undefined ? actual.transporteExclusivo : p.transporteExclusivo;
+  const ae = p.agroExclusivo === undefined ? actual.agroExclusivo : p.agroExclusivo;
+  const am = p.agroModalidad === undefined ? actual.agroModalidad : p.agroModalidad;
+  const as = p.agroSocios === undefined ? actual.agroSocios : p.agroSocios;
   await query(
-    `INSERT INTO fiscal_diesel_perfil (company_id, destino_omision, parte_relacionada, transporte_exclusivo, updated_by, updated_at)
-     VALUES ($1,$2,$3,$4,$5,NOW())
+    `INSERT INTO fiscal_diesel_perfil (company_id, destino_omision, parte_relacionada, transporte_exclusivo,
+            agro_exclusivo, agro_modalidad, agro_socios, updated_by, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
      ON CONFLICT (company_id) DO UPDATE SET destino_omision=EXCLUDED.destino_omision,
        parte_relacionada=EXCLUDED.parte_relacionada, transporte_exclusivo=EXCLUDED.transporte_exclusivo,
+       agro_exclusivo=EXCLUDED.agro_exclusivo, agro_modalidad=EXCLUDED.agro_modalidad, agro_socios=EXCLUDED.agro_socios,
        updated_by=EXCLUDED.updated_by, updated_at=NOW()`,
-    [companyId, d, pr, te, userId]);
+    [companyId, d, pr, te, ae, am, as, userId]);
   return perfilDe(companyId);
 }
 

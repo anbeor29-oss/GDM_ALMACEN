@@ -24,7 +24,7 @@
 5. A4 y A5 son aritmética, sin modelo de lenguaje; si algún día se quiere la
    explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
 
-## 🟡 ACREDITAMIENTO DEL IEPS DEL DIÉSEL Y CASETAS — v1 hecha (27/12/2026)
+## 🟡 ACREDITAMIENTO DEL IEPS DEL DIÉSEL, CASETAS Y AGROPECUARIO — v1 hecha (27/12/2026)
 
 Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMIENTO_DIESEL.md` §2 y §6).
 
@@ -36,9 +36,13 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
    95111603 contra el catCFDI oficial del SAT (el PDF de sugerencias no respondió); bitácora de viaje y
    cotejo contra el estado de cuenta del TAG; nombre comercial, capacidad y número de serie de los
    vehículos para el aviso de marzo.
-5. Siguen fuera: agro (fr. II num. 2 y III), biodiésel con pedimento, registro de maquinaria, póliza
-   propuesta del ingreso acumulable y liga con la declaración anual.
-6. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
+5. **Agropecuario (fr. II num. 2 y III) hecho** (27/12/2026, plan §8; migración `2026-12-30c_estimulo_agro.sql`).
+   Pendiente: probarlo con una empresa agrícola real (un trimestre de devolución completo); confirmar la UMA
+   2025 en Indicadores fiscales (el tope de ingresos de la devolución 2026 sale de ella); pedimentos y biodiésel;
+   saber si el emisor es estación de servicio.
+6. Siguen fuera: biodiésel con pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y
+   liga con la declaración anual.
+7. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
 
 ## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 

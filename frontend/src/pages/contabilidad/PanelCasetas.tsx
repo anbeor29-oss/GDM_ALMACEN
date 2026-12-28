@@ -52,7 +52,7 @@ export function PanelCasetas({ anio, mesVigente }: { anio: number; mesVigente: n
   const juntos = (dieselTransporte + centavos(d.total.monto)) / 100;
 
   const refrescar = async () => {
-    await Promise.all([q.refetch(), qc.invalidateQueries({ queryKey: ['cedula-diesel', anio] })]);
+    await Promise.all([q.refetch(), qc.invalidateQueries({ queryKey: ['cedula-diesel', anio] }), qc.invalidateQueries({ queryKey: ['cedula-agro', anio] })]);
   };
   async function guardar(lista: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
     setGuardando(true);

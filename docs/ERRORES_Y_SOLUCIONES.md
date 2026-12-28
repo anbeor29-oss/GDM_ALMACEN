@@ -8220,3 +8220,22 @@ a dar 76 bien.
 
 **Lección:** la regla #199 (correr los ensayos de todas las fases al cerrar una)
 no se cumplió al cerrar la fase 5 o la 6; si se hubiera corrido, esto salía ahí.
+
+## 209. La leyenda de la tarjeta inteligente no se veía si el XML trae «&#237;»
+
+**Sintoma:** al probar `traeLeyendaTarjeta` (diésel agropecuario, RMF 2026 regla
+9.1.3) con el texto de la leyenda tal como sale en un XML, «no deberá considerarse
+para el cálculo del estímulo», con las vocales escritas como entidades
+(`deber&#225;`, `c&#225;lculo`, `est&#237;mulo`), la función decía que no traía la leyenda.
+
+**Causa:** la primera versión sólo convertía `&#225;` (á) a letra. La «í» de
+«estímulo» (`&#237;`) se quedaba como entidad y el patrón no casaba. Un CFDI pagado
+con tarjeta inteligente de un apoyo habría entrado al estímulo, y la regla 9.1.3
+dice que ese monto no cuenta.
+
+**Arreglo (27/12/2026):** antes de buscar la leyenda se convierten TODAS las
+entidades numéricas (decimales y hexadecimales, con tope en U+10FFFF para no tronar)
+y además `&aacute;` e `&iacute;`. Lo detectó la prueba unitaria antes del commit.
+
+**Lección:** cuando se busca texto con acentos dentro de un XML, decodificar las
+entidades en general, no sólo las que trae el ejemplo que uno tiene a la mano.

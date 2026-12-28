@@ -168,3 +168,42 @@ venta de activo fijo). Sin indicar «transporte exclusivo» nada procede.
 
 **Fuera:** la bitácora de viaje (origen, destino y ruta) y el cotejo contra el estado de cuenta del TAG;
 el nombre comercial, la capacidad y el número de serie de cada vehículo (no están en Carta Porte).
+
+## 8. Diésel agropecuario (fr. II num. 2 y fr. III) — hecho el 27/12/2026
+
+**Fuentes leídas:** LIF 2026 (DOF 07/11/2025) y LIF 2027 (DOF 13/11/2026), art. 20, apartado A,
+fr. I, II num. 2 y III (el texto es igual salvo el año de la UMA y los meses de solicitud); RMF 2026,
+reglas 9.1.3 (leyenda de la tarjeta inteligente), 9.1.4 (concepto en la declaración anual) y 9.1.5
+(devolución por FED y documentación); LISR art. 74 (90 % de ingresos para ser «exclusivo») y 27-III
+(deducibilidad del combustible); acuerdos de cuotas del IEPS (art. 2o.-A, diésel): 49.0817 centavos por
+litro en 2026 (art. Cuarto, DOF 22/12/2025) y 50.9811 en 2027 (art. Quinto, DOF 22/12/2026), leídos de
+las notas de SIDOF que ya están en las fixtures del módulo del DOF.
+
+**Cálculo.** Monto = [(Importe − Descuento + IVA trasladado del concepto) − litros × cuota del 2o.-A] ×
+0.355, exacto y con un solo redondeo a centavos. No hay cuota semanal: el factor sustituye a litros × cuota.
+
+**Requisitos por renglón** (en este orden): destino AGROPECUARIO; régimen que puede aplicar estímulos;
+no parte relacionada; la empresa dice que se dedica exclusivamente a actividades agropecuarias o
+silvícolas (sin indicar = Revisar; no = No procede); parámetros del año; ingresos del año menores a 60 M
+(fr. I; si no, Revisar); sin la leyenda de la regla 9.1.3 (si la trae, No procede); no biodiésel; pesos;
+unidad LTR; el IEPS no viene desglosado como traslado 003 (si viene, Revisar); forma de pago deducible
+(efectivo u otra forma → Revisar, LISR 27-III).
+
+**Devolución (fr. III).** Sólo persona moral del régimen 622 (arts. 74 y 75 LISR), exclusiva. Tope de
+ingresos del año anterior: 20 UMA anuales por socio, sin pasar de 200 (UMA del año que dice la LIF: 2025
+para 2026, 2026 para 2027; UMA anual = mensual × 12, de Indicadores fiscales). Tope de devolución: 1,495.39
+por socio al mes, sin pasar de 14,947.81. Se pide en abril, julio, octubre y enero siguiente; el derecho
+vence al año de cada compra (la cédula muestra la fecha de la compra más antigua de cada trimestre + 1 año).
+
+**Decisiones de diseño.**
+- Es un **destino más** del diésel (`AGROPECUARIO`), no otra detección: la misma compra no puede ir en dos
+  fracciones. En la cédula del diésel queda «No aplica» con el motivo «se calcula en Agropecuario».
+- Perfil nuevo: `agro_exclusivo` (tri-estado), `agro_modalidad` (acreditamiento o devolución) y `agro_socios`.
+- Registro de control de consumo (fr. III, párrafo cuarto): litros por mes, agropecuario contra otros
+  fines, con todo el diésel de la bóveda; va en el Excel anual.
+- Sub-pestaña «Agropecuario (fr. II-2 y III)» con botón «Todo mi diésel es agropecuario» (cambia el destino
+  por omisión; no toca lo marcado a mano).
+
+**Lo que NO hace:** pedimentos de importación (valor en aduana) ni biodiésel; no sabe si el emisor es una
+estación de servicio (avisa); no presenta la solicitud por FED ni junta la documentación de la regla 9.1.5
+(propiedad o posesión de la tierra y del equipo, régimen hídrico, acta constitutiva); no hace póliza.

@@ -17,7 +17,7 @@
  * Aqui no hay base de datos: todo se prueba con numeros a mano.
  */
 
-export type Destino = 'TRANSPORTE' | 'MAQUINARIA' | 'NO_APLICA';
+export type Destino = 'TRANSPORTE' | 'MAQUINARIA' | 'AGROPECUARIO' | 'NO_APLICA';
 export type Estado = 'PROCEDE' | 'NO_PROCEDE' | 'REVISAR' | 'EXCLUIDO';
 
 /* ── Parametros por ejercicio (cada uno con su fuente) ─────────────────── */
@@ -51,7 +51,7 @@ export function aplicaRegimen(regimen: string, rfc: string): Aplicacion {
     case '601': return { aplica: true, razon: 'General de Ley Personas Morales (Título II LISR).' };
     case '623': return { aplica: true, razon: 'Opcional para Grupos de Sociedades (Título II LISR).' };
     case '624': return { aplica: true, razon: 'Coordinados (autotransporte, arts. 72-73 LISR).' };
-    case '622': return { aplica: true, razon: 'Actividades agrícolas, ganaderas, silvícolas y pesqueras (art. 74 LISR). Para el diésel de transporte o maquinaria; el factor agropecuario (fr. II num. 2) no está en esta versión.' };
+    case '622': return { aplica: true, razon: 'Actividades agrícolas, ganaderas, silvícolas y pesqueras (art. 74 LISR): diésel de transporte, de maquinaria o agropecuario con factor (fr. II num. 2); como persona moral puede pedir la devolución (fr. III).' };
     case '612': return { aplica: true, razon: 'Personas Físicas con Actividades Empresariales y Profesionales (Título IV, Cap. II, Sección I LISR).' };
     case '620': return { aplica: true, razon: 'Sociedades Cooperativas de Producción (Título VII LISR): causa ISR del ejercicio.' };
     case '626':
@@ -99,6 +99,10 @@ const attr = (tag: string, n: string): string => {
 export interface ConceptoXml {
   indice: number; clave: string; descripcion: string; cantidad: string; claveUnidad: string;
   unidad: string; valorUnitario: string; importe: string; descuento: string; pedimento: string;
+  /** IVA trasladado del concepto (Impuesto 002), suma exacta en texto. '' si no se pudo leer. */
+  iva: string;
+  /** El concepto traslada IEPS (Impuesto 003) por separado. */
+  iepsDesglosado: boolean;
 }
 
 /** Conceptos del CFDI con cantidad, unidad y pedimento (si lo trae). */
@@ -110,11 +114,19 @@ export function conceptosDiesel(xml: string): ConceptoXml[] {
     const tag = `<Concepto ${m[2]}>`;
     const cuerpo = m[4] || '';
     const ped = /<(?:\w+:)?InformacionAduanera\b[^>]*\sNumeroPedimento="([^"]*)"/.exec(cuerpo);
+    // Sólo los Traslado del concepto («Traslados» no casa por el \b).
+    let iva = 0n; let ivaOk = true; let ieps = false;
+    for (const t of cuerpo.match(/<(?:\w+:)?Traslado\b[^>]*>/g) || []) {
+      const imp = attr(t, 'Impuesto');
+      if (imp === '003') ieps = true;
+      if (imp === '002' && attr(t, 'Importe')) { try { iva += aEntero(attr(t, 'Importe')); } catch { ivaOk = false; } }
+    }
     out.push({
       indice: i++, clave: attr(tag, 'ClaveProdServ'), descripcion: attr(tag, 'Descripcion'),
       cantidad: attr(tag, 'Cantidad'), claveUnidad: attr(tag, 'ClaveUnidad'), unidad: attr(tag, 'Unidad'),
       valorUnitario: attr(tag, 'ValorUnitario'), importe: attr(tag, 'Importe'), descuento: attr(tag, 'Descuento'),
       pedimento: ped ? ped[1] : '',
+      iva: ivaOk ? aTexto(iva, 6) : '', iepsDesglosado: ieps,
     });
   }
   return out;
@@ -185,6 +197,7 @@ export interface Resultado { estado: Estado; motivo: string; monto: string; litr
 export function evaluarRenglon(e: Entrada): Resultado {
   const base = { monto: '0.00', litros: e.cantidad };
   if (e.destino === 'NO_APLICA') return { ...base, estado: 'EXCLUIDO', motivo: 'Marcado como «no aplica» (no se usó en transporte ni en maquinaria).' };
+  if (e.destino === 'AGROPECUARIO') return { ...base, estado: 'EXCLUIDO', motivo: 'Agropecuario: se calcula con el factor de la fr. II num. 2 en la sub-pestaña «Agropecuario».' };
   if (!e.regimenAplica) return { ...base, estado: 'NO_PROCEDE', motivo: 'El régimen fiscal de la empresa no permite aplicar el estímulo.' };
   if (e.parteRelacionada) return { ...base, estado: 'NO_PROCEDE', motivo: 'Parte relacionada (art. 179 LISR): la fr. I y la fr. IV la excluyen.' };
   if (e.esBiodiesel) return { ...base, estado: 'REVISAR', motivo: 'Biodiésel o mezcla: la cuota depende de la proporción de cada combustible y exige pedimento; se calcula a mano.' };
@@ -266,4 +279,152 @@ export function evaluarCaseta(e: EntradaCaseta): ResultadoCaseta {
   const f = evaluarFormasCaseta(e.formas);
   if (f.estado !== 'OK') return r(f.estado, f.motivo!);
   return { estado: 'PROCEDE', motivo: '', base, monto: montoCaseta(base, e.factor) };
+}
+
+/* ══ DIESEL AGROPECUARIO (fr. II num. 2 y fr. III) ═══════════════════════
+ * LIF 2026 y 2027, art. 20, apartado A:
+ *  - fr. I: actividad empresarial, ingresos del año menores a 60 millones, diesel
+ *    DEDUCIBLE, usado sólo en maquinaria (no vehiculos); no partes relacionadas.
+ *  - fr. II num. 2: quien se dedique EXCLUSIVAMENTE a actividades agropecuarias o
+ *    silvicolas (art. 74 LISR, parrafo sexto) acredita, en lugar de litros x cuota,
+ *    «el precio consignado en el comprobante [...] incluido el impuesto al valor
+ *    agregado, por el factor de 0.355», sin considerar el IEPS del art. 2o.-A
+ *    incluido en el precio. Contra el ISR causado del mismo ejercicio.
+ *  - fr. III: la persona moral del art. 74 puede pedir DEVOLUCION en lugar de
+ *    acreditar: ingresos del año anterior hasta 20 UMA anuales por socio (maximo
+ *    200), hasta 1,495.39 mensuales por socio (maximo 14,947.81), solicitud
+ *    trimestral, vigencia de un año desde la compra, registro de consumo mensual.
+ *  - fr. III, ultimo parrafo: no aplica al diesel usado en autotransporte.
+ * RMF 2026: regla 9.1.3 (leyenda de la tarjeta inteligente: ese monto no cuenta),
+ * 9.1.4 (concepto en la declaracion anual), 9.1.5 (devolucion por FED).
+ */
+export interface ParametrosAgro {
+  factor: string; cuota2A: string; topeIngresos: string;
+  devolucionPorSocio: string; devolucionMaxima: string; umaAnio: number;
+  fuenteFactor: string; fuenteCuota2A: string; fuenteDevolucion: string;
+}
+export const PARAMETROS_AGRO: Record<number, ParametrosAgro> = {
+  2026: {
+    factor: '0.355', cuota2A: '0.490817', topeIngresos: '60000000',
+    devolucionPorSocio: '1495.39', devolucionMaxima: '14947.81', umaAnio: 2025,
+    fuenteFactor: 'LIF 2026, art. 20, apartado A, fr. II, num. 2 (DOF 07/11/2025)',
+    fuenteCuota2A: 'Acuerdo de cuotas del IEPS para 2026, art. Cuarto (DOF 22/12/2025): diésel 49.0817 centavos por litro (LIEPS art. 2o.-A)',
+    fuenteDevolucion: 'LIF 2026, art. 20, apartado A, fr. III (UMA de 2025)',
+  },
+  2027: {
+    factor: '0.355', cuota2A: '0.509811', topeIngresos: '60000000',
+    devolucionPorSocio: '1495.39', devolucionMaxima: '14947.81', umaAnio: 2026,
+    fuenteFactor: 'LIF 2027, art. 20, apartado A, fr. II, num. 2 (DOF 13/11/2026)',
+    fuenteCuota2A: 'Acuerdo de cuotas del IEPS para 2027, art. Quinto (DOF 22/12/2026): diésel 50.9811 centavos por litro (LIEPS art. 2o.-A)',
+    fuenteDevolucion: 'LIF 2027, art. 20, apartado A, fr. III (UMA de 2026)',
+  },
+};
+export const parametrosAgroDe = (anio: number): ParametrosAgro | null => PARAMETROS_AGRO[anio] || null;
+
+/** RMF 2026, regla 9.1.3-II: leyenda del CFDI pagado con tarjeta inteligente. */
+export function traeLeyendaTarjeta(xml: string): boolean {
+  const t = String(xml || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { const n = parseInt(h, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : ''; })
+    .replace(/&#(\d+);/g, (_, d) => { const n = Number(d); return n <= 0x10ffff ? String.fromCodePoint(n) : ''; })
+    .replace(/&aacute;/gi, 'á').replace(/&iacute;/gi, 'í');
+  return /regla\s+9\.1\.3/i.test(t) || /no\s+deber[aá]\s+considerarse\s+para\s+el\s+c[aá]lculo\s+del\s+est[ií]mulo/i.test(t);
+}
+
+/**
+ * La fr. I exige que el diesel sea deducible. LISR art. 27-III: el combustible de
+ * vehiculos, y todo pago de mas de $2,000, se deduce sólo pagado con cheque
+ * nominativo, tarjeta, monedero o transferencia. Efectivo u otra forma: revisar.
+ */
+export function evaluarFormasAgro(formas: string[]): { estado: 'OK' | 'REVISAR'; motivo?: string } {
+  const fs = [...new Set(formas.filter(Boolean))];
+  if (!fs.length) return { estado: 'REVISAR', motivo: 'No se pudo saber con qué se pagó (PPD sin complemento de pago en la bóveda).' };
+  if (fs.includes('01')) return { estado: 'REVISAR', motivo: 'Pagado en efectivo: el combustible de vehículos y los pagos de más de $2,000 sólo se deducen pagados con cheque nominativo, tarjeta, monedero o transferencia (LISR art. 27-III), y la fr. I exige que el diésel sea deducible.' };
+  const otras = fs.filter((f) => !FORMAS_PERMITIDAS.has(f));
+  if (otras.length) return { estado: 'REVISAR', motivo: `Forma de pago ${otras.map((f) => `${f} (${NOMBRE_FORMA[f] || 'otra'})`).join(', ')}: revisa que el diésel sea deducible (LISR art. 27-III).` };
+  return { estado: 'OK' };
+}
+
+/**
+ * (Importe − Descuento + IVA) − litros × cuota del art. 2o.-A = base; monto = base × factor.
+ * Todo exacto; el monto se redondea UNA sola vez a centavos. null si algo no es
+ * número o la base no queda positiva.
+ */
+export function montoAgro(importe: string, descuento: string, iva: string, litros: string, cuota2A: string, factor: string):
+  { bruto: string; ieps2A: string; base: string; monto: string } | null {
+  try {
+    const bruto = aEntero(importe) - aEntero(descuento || '0') + aEntero(iva || '0');     // escala 6
+    const ieps = aEntero(litros) * aEntero(cuota2A);                                      // escala 12
+    const base12 = bruto * F - ieps;
+    if (bruto <= 0n || base12 <= 0n) return null;
+    const a2 = (n: bigint, esc: number) => { const d = 10n ** BigInt(esc - 2); const c = (n + d / 2n) / d; return `${c / 100n}.${(c % 100n).toString().padStart(2, '0')}`; };
+    return { bruto: aTexto(bruto, 2), ieps2A: a2(ieps, 12), base: a2(base12, 12), monto: a2(base12 * aEntero(factor), 18) };
+  } catch { return null; }
+}
+
+export interface EntradaAgro {
+  destino: Destino; esBiodiesel: boolean; claveUnidad: string; cantidad: string; moneda: string;
+  importe: string; descuento: string; iva: string; iepsDesglosado: boolean; leyendaTarjeta: boolean;
+  formas: string[]; regimenAplica: boolean; parteRelacionada: boolean; agroExclusivo: boolean | null;
+  sobreTope: boolean; parametros: ParametrosAgro | null;
+}
+export interface ResultadoAgro { estado: Estado; motivo: string; bruto: string; ieps2A: string; base: string; monto: string }
+
+export function evaluarAgro(e: EntradaAgro): ResultadoAgro {
+  const calc = e.parametros ? montoAgro(e.importe, e.descuento, e.iva, e.cantidad, e.parametros.cuota2A, e.parametros.factor) : null;
+  const r = (estado: Estado, motivo: string): ResultadoAgro => ({
+    estado, motivo, bruto: calc?.bruto || '0.00', ieps2A: calc?.ieps2A || '0.00', base: calc?.base || '0.00', monto: '0.00',
+  });
+  if (e.destino !== 'AGROPECUARIO') return r('EXCLUIDO', 'No está marcado como agropecuario.');
+  if (!e.regimenAplica) return r('NO_PROCEDE', 'El régimen fiscal de la empresa no permite aplicar el estímulo.');
+  if (e.parteRelacionada) return r('NO_PROCEDE', 'Parte relacionada (art. 179 LISR): la fr. I la excluye.');
+  if (e.agroExclusivo === false) return r('NO_PROCEDE', 'La empresa no se dedica exclusivamente a actividades agropecuarias o silvícolas (art. 74 LISR, párrafo sexto): el factor no le aplica; si es maquinaria, usa la fr. I.');
+  if (e.agroExclusivo === null) return r('REVISAR', 'Falta indicar si la empresa se dedica exclusivamente a actividades agropecuarias o silvícolas (casilla arriba).');
+  if (!e.parametros) return r('REVISAR', 'No hay parámetros verificados para este ejercicio.');
+  if (e.sobreTope) return r('REVISAR', 'Los ingresos del ejercicio (según los CFDI emitidos) llegan al tope de 60 millones de la fr. I; revisa si incluyen venta de activo fijo.');
+  if (e.leyendaTarjeta) return r('NO_PROCEDE', 'El CFDI trae la leyenda de la regla 9.1.3 (pagado con tarjeta inteligente): ese monto no cuenta para el estímulo.');
+  if (e.esBiodiesel) return r('REVISAR', 'Biodiésel o mezcla: exige la proporción de cada combustible y el pedimento; se calcula a mano.');
+  if (String(e.moneda || 'MXN').toUpperCase() !== 'MXN') return r('REVISAR', `El CFDI viene en ${e.moneda}: revísalo a mano.`);
+  if (e.claveUnidad.toUpperCase() !== 'LTR') return r('REVISAR', `La unidad del concepto es «${e.claveUnidad || '—'}», no litros (LTR): sin litros no se puede quitar el IEPS del art. 2o.-A.`);
+  if (e.iepsDesglosado) return r('REVISAR', 'El CFDI traslada el IEPS por separado: el factor va sobre el precio al público con IVA; revísalo a mano.');
+  if (e.iva === '') return r('REVISAR', 'No se pudo leer el IVA trasladado del concepto.');
+  if (!calc) return r('REVISAR', `Importe «${e.importe}», descuento, IVA o litros «${e.cantidad}» no válidos, o la base queda en cero.`);
+  const f = evaluarFormasAgro(e.formas);
+  if (f.estado !== 'OK') return r(f.estado, f.motivo!);
+  return { estado: 'PROCEDE', motivo: '', ...calc };
+}
+
+/* ── Devolucion (fr. III) ── */
+
+const minimo = (a: string, b: string) => (aEntero(a) <= aEntero(b) ? a : b);
+/** Ley para Determinar el Valor de la UMA, art. 4: valor anual = valor mensual × 12. */
+export const umaAnual = (umaMensual: string) => aTexto(aEntero(umaMensual) * 12n, 2);
+/** Ingresos del año anterior: hasta 20 UMA anuales por socio, sin exceder de 200. */
+export const topeIngresosDevolucion = (uma: string, socios: number) =>
+  minimo(aTexto(aEntero(uma) * 20n * BigInt(socios), 2), aTexto(aEntero(uma) * 200n, 2));
+/** Hasta 1,495.39 mensuales por socio, sin exceder de 14,947.81. */
+export const topeDevolucionMensual = (p: ParametrosAgro, socios: number) =>
+  minimo(aTexto(aEntero(p.devolucionPorSocio) * BigInt(socios), 2), p.devolucionMaxima);
+export const devolucionDelMes = (monto: string, tope: string) => minimo(monto, tope);
+/** fr. III: «trimestralmente en los meses de abril, julio y octubre [del año] y enero [del siguiente]». */
+export const solicitudTrimestre = (anio: number, t: number) =>
+  (['abril', 'julio', 'octubre'][t - 1] ? `${['abril', 'julio', 'octubre'][t - 1]} de ${anio}` : `enero de ${anio + 1}`);
+
+export interface EntradaDevolucion {
+  rfc: string; regimen: string; agroExclusivo: boolean | null; socios: number | null;
+  ingresosAnterior: string | null; umaAnual: string | null; parametros: ParametrosAgro | null;
+}
+export function evaluarDevolucion(e: EntradaDevolucion): { estado: 'OK' | 'NO' | 'REVISAR'; motivo: string; topeIngresos: string | null; topeMensual: string | null } {
+  const r = (estado: 'OK' | 'NO' | 'REVISAR', motivo: string, ti: string | null = null, tm: string | null = null) => ({ estado, motivo, topeIngresos: ti, topeMensual: tm });
+  if (!e.parametros) return r('REVISAR', 'No hay parámetros verificados para este ejercicio.');
+  if (String(e.rfc || '').trim().length !== 12) return r('NO', 'La devolución (fr. III) es sólo para personas morales.');
+  if (String(e.regimen || '') !== '622') return r('NO', 'La devolución es para las personas morales que tributan en los arts. 74 y 75 LISR (régimen 622).');
+  if (e.agroExclusivo === false) return r('NO', 'La empresa no se dedica exclusivamente a actividades agropecuarias o silvícolas.');
+  if (e.agroExclusivo === null) return r('REVISAR', 'Falta indicar si la empresa se dedica exclusivamente a actividades agropecuarias o silvícolas.');
+  if (!e.socios || e.socios < 1) return r('REVISAR', 'Captura el número de socios o asociados: de él salen los topes.');
+  const tm = topeDevolucionMensual(e.parametros, e.socios);
+  if (!e.umaAnual) return r('REVISAR', `Falta la UMA de ${e.parametros.umaAnio} en Indicadores fiscales.`, null, tm);
+  const ti = topeIngresosDevolucion(e.umaAnual, e.socios);
+  if (e.ingresosAnterior === null) return r('REVISAR', 'No hay CFDI emitidos del año anterior en la bóveda para medir el tope de ingresos.', ti, tm);
+  if (aEntero(e.ingresosAnterior) > aEntero(ti)) return r('NO', 'Los ingresos del año anterior (según los CFDI emitidos) pasan del tope de la fr. III.', ti, tm);
+  return r('OK', '', ti, tm);
 }

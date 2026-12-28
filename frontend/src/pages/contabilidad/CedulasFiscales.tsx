@@ -18,6 +18,7 @@ import { aniosContables } from '@/utils/anios';
 import { PapelCapituloX } from './PapelCapituloX';
 import { PanelDiesel } from './PanelDiesel';
 import { PanelCasetas } from './PanelCasetas';
+import { PanelAgro } from './PanelAgro';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${((Number(n) || 0) * 100).toFixed(2)}%`;
@@ -491,8 +492,8 @@ export function CedulasFiscalesPage() {
     isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
     ret: 'retenciones', capx: 'capitulo-x',
   };
-  /* Dentro de la pestaña de estímulos al transporte: diésel (fr. I y IV) o casetas (fr. V). */
-  const [subEstimulo, setSubEstimulo] = useState<'diesel' | 'casetas'>('diesel');
+  /* Dentro de la pestaña de estímulos: diésel (fr. I y IV), casetas (fr. V) o agropecuario (fr. II-2 y III). */
+  const [subEstimulo, setSubEstimulo] = useState<'diesel' | 'casetas' | 'agro'>('diesel');
   const [bajando, setBajando] = useState<'excel' | 'pdf' | null>(null);
   const [errorBaja, setErrorBaja] = useState('');
 
@@ -506,6 +507,7 @@ export function CedulasFiscalesPage() {
       // la mensual sale de los botones del panel.
       if (tab === 'diesel') {
         if (subEstimulo === 'casetas') await api.descargarCasetas(anio, formato);
+        else if (subEstimulo === 'agro') await api.descargarAgro(anio, formato);
         else await api.descargarDiesel(anio, formato);
       }
       else await api.descargarCedula(CEDULA_DE[tab as keyof typeof CEDULA_DE], anio, formato, origenEfectivo);
@@ -771,13 +773,13 @@ export function CedulasFiscalesPage() {
       {tab === 'diesel' && (
         <div className="space-y-3">
           <div className="flex gap-1.5">
-            {([['diesel', 'Diésel (fr. I y IV)'], ['casetas', 'Casetas (fr. V)']] as const).map(([k, t], i) => (
+            {([['diesel', 'Diésel (fr. I y IV)'], ['casetas', 'Casetas (fr. V)'], ['agro', 'Agropecuario (fr. II-2 y III)']] as const).map(([k, t], i) => (
               <button key={k} onClick={() => setSubEstimulo(k)} className={claseOpcion(i, subEstimulo === k)}>{t}</button>
             ))}
           </div>
-          {subEstimulo === 'diesel'
-            ? <PanelDiesel anio={anio} mesVigente={mesVigente} />
-            : <PanelCasetas anio={anio} mesVigente={mesVigente} />}
+          {subEstimulo === 'diesel' && <PanelDiesel anio={anio} mesVigente={mesVigente} />}
+          {subEstimulo === 'casetas' && <PanelCasetas anio={anio} mesVigente={mesVigente} />}
+          {subEstimulo === 'agro' && <PanelAgro anio={anio} mesVigente={mesVigente} />}
         </div>
       )}
       {tab === 'iva' && (
