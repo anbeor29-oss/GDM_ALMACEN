@@ -1245,7 +1245,19 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
       )}
 
       {modalComis && <ModalComisiones ctas={ctas} cfg={cfg} onClose={() => setModalComis(false)}
-        onSave={async (com: string | null, iva: string | null, inte: string | null) => { await correr(() => api.setCuentasComisiones(com, iva, inte), () => { qc.invalidateQueries({ queryKey: ['bancos-config'] }); }); setModalComis(false); }} />}
+        onSave={async (com: string | null, iva: string | null, inte: string | null, inv: any) => {
+          await correr(async () => {
+            await api.setCuentasComisiones(com, iva, inte);
+            return api.setCuentasInversion(inv);
+          }, (r: any) => {
+            qc.invalidateQueries({ queryKey: ['bancos-config'] });
+            qc.invalidateQueries({ queryKey: ['bancos-estados', cid] });
+            const p = r?.data?.pendientes;
+            if (p?.hechas) setMsg(`Cuentas guardadas. Se armaron ${p.hechas} póliza(s) automática(s) que esperaban${p.esperan ? `; ${p.esperan} siguen esperando` : ''}.`);
+            else if (p?.esperan) setMsg(`Cuentas guardadas. ${p.esperan} póliza(s) automática(s) siguen esperando: revisa la cuenta contable de cada cuenta en Tesorería → Bancos.`);
+          });
+          setModalComis(false);
+        }} />}
       {modalSubir && <ModalSubir cid={cid} onClose={() => setModalSubir(false)}
         onDone={() => { setModalSubir(false); qc.invalidateQueries({ queryKey: ['bancos-estados', cid] }); }} />}
     </div>
@@ -1866,9 +1878,12 @@ function ModalComisiones({ ctas, cfg, onClose, onSave }: any) {
   const [com, setCom] = useState(cfg.cuentaComisionesId || '');
   const [iva, setIva] = useState(cfg.cuentaIvaComisionesId || '');
   const [inte, setInte] = useState(cfg.cuentaInteresesId || '');
+  const [ganados, setGanados] = useState(cfg.cuentaInteresesGanadosId || '');
+  const [isr, setIsr] = useState(cfg.cuentaIsrRetenidoId || '');
+  const [noDed, setNoDed] = useState(cfg.cuentaNoDeduciblesId || '');
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl p-5 w-full max-w-md space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-white rounded-lg shadow-xl p-5 w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <h3 className="font-semibold text-gray-900">Cuentas de comisiones e intereses</h3>
         <p className="text-xs text-gray-500">Se eligen una vez y se aplican a comisiones (banco y tarjeta) e intereses de tarjeta.</p>
         <div>
@@ -1883,9 +1898,30 @@ function ModalComisiones({ ctas, cfg, onClose, onSave }: any) {
           <label className="text-sm text-gray-700">3. Cuenta de intereses de tarjeta (gasto financiero)</label>
           <SelCuenta ctas={ctas} value={inte} onChange={setInte} />
         </div>
+        <div className="border-t pt-3 space-y-3">
+          <p className="text-sm font-medium text-gray-900">Inversiones y cargos con IVA</p>
+          <p className="text-xs text-gray-500">
+            Con éstas, al subir un estado de cuenta se arman solas la póliza de los rendimientos y la de
+            los cargos que el banco factura aparte (Revolut: redondeos en Revpoints). Las que esperaban se
+            arman al guardar.
+          </p>
+          <div>
+            <label className="text-sm text-gray-700">4. Intereses ganados (ingreso por rendimientos, va por el bruto)</label>
+            <SelCuenta ctas={ctas} value={ganados} onChange={setGanados} />
+          </div>
+          <div>
+            <label className="text-sm text-gray-700">5. ISR retenido por el banco (a favor)</label>
+            <SelCuenta ctas={ctas} value={isr} onChange={setIsr} />
+          </div>
+          <div>
+            <label className="text-sm text-gray-700">6. Gastos no deducibles (cargo cuyo CFDI no salió a tu RFC)</label>
+            <SelCuenta ctas={ctas} value={noDed} onChange={setNoDed} />
+          </div>
+        </div>
         <div className="flex justify-end gap-2">
           <button onClick={onClose} className="text-sm border rounded px-3 py-1.5 hover:bg-gray-50">Cancelar</button>
-          <button onClick={() => onSave(com || null, iva || null, inte || null)}
+          <button onClick={() => onSave(com || null, iva || null, inte || null,
+              { interesesGanadosId: ganados || null, isrRetenidoId: isr || null, noDeduciblesId: noDed || null })}
             className="text-sm bg-emerald-600 text-white rounded px-3 py-1.5 hover:opacity-90">Guardar</button>
         </div>
       </div>

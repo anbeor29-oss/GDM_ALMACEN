@@ -11,6 +11,37 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 (tarde) — Pólizas automáticas de inversiones y los pendientes de Revolut
+
+**Pedido del usuario:** arrancar las pólizas de inversiones en automático y resolver los cuatro pendientes del
+lector de Revolut (póliza de intereses, Revpoints, otros bancos con inversión, retiros de la inversión).
+
+- **Póliza de rendimientos automática** (`treasury/polizas-inversion.service.ts`), al cargar el estado: cargo al
+  banco por lo que entró, cargo al ISR retenido, abono a intereses ganados por el bruto. Sirve a cualquier banco:
+  interés neto por día (Revolut) o bruto con el ISR en su renglón. Llave por cuenta + periodo: reintentar o volver
+  a subir el estado no duplica (las automáticas se sueltan y se rearman; las de periodo cerrado se quedan).
+- **Traspasos con la inversión** (aportaciones y retiros) automáticos con la póliza de traspaso entre cuentas
+  propias; si la otra punta ya tiene póliza, el renglón se concilia contra ella.
+- **Revpoints:** póliza automática con el criterio de la fuente: CFDI al RFC de la empresa → comisión + IVA
+  acreditable; si no (público en general o sin CFDI) → gasto no deducible por el total (CFF 29-A-IV, LISR 27-III,
+  LIVA 5-III). Un RFC genérico nunca hace deducible el cargo.
+- **Cuentas:** tres nuevas en Conciliación bancaria → «Cuentas de comisiones» (intereses ganados, ISR retenido,
+  no deducibles; migración `2027-01-01b`). Al guardarlas se arman las pólizas que esperaban.
+- **Otros bancos:** clasificador genérico (`rendimientos.ts`) + lector del recuadro «Rendimiento» de BBVA.
+  **Santander «Dinero Creciente»** se separa como Revolut (`extractor-santander-inversion.ts`). BBVA: si su tabla
+  «Otros productos (Inversiones)» trae un contrato, se avisa que no se separó.
+- **Retiros de la inversión:** cualquier renglón de la cuenta que nombre a la inversión es traspaso; el lado lo da
+  el saldo, no el texto.
+- **Hallazgos:** Santander fechaba todo en 2020 y metía el recuadro de la carátula como cargo (ERRORES #219); un
+  recuadro pegado se clasificaba como ISR (ERRORES #220).
+- **Verificado:** estado real de Revolut en la base local (bruto 119.52, ISR 7.09, al banco 112.43; Revpoints 32.30 =
+  27.83 + 4.47 a no deducible; 9 traspasos amarrados; recargar no duplica; todo borrado al final). Barrido de 46
+  estados reales: 0 falsos positivos. Pantallas vistas en local. 3,140 pruebas; 11 sabotajes detectados.
+- **No hecho:** Nu y Mercado Pago no tienen muestra con rendimientos en el equipo; Santander e inversión de BBVA
+  sólo con sección vacía real (PENDIENTES).
+
+---
+
 ## 28/12/2026 — Revolut: la cuenta en pesos y la inversión diaria, por separado
 
 **Pedido del usuario:** estudiar un estado de cuenta nuevo (Revolut), separar los movimientos de la banca

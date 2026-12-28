@@ -15,6 +15,7 @@ import { generarPdfRemesa } from './pdf-remesa.service';
 import multer from 'multer';
 import * as bancos from './bancos.service';
 import * as concil from './conciliacion-contable.service';
+import * as polizasInv from './polizas-inversion.service';
 import * as rfcConcepto from './rfc-en-concepto';
 import { BANKS_MX } from '../suppliers/banks-mx';
 import { textoDePdf } from './extractor-movimientos.service';
@@ -447,6 +448,33 @@ router.put(
     const data = await concil.setCuentasComisiones(
       companyId(req), req.body?.comisionesId || null, req.body?.ivaId || null,
       req.body?.interesesId ?? null);
+    res.json({ success: true, data });
+  })
+);
+
+/** Las cuentas de las pólizas automáticas de inversiones (intereses ganados, ISR
+ *  retenido, gastos no deducibles). Al guardarlas se arman las que esperaban. */
+router.put(
+  '/bancos/config/inversion',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    await polizasInv.setCuentasInversion(companyId(req), {
+      interesesGanadosId: req.body?.interesesGanadosId || null,
+      isrRetenidoId: req.body?.isrRetenidoId || null,
+      noDeduciblesId: req.body?.noDeduciblesId || null,
+    });
+    const pendientes = await polizasInv.contabilizarPendientesEmpresa(companyId(req), req.user?.userId);
+    res.json({ success: true, data: { config: await concil.getConfig(companyId(req)), pendientes } });
+  })
+);
+
+/** Volver a intentar las pólizas automáticas de un estado (rendimientos, cargos con
+ *  IVA, traspasos con la inversión). No duplica: lo ya asentado se queda. */
+router.post(
+  '/bancos/estados/:id/polizas-automaticas',
+  requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const data = await polizasInv.contabilizarAutomaticas(companyId(req), req.params.id, req.user?.userId);
     res.json({ success: true, data });
   })
 );

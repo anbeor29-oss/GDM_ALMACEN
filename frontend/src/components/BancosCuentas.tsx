@@ -800,8 +800,8 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
                     ))}
                   </ul>
                   <p className="text-[11px] text-sky-800 mt-2">
-                    Los renglones van con el rendimiento <b>neto</b>, que es lo que mueve el saldo. Para la
-                    póliza, el ingreso por intereses es el <b>bruto</b> y el ISR retenido va aparte.
+                    Los renglones van con el rendimiento <b>neto</b>, que es lo que mueve el saldo. La
+                    póliza se arma sola: el ingreso por intereses va por el <b>bruto</b> y el ISR retenido aparte.
                     {ext.inversion.retencionAnualImplicita != null &&
                       ` La retención equivale a ≈${ext.inversion.retencionAnualImplicita}% anual sobre el saldo promedio.`}
                   </p>
@@ -826,6 +826,44 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
                           {ext.cargosConIva.cfdi.cuadra ? ' — casa con los cargos.' : ' — NO casa con los cargos.'}</>
                       : 'El PDF no trae el CFDI de estos cargos: para acreditar el IVA hace falta pedirlo al banco.'}
                   </p>
+                </div>
+              )}
+
+              {/* Pólizas automáticas: rendimientos, cargos con IVA, traspasos con la inversión. */}
+              {resultado.polizas?.length > 0 && (
+                <div className="rounded-lg border border-gray-200 bg-white p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-semibold text-gray-900 text-sm">Pólizas automáticas</p>
+                    {resultado.polizas.some((p: any) => p.estado === 'ESPERA' || p.estado === 'ERROR') && (
+                      <button type="button" disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            const r = await api.polizasAutomaticas(resultado.estado.id);
+                            setResultado({ ...resultado, polizas: r.data || [] });
+                          } catch (e: any) { setError(e?.response?.data?.message || e.message || 'No se pudo.'); }
+                          finally { setBusy(false); }
+                        }}
+                        className="text-xs border rounded px-2 py-1 hover:bg-gray-50 disabled:opacity-50">
+                        Volver a intentar
+                      </button>
+                    )}
+                  </div>
+                  <ul className="mt-2 space-y-1.5 text-xs">
+                    {resultado.polizas.map((p: any, i: number) => (
+                      <li key={i} className={`rounded px-2 py-1.5 border ${
+                        p.estado === 'HECHA' || p.estado === 'YA_ESTABA' ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                          : p.estado === 'ESPERA' ? 'border-amber-200 bg-amber-50 text-amber-900'
+                          : p.estado === 'ERROR' ? 'border-rose-200 bg-rose-50 text-rose-900'
+                          : 'border-gray-200 bg-gray-50 text-gray-800'}`}>
+                        <span className="font-medium">
+                          {p.estado === 'HECHA' || p.estado === 'YA_ESTABA' ? '✓ ' : p.estado === 'ESPERA' ? '⏳ ' : '⚠ '}
+                        </span>
+                        {p.mensaje}
+                        {p.avisos?.map((a: string, j: number) => <span key={j} className="block text-[11px] opacity-80 mt-0.5">· {a}</span>)}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 

@@ -45,7 +45,7 @@ CUENTAS = [
     ("BBVA México", "Cheques", "General (vertical)", "Prueba automática"),
     ("Banorte", "Cheques", "General", "Prueba automática"),
     ("Banamex (Citibanamex)", "Cheques", "Propio (por bloques)", "Estado real"),
-    ("Santander", "Cheques", "General", "Estado real"),
+    ("Santander", "Cheques + Dinero Creciente", "General (separa la inversión)", "Estado real"),
     ("Scotiabank", "Cheques", "General", "Estado real"),
     ("HSBC", "Cheques", "Propio (texto cifrado)", "Prueba automática"),
     ("BanRegio", "Cheques", "Propio (SPEI multilínea)", "Estado real"),

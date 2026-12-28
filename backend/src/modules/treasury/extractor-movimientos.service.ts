@@ -37,6 +37,7 @@
 /* ══════════════════ TIPOS ══════════════════ */
 
 import { esRevolut, extraerRevolut } from './extractor-revolut';
+import { separarSantander } from './extractor-santander-inversion';
 import type { InversionExtraida, CargosConIva } from './extractor-revolut';
 export type { InversionExtraida, CargosConIva, VerificacionInversion } from './extractor-revolut';
 
@@ -159,6 +160,22 @@ export function separarImportesPegados(texto: string): string {
    * Es clave para Banorte, que parte casi cada renglón: fecha+descripción arriba
    * y "MONTO SALDO" en una línea aparte; sin separar la fecha del texto, esos
    * movimientos se fundían con el anterior y se perdían. */
+  /* SANTANDER pega a la fecha de AÑO COMPLETO el folio de 7 dígitos y luego la
+   * descripción: "03-JUL-20231234567COMISION…". La regla de Banorte de abajo veía
+   * "03-JUL-20" + "231234567" y se quedaba con el año 2020 (28/12/2026: todos los
+   * movimientos de un estado de julio de 2023 caían en 2020). Va antes, sólo en
+   * Santander: en Banorte "01-JUL-201498061…" sí es año 20 + referencia. */
+  if (/BANCO\s*SANTANDER|BSM9\d/.test(out.slice(0, 6000))) {
+    out = out.replace(/(\d{1,2}-[A-Za-z]{3}-(?:19|20)\d{2})(\d{7})(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])/g, '$1 $2 ');
+    /* «…CUOTA SIMPLIFICADA JUN 202350.00»: el año del concepto pegado al importe.
+     * Sin separarlo, «202350.00» no es un importe creíble y el cargo se perdía. */
+    out = out.replace(/(\b(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|OCT|NOV|DIC)[A-Z]*\s+(?:19|20)\d{2})(?=\d{1,3}(?:,\d{3})*\.\d{2})/g, '$1 ');
+    /* El recuadro de la carátula «CORTE AL 31/07/2023= SALDO ACTUAL… COMISIONES
+     * COBRADAS 50.00» NO es un movimiento, pero su fecha y su importe lo parecían:
+     * entraba como un cargo de 50 el día 31 (y tapaba el cargo real perdido). La
+     * fecha se escribe con puntos para que nadie la tome por renglón. */
+    out = out.replace(/^(CORTE AL )(\d{2})\/(\d{2})\/(\d{4})=/gim, '$1$2.$3.$4 =');
+  }
   out = out.replace(/(\d{1,2}[-/][A-Za-z]{3}[-/]\d{2})(?=\d{3,}|[A-Za-zÁÉÍÓÚÑáéíóúñ])/g, '$1 ');
   /* Importes pegados: cada uno termina en centavos, corte determinista. */
   for (let k = 0; k < 4; k++) {
@@ -2578,6 +2595,26 @@ export function extraerMovimientos(
    *  Lo decide el tipo de la cuenta de Tesorería. */
   opciones: { anio?: number; mes?: number; producto?: 'cuenta' | 'inversion' } = {}
 ): ResultadoExtraccion {
+  /* SANTANDER con «Dinero Creciente»: cada cuenta de Tesorería lee SU sección. */
+  const sant = separarSantander(texto, opciones.producto);
+  if (sant) {
+    const r = extraerMovimientosBase(sant.texto, opciones);
+    if (sant.producto === 'cuenta' && sant.conMovimientos) {
+      r.avisos.push(
+        `Este estado trae también la inversión «${sant.nombre}» con movimientos. Para llevarla, da de alta ` +
+        'en Tesorería una cuenta tipo «Inversión» y sube ahí el mismo PDF.');
+    }
+    if (sant.producto === 'inversion' && !sant.conMovimientos) {
+      // Una inversión sin movimientos no es un PDF escaneado: se dice lo que es.
+      r.avisos = r.avisos.filter((a) => !/No se reconoci[óo] ning[úu]n movimiento/i.test(a));
+      r.avisos.push(`La inversión «${sant.nombre}» no tuvo movimientos en este periodo.`);
+    } else if (sant.producto === 'inversion') {
+      r.avisos.push(
+        `Se cargó sólo la sección «${sant.nombre}». Revisa el primer mes contra el PDF: el lector de esta ` +
+        'sección se probó con el acomodo real pero todavía no con un estado que traiga movimientos en ella.');
+    }
+    return { ...r, producto: sant.producto, periodo: r.periodo ?? detectarPeriodo(texto, opciones.anio) };
+  }
   const r = extraerMovimientosBase(texto, opciones);
   return { ...r, periodo: r.periodo ?? detectarPeriodo(texto, opciones.anio) };
 }

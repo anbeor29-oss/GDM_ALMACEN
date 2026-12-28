@@ -188,6 +188,30 @@ describe('Revolut: cuenta en pesos e inversión diaria', () => {
     expect(traspasos.detalle).toMatch(/2026-12-01/);
   });
 
+  it('un RETIRO de la inversión a la cuenta se reconoce por el saldo, diga lo que diga', () => {
+    /* El regreso del dinero no se ha visto en un estado real: aquí se prueba con un
+     * texto distinto al de la ida («De MXN …») y la inversión lo imprime sin nombrarse. */
+    const resumen = RESUMEN.map((l) => l
+      .replace('Cuenta en pesos mexicanos$500.00$1,000.00$1,000.00$500.00', 'Cuenta en pesos mexicanos$500.00$1,000.00$1,050.00$550.00')
+      .replace('Rendimientos Diarios$10,000.00$1.05$814.14$10,813.10', 'Rendimientos Diarios$10,000.00$51.05$814.14$10,763.10'));
+    const cuenta = [...CUENTA, '4 dic 2026De MXN Rendimientos Diarios$50.00$550.00'];
+    const inversion = [...INVERSION, '4 dic 2026A MXN Cuenta en pesos mexicanos$50.00$10,763.10'];
+    const texto = [...resumen, ...cuenta, ...inversion, ...CFDI].join('\n');
+
+    const c = extraerMovimientos(texto, { anio: 2026, mes: 12, producto: 'cuenta' });
+    const regreso = c.movimientos[c.movimientos.length - 1];
+    expect(regreso.concepto).toBe('Traspaso desde la inversión Rendimientos Diarios');
+    expect(regreso.deposito).toBe(50);
+    expect(c.cuadra).toBe(true);
+
+    const i = extraerMovimientos(texto, { anio: 2026, mes: 12, producto: 'inversion' });
+    const salida = i.movimientos[i.movimientos.length - 1];
+    expect(salida.concepto).toBe('Retiro a la cuenta en pesos');
+    expect(salida.retiro).toBe(50);
+    expect(i.inversion!.retiros).toBe(50);
+    expect(i.inversion!.verificaciones.filter((v) => !v.ok)).toEqual([]);
+  });
+
   it('avisa cuando el recuadro final del banco no cuadra consigo mismo', () => {
     const caja = [
       'Resumen de los saldos y movimientos durante el periodo seleccionado',

@@ -267,6 +267,7 @@ function aMovimientos(
 }
 
 const RX_INTERES = /Inter[ée]s\s+neto\s+pagado/i;
+const escaparRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* ══════════════════ EXTRACTOR ══════════════════ */
 
@@ -296,7 +297,11 @@ export function extraerRevolut(
   const resCuenta = [...resumen.entries()].find(([k]) => /CUENTA/.test(k))?.[1] ?? null;
   const bCuenta = bloques(cuentaTxt);
   const movCuenta = aMovimientos(bCuenta, resCuenta?.inicial ?? null, (b, sale) => {
-    if (/^A\s+MXN\s/i.test(b.titulo) && new RegExp(producto, 'i').test(b.titulo)) {
+    /* Un traspaso con la inversión es cualquier renglón que la NOMBRE, salga o entre.
+     * Al mandar dinero Revolut escribe «A MXN Rendimientos Diarios»; el regreso no
+     * se ha visto en un estado real («De MXN …», «Desde …»), así que no se exige
+     * ninguna palabra delante: el lado lo da el saldo, no el texto. */
+    if (!RX_INTERES.test(b.titulo) && new RegExp(escaparRx(producto), 'i').test(b.titulo)) {
       return sale ? `Traspaso a la inversión ${producto}` : `Traspaso desde la inversión ${producto}`;
     }
     return b.titulo || 'Movimiento';

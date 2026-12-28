@@ -1220,6 +1220,16 @@ class APIClient {
     const r = await this.client.put<APIResponse<any>>('/treasury/bancos/config/comisiones', { comisionesId, ivaId, interesesId });
     return r.data;
   }
+  /** Cuentas de las pólizas automáticas de inversiones; al guardar se arman las pendientes. */
+  async setCuentasInversion(c: { interesesGanadosId: string | null; isrRetenidoId: string | null; noDeduciblesId: string | null }) {
+    const r = await this.client.put<APIResponse<any>>('/treasury/bancos/config/inversion', c);
+    return r.data;
+  }
+  /** Volver a intentar las pólizas automáticas de un estado de cuenta. */
+  async polizasAutomaticas(estadoId: string) {
+    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/estados/${estadoId}/polizas-automaticas`);
+    return r.data;
+  }
   async getConciliacion(estadoId: string) {
     const r = await this.client.get<APIResponse<any>>(`/treasury/bancos/estados/${estadoId}/conciliacion`);
     return r.data;

@@ -8609,3 +8609,42 @@ esquemas del SAT (`cfdv40.xsd` y `nomina12.xsd`). 3,102 pruebas del backend.
 **Lección:** en local «timbrado» quiere decir simulado. El #217, la BITÁCORA y el ARRANQUE decían que un recibo se
 había timbrado en el ambiente de pruebas del PAC y fue el simulador; se corrigieron, y también el mensaje de
 `probar-captura-y-timbre.ts` que lo hacía creer. Antes de escribir «timbrado», ver qué PAC contestó.
+
+---
+
+## 219. Santander: los movimientos caían en 2020 y el recuadro de la carátula entraba como cargo
+
+**Síntoma:** un estado de Santander de julio de 2023 cuadraba (254 movimientos) pero cada movimiento salía con año
+**2020**. Había además un «cargo» de 50.00 el día 31 que era el recuadro de la carátula
+(«CORTE AL 31/07/2023= SALDO ACTUAL… COMISIONES COBRADAS 50.00»), y el cargo real de la comisión salía en ceros.
+
+**Causa:**
+1. Santander pega la fecha de año completo al folio de 7 dígitos: «03-JUL-20231234567COMISION…». La regla de
+   Banorte (`DD-MMM-YY` + 3 o más dígitos → se corta tras el año corto) veía «03-JUL-20» + «231234567».
+2. El concepto «…CUOTA SIMPLIFICADA JUN 2023» viene pegado al importe: «202350.00» no es un importe creíble y el
+   cargo se quedaba sin cifra.
+3. El recuadro trae fecha `dd/mm/aaaa` y un importe, así que pasaba por renglón.
+El total cuadraba **de casualidad**: el 50 del recuadro tapaba al 50 que se perdía.
+
+**Solución** (`separarImportesPegados`, sólo cuando el membrete es de Santander): se separan año completo y folio
+antes de la regla de Banorte; se separa «MES AAAA» del importe que le sigue; y «CORTE AL dd/mm/aaaa=» se escribe
+con puntos para que nadie lo tome por renglón. Prueba en `extractor-santander-inversion.test.ts`; tres sabotajes
+detectados.
+
+**Qué NO hacer:** cambiar la regla de Banorte para todos. En Banorte «01-JUL-201498061…» sí es año 20 + referencia.
+
+**Lección:** «cuadra» no basta. Hay que ver también el año de las fechas y que cada cargo esté en su día.
+
+---
+
+## 220. Un recuadro pegado a un movimiento se reconocía como «ISR retenido»
+
+**Síntoma:** al barrer 46 estados reales con el clasificador de las pólizas automáticas de inversiones, un solo
+renglón (de 3,425) salió como `isr_rendimiento`: era el recuadro de Santander del #219, que trae
+«I.S.R. RETENIDO(.15%)» dentro de un concepto de cientos de caracteres.
+
+**Solución:** `claseAutomatica` (treasury/rendimientos.ts) no clasifica un concepto de más de 120 caracteres. Un
+renglón de interés o de retención es corto. Además se arregló la causa (#219). El barrido quedó en 0 de 3,424.
+
+**Lección:** antes de dar por buena una regla que asienta pólizas solas, pasarla por TODOS los estados reales que
+haya en el equipo y revisar cada renglón que marque.

@@ -5,22 +5,22 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
-## 🟡 REVOLUT: CUENTA E INVERSIÓN DIARIA — lector hecho (28/12/2026), falta la póliza
+## 🟡 INVERSIONES: PÓLIZAS AUTOMÁTICAS HECHAS (28/12/2026) — faltan muestras de otros bancos
 
-1. **Al desplegar:** la migración `2027-01-01a_bancos_cuenta_inversion.sql` corre sola. Para llevar la inversión,
-   dar de alta en Tesorería una cuenta tipo «Inversión» (banco 170 · REVOLUT) y subirle el mismo PDF; la chequera va
-   en su cuenta de cheques.
-2. **Póliza de los intereses:** los renglones van netos (lo que mueve el saldo). Para la contabilidad, el ingreso
-   por intereses es el **bruto** y el ISR retenido va aparte; el lector ya da los dos totales (`inversion.interesBruto`
-   y `inversion.retencion`), pero nadie arma la póliza todavía. Las cuentas las elige cada empresa.
-3. **Retención implícita** ≈0.90 % anual (sale de dividir la retención entre el saldo promedio): sólo informativa.
-   No se escribió ninguna tasa de ley en el código.
-4. **Redondeos en Revpoints:** Revolut los factura como servicio (84121500) con IVA. En el estado de muestra el CFDI
-   va a XAXX010101000, uso S01: ese IVA no se acredita. Falta decidir con el contador si se registran como gasto.
-5. **Otros bancos con inversión** (Nu «Dinero generado», Mercado Pago, cuentas de inversión de BBVA): no se separan.
-   Una cuenta tipo «Inversión» de otro banco carga los movimientos tal como vienen, con aviso.
-6. **Retiros de la inversión a la cuenta:** el estado de muestra no trae ninguno. El lector los reconoce por el saldo,
-   pero el concepto que use Revolut para ellos no se ha visto.
+1. **Al desplegar:** las migraciones `2027-01-01a` (tipo de cuenta Inversión) y `2027-01-01b` (cuentas de las
+   pólizas automáticas) corren solas. Cada empresa elige en Contabilidad → Conciliación bancaria → «Cuentas de
+   comisiones» las cuentas 4, 5 y 6 (intereses ganados, ISR retenido, no deducibles). Sin ellas la póliza espera.
+2. **Nu y Mercado Pago:** no hay en el equipo un estado suyo con rendimientos. El clasificador genérico reconoce
+   «RENDIMIENTO(S)», «INTERESES GANADOS/A FAVOR/NETOS», «ISR RETENIDO»… pero el texto exacto de esos bancos no se ha
+   visto. Pedir un estado de cada uno.
+3. **Santander «Dinero Creciente» y la inversión de BBVA:** los estados reales del equipo traen la sección en
+   ceros. Santander se separa y se probó con renglones inventados; BBVA sólo avisa si su tabla trae un contrato.
+   Pedir un estado con movimientos en la inversión.
+4. **Retiros de Revolut de la inversión a la cuenta:** se reconocen por el saldo; el texto real no se ha visto.
+5. **Diferencia de redondeo de Revolut:** si la suma de los netos diarios no da bruto − ISR al centavo, la póliza
+   lleva el ISR declarado y el bruto = lo que entró + ISR, y lo avisa. En el estado real de noviembre cuadró exacto.
+6. **Revpoints con CFDI a la empresa:** el camino «deducible» (comisión + IVA acreditable) está probado sólo con
+   datos inventados: el CFDI real del cliente salió a público en general.
 
 ## 🟠 TIMBRAR NÓMINA CON SW — la ruta ya es la correcta, SW no la ha visto (28/12/2026)
 

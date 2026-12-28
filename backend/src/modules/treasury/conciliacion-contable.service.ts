@@ -32,6 +32,7 @@ const esIvaTxt = (c: string) =>
 export async function getConfig(companyId: string) {
   const r = await query<any>(
     `SELECT bc.cuenta_comisiones_id, bc.cuenta_iva_comisiones_id, bc.cuenta_intereses_id,
+            bc.cuenta_intereses_ganados_id, bc.cuenta_isr_retenido_id, bc.cuenta_no_deducibles_id,
             cc.codigo AS comisiones_codigo, cc.nombre AS comisiones_nombre,
             ci.codigo AS iva_codigo, ci.nombre AS iva_nombre,
             cn.codigo AS intereses_codigo, cn.nombre AS intereses_nombre
@@ -51,6 +52,10 @@ export async function getConfig(companyId: string) {
     ivaNombre: x.iva_nombre || null,
     interesesCodigo: x.intereses_codigo || null,
     interesesNombre: x.intereses_nombre || null,
+    /* Pólizas automáticas de inversiones (polizas-inversion.service.ts). */
+    cuentaInteresesGanadosId: x.cuenta_intereses_ganados_id || null,
+    cuentaIsrRetenidoId: x.cuenta_isr_retenido_id || null,
+    cuentaNoDeduciblesId: x.cuenta_no_deducibles_id || null,
   };
 }
 
@@ -1055,6 +1060,9 @@ export async function contabilizarTraspaso(
   movId: string,
   cuentaDestinoId: string,
   userId?: string,
+  /** `regla` distingue la póliza que armó la carga automática (para soltarla si el
+   *  estado se vuelve a subir) de la que hizo una persona. */
+  opciones: { regla?: string } = {},
 ): Promise<
   | { ok: true; folio: number; espejo: 'amarrado' | 'no_encontrado'; aviso: string }
   | { error: string }
@@ -1121,7 +1129,7 @@ export async function contabilizarTraspaso(
 
   const pol = await crearPoliza(companyId, {
     tipo: 'DIARIO', fecha, concepto: `${glosa} — ${concepto}`.slice(0, 180),
-    origen: 'BANCO', origen_uuid: `BANCO:${movId}`, regla: 'conciliacion_traspaso',
+    origen: 'BANCO', origen_uuid: `BANCO:${movId}`, regla: opciones.regla || 'conciliacion_traspaso',
     lineas: [
       { account_id: recibeId, cargo: importe, concepto: glosa },
       { account_id: entregaId, abono: importe, concepto: glosa },

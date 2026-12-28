@@ -27,6 +27,8 @@ import { ValidationError, NotFoundError, ConflictError } from '../../middleware/
 import logger from '../../middleware/logger';
 import { extraerMovimientos, ResultadoExtraccion } from './extractor-movimientos.service';
 import { rfcContraparteDeConcepto } from './rfc-en-concepto';
+import { rendimientosDeclarados, inversionNoSeparada } from './rendimientos';
+import { contabilizarAutomaticasSinFallar, soltarAutomaticas, ResultadoPoliza } from './polizas-inversion.service';
 import { fechaMx } from '../../utils/fecha-mx';
 import { BANKS_MX } from '../suppliers/banks-mx';
 import { reporteTablaPdf, ColumnaPdf } from '../../utils/reporte-pdf';
@@ -346,6 +348,8 @@ export async function cargarEstadoDeCuenta(
   reemplazo: boolean;
   /** Si el saldo inicial casa con el cierre del mes anterior. `null` si no hay con qué comparar. */
   enlaza: boolean | null;
+  /** Lo que pasó con las pólizas automáticas (rendimientos, cargos con IVA, traspasos). */
+  polizas: ResultadoPoliza[];
 }> {
   const anio = Number(d.anio);
   const mes = Number(d.mes);
@@ -523,7 +527,36 @@ export async function cargarEstadoDeCuenta(
     }
   }
 
-  return transaction(async (client: PoolClient) => {
+  /* Lo que el estado DECLARA y no es movimiento: la póliza automática lo usa y se
+   * puede reintentar después sin volver a pedir el PDF. */
+  const declarado = extraccion.banco === 'Revolut'
+    ? (extraccion.inversion && extraccion.producto === 'inversion'
+        ? { bruto: extraccion.inversion.interesBruto, isr: extraccion.inversion.retencion,
+            tasa: extraccion.inversion.tasaAnualBruta, fuente: 'Resumen de ganancias de Revolut' }
+        : null)
+    : rendimientosDeclarados(d.texto);
+  if (extraccion.banco !== 'Revolut' && !d.extraccionPre) {
+    const sinSeparar = inversionNoSeparada(d.texto);
+    if (sinSeparar) extraccion.avisos.unshift(sinSeparar);
+  }
+  const datosExtra = (declarado || extraccion.cargosConIva)
+    ? { rendimientos: declarado || undefined, cargosConIva: extraccion.cargosConIva || undefined }
+    : null;
+
+  const resultado = await transaction(async (client: PoolClient) => {
+    /* Las pólizas que armó la carga automática del estado que se reemplaza se
+     * sueltan antes: la nueva carga las vuelve a armar con sus cifras. */
+    const aReemplazar = (await transactionQuery<any>(
+      client,
+      `SELECT id FROM bancos_estados_cuenta
+        WHERE cuenta_id = $1
+          AND COALESCE(periodo_inicio, MAKE_DATE(anio, mes, 1)) <= $3::date
+          AND COALESCE(periodo_fin,
+                       (MAKE_DATE(anio, mes, 1) + INTERVAL '1 month - 1 day')::date) >= $2::date`,
+      [d.cuentaId, periodoInicio, periodoFin]
+    )).rows.map((r: any) => String(r.id));
+    extraccion.avisos.push(...(await soltarAutomaticas(client, companyId, aReemplazar)));
+
     /* Reemplazo, no acumulación. Los movimientos se van con el estado por la
      * llave foránea en cascada. */
     const previo = await transactionQuery<any>(
@@ -559,8 +592,8 @@ export async function cargarEstadoDeCuenta(
           saldo_inicial, saldo_final, origen,
           archivo_nombre, banco_detectado, movimientos_total, total_retiros,
           total_depositos, con_advertencia, cuadra, procesado_por,
-          comision_total, comision_base, comision_iva)
-       VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+          comision_total, comision_base, comision_iva, datos_extra)
+       VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
        RETURNING *`,
       [companyId, d.cuentaId, anio, mes, periodoInicio, periodoFin,
        extraccion.saldoInicial, extraccion.saldoFinal,
@@ -570,7 +603,8 @@ export async function cargarEstadoDeCuenta(
        extraccion.cuadra, userId || null,
        extraccion.comisiones?.total ?? null,
        extraccion.comisiones?.base ?? null,
-       extraccion.comisiones?.iva ?? null]
+       extraccion.comisiones?.iva ?? null,
+       datosExtra ? JSON.stringify(datosExtra) : null]
     );
     const estadoId = est.rows[0].id;
 
@@ -605,6 +639,12 @@ export async function cargarEstadoDeCuenta(
 
     return { estado: est.rows[0], extraccion, reemplazo, enlaza };
   });
+
+  /* Las pólizas automáticas (rendimientos, cargos con IVA, traspasos con la
+   * inversión) van DESPUÉS de guardar: si falta una cuenta, el estado se queda
+   * cargado y la póliza espera; nunca se pierde la carga por la contabilidad. */
+  const polizas = await contabilizarAutomaticasSinFallar(companyId, resultado.estado.id, userId);
+  return { ...resultado, polizas };
 }
 
 /** Los meses cargados de una cuenta, del más reciente al más viejo. */
