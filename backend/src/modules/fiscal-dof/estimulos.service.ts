@@ -141,7 +141,9 @@ export async function importarHistorico(anio: number, usuarioId: string, opts: {
     let falloFuente: string | null = null;
     try {
       const notas: NotaIndice[] = [];
-      for (const [texto, tope] of [['cuotas disminuidas', 120], ['actualizan las cuotas', 30]] as const) {
+      // Las cuotas anuales primero: asi aparecen en «Por revisar» antes que los
+      // semanales y Super Admin puede aprobarlas mientras termina el resto.
+      for (const [texto, tope] of [['actualizan las cuotas', 30], ['cuotas disminuidas', 120]] as const) {
         for (let pagina = 1; pagina <= 3; pagina++) {
           const r = await cliente.buscarPorTitulo(texto, pagina, 60);
           const enRango = r.notas.filter((n) => { const f = fechaSidof(n.fecha); return f && f >= desde && f <= hasta; });

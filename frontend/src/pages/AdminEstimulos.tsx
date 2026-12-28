@@ -101,7 +101,7 @@ function Registros({ estado }: { estado: 'PENDIENTE' | 'PUBLICADOS' }) {
             <button onClick={() => setSel((s) => ({ ...s, ...Object.fromEntries(filas.map((f) => [f.id, !filas.every((x) => s[x.id])])) }))}
               className="text-xs text-primary hover:underline">Marcar / desmarcar todos</button>
             <button onClick={() => aprobar(tabla, filas)} className="ml-auto flex items-center gap-1 bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-emerald-700">
-              <Check size={14} /> Aprobar lo marcado
+              <Check size={14} /> Aprobar lo marcado{filas.some((f) => sel[f.id]) ? ` (${filas.filter((f) => sel[f.id]).length})` : ''}
             </button>
           </>
         )}
@@ -110,7 +110,19 @@ function Registros({ estado }: { estado: 'PENDIENTE' | 'PUBLICADOS' }) {
         <table className="w-full text-sm tabular-nums">
           <thead className="bg-gray-50 text-xs text-gray-500">
             <tr>
-              {estado === 'PENDIENTE' && <th className="w-8" />}
+              {estado === 'PENDIENTE' && (
+                <th className="w-8 px-2 py-1.5">
+                  {filas.length > 0 && (() => {
+                    const marcados = filas.filter((f) => sel[f.id]).length;
+                    return (
+                      <input type="checkbox" title="Seleccionar todos"
+                        checked={marcados === filas.length}
+                        ref={(el) => { if (el) el.indeterminate = marcados > 0 && marcados < filas.length; }}
+                        onChange={(e) => { const v = e.target.checked; setSel((s) => ({ ...s, ...Object.fromEntries(filas.map((f) => [f.id, v])) })); }} />
+                    );
+                  })()}
+                </th>
+              )}
               <th className="px-2 py-1.5 text-left">Combustible</th>
               {tabla === 'ESTIMULO' ? <>
                 <th className="px-2 py-1.5 text-left">Periodo</th>
