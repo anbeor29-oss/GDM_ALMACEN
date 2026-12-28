@@ -2392,6 +2392,11 @@ Del usuario, después de desplegar:
   SAT, en UMA ($3,519.30).
 
 Queda en el código:
+- 🔴 **La nómina se manda al PAC por la ruta equivocada.** `timbrarRecibo` usa `timbrarXml`, que va a
+  `/cfdi33/stamp/v4`: esa ruta pide un XML ya sellado, y el de nómina sale sin sello. Es lo mismo que
+  les pasó a pagos y notas de crédito, que por eso usan `timbrarJson` (está explicado en
+  `pac.service.ts`). Visto en el código el 28/12/2026, no probado contra SW. **Hasta arreglarlo no hay
+  que contar con timbrar nómina de verdad.**
 - **El SBC calculado nunca se guarda** en `nomina_sbc_calculo`: la consulta de trabajadores no trae el
   `id`. Nadie lee esa tabla, y al activarlo puede tronar porque `dias_devengados` es entero.
 - «Asignar desde respaldo» puede tomar una cuenta de asimilados por la de sueldos: las dos dicen
