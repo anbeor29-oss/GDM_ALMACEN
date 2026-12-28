@@ -40,9 +40,13 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
    Pendiente: probarlo con una empresa agrícola real (un trimestre de devolución completo); confirmar la UMA
    2025 en Indicadores fiscales (el tope de ingresos de la devolución 2026 sale de ella); pedimentos y biodiésel;
    saber si el emisor es estación de servicio.
-6. Siguen fuera: biodiésel con pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y
+6. **Diésel marino** (LIF art. 20-A fr. I, segundo párrafo; RMF 2026 regla 9.1.2): hoy se marca como
+   «Maquinaria (fr. I)» y el monto sale con la misma regla. Falta: el aviso por buzón al 31 de marzo con las
+   embarcaciones (nombre, matrícula, eslora y tonelaje, capacidad, millas por litro), el informe trimestral por
+   embarcación y revisar si «Combustible marítimo» (15101509) debe detectarse.
+7. Siguen fuera: biodiésel con pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y
    liga con la declaración anual.
-7. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
+8. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
 
 ## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 
