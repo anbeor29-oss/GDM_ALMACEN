@@ -11,6 +11,7 @@
  * se arma el expediente y (fase siguiente) se generará el XML. No hay API de avisos.
  */
 import { query } from '../../config/database';
+import { umaDiariaVigente } from '../../utils/uma';
 import { enMexicoSinZona } from '../../utils/fecha-mx';
 
 /* ── Catálogo de Actividades Vulnerables (Art. 17) con umbrales en UMA ──
@@ -50,11 +51,13 @@ export function actividadDe(fraccion?: string | null): ActividadVulnerable | nul
   return ACTIVIDADES.find((a) => a.fraccion === fraccion) || null;
 }
 
-/* ── UMA vigente (la toma de nomina_ejercicios; cae a 113.14 si no hay) ── */
-export async function umaDiaria(): Promise<number> {
-  const r = await query<any>(`SELECT uma_diaria::float AS uma FROM nomina_ejercicios ORDER BY anio DESC LIMIT 1`);
-  const uma = Number(r.rows[0]?.uma);
-  return Number.isFinite(uma) && uma > 0 ? uma : 113.14;
+/* ── UMA vigente en una fecha (hoy si no se da) ──
+ * Antes tomaba el año MÁS RECIENTE de nomina_ejercicios: en enero eso es el año que
+ * todavía no empieza (la UMA rige desde el 1 de febrero) y, si no había renglón,
+ * caía a 113.14, la de 2025. Ahora se busca la que rige en la fecha y, si falta,
+ * se dice cuál falta en vez de usar otra. */
+export async function umaDiaria(fecha?: string): Promise<number> {
+  return (await umaDiariaVigente(fecha)).diaria;
 }
 
 /* ── Config por empresa ── */

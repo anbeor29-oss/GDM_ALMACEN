@@ -7,7 +7,7 @@ jest.mock('../pac/pac.service', () => ({ timbrarXml: jest.fn() }));
 
 import { query } from '../../config/database';
 import * as pac from '../pac/pac.service';
-import { construirXmlPretimbre, timbrarRecibo, xmlDelRecibo, xmlPorTimbrar } from './cierre.service';
+import { construirXmlPretimbre, timbrarRecibo, xmlDelRecibo, xmlPorTimbrar, xmlYProblemasPorTimbrar } from './cierre.service';
 
 const q = query as unknown as jest.Mock;
 const timbrar = pac.timbrarXml as unknown as jest.Mock;
@@ -21,13 +21,16 @@ const D = (clave: string, concepto: string, importe: number) => ({ clave, concep
 const alCerrar = (percepciones: any[], deducciones: any[]) => {
   const suma = (l: any[]) => l.reduce((a, c) => a + c.importe, 0);
   return construirXmlPretimbre({
-    empresa: { rfc: 'AAA010101AAA', business_name: 'EMPRESA DE ENSAYO', fiscal_regime: '601', postal_code: '44100' },
+    empresa: { rfc: 'AAA010101AAA', business_name: 'EMPRESA DE ENSAYO', fiscal_regime: '601', postal_code: '44100',
+      registro_patronal: 'Y0000000000' },
     periodo: { tipo: 'QUINCENAL', fecha_inicio: '2026-12-16', fecha_fin: '2026-12-31', fecha_pago: '2026-12-30' },
     recibo: {
-      num_empleado: '7', nombre: 'PERSONA DE ENSAYO', rfc: 'XAXX010101000', dias: 15, percepciones, deducciones,
+      num_empleado: '7', nombre: 'PERSONA DE ENSAYO', rfc: 'XAXX010101000', nss: '00000000000', dias: 15,
+      percepciones, deducciones,
       total_percepciones: suma(percepciones), total_deducciones: suma(deducciones), neto: suma(percepciones) - suma(deducciones),
     },
-    empleado: { salario_diario_integrado: 367.26, puesto: 'Operador', entidad_federativa: 'JAL', fecha_ingreso: '2024-01-15' },
+    empleado: { salario_diario_integrado: 367.26, puesto: 'Operador', entidad_federativa: 'JAL', fecha_ingreso: '2024-01-15',
+      riesgo_puesto: '1' },
     tipoNomina: 'O',
   } as any);
 };
@@ -84,6 +87,55 @@ describe('xmlPorTimbrar', () => {
   });
 });
 
+describe('construirXmlPretimbre: los nodos que dependen de lo pagado', () => {
+  const xml = (percepciones: any[], deducciones: any[], mas: any = {}) => {
+    const r = recibo(percepciones, deducciones);
+    return mas.subsidio !== undefined
+      ? construirXmlPretimbre({
+          empresa: { rfc: 'AAA010101AAA', business_name: 'E', postal_code: '44100', registro_patronal: 'Y0000000000' },
+          periodo: { tipo: 'QUINCENAL', fecha_inicio: '2026-12-16', fecha_fin: '2026-12-31' },
+          recibo: { num_empleado: '7', nombre: 'P', rfc: 'XAXX010101000', nss: '00000000000', dias: 15,
+            percepciones, deducciones, subsidio_causado: mas.subsidio },
+          empleado: { fecha_ingreso: '2024-01-15', riesgo_puesto: '1', salario_diario: 400 },
+        } as any)
+      : r.xml_pretimbre;
+  };
+
+  test('TotalPercepciones y SubTotal incluyen la separación (NOM37, NOM20)', () => {
+    const x = xml([P('001', 'Sueldo', 6000), P('025', 'Indemnización', 20000, 10000)], [D('002', 'ISR', 3000)]);
+    expect(x).toMatch(/<nomina12:Nomina [^>]*TotalPercepciones="36000.00"/);
+    expect(x).toMatch(/<cfdi:Comprobante [^>]*SubTotal="36000.00"[^>]*Descuento="3000.00"[^>]*Total="33000.00"/);
+    expect(x).toContain('ValorUnitario="36000.00" Importe="36000.00" Descuento="3000.00"');
+    expect(x).toContain('<nomina12:SeparacionIndemnizacion TotalPagado="30000.00"');
+  });
+
+  test('el subsidio va en OtrosPagos con importe cero y no cambia el total', () => {
+    const x = xml([P('001', 'Sueldo', 3000)], [], { subsidio: 210.5 });
+    expect(x).toContain('<nomina12:SubsidioAlEmpleo SubsidioCausado="210.50"/>');
+    expect(x).toMatch(/TotalOtrosPagos="0.00"/);
+    expect(x).toMatch(/SubTotal="3000.00"[^>]*Total="3000.00"/);
+    expect(x).not.toContain('<nomina12:Deducciones');   // NOM38: sin deducciones no va el nodo
+    expect(x).not.toMatch(/TotalDeducciones=/);
+  });
+
+  test('registro patronal: antigüedad y riesgo del puesto (NOM44); sin él, el atributo no va vacío', () => {
+    const con = xml([P('001', 'Sueldo', 3000)], [], { subsidio: 0 });
+    expect(con).toMatch(/Antigüedad="P15\dW"/);
+    expect(con).toContain('RiesgoPuesto="1"');
+    const sin = recibo([P('001', 'Sueldo', 100)], []).xml_pretimbre.replace(/RegistroPatronal="[^"]*"/, 'RegistroPatronal=""');
+    const r = xmlYProblemasPorTimbrar({ origen: 'NEXO', es_asimilados: false, percepciones: [P('001', 'Sueldo', 100)], deducciones: [], xml_pretimbre: sin });
+    expect(r.xml).not.toContain('RegistroPatronal');
+    expect(r.problemas.join(' ')).toMatch(/NOM42/);
+  });
+
+  test('la fecha del CFDI va en hora de México, no en UTC', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-29T03:30:00Z'));   // 28/12 21:30 en México
+    try {
+      expect(xml([P('001', 'Sueldo', 100)], [], { subsidio: 0 })).toContain('Fecha="2026-12-28T21:30:00"');
+    } finally { jest.useRealTimers(); }
+  });
+});
+
 describe('timbrarRecibo', () => {
   beforeEach(() => {
     q.mockReset(); timbrar.mockReset();
@@ -107,12 +159,35 @@ describe('timbrarRecibo', () => {
     expect(guardado()![1]).toContain(timbrar.mock.calls[0][1]);
   });
 
-  test.each([['039', 'Jubilaciones y pensiones'], ['040', 'Jubilaciones y pensiones'], ['044', 'Pensión en parcialidades']])(
-    'una jubilación (%s) no se manda: se dice por qué', async (clave, concepto) => {
-      con(recibo([P('001', 'Sueldo', 100), P(clave, concepto, 5000)], []));
-      await expect(timbrarRecibo(EMPRESA, 'r1')).rejects.toThrow(/PERSONA DE ENSAYO.*Jubilaciones|PERSONA DE ENSAYO.*Pensión/);
-      expect(timbrar).not.toHaveBeenCalled();
-    });
+  /* Hasta el 28/12/2026 la jubilación no se mandaba: faltaba su nodo. Ya va. */
+  test.each([
+    ['039', 'Jubilaciones y pensiones', 'TotalUnaExhibicion="5000.00"'],
+    ['040', 'Jubilaciones y pensiones', 'TotalUnaExhibicion="5000.00"'],   // la 040 no existe: es 039
+    ['044', 'Pensión en parcialidades', 'TotalParcialidad="5000.00"'],
+  ])('una jubilación (%s) se manda con su nodo', async (clave, concepto, nodo) => {
+    con(recibo([P('001', 'Sueldo', 100), P(clave, concepto, 5000)], []));
+    await timbrarRecibo(EMPRESA, 'r1');
+    expect(timbrar).toHaveBeenCalledTimes(1);
+    expect(timbrar.mock.calls[0][1]).toContain(nodo);
+    expect(timbrar.mock.calls[0][1]).toContain('TotalJubilacionPensionRetiro="5000.00"');
+    expect(timbrar.mock.calls[0][1]).toMatch(/<nomina12:Nomina [^>]*TotalPercepciones="5100.00"/);
+  });
+
+  test('lo que el SAT va a rechazar no se manda, y se dice qué falta', async () => {
+    con(recibo([P('001', 'Sueldo', 100), P('019', 'Horas extra', 300, 300)], []));
+    await expect(timbrarRecibo(EMPRESA, 'r1')).rejects.toThrow(/PERSONA DE ENSAYO.*Horas extra \(019\) sin el desglose/);
+    expect(timbrar).not.toHaveBeenCalled();
+  });
+
+  test('un recibo cerrado antes de que el XML llevara la clase de riesgo la toma del puesto', async () => {
+    const r = recibo([P('001', 'Sueldo', 100)], []);
+    r.xml_pretimbre = r.xml_pretimbre.replace(/\s+RiesgoPuesto="1"/, '');
+    con({ ...r, riesgo_puesto: '3' });
+    await timbrarRecibo(EMPRESA, 'r1');
+    expect(timbrar.mock.calls[0][1]).toContain('RiesgoPuesto="3"');
+    con({ ...r, riesgo_puesto: null });
+    await expect(timbrarRecibo(EMPRESA, 'r1')).rejects.toThrow(/clase de riesgo del puesto/);
+  });
 
   test('«039 Otros ingresos gravados» es de los viejos: ése sí se timbra, como 038', async () => {
     con(recibo([P('039', 'Otros ingresos gravados', 100)], []));

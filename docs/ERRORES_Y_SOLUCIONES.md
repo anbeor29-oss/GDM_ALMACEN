@@ -8483,3 +8483,79 @@ nuevo usa un PAC de mentira: no se timbró nada, ni en pruebas.
 
 **Lección:** cuando una clave cambia de significado, la clave sola ya no alcanza para leer el pasado.
 Hace falta saber también cómo se llamaba y quién la escribió.
+
+## 216. El antilavado tomaba la UMA de un año que todavía no empezaba
+
+**Síntoma:** los umbrales de PLD (Art. 17 LFPIORPI, en veces la UMA) se calculaban con el renglón
+más reciente de `nomina_ejercicios`. En cuanto alguien capturaba la UMA del año siguiente —en
+diciembre ya existe el renglón de 2027— una operación del 15 de enero se medía con una UMA que rige
+hasta el 1 de febrero. Y no había renglón para 2016, 2017 ni 2018: una operación vieja no tenía
+contra qué medirse.
+
+**Causa:** «la UMA vigente» se leía como «el último año de la tabla». La UMA no cambia el 1 de enero:
+el INEGI la publica en el DOF en los primeros días de enero y rige **desde el 1 de febrero** (Ley para
+Determinar el Valor de la UMA, art. 5). La de 2016 rigió desde el 28/01/2016, el día siguiente al
+decreto de desindexación.
+
+**Arreglo (28/12/2026):**
+- `backend/src/utils/uma.ts`: `anioUmaVigente(fecha)` y `umaDiariaVigente(fecha)`. Fecha fiscal, sin
+  zona. Antes del 28/01/2016 truena con su motivo (lo que regía era el salario mínimo). Si falta el
+  año, truena; no inventa.
+- `pld.service.ts` y `pld-aviso.service.ts` miden cada operación con la UMA del día de la operación.
+- Migración `2026-12-31c_uma_2016_2026.sql`: la serie 2016–2026 cotejada contra la tabla del INEGI y
+  la nota del DOF de cada año (código, fecha y vigencia en `fiscal_indicador_evidencia`). Crea 2016,
+  2017 y 2018 con su salario mínimo de la CONASAMI. Todo nace **sin confirmar**; el 2026 ya
+  confirmado no se toca.
+
+**Cómo se probó:** `uma.test.ts` (31/01 da el año anterior, 01/02 el nuevo, 2016 desde el 28/01,
+antes de eso truena, año faltante truena). La pantalla Contabilidad → Indicadores enseña 2016–2018.
+
+**Lección:** «vigente» es una fecha, no un renglón. Cada indicador anual tiene su propio día de
+arranque: la UMA el 1 de febrero, el salario mínimo y la UMI el 1 de enero.
+
+## 217. Al XML de la nómina le faltaban los nodos que el SAT exige, y los totales no cuadraban
+
+**Síntoma:** revisando el complemento de nómina 1.2 contra la guía de llenado (rev. 16/01/2026) y la
+matriz de errores (rev. E):
+
+- **Faltaban nodos:** HorasExtra con la 019 (NOM84), Incapacidades con la 014 y la 006 (NOM86/94),
+  JubilacionPensionRetiro con la 039/044 (NOM79) y SeparacionIndemnizacion con la 022/023/025 (NOM78).
+  Por eso el #215 había tenido que detener las jubilaciones antes del PAC.
+- **TotalPercepciones dejaba fuera la indemnización:** debe ser sueldos + separación + jubilación
+  (NOM37), y TotalSueldos debe excluir esas claves (NOM69).
+- **OtrosPagos no salía:** el subsidio al empleo (002) debe ir siempre en el régimen 02, con Importe 0
+  y SubsidioCausado (FAQ 830 del SAT, NOM105).
+- Atributos en ceros o vacíos que el SAT rechaza: TotalDeducciones sin deducciones (NOM38/39),
+  RegistroPatronal vacío, y sin Antigüedad ni RiesgoPuesto cuando sí hay registro patronal (NOM44).
+- **La Fecha del comprobante iba en UTC:** de noche salía con el día siguiente.
+
+**Causa:** el XML se armaba con un esqueleto fijo y sólo se le metían percepciones y deducciones. Los
+totales se sumaban por su lado, sin las reglas de la matriz.
+
+**Arreglo (28/12/2026):**
+- Módulo puro `nomina/nodos-nomina-xml.ts` (`armarNodosNomina`): arma Percepciones con sus nodos
+  hijos, Deducciones, OtrosPagos e Incapacidades, calcula los totales con las reglas NOM20–NOM109 y
+  regresa la lista de problemas en vez de mandar un XML que el SAT rechace.
+- `cierre.service.ts`: `ponerNodos()` reemplaza el cuerpo del complemento y fija los totales del
+  Comprobante, del Concepto y de la Nómina. Es idempotente. La prenómina avisa los mismos problemas
+  desde la captura, y timbrar se detiene con el motivo.
+- Captura (`CapturaDeConceptos.tsx`): campos del CFDI por clave. Desglose de horas extra (019), tipo y
+  días de incapacidad (014/006), monto diario de la pensión (044), y años de servicio y último sueldo
+  (022/023/025). Tiempo extra ya manda su desglose solo.
+- RiesgoPuesto sale del catálogo de puestos. Fecha en hora de México.
+- **Decisión del usuario:** se agrega la 044 (jubilación en parcialidades, exenta 15 UMA diarias) y la
+  039 queda manual (quien captura dice cuánto grava).
+
+**Lo que es interpretación y espera al contador** (PENDIENTES): IngresoAcumulable = lo gravado e
+IngresoNoAcumulable = 0; último sueldo = salario diario × 30 cuando no se captura; SubsidioCausado =
+el subsidio completo que «le correspondió» (decreto, art. Tercero), no el topado al ISR.
+
+**Cómo se probó:** 35 pruebas del módulo de nodos y 21 de `xml-por-timbrar`; seis sabotajes, todos
+detectados. El complemento armado pasó la validación del XSD de nómina 1.2 con 0 errores (y el control
+positivo, con el orden roto, sí marcó error). Ensayo `claves-nomina.ts` 41 de 41. `probar-captura-y-
+timbre.ts` timbró **en el ambiente de pruebas del PAC** un recibo con horas extra e incapacidad.
+3,078 pruebas del backend.
+
+**Lección:** el complemento de nómina no es una lista de conceptos: cada clave arrastra un nodo y una
+regla de totales. Validar contra la matriz del SAT antes de mandar, y decir el problema en NEXO, no
+esperar al rechazo del PAC.

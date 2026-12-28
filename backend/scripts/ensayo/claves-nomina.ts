@@ -93,6 +93,7 @@ async function limpiar(companyId: string, otra: string) {
   await query(`DELETE FROM cfdi_recibidos WHERE company_id = $1 AND uuid ILIKE 'ENSAYO-CLAVES-%'`, [companyId]);
   await query(`DELETE FROM nomina_periodos WHERE company_id = $1 AND concepto LIKE 'ENSAYO CLAVES%'`, [companyId]);
   await query(`DELETE FROM nomina_empleados WHERE company_id = $1 AND num_empleado LIKE 'ENS-%'`, [companyId]);
+  await query(`DELETE FROM nomina_puestos WHERE company_id = $1 AND nombre = 'ENSAYO CLAVES OPERADOR'`, [companyId]);
   await query(`DELETE FROM nomina_concepto_cuenta WHERE company_id = $1`, [companyId]);
   await query(`DELETE FROM nomina_sbc_clasificacion WHERE company_id = ANY($1::uuid[])`, [[companyId, otra]]);
 }
@@ -115,16 +116,20 @@ async function exigirVacia(companyId: string, otra: string) {
 
 async function montar(companyId: string) {
   const id: Record<string, string> = {};
+  /* Con registro patronal el SAT pide la clase de riesgo del puesto (NOM44). */
+  const puesto = (await query<any>(
+    `INSERT INTO nomina_puestos (company_id, nombre, riesgo_puesto) VALUES ($1, 'ENSAYO CLAVES OPERADOR', '1') RETURNING id`,
+    [companyId])).rows[0].id as string;
   for (const [i, g] of GENTE.entries()) {
     const r = await query<any>(
       `INSERT INTO nomina_empleados
          (company_id, num_empleado, nombre, apellido_pat, rfc, curp, nss, codigo_postal, tipo_jornada, puesto,
           fecha_ingreso, periodicidad_pago, entidad_federativa, salario_diario, salario_diario_integrado,
-          tiene_infonavit, infonavit_tipo_descuento, infonavit_descuento, infonavit_seguro_danos)
-       VALUES ($1,$2,$3,'ENSAYO',$4,$5,$6,'44100','01','Operador','2024-01-15','04','JAL',$7,$8,$9,$10,$11,$12) RETURNING id`,
+          tiene_infonavit, infonavit_tipo_descuento, infonavit_descuento, infonavit_seguro_danos, puesto_id)
+       VALUES ($1,$2,$3,'ENSAYO',$4,$5,$6,'44100','01','Operador','2024-01-15','04','JAL',$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
       [companyId, g.num, g.nombre, `XEXA80010${i + 1}AA1`, `XEXA80010${i + 1}HJCXXX0${i + 1}`, `1234567890${i}`,
        g.sd, Math.round(g.sd * 1.0493 * 100) / 100, g.infonavit,
-       g.infonavit ? 'cuota_fija' : null, g.infonavit ? 1000 : null, g.infonavit ? 1 : 0]);
+       g.infonavit ? 'cuota_fija' : null, g.infonavit ? 1000 : null, g.infonavit ? 1 : 0, puesto]);
     id[g.num] = r.rows[0].id;
   }
   const periodo = async (tipo: string, numero: number, asimilados: boolean) => (await query<any>(
@@ -180,12 +185,13 @@ async function comprobar(e: { id: string; rfc: string; usuario: string }, otra: 
     ['009 Crédito INFONAVIT', '004 Seguro de daños INFONAVIT'].every((k) => uno.deducciones.some((d) => `${d.clave} ${d.concepto}` === k)), uno.deducciones);
   check('el descanso laborado respeta lo gravado que se capturo',
     uno.percepciones.some((p) => p.clave === '054' && p.gravado === 600 && p.exento === 600), uno.percepciones);
-  check('la jubilacion se marca como algo que impide timbrar', tres.faltantes.join().includes('datos de la jubilación') && uno.faltantes.length === 0, [tres.faltantes, uno.faltantes]);
+  /* Desde el 28/12/2026 la 039 lleva su nodo JubilacionPensionRetiro: ya no impide timbrar. */
+  check('la jubilacion ya no impide timbrar', tres.faltantes.length === 0 && uno.faltantes.length === 0, [tres.faltantes, tres.avisos, uno.faltantes]);
 
   console.log('\n2. Los archivos');
   const excel = await generarExcel(e.id, m.quincena, captura(m));
   const textoDe = (b: Buffer) => { const w = XLSX.read(b); return w.SheetNames.map((n) => XLSX.utils.sheet_to_csv(w.Sheets[n])).join('\n'); };
-  check('el Excel dice por que no se puede timbrar', textoDe(excel.buffer).includes('datos de la jubilación'));
+  check('el Excel ya no la marca como pendiente', !textoDe(excel.buffer).includes('jubilación'));
   const raya = await generarListaDeRaya(e.id, m.quincena, captura(m));
   const hoja = XLSX.read(raya.buffer).Sheets['Lista de Raya'];
   const filas = XLSX.utils.sheet_to_json<any[]>(hoja, { header: 1, raw: true });
@@ -239,7 +245,14 @@ async function comprobar(e: { id: string; rfc: string; usuario: string }, otra: 
   check('y su PDF igual', /046\s+Ingresos asimilados a salarios/.test(pdfAsim) && !/Comisiones|Viáticos/.test(pdfAsim), pdfAsim.slice(0, 900));
 
   console.log('\n5. El timbrado (con un PAC de mentira)');
-  await rechaza('la jubilacion no se manda', () => timbrarRecibo(e.id, r3.id), /datos de la jubilación/);
+  check('la jubilacion sale con su nodo de una exhibicion',
+    /<nomina12:JubilacionPensionRetiro TotalUnaExhibicion="4000.00"/.test((await xmlDelRecibo(e.id, r3.id)).xml));
+  /* Lo que el SAT rechazaria se detiene antes del PAC: unas horas extra sin su desglose. */
+  const perc3 = (await query<any>(`SELECT percepciones FROM nomina_recibos WHERE id = $1`, [r3.id])).rows[0].percepciones;
+  await query(`UPDATE nomina_recibos SET percepciones = $2::jsonb WHERE id = $1`, [r3.id, JSON.stringify([
+    ...perc3, { clave: '019', concepto: 'Horas extras', importe: 300, gravado: 150, exento: 150 }])]);
+  await rechaza('las horas extra sin desglose no se mandan', () => timbrarRecibo(e.id, r3.id), /Horas extra \(019\) sin el desglose/);
+  await query(`UPDATE nomina_recibos SET percepciones = $2::jsonb WHERE id = $1`, [r3.id, JSON.stringify(perc3)]);
   await query(`UPDATE nomina_recibos SET total_otros_pagos = 100, subsidio_aplicado = NULL, neto = neto + 100 WHERE id = $1`, [r2.id]);
   await rechaza('el que se cerro con el subsidio sumado tampoco', () => timbrarRecibo(e.id, r2.id), /\$100\.00 de subsidio/);
   check('el PAC no recibio nada', enviados.length === 0, enviados.length);

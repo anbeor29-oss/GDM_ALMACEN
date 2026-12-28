@@ -37,7 +37,7 @@ import * as periodosSvc from './periodos.service';
 import * as finiquitoSvc from './finiquito.service';
 import * as vacacionesSvc from './vacaciones.service';
 import * as isnSvc from './isn.service';
-import { SIN_PODER_TIMBRAR } from './claves-sat';
+import { armarNodosNomina, DetalleSat } from './nodos-nomina-xml';
 import {
   calcularRecibo, EntradaCalculo, Periodicidad, Zona, pesos, partirGravadoExento,
   costoDeFaltas, DEDUCCIONES_POR_DIAS,
@@ -76,8 +76,8 @@ export interface RenglonPrenomina {
   /* El borrador de este trabajador, para que la pantalla lo reponga al volver.
    * Las faltas viajan en `dias` y sin importe: lo calcula el servidor. */
   capturado?: {
-    otrosIngresos: Array<{ clave: string; importe: number; gravadoManual?: number }>;
-    otrasDeducciones: Array<{ clave: string; importe?: number; dias?: number }>;
+    otrosIngresos: Array<{ clave: string; importe: number; gravadoManual?: number; detalle?: DetalleSat }>;
+    otrasDeducciones: Array<{ clave: string; importe?: number; dias?: number; detalle?: DetalleSat }>;
   };
   /* Los bloques de la rejilla, ya separados. Se calculan aquí y no en la
    * pantalla: partir el total en la vista garantizaría que un día la suma de
@@ -95,6 +95,8 @@ export interface RenglonPrenomina {
   exento: number;
   neto: number;
   subsidio: number;
+  /** El que le correspondió, se haya aplicado entero o no: va al CFDI. No se paga. */
+  subsidioCausado?: number;
   /* Se conservan por compatibilidad con lo que ya consume la pantalla. */
   ingresos: number;
   egresos: number;
@@ -143,10 +145,11 @@ export interface CapturaPorTrabajador {
   empleadoId: string;
   /** Días a pagar, cuando se corrigen a mano (faltas, permisos). */
   dias?: number;
-  otrosIngresos?: Array<{ clave: string; importe: number; gravadoManual?: number }>;
+  /* `detalle`: lo que el CFDI pide además del importe (nodos-nomina-xml.ts). */
+  otrosIngresos?: Array<{ clave: string; importe: number; gravadoManual?: number; detalle?: DetalleSat }>;
   /* `dias` para los conceptos que se capturan en días —las faltas— y que el
    * cálculo convierte a pesos con el salario de cada trabajador. */
-  otrasDeducciones?: Array<{ clave: string; concepto?: string; importe?: number; dias?: number }>;
+  otrasDeducciones?: Array<{ clave: string; concepto?: string; importe?: number; dias?: number; detalle?: DetalleSat }>;
 }
 
 /**
@@ -296,8 +299,10 @@ export async function calcular(
             TO_CHAR(e.infonavit_desde, 'YYYY-MM-DD') AS infonavit_desde,
             TO_CHAR(e.pension_desde,   'YYYY-MM-DD') AS pension_desde,
             e.infonavit_seguro_danos,
-            e.tiene_pension_alimenticia, e.pension_tipo, e.pension_monto
+            e.tiene_pension_alimenticia, e.pension_tipo, e.pension_monto,
+            e.tipo_regimen, pu.riesgo_puesto
        FROM nomina_empleados e
+       LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
       WHERE ${cond.join(' AND ')}
       ORDER BY e.apellido_pat, e.apellido_mat NULLS FIRST, e.nombre`,
     args
@@ -565,11 +570,30 @@ export async function calcular(
     if (!e.entidad_federativa) faltantes.push('entidad federativa');
     if (!e.tipo_jornada) faltantes.push('tipo de jornada');
     if (sd <= 0) faltantes.push('salario diario');
-    if (recibo.percepciones.some((p) => SIN_PODER_TIMBRAR.has(p.clave))) {
-      faltantes.push('que NEXO ponga en el XML los datos de la jubilación');
-    }
 
     const avisos: string[] = [];
+
+    /* Lo que el complemento de nómina pide además del importe (horas extra,
+     * incapacidad, jubilación, separación): las mismas reglas que se aplican al
+     * timbrar, para verlo ANTES de cerrar. */
+    const delCfdi = armarNodosNomina({
+      percepciones: recibo.percepciones,
+      deducciones: recibo.deducciones,
+      tipoRegimen: e.tipo_regimen || '02',
+      subsidioCausado: recibo.subsidioCausado,
+      numDiasPagados: dias,
+      fechaFinalPago: periodo.fecha_fin,
+      fechaIngreso: e.fecha_ingreso,
+      salarioDiario: sd,
+    }).problemas;
+    if (emp.registro_patronal && !e.riesgo_puesto) {
+      delCfdi.push('Falta la clase de riesgo del puesto: se captura en el catálogo de puestos (NOM44).');
+    }
+    if (delCfdi.length) {
+      faltantes.push('datos del CFDI (ver avisos)');
+      avisos.push(...delCfdi);
+    }
+
     if (Number(e.salario_diario_integrado) <= 0 && sd > 0) {
       avisos.push('Sin SDI capturado: se usó el salario diario, y eso deja la cuota del IMSS corta.');
     }
@@ -641,6 +665,7 @@ export async function calcular(
       egresos: recibo.totalDeducciones,
       neto: recibo.neto,
       subsidio: recibo.subsidio,
+      subsidioCausado: recibo.subsidioCausado,
       percepciones: recibo.percepciones,
       deducciones: recibo.deducciones,
       faltantes,

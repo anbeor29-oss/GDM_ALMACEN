@@ -11,6 +11,29 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 — Nodos del XML de nómina y la UMA 2016–2026
+
+**Pedido del usuario:** «arranca los nodos que le faltan al xml de nomina, actualiza el valor de la uma
+del 2016 al 2026, y colocalas donde deban de ir para tenerlo a la mano».
+
+- **Nodos (ERRORES #217):** módulo `nomina/nodos-nomina-xml.ts`. Arma HorasExtra, Incapacidades,
+  JubilacionPensionRetiro, SeparacionIndemnizacion y OtrosPagos (subsidio con Importe 0 y
+  SubsidioCausado), con los totales de la matriz del SAT. Antigüedad, RiesgoPuesto (del catálogo de
+  puestos) y Fecha en hora de México. Se quita el candado de jubilaciones del #215.
+- **Decisión del usuario:** «Agregar 044, 039 manual». La 044 exenta 15 UMA diarias; la 039 la grava
+  quien captura.
+- **Captura:** campos del CFDI por clave en el diálogo de otros ingresos. Tiempo extra manda su
+  desglose solo.
+- **UMA (ERRORES #216):** migración `2026-12-31c` con la serie cotejada contra el INEGI y el DOF y su
+  evidencia por año; crea 2016–2018. `utils/uma.ts` da la UMA vigente en una fecha (rige desde el 1
+  de febrero) y el antilavado ya la usa.
+- **Verificado:** 3,078 pruebas del backend y tipos de backend y frontend; XSD de nómina 1.2 con 0
+  errores; ensayo de claves 41 de 41; un recibo con horas extra e incapacidad timbrado **en el ambiente
+  de pruebas** del PAC. El diálogo de captura y Contabilidad → Indicadores vistos en el navegador, en
+  local.
+- **No hecho:** nada en producción. La fecha del CFDI no se refresca al timbrar (72 h). Cuatro
+  interpretaciones para el contador (PENDIENTES § «Nodos del XML de nómina»).
+
 ## 28/12/2026 — Subsidio al empleo en el neto, y las claves de nómina separadas de las del SAT
 
 **Decisión del usuario:** «Corrijo el neto y separo las claves; lo ya guardado no se toca».

@@ -17,6 +17,16 @@
  * Horas extra, prima dominical, indemnización: ahí la ley no fija una exención
  * automática y hay que decir cuánto grava. El campo aparece SÓLO en esos, en
  * vez de estar siempre y que alguien lo llene donde no debe.
+ *
+ * LO QUE EL CFDI PIDE ADEMÁS DEL IMPORTE
+ * Algunas claves llevan un nodo propio en el complemento de nómina, y sin sus
+ * datos el PAC rechaza el recibo (matriz de errores del SAT):
+ *   019 horas extra ............ días, tipo (dobles/triples) y horas (NOM84)
+ *   014 / 006 incapacidad ...... días y tipo de incapacidad (NOM86, NOM94)
+ *   044 pensión en parcialidades monto diario (NOM81; si no, importe ÷ días)
+ *   022 / 023 / 025 separación . años de servicio y último sueldo (NOM78; si
+ *                                no, salen del expediente)
+ * Los campos aparecen sólo con esas claves. Viajan en `detalle` hasta el XML.
  */
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -34,6 +44,140 @@ export interface Linea {
   /** Para conceptos que se capturan en DÍAS (faltas, clave 020): el motor calcula
    *  el importe con el salario de cada quien. Lo llena, p. ej., «Faltas del checador». */
   dias?: number | string;
+  /** Datos del nodo del CFDI para 019, 014, 006, 044 y 022/023/025. */
+  detalle?: DetalleSat;
+}
+
+export interface DetalleSat {
+  horasExtra?: Array<{ tipoHoras: string; dias: number | string; horas: number | string; importe: number | string }>;
+  incapacidad?: { dias?: number | string; tipoIncapacidad: string };
+  montoDiario?: number | string;
+  aniosServicio?: number | string;
+  ultimoSueldoMensual?: number | string;
+}
+
+/* c_TipoHoras y c_TipoIncapacidad del catálogo de nómina del SAT. */
+const TIPOS_HORAS = [['01', 'Dobles'], ['02', 'Triples'], ['03', 'Simples']];
+const TIPOS_INCAPACIDAD = [
+  ['01', 'Riesgo de trabajo'],
+  ['02', 'Enfermedad en general'],
+  ['03', 'Maternidad'],
+  ['04', 'Licencia por cuidados médicos de hijos con cáncer'],
+];
+const CLAVES_SEPARACION = ['022', '023', '025'];
+
+/** Quita lo vacío y convierte a número lo que el SAT pide como número. */
+export function limpiarDetalle(clave: string, d?: DetalleSat): DetalleSat | undefined {
+  if (!d) return undefined;
+  const num = (v: any) => (v === '' || v === undefined || v === null ? undefined : Number(v));
+  const out: any = {};
+  if (clave === '019' && d.horasExtra?.length) {
+    const l = d.horasExtra
+      .map((h) => ({ tipoHoras: h.tipoHoras, dias: Number(h.dias) || 0, horas: Number(h.horas) || 0, importe: Number(h.importe) || 0 }))
+      .filter((h) => h.importe > 0 || h.horas > 0);
+    if (l.length) out.horasExtra = l;
+  }
+  if ((clave === '014' || clave === '006') && d.incapacidad?.tipoIncapacidad) {
+    out.incapacidad = { tipoIncapacidad: d.incapacidad.tipoIncapacidad, dias: num(d.incapacidad.dias) };
+  }
+  if (clave === '044' && num(d.montoDiario)) out.montoDiario = num(d.montoDiario);
+  if (CLAVES_SEPARACION.includes(clave)) {
+    if (num(d.aniosServicio) !== undefined) out.aniosServicio = num(d.aniosServicio);
+    if (num(d.ultimoSueldoMensual)) out.ultimoSueldoMensual = num(d.ultimoSueldoMensual);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Los campos del nodo del CFDI que corresponden a la clave elegida. */
+function CamposDelCfdi({ linea, onCambio }: { linea: Linea; onCambio: (d: DetalleSat) => void }) {
+  const d = linea.detalle || {};
+  const clave = String(linea.clave);
+  const entrada = 'border rounded px-1.5 py-0.5 text-xs';
+
+  if (clave === '019') {
+    const horas = d.horasExtra?.length ? d.horasExtra : [{ tipoHoras: '01', dias: '', horas: '', importe: '' }];
+    const cambiar = (i: number, campo: string, v: any) =>
+      onCambio({ ...d, horasExtra: horas.map((h, k) => (k === i ? { ...h, [campo]: v } : h)) });
+    const suma = horas.reduce((a, h) => a + (Number(h.importe) || 0), 0);
+    return (
+      <div className="mt-1.5 bg-sky-50 rounded p-2 space-y-1">
+        <p className="text-[11px] text-sky-800">Desglose para el CFDI (el SAT lo exige con la 019):</p>
+        {horas.map((h, i) => (
+          <div key={i} className="flex gap-1.5 items-center text-[11px]">
+            <select className={entrada} value={h.tipoHoras} onChange={(e) => cambiar(i, 'tipoHoras', e.target.value)}>
+              {TIPOS_HORAS.map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
+            </select>
+            <input type="number" min="1" placeholder="días" className={`${entrada} w-14 text-right`}
+              value={h.dias} onChange={(e) => cambiar(i, 'dias', e.target.value)} />
+            <input type="number" min="1" placeholder="horas" className={`${entrada} w-16 text-right`}
+              value={h.horas} onChange={(e) => cambiar(i, 'horas', e.target.value)} />
+            <input type="number" step="0.01" placeholder="importe" className={`${entrada} w-24 text-right`}
+              value={h.importe} onChange={(e) => cambiar(i, 'importe', e.target.value)} />
+            {horas.length > 1 && (
+              <button className="text-gray-400 hover:text-rose-600" title="Quitar"
+                onClick={() => onCambio({ ...d, horasExtra: horas.filter((_, k) => k !== i) })}>
+                <Trash2 size={12} />
+              </button>
+            )}
+          </div>
+        ))}
+        <div className="flex justify-between text-[11px]">
+          <button className="text-primary hover:underline"
+            onClick={() => onCambio({ ...d, horasExtra: [...horas, { tipoHoras: '02', dias: '', horas: '', importe: '' }] })}>
+            + otro tipo de hora
+          </button>
+          {Math.abs(suma - (Number(linea.importe) || 0)) > 0.01 && (
+            <span className="text-amber-700">El desglose suma {money(suma)}; debe dar el importe.</span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (clave === '014' || clave === '006') {
+    const inc = d.incapacidad || { tipoIncapacidad: '', dias: '' };
+    return (
+      <div className="mt-1.5 bg-sky-50 rounded p-2 flex gap-2 items-center text-[11px]">
+        <span className="text-sky-800">Para el CFDI:</span>
+        <select className={entrada} value={inc.tipoIncapacidad}
+          onChange={(e) => onCambio({ ...d, incapacidad: { ...inc, tipoIncapacidad: e.target.value } })}>
+          <option value="">— tipo de incapacidad —</option>
+          {TIPOS_INCAPACIDAD.map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
+        </select>
+        <input type="number" min="1" placeholder="días" className={`${entrada} w-16 text-right`}
+          value={inc.dias ?? ''} onChange={(e) => onCambio({ ...d, incapacidad: { ...inc, dias: e.target.value } })} />
+      </div>
+    );
+  }
+
+  if (clave === '044') {
+    return (
+      <div className="mt-1.5 bg-sky-50 rounded p-2 flex gap-2 items-center text-[11px]">
+        <span className="text-sky-800">Monto diario de la pensión:</span>
+        <input type="number" step="0.01" placeholder="si se deja vacío, importe ÷ días"
+          className={`${entrada} flex-1 text-right`}
+          value={d.montoDiario ?? ''} onChange={(e) => onCambio({ ...d, montoDiario: e.target.value })} />
+      </div>
+    );
+  }
+
+  if (CLAVES_SEPARACION.includes(clave)) {
+    return (
+      <div className="mt-1.5 bg-sky-50 rounded p-2 space-y-1 text-[11px]">
+        <p className="text-sky-800">
+          Para el CFDI. Vacíos, salen del expediente: años desde la fecha de ingreso (más de 6 meses
+          cuenta como año) y salario diario × 30.
+        </p>
+        <div className="flex gap-2 items-center">
+          <input type="number" min="0" placeholder="años de servicio" className={`${entrada} w-32 text-right`}
+            value={d.aniosServicio ?? ''} onChange={(e) => onCambio({ ...d, aniosServicio: e.target.value })} />
+          <input type="number" step="0.01" placeholder="último sueldo mensual" className={`${entrada} w-40 text-right`}
+            value={d.ultimoSueldoMensual ?? ''} onChange={(e) => onCambio({ ...d, ultimoSueldoMensual: e.target.value })} />
+        </div>
+      </div>
+    );
+  }
+  return null;
 }
 
 interface Props {
@@ -187,6 +331,8 @@ export function CapturaDeConceptos({ lado, nombreTrabajador, lineas, periodoId, 
                     <p className="text-[11px] text-gray-500 mt-1">{explicacion(c)}</p>
                   )}
 
+                  <CamposDelCfdi linea={f} onCambio={(d) => set(i, 'detalle', d)} />
+
                   {esManual && (
                     <div className="mt-1.5 flex items-center gap-2">
                       <label className="text-[11px] text-gray-600">Cuánto grava</label>
@@ -271,7 +417,13 @@ export function CapturaDeConceptos({ lado, nombreTrabajador, lineas, periodoId, 
                   /* Las filas sin concepto o sin importe se descartan aquí y no
                    * en el servidor: son renglones que el usuario dejó a medias,
                    * no un error que valga la pena reportarle. */
-                  filas.filter((f) => f.clave && Number(f.importe) > 0)
+                  filas
+                    .filter((f) => f.clave && Number(f.importe) > 0)
+                    .map((f) => {
+                      const detalle = limpiarDetalle(String(f.clave), f.detalle);
+                      const { detalle: _, ...resto } = f;
+                      return detalle ? { ...resto, detalle } : resto;
+                    })
                 )}
                 className="px-5 py-2 text-sm bg-primary text-white rounded-lg hover:bg-blue-600"
               >

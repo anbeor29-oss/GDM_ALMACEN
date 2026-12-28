@@ -1,9 +1,36 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 27/12/2026 noche. Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 28/12/2026. Lo hecho se documenta en `BITACORA.md`.
 >
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
+
+## 🟡 NODOS DEL XML DE NÓMINA Y UMA 2016–2026 — hechos (28/12/2026), quedan cotejos
+
+ERRORES #216 y #217. Lo que falta:
+
+**Al desplegar (tuyo):**
+1. Correr la migración `2026-12-31c_uma_2016_2026.sql` en Render y firmar la UMA de cada año en
+   Contabilidad → Indicadores (nace sin confirmar).
+2. Cada puesto con trabajadores del IMSS necesita su **clase de riesgo** en el catálogo de puestos:
+   sin ella el recibo no se timbra (NOM44) y la prenómina lo avisa.
+
+**Interpretaciones que espera el contador (no se cambian sin su palabra):**
+3. Separación y jubilación: `IngresoAcumulable` = lo gravado e `IngresoNoAcumulable` = 0. La guía dice
+   que bajo el Art. 96 es «el ingreso total por este concepto»; falta confirmar si debe partirse con el
+   Art. 95 (último sueldo).
+4. `UltimoSueldoMensOrd`: si no se captura, sale salario diario × 30 (LFT Art. 89).
+5. `SubsidioCausado` = el subsidio completo que «le correspondió» (decreto del 01/05/2024, art.
+   Tercero), no el topado al ISR. Es lo que después se resta en el cálculo anual.
+6. La 039 (jubilación en una exhibición) queda manual: quien captura dice cuánto grava.
+
+**Huecos conocidos:**
+7. La `Fecha` del CFDI es la del cierre del periodo. El SAT pide timbrar dentro de 72 h: un periodo
+   cerrado y timbrado días después va a ser rechazado. Falta refrescar la fecha al timbrar.
+8. Emisor persona física: no se revisa la `Curp` del emisor (NOM6).
+9. Un recibo cerrado antes de hoy toma el `RiesgoPuesto` del puesto **actual** del trabajador.
+10. `empleados.faltantesParaTimbrar` todavía no menciona la clase de riesgo.
+11. Salarios mínimos y UMI 2019–2025 sin cotejar; la UMI 2016–2018 quedó vacía.
 
 ## 🟡 PRODUCCIÓN: las ocho fases hechas (27/12/2026); falta el piloto con una empresa real
 

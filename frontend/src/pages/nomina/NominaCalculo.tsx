@@ -199,12 +199,15 @@ export function NominaCalculoPage() {
           clave: l.clave, importe: String(l.importe),
           gravadoManual: l.gravadoManual === undefined || l.gravadoManual === null
             ? '' : String(l.gravadoManual),
+          // Lo que el CFDI pide además del importe (horas extra, jubilación…).
+          ...(l.detalle ? { detalle: l.detalle } : {}),
         })),
         otrasDeducciones: (c.otrasDeducciones || []).map((l: any) => ({
           clave: l.clave, importe: String(l.importe),
           // Las faltas (020) se capturan en DÍAS; se conserva para que un
           // recálculo manual no las degrade a un importe fijo.
           dias: l.dias === undefined || l.dias === null ? undefined : String(l.dias),
+          ...(l.detalle ? { detalle: l.detalle } : {}),
         })),
       };
     }
@@ -250,10 +253,12 @@ export function NominaCalculoPage() {
           importe: Number(l.importe),
           gravadoManual: l.gravadoManual === '' || l.gravadoManual === undefined
             ? undefined : Number(l.gravadoManual),
+          ...(l.detalle ? { detalle: l.detalle } : {}),
         })),
         otrasDeducciones: c.otrasDeducciones.map((l) => ({
           clave: l.clave, importe: Number(l.importe),
           dias: l.dias === '' || l.dias === undefined || l.dias === null ? undefined : Number(l.dias),
+          ...(l.detalle ? { detalle: l.detalle } : {}),
         })),
       }));
       const r = await api.recalcularPrenomina(periodoId, cuerpo);
@@ -275,10 +280,12 @@ export function NominaCalculoPage() {
         importe: Number(l.importe),
         gravadoManual: l.gravadoManual === '' || l.gravadoManual === undefined
           ? undefined : Number(l.gravadoManual),
+        ...(l.detalle ? { detalle: l.detalle } : {}),
       })),
       otrasDeducciones: c.otrasDeducciones.map((l) => ({
         clave: l.clave, importe: Number(l.importe),
         dias: l.dias === '' || l.dias === undefined || l.dias === null ? undefined : Number(l.dias),
+        ...(l.detalle ? { detalle: l.detalle } : {}),
       })),
     }));
 

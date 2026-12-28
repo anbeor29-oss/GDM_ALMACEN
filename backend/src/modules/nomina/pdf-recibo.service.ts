@@ -151,10 +151,13 @@ export async function generarReciboPDF(
             /* El salario diario del contrato NO va en el complemento 1.2 —sólo
              * el integrado—, así que se trae del expediente para poder
              * imprimirlo. Todo lo demás sale del XML. */
-            e.salario_diario, e.puesto, e.departamento
+            e.salario_diario, e.puesto, e.departamento,
+            /* Sólo si el XML no la trae: es lo mismo que usa el timbrado. */
+            pu.riesgo_puesto
        FROM nomina_recibos r
        JOIN nomina_periodos p  ON p.id = r.periodo_id
        LEFT JOIN nomina_empleados e ON e.id = r.empleado_id
+       LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [reciboId, companyId]
   );

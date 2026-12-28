@@ -8,7 +8,7 @@ import { PERCEPCIONES, DEDUCCIONES, calcularRecibo, Ejercicio } from './motor';
 import { CONCEPTOS_NOMINA, CONCEPTO_RESPALDO } from './nomina-conceptos.data';
 import {
   ASIMILADO, C_TIPO_PERCEPCION, C_TIPO_DEDUCCION, NOMBRE_ANTES_2026_12, REMAPEO_PERCEPCION_2026_12,
-  SIN_PODER_TIMBRAR, claveDeHoy, deduccionesDeHoy, esInfonavit, percepcionesDeHoy,
+  claveDeHoy, deduccionesDeHoy, esInfonavit, percepcionesDeHoy,
 } from './claves-sat';
 
 /** Quita acentos, mayúsculas y signos para comparar nombres. */
@@ -27,7 +27,7 @@ const PALABRA: Record<string, string> = {
   '019': 'horas extra', '020': 'dominical', '021': 'vacacional', '022': 'antig',
   '023': 'separacion', '024': 'retiro', '025': 'indemniza', '028': 'comisiones',
   '029': 'despensa', '034': 'escolares', '035': 'anteojos', '036': 'transporte',
-  '037': 'funeral', '038': 'otros ingresos', '039': 'jubilaciones', '046': 'asimilados',
+  '037': 'funeral', '038': 'otros ingresos', '039': 'jubilaciones', '044': 'parcialidades', '046': 'asimilados',
   '047': 'alimentacion', '048': 'habitacion', '049': 'asistencia', '050': 'viaticos',
   '054': 'descanso laborados', '055': 'descanso obligatorios laborados',
 };
@@ -131,10 +131,6 @@ describe('leer lo que NEXO guardó con las claves viejas', () => {
       d('009', 'Crédito INFONAVIT'), d('009', 'Seguro de daños INFONAVIT'),
       d('004', 'Otros descuentos'), d('004', 'Diferencia de INFONAVIT'), d('012', 'Préstamo'),
     ]).map((x) => x.clave)).toEqual(['009', '004', '009', '004', '004', '004', '012']);
-  });
-
-  it('las que no se pueden timbrar existen en el catálogo del SAT', () => {
-    for (const c of SIN_PODER_TIMBRAR) expect(norm(C_TIPO_PERCEPCION[c])).toContain('jubilaciones');
   });
 });
 

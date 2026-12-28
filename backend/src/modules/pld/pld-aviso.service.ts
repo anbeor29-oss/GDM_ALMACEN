@@ -37,10 +37,11 @@ export async function generarAvisoXml(companyId: string, anio: number, mes: numb
   const act = actividadDe(cfg.fraccion);
   if (!cfg.activo || !act) throw new Error('La empresa no tiene una Actividad Vulnerable activa.');
 
-  const uma = await umaDiaria();
+  const desde = `${a}-${String(m).padStart(2, '0')}-01`;
+  // La UMA cambia el 1 de febrero, que es inicio de mes: la del día 1 rige todo el mes.
+  const uma = await umaDiaria(desde);
   const umbralAviso = act.aviso != null ? act.aviso * uma : null;   // null = no se dispara por monto (ver nota de la fracción)
 
-  const desde = `${a}-${String(m).padStart(2, '0')}-01`;
   const hasta = new Date(a, m, 0).toISOString().slice(0, 10);
 
   const emp = (await query<any>('SELECT rfc, business_name FROM companies WHERE id=$1', [companyId])).rows[0] || {};

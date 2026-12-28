@@ -32,7 +32,8 @@ import logger from '../../middleware/logger';
 import * as expediente from './expediente.service';
 import { calcular, CapturaPorTrabajador } from './prenomina.service';
 import { CLAVE_SAT } from './calendario';
-import { ASIMILADO, SIN_PODER_TIMBRAR, deduccionesDeHoy, percepcionesDeHoy } from './claves-sat';
+import { ASIMILADO, deduccionesDeHoy, percepcionesDeHoy } from './claves-sat';
+import { armarNodosNomina, antiguedadSat } from './nodos-nomina-xml';
 import * as pacService from '../pac/pac.service';
 import { NotFoundError } from '../../middleware/errorHandler';
 
@@ -47,32 +48,129 @@ const n2 = (v: any) => (Math.round((Number(v) || 0) * 100) / 100).toFixed(2);
 const sumar = (lista: any[], campo: string) =>
   lista.reduce((a: number, x: any) => a + (Number(x[campo]) || 0), 0);
 
-const totalDeSueldos = (percepciones: any[]) =>
-  sumar(percepciones.filter((p) => !['022', '023', '025'].includes(p.clave)), 'importe');
+/* ═══════════ Los nodos que dependen de lo pagado ═══════════
+ *
+ * Percepciones, Deducciones, OtrosPagos e Incapacidades, y los totales que salen
+ * de ellos, los arma nodos-nomina-xml.ts. Aquí sólo se ponen en su lugar, y por
+ * la MISMA función al cerrar el periodo que al rearmar un recibo guardado: así
+ * el que se ve, el que se imprime y el que se timbra no pueden diferir.
+ */
 
-/** El bloque Percepciones del complemento, con sus totales. */
-function nodoPercepciones(percepciones: any[]): string {
-  const nodos = percepciones.map((p: any) =>
-    `        <nomina12:Percepcion TipoPercepcion="${x(p.clave)}" Clave="P${x(p.clave)}" ` +
-    `Concepto="${x(p.concepto)}" ImporteGravado="${n2(p.gravado)}" ImporteExento="${n2(p.exento)}"/>`
-  ).join('\n');
-  return `<nomina12:Percepciones TotalSueldos="${n2(totalDeSueldos(percepciones))}" ` +
-    `TotalGravado="${n2(sumar(percepciones, 'gravado'))}" TotalExento="${n2(sumar(percepciones, 'exento'))}">
-${nodos}
-      </nomina12:Percepciones>`;
+/** Pone, cambia o quita (valor null) un atributo de la primera etiqueta `etiqueta`. */
+function fijarAtributo(xml: string, etiqueta: string, nombre: string, valor: string | null): string {
+  const abre = new RegExp(`<${etiqueta}\\b[^>]*>`);
+  return xml.replace(abre, (tag) => {
+    const re = new RegExp(`\\s${nombre}="[^"]*"`);
+    if (re.test(tag)) {
+      return valor === null ? tag.replace(re, '') : tag.replace(re, () => ` ${nombre}="${x(valor)}"`);
+    }
+    if (valor === null) return tag;
+    return tag.replace(/\s*(\/?>)$/, (_m, fin) => ` ${nombre}="${x(valor)}"${fin}`);
+  });
 }
 
-/** El bloque Deducciones del complemento, con sus totales. */
-function nodoDeducciones(deducciones: any[]): string {
-  const nodos = deducciones.map((d: any) =>
-    `        <nomina12:Deduccion TipoDeduccion="${x(d.clave)}" Clave="D${x(d.clave)}" ` +
-    `Concepto="${x(d.concepto)}" Importe="${n2(d.importe)}"/>`
-  ).join('\n');
-  return `<nomina12:Deducciones ` +
-    `TotalOtrasDeducciones="${n2(sumar(deducciones.filter((d) => d.clave !== '002'), 'importe'))}" ` +
-    `TotalImpuestosRetenidos="${n2(sumar(deducciones.filter((d) => d.clave === '002'), 'importe'))}">
-${nodos}
-      </nomina12:Deducciones>`;
+/** El valor de un atributo de la primera etiqueta `etiqueta`, o null. */
+function leerAtributo(xml: string, etiqueta: string, nombre: string): string | null {
+  const tag = new RegExp(`<${etiqueta}\\b[^>]*>`).exec(xml)?.[0];
+  const m = tag ? new RegExp(`\\s${nombre}="([^"]*)"`).exec(tag) : null;
+  return m ? m[1].replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>').replace(/&amp;/g, '&') : null;
+}
+
+export interface DatosDelComplemento {
+  percepciones: any[];
+  deducciones: any[];
+  subsidioCausado: number;
+  /** Para el último sueldo mensual de una separación sin captura. */
+  salarioDiario?: number | null;
+  /** c_RiesgoPuesto del puesto, si el XML no lo trae. */
+  riesgoPuesto?: string | null;
+}
+
+/**
+ * Pone en un XML de nómina (recién armado o ya guardado) los nodos y los totales que
+ * dependen de lo pagado, y dice qué impediría timbrarlo. Aplicarla dos veces da lo
+ * mismo que una.
+ *
+ * Lo que toma del XML y no de `datos` —régimen, días, fechas— es justo lo que se
+ * congeló al cerrar: tomarlo del expediente de hoy pondría un dato nuevo en un
+ * recibo viejo.
+ */
+export function ponerNodos(xml: string, datos: DatosDelComplemento): { xml: string; problemas: string[] } {
+  const tipoRegimen = leerAtributo(xml, 'nomina12:Receptor', 'TipoRegimen') || '02';
+  const fechaFinalPago = leerAtributo(xml, 'nomina12:Nomina', 'FechaFinalPago') || '';
+  const fechaIngreso = leerAtributo(xml, 'nomina12:Receptor', 'FechaInicioRelLaboral') || null;
+  const numDiasPagados = Number(leerAtributo(xml, 'nomina12:Nomina', 'NumDiasPagados')) || 0;
+
+  const n = armarNodosNomina({
+    percepciones: datos.percepciones || [],
+    deducciones: datos.deducciones || [],
+    tipoRegimen, numDiasPagados, fechaFinalPago, fechaIngreso,
+    subsidioCausado: datos.subsidioCausado,
+    salarioDiario: datos.salarioDiario,
+  });
+  const problemas = [...n.problemas];
+
+  /* El cuerpo: todo lo que va después del Receptor. */
+  let out = xml.replace(
+    /(<nomina12:Receptor\b[^>]*\/>)[\s\S]*?(\n[ \t]*<\/nomina12:Nomina>)/,
+    (_m, receptor, cierre) =>
+      receptor + '\n' +
+      [n.xmlPercepciones, n.xmlDeducciones, n.xmlOtrosPagos, n.xmlIncapacidades].filter(Boolean).join('\n') +
+      cierre
+  );
+
+  const v = (n2v: number | null) => (n2v === null ? null : n2(n2v));
+  out = fijarAtributo(out, 'nomina12:Nomina', 'TotalPercepciones', v(n.totalPercepciones));
+  out = fijarAtributo(out, 'nomina12:Nomina', 'TotalDeducciones', v(n.totalDeducciones));
+  out = fijarAtributo(out, 'nomina12:Nomina', 'TotalOtrosPagos', v(n.totalOtrosPagos));
+  out = fijarAtributo(out, 'cfdi:Comprobante', 'SubTotal', n2(n.subTotal));
+  out = fijarAtributo(out, 'cfdi:Comprobante', 'Descuento', n2(n.descuento));
+  out = fijarAtributo(out, 'cfdi:Comprobante', 'Total', n2(n.total));
+  out = fijarAtributo(out, 'cfdi:Concepto', 'ValorUnitario', n2(n.subTotal));
+  out = fijarAtributo(out, 'cfdi:Concepto', 'Importe', n2(n.subTotal));
+  out = fijarAtributo(out, 'cfdi:Concepto', 'Descuento', n2(n.descuento));
+
+  /* ── El registro patronal y lo que arrastra (NOM42 a NOM44) ──
+   * Un atributo vacío no es «no tiene»: el XSD lo rechaza. Sin registro, el
+   * atributo se quita; con él, el SAT pide además antigüedad, riesgo del puesto,
+   * NSS, inicio de la relación y salario integrado. */
+  for (const a of ['NumSeguridadSocial', 'FechaInicioRelLaboral']) {
+    if (leerAtributo(out, 'nomina12:Receptor', a) === '') out = fijarAtributo(out, 'nomina12:Receptor', a, null);
+  }
+  const registro = leerAtributo(out, 'nomina12:Emisor', 'RegistroPatronal');
+  const contrato = leerAtributo(out, 'nomina12:Receptor', 'TipoContrato') || '';
+  if (!registro) {
+    out = fijarAtributo(out, 'nomina12:Emisor', 'RegistroPatronal', null);
+    if (/^0[1-8]$/.test(contrato)) {
+      problemas.push('La empresa no tiene registro patronal, y con un contrato de trabajo el SAT lo pide (NOM42).');
+    }
+  } else {
+    if (!leerAtributo(out, 'nomina12:Receptor', 'NumSeguridadSocial')) problemas.push('Falta el NSS del trabajador (NOM44).');
+    if (!fechaIngreso) {
+      problemas.push('Falta la fecha de ingreso del trabajador (NOM44).');
+    } else {
+      const ant = antiguedadSat(fechaIngreso, fechaFinalPago);
+      if (ant) out = fijarAtributo(out, 'nomina12:Receptor', 'Antigüedad', ant);
+      else problemas.push('La fecha de ingreso es posterior al fin del periodo (NOM53).');
+    }
+    if (!leerAtributo(out, 'nomina12:Receptor', 'RiesgoPuesto')) {
+      if (datos.riesgoPuesto) out = fijarAtributo(out, 'nomina12:Receptor', 'RiesgoPuesto', datos.riesgoPuesto);
+      else problemas.push('Falta la clase de riesgo del puesto (catálogo de puestos) (NOM44).');
+    }
+  }
+
+  return { xml: out, problemas: [...new Set(problemas)] };
+}
+
+/** Fecha del CFDI en la hora de México (AAAA-MM-DDTHH:MM:SS), no en la del servidor. */
+function fechaCfdiMx(d: Date = new Date()): string {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(d);
+  const g = (t: string) => p.find((z) => z.type === t)?.value || '00';
+  return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}:${g('second')}`;
 }
 
 /**
@@ -93,25 +191,22 @@ export function construirXmlPretimbre(datos: {
   const { empresa, periodo, recibo, empleado } = datos;
   const tipoNomina = datos.tipoNomina || 'O';
 
-  const percepciones = recibo.percepciones || [];
-  const deducciones = recibo.deducciones || [];
-
   /* La fecha de pago es la del periodo si está fijada; si no, su último día.
    * El SAT la exige y no admite una fecha futura sin motivo. */
   const fechaPago = periodo.fecha_pago || periodo.fecha_fin;
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  const esqueleto = `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"
                   xmlns:nomina12="http://www.sat.gob.mx/nomina12"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                   xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd http://www.sat.gob.mx/nomina12 http://www.sat.gob.mx/sitio_internet/cfd/nomina/nomina12.xsd"
                   Version="4.0"
                   TipoDeComprobante="N"
-                  Fecha="${x(new Date().toISOString().slice(0, 19))}"
+                  Fecha="${x(fechaCfdiMx())}"
                   Moneda="MXN"
-                  SubTotal="${n2(recibo.total_percepciones)}"
-                  Descuento="${n2(recibo.total_deducciones)}"
-                  Total="${n2(recibo.neto)}"
+                  SubTotal="0.00"
+                  Descuento="0.00"
+                  Total="0.00"
                   Exportacion="01"
                   LugarExpedicion="${x(empresa.postal_code || '')}"
                   MetodoPago="PUE"
@@ -122,17 +217,14 @@ export function construirXmlPretimbre(datos: {
     `RegimenFiscalReceptor="${x(empleado.regimen_fiscal || '605')}" UsoCFDI="CN01"/>
   <cfdi:Conceptos>
     <cfdi:Concepto ClaveProdServ="84111505" Cantidad="1" ClaveUnidad="ACT" ` +
-    `Descripcion="Pago de nómina" ValorUnitario="${n2(recibo.total_percepciones)}" ` +
-    `Importe="${n2(recibo.total_percepciones)}" Descuento="${n2(recibo.total_deducciones)}" ObjetoImp="01"/>
+    `Descripcion="Pago de nómina" ValorUnitario="0.00" Importe="0.00" Descuento="0.00" ObjetoImp="01"/>
   </cfdi:Conceptos>
   <cfdi:Complemento>
     <nomina12:Nomina Version="1.2" TipoNomina="${tipoNomina}"
                      FechaPago="${x(fechaPago)}"
                      FechaInicialPago="${x(periodo.fecha_inicio)}"
                      FechaFinalPago="${x(periodo.fecha_fin)}"
-                     NumDiasPagados="${recibo.dias}"
-                     TotalPercepciones="${n2(totalDeSueldos(percepciones))}"
-                     TotalDeducciones="${n2(recibo.total_deducciones)}">
+                     NumDiasPagados="${recibo.dias}">
       <nomina12:Emisor RegistroPatronal="${x(empresa.registro_patronal || '')}"/>
       <nomina12:Receptor Curp="${x(recibo.curp || '')}"
                          NumSeguridadSocial="${x(recibo.nss || '')}"
@@ -149,16 +241,28 @@ export function construirXmlPretimbre(datos: {
     empleado.departamento ? `\n                         Departamento="${x(empleado.departamento)}"` : ''
   }${
     empleado.puesto ? `\n                         Puesto="${x(empleado.puesto)}"` : ''
+  }${
+    empleado.riesgo_puesto ? `\n                         RiesgoPuesto="${x(String(empleado.riesgo_puesto).trim())}"` : ''
   }/>
-      ${nodoPercepciones(percepciones)}
-      ${nodoDeducciones(deducciones)}
     </nomina12:Nomina>
   </cfdi:Complemento>
 </cfdi:Comprobante>`;
+  /* Los nodos y los totales los pone ponerNodos, igual que al rearmar el recibo:
+   * el esqueleto lleva ceros que se sobrescriben. */
+  return ponerNodos(esqueleto, {
+    percepciones: recibo.percepciones || [],
+    deducciones: recibo.deducciones || [],
+    subsidioCausado: Number(recibo.subsidio_causado) || 0,
+    salarioDiario: Number(empleado.salario_diario) || null,
+  }).xml;
 }
 
 interface ReciboSinTimbrar {
   origen: string; es_asimilados: boolean; percepciones: any; deducciones: any; xml_pretimbre: string;
+  /** Lo aplicado, para los recibos cerrados antes de que el XML llevara SubsidioCausado. */
+  subsidio_aplicado?: any;
+  /** Del expediente de hoy, sólo si el XML guardado no trae la clase de riesgo. */
+  riesgo_puesto?: string | null;
 }
 
 /** Lo que se le paga y se le descuenta, con las claves con que se va a timbrar. */
@@ -176,21 +280,36 @@ function conceptosPorTimbrar(r: ReciboSinTimbrar): { percepciones: any[]; deducc
 }
 
 /**
- * El XML de un recibo cerrado y SIN timbrar, con las claves que hoy pide el SAT.
+ * El XML de un recibo cerrado y SIN timbrar, con las claves y los nodos que hoy pide el
+ * SAT, y lo que impediría timbrarlo.
  *
- * Sólo rehace los bloques Percepciones y Deducciones. Lo demás queda como se cerró: el
- * salario integrado, el puesto y el estado son los de ese día, y tomarlos del expediente
- * de hoy pondría un dato nuevo en un recibo viejo. No se guarda: se arma al verlo, al
- * imprimirlo y al timbrarlo, y así los tres dicen lo mismo.
+ * Rehace lo que depende de lo pagado: los cuatro bloques y sus totales. Lo demás queda
+ * como se cerró: el salario integrado, el puesto y el estado son los de ese día, y
+ * tomarlos del expediente de hoy pondría un dato nuevo en un recibo viejo. La única
+ * excepción es la clase de riesgo del puesto, y sólo si el XML no la trae: sin ella el SAT
+ * no lo acepta (NOM44), y los recibos cerrados antes del 28/12/2026 no la llevaban.
+ *
+ * No se guarda: se arma al verlo, al imprimirlo y al timbrarlo, y así los tres dicen lo
+ * mismo.
  */
-export function xmlPorTimbrar(r: ReciboSinTimbrar): string {
-  if (r.origen !== 'NEXO' || !r.xml_pretimbre) return r.xml_pretimbre;
+export function xmlYProblemasPorTimbrar(r: ReciboSinTimbrar): { xml: string; problemas: string[] } {
+  if (r.origen !== 'NEXO' || !r.xml_pretimbre) return { xml: r.xml_pretimbre, problemas: [] };
   const { percepciones, deducciones } = conceptosPorTimbrar(r);
-  /* Con función y no con texto: en un reemplazo de texto, un «$&» que venga en el
-   * nombre de un concepto no se copia, se interpreta. */
-  return r.xml_pretimbre
-    .replace(/<nomina12:Percepciones\b[\s\S]*?<\/nomina12:Percepciones>/, () => nodoPercepciones(percepciones))
-    .replace(/<nomina12:Deducciones\b[\s\S]*?<\/nomina12:Deducciones>/, () => nodoDeducciones(deducciones));
+  const viejo = r.xml_pretimbre;
+  /* Lo que el XML ya trae manda: es lo que se congeló al cerrar. */
+  const causado = leerAtributo(viejo, 'nomina12:SubsidioAlEmpleo', 'SubsidioCausado');
+  const ultimoSueldo = Number(leerAtributo(viejo, 'nomina12:SeparacionIndemnizacion', 'UltimoSueldoMensOrd')) || 0;
+  return ponerNodos(viejo, {
+    percepciones, deducciones,
+    subsidioCausado: causado !== null ? Number(causado) : Number(r.subsidio_aplicado) || 0,
+    salarioDiario: ultimoSueldo > 0 ? ultimoSueldo / 30 : null,
+    riesgoPuesto: r.riesgo_puesto || null,
+  });
+}
+
+/** El XML de `xmlYProblemasPorTimbrar`, para verlo e imprimirlo. */
+export function xmlPorTimbrar(r: ReciboSinTimbrar): string {
+  return xmlYProblemasPorTimbrar(r).xml;
 }
 
 /**
@@ -225,12 +344,13 @@ export async function cerrarPeriodo(
 
   /* Los datos del expediente que van en el CFDI y NO están en la prenómina. */
   const detalles = await query<any>(
-    `SELECT id, curp, nss, codigo_postal, regimen_fiscal, tipo_contrato, tipo_regimen,
-            tipo_jornada, entidad_federativa, departamento, puesto, email,
-            salario_diario_integrado, rfc,
-            TO_CHAR(fecha_ingreso, 'YYYY-MM-DD') AS fecha_ingreso
-       FROM nomina_empleados
-      WHERE company_id = $1 AND id = ANY($2::uuid[])`,
+    `SELECT e.id, e.curp, e.nss, e.codigo_postal, e.regimen_fiscal, e.tipo_contrato, e.tipo_regimen,
+            e.tipo_jornada, e.entidad_federativa, e.departamento, e.puesto, e.email,
+            e.salario_diario, e.salario_diario_integrado, e.rfc, pu.riesgo_puesto,
+            TO_CHAR(e.fecha_ingreso, 'YYYY-MM-DD') AS fecha_ingreso
+       FROM nomina_empleados e
+       LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
+      WHERE e.company_id = $1 AND e.id = ANY($2::uuid[])`,
     [companyId, pre.renglones.map((r) => r.empleado_id)]
   );
   const porId = new Map(detalles.rows.map((e: any) => [e.id, e]));
@@ -255,6 +375,7 @@ export async function cerrarPeriodo(
         neto: r.neto,
         percepciones: r.percepciones,
         deducciones: r.deducciones,
+        subsidio_causado: r.subsidioCausado,
       };
 
       /* Un especial (aguinaldo, finiquito, bono) es nómina EXTRAORDINARIA para el
@@ -427,9 +548,12 @@ export async function listarRecibos(
 export async function xmlDelRecibo(companyId: string, id: string) {
   const r = await query<any>(
     `SELECT r.num_empleado, r.nombre, r.estatus, r.xml_pretimbre, r.xml_timbrado,
-            r.origen, r.percepciones, r.deducciones, p.es_asimilados
+            r.origen, r.percepciones, r.deducciones, r.subsidio_aplicado, p.es_asimilados,
+            pu.riesgo_puesto
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
+       LEFT JOIN nomina_empleados e ON e.id = r.empleado_id AND e.company_id = r.company_id
+       LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [id, companyId]
   );
@@ -488,9 +612,12 @@ export async function marcarEnvioPorCorreo(
 export async function timbrarRecibo(companyId: string, reciboId: string) {
   const r = await query<any>(
     `SELECT r.id, r.num_empleado, r.nombre, r.estatus, r.uuid, r.xml_pretimbre, r.origen,
-            r.percepciones, r.deducciones, r.total_otros_pagos, r.neto, p.es_asimilados
+            r.percepciones, r.deducciones, r.total_otros_pagos, r.subsidio_aplicado, r.neto,
+            p.es_asimilados, pu.riesgo_puesto
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
+       LEFT JOIN nomina_empleados e ON e.id = r.empleado_id AND e.company_id = r.company_id
+       LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [reciboId, companyId]
   );
@@ -507,16 +634,6 @@ export async function timbrarRecibo(companyId: string, reciboId: string) {
     throw new ValidationError('Ese recibo no tiene XML: vuelve a cerrar el periodo.');
   }
 
-  /* Lo que ya se sabe que el SAT va a rechazar se dice aquí, con su motivo, en vez de
-   * mandarlo al PAC y devolver su código de error. */
-  const jubilacion = conceptosPorTimbrar(recibo).percepciones
-    .find((p) => SIN_PODER_TIMBRAR.has(p.clave));
-  if (jubilacion) {
-    throw new ValidationError(
-      `El recibo de ${recibo.nombre} trae «${jubilacion.concepto}» y no se timbró: para ese ` +
-      'pago el SAT pide datos de la jubilación que NEXO todavía no pone en el XML.'
-    );
-  }
   const subsidio = recibo.origen === 'NEXO' ? Number(recibo.total_otros_pagos) || 0 : 0;
   if (subsidio > 0) {
     throw new ValidationError(
@@ -526,7 +643,14 @@ export async function timbrarRecibo(companyId: string, reciboId: string) {
     );
   }
 
-  const xml = xmlPorTimbrar(recibo);
+  /* Lo que ya se sabe que el SAT va a rechazar se dice aquí, con su motivo, en vez de
+   * mandarlo al PAC y devolver su código de error (matriz de errores, nodos-nomina-xml). */
+  const { xml, problemas } = xmlYProblemasPorTimbrar(recibo);
+  if (problemas.length) {
+    throw new ValidationError(
+      `El recibo de ${recibo.nombre} no se timbró: ${problemas.join(' ')}`
+    );
+  }
   const timbre = await pacService.timbrarXml(companyId, xml);
   if (!timbre.success || !timbre.uuid) {
     throw new ValidationError(

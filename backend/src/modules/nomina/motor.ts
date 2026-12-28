@@ -31,6 +31,7 @@
  *   la base incluye el salario. Esa regla se conserva tal cual.
  */
 
+import type { DetalleSat } from './nodos-nomina-xml';
 import { ASIMILADO } from './claves-sat';
 
 /* ═══════════════════ LO QUE EL MOTOR NECESITA SABER ═══════════════════ */
@@ -171,7 +172,11 @@ export const PERCEPCIONES: ConceptoPercepcion[] = [
   { clave: '003', nombre: 'PTU',              tipo: 'smg', factor: 15 },
 
   { clave: '047', nombre: 'Alimentación',            tipo: 'uma_diaria', factor: 0.40 },
-  { clave: '039', nombre: 'Jubilaciones, pensiones o haberes de retiro', tipo: 'uma_diaria', factor: 15 },
+  /* Jubilación EN PARCIALIDADES (la pensión de cada periodo): exenta hasta 15
+   * UMA diarias por día (Art. 93 Fr. IV LISR). Hasta el 28/12/2026 esta regla la
+   * llevaba la 039, que en el catálogo del SAT es la de UNA exhibición; ésa va
+   * como 'manual' más abajo (decidido por el usuario el 28/12/2026). */
+  { clave: '044', nombre: 'Jubilaciones, pensiones o haberes de retiro en parcialidades', tipo: 'uma_diaria', factor: 15 },
 
   { clave: '029', nombre: 'Vales de despensa', tipo: 'uma_mensual_pct', factor: 0.40 },
 
@@ -180,6 +185,10 @@ export const PERCEPCIONES: ConceptoPercepcion[] = [
   { clave: '049', nombre: 'Premios de asistencia',  tipo: 'sal_pct', factor: 0.10 },
 
   { clave: '019', nombre: 'Horas extras',          tipo: 'manual' },
+  /* UNA exhibición: su exención (Art. 93 Fr. IV y V LISR, 171 a 173 RLISR) toma
+   * en cuenta la totalidad de lo pagado y no los días del periodo, así que no hay
+   * regla automática que sirva: quien captura dice cuánto grava. */
+  { clave: '039', nombre: 'Jubilaciones, pensiones o haberes de retiro en una exhibición', tipo: 'manual' },
   { clave: '020', nombre: 'Prima dominical',       tipo: 'manual' },
   /* Vigentes desde el 01/01/2026. La exención depende de cuánto gana la persona y de lo
    * que ya se le exentó por horas extra en la semana (Art. 93 Fr. I LISR): se captura. */
@@ -320,9 +329,9 @@ export function calcularIsr(
   periodicidad: Periodicidad,
   e: Ejercicio,
   opts: { sinSubsidio?: boolean } = {}
-): { isr: number; subsidio: number; baseMensual: number; renglon: number | null } {
+): { isr: number; subsidio: number; subsidioCausado: number; baseMensual: number; renglon: number | null } {
   const base = Number(baseGravablePeriodo) || 0;
-  if (base <= 0) return { isr: 0, subsidio: 0, baseMensual: 0, renglon: null };
+  if (base <= 0) return { isr: 0, subsidio: 0, subsidioCausado: 0, baseMensual: 0, renglon: null };
 
   if (!e.tarifaIsr?.length) {
     throw new Error(
@@ -366,6 +375,10 @@ export function calcularIsr(
   return {
     isr: pesos(netoMensual / f),
     subsidio: pesos(subsidioAplicado / f),
+    /* El que «le correspondió» al trabajador, aunque el ISR no alcanzara para
+     * usarlo entero: es el que el decreto (DOF 01/05/2024, artículo tercero)
+     * suma en el cálculo anual, y el que el CFDI lleva en SubsidioCausado. */
+    subsidioCausado: pesos(subsidioMensual / f),
     baseMensual: pesos(baseMensual),
     renglon: indice,
   };
@@ -515,12 +528,16 @@ export interface OtroIngreso {
   importe: number;
   /** Sólo para conceptos 'manual'. */
   gravadoManual?: number;
+  /** Lo que el CFDI pide además del importe (horas extra, jubilación, separación). */
+  detalle?: DetalleSat;
 }
 
 export interface OtraDeduccion {
   clave: string;
   concepto?: string;
   importe: number;
+  /** Lo que el CFDI pide además del importe (incapacidad). */
+  detalle?: DetalleSat;
 }
 
 export interface EntradaCalculo {
@@ -555,9 +572,13 @@ export interface Percepcion {
    * desaparecieran de "Otros ingresos": el total quedaba bien y el desglose
    * mentía. */
   esSueldoDelPeriodo?: boolean;
+  /** No entra al cálculo: viaja de la captura al XML (nodos-nomina-xml.ts). */
+  detalle?: DetalleSat;
 }
 export interface Deduccion {
   clave: string; concepto: string; importe: number;
+  /** No entra al cálculo: viaja de la captura al XML (nodos-nomina-xml.ts). */
+  detalle?: DetalleSat;
   /**
    * De qué entrega salió este descuento, cuando lo generó un uniforme o equipo
    * con costo.
@@ -581,6 +602,9 @@ export interface Recibo {
   /** Cuánto bajó el ISR por el subsidio al empleo. Es informativo: no se paga ni
    *  entra al neto. */
   subsidio: number;
+  /** El subsidio que le correspondió en el periodo, se haya podido aplicar
+   *  entero o no. Va al CFDI (SubsidioCausado). Tampoco se paga. */
+  subsidioCausado: number;
   imss: number;
   neto: number;
   /* Para poder explicar el número en pantalla sin recalcular. */
@@ -637,6 +661,7 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
       clave: oi.clave === '050NC' ? '050' : oi.clave,
       concepto: cat?.nombre || 'Otro ingreso',
       gravado, exento, importe: pesos(imp),
+      ...(oi.detalle ? { detalle: oi.detalle } : {}),
     });
     gravadoOtros += gravado;
     totalOtros += imp;
@@ -669,7 +694,7 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
   });
 
   /* ── Impuestos y cuotas ── */
-  let { isr, subsidio, baseMensual, renglon } = calcularIsr(baseGravable, periodicidad, e, { sinSubsidio: !!asimilado });
+  let { isr, subsidio, subsidioCausado, baseMensual, renglon } = calcularIsr(baseGravable, periodicidad, e, { sinSubsidio: !!asimilado });
   if (extra) {
     /* Art. 96 LISR: el pago se suma al ingreso del mes y se retiene la
      * diferencia que provoca. Sin subsidio: el subsidio ya se dio en la nómina
@@ -678,7 +703,7 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
     const conPago = calcularIsr(ord + baseGravable, 'MENSUAL', e, { sinSubsidio: true });
     const sinPago = calcularIsr(ord, 'MENSUAL', e, { sinSubsidio: true });
     isr = pesos(Math.max(0, conPago.isr - sinPago.isr));
-    subsidio = 0; baseMensual = ord + baseGravable; renglon = conPago.renglon;
+    subsidio = 0; subsidioCausado = 0; baseMensual = ord + baseGravable; renglon = conPago.renglon;
   }
   const sinCuotas = { total: 0, excedente: 0, invalidezVida: 0, cesantiaVejez: 0 };
   const imss = extra ? sinCuotas : calcularImssObrero(salarioDiario, sdi, dias, zona, e);
@@ -710,6 +735,7 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
       clave: od.clave,
       concepto: od.concepto || cat?.nombre || 'Otro descuento',
       importe: imp,
+      ...(od.detalle ? { detalle: od.detalle } : {}),
       /* El origen viaja con el descuento: es lo que deja al cierre marcar la
        * entrega sin volver a adivinar cuál era. */
       ...((od as any).entregaId ? { entregaId: (od as any).entregaId } : {}),
@@ -726,6 +752,7 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
     baseGravable,
     isr,
     subsidio,
+    subsidioCausado,
     imss: imss.total,
     /* El subsidio no aparece: ya está dentro del ISR, que se retuvo de menos. */
     neto: pesos(totalPercepciones - totalDeducciones),

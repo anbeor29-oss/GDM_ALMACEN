@@ -205,8 +205,6 @@ export function deduccionesDeHoy<T extends { clave: string; concepto?: string | 
     .map((d) => (esInfonavit(d) ? { ...d, clave: deHoy[d.concepto || ''] || d.clave } : d));
 }
 
-/**
- * Percepciones que NEXO todavía no puede timbrar: con ellas el SAT exige además el nodo
- * JubilacionPensionRetiro (validación NOM79; Guía de llenado, p. 53) y el XML no lo lleva.
- */
-export const SIN_PODER_TIMBRAR: ReadonlySet<string> = new Set(['039', '044']);
+/* SIN_PODER_TIMBRAR (039 y 044) se quitó el 28/12/2026: el nodo JubilacionPensionRetiro
+ * ya lo arma nodos-nomina-xml.ts, y lo que impide timbrar ahora lo dice
+ * `problemas` de ese mismo módulo, concepto por concepto. */

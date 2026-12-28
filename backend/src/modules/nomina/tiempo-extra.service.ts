@@ -345,7 +345,13 @@ export async function aNomina(companyId: string, periodoId: string, userId?: str
   if (p.estatus === 'CERRADO') throw new ValidationError('Ese periodo ya está cerrado: sus importes no se mueven.');
 
   const r = await query<any>(
-    `SELECT empleado_id, SUM(total_bruto)::float AS bruto, SUM(gravado_isr)::float AS gravado
+    `SELECT empleado_id, SUM(total_bruto)::float AS bruto, SUM(gravado_isr)::float AS gravado,
+            COUNT(*) FILTER (WHERE horas_dobles > 0)::int  AS dias_dobles,
+            COALESCE(SUM(horas_dobles), 0)::float           AS horas_dobles,
+            COALESCE(SUM(importe_dobles), 0)::float         AS importe_dobles,
+            COUNT(*) FILTER (WHERE horas_triples > 0)::int AS dias_triples,
+            COALESCE(SUM(horas_triples), 0)::float          AS horas_triples,
+            COALESCE(SUM(importe_triples), 0)::float        AS importe_triples
        FROM nomina_tiempo_extra
       WHERE company_id=$1 AND periodo_id=$2 AND estatus='AUTORIZADO' AND minutos_pagables>0
       GROUP BY empleado_id`, [companyId, periodoId]);
@@ -357,7 +363,10 @@ export async function aNomina(companyId: string, periodoId: string, userId?: str
         WHERE company_id=$1 AND periodo_id=$2 AND empleado_id=$3`, [companyId, periodoId, x.empleado_id])).rows[0];
     const otros = (Array.isArray(cap?.otros_ingresos) ? cap.otros_ingresos : [])
       .filter((l: any) => String(l.clave) !== '019');          // quita el 019 previo para no duplicar
-    otros.push({ clave: '019', concepto: 'Horas extra', importe: r2(x.bruto), gravadoManual: r2(x.gravado) });
+    otros.push({
+      clave: '019', concepto: 'Horas extra', importe: r2(x.bruto), gravadoManual: r2(x.gravado),
+      detalle: { horasExtra: desgloseHorasExtra(x) },
+    });
     await query(
       `INSERT INTO nomina_captura (company_id, periodo_id, empleado_id, dias, otros_ingresos, otras_deducciones, capturado_por)
        VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)
@@ -368,6 +377,24 @@ export async function aNomina(companyId: string, periodoId: string, userId?: str
     `UPDATE nomina_tiempo_extra SET estatus='ENVIADO', updated_at=NOW()
       WHERE company_id=$1 AND periodo_id=$2 AND estatus='AUTORIZADO' AND minutos_pagables>0`, [companyId, periodoId]);
   return { aplicados: r.rows.length };
+}
+
+/**
+ * El nodo HorasExtra del CFDI (guía de llenado del SAT): un renglón por tipo,
+ * 01 dobles y 02 triples, con los días en que se trabajaron, las horas ENTERAS
+ * («redondeadas») y lo pagado. Con importe y menos de media hora, el redondeo
+ * daría cero horas y el SAT no las acepta: cuenta como una.
+ */
+export function desgloseHorasExtra(x: {
+  dias_dobles: number; horas_dobles: number; importe_dobles: number;
+  dias_triples: number; horas_triples: number; importe_triples: number;
+}) {
+  const renglon = (tipoHoras: string, dias: number, horas: number, importe: number) =>
+    ({ tipoHoras, dias: Number(dias) || 0, horas: Math.max(1, Math.round(Number(horas) || 0)), importe: r2(Number(importe) || 0) });
+  const l = [];
+  if (Number(x.importe_dobles) > 0) l.push(renglon('01', x.dias_dobles, x.horas_dobles, x.importe_dobles));
+  if (Number(x.importe_triples) > 0) l.push(renglon('02', x.dias_triples, x.horas_triples, x.importe_triples));
+  return l;
 }
 
 /** Autoriza TODO lo pendiente del periodo con el detectado (atajo). */

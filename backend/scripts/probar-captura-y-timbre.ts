@@ -35,6 +35,7 @@ async function limpiar(companyId: string) {
   await query(
     `DELETE FROM nomina_periodos WHERE company_id=$1 AND anio=2026 AND tipo='SEMANAL' AND numero=53`,
     [companyId]);
+  await query(`DELETE FROM nomina_puestos WHERE company_id=$1 AND nombre='ZZ PUESTO DE PRUEBA'`, [companyId]);
 }
 
 async function main() {
@@ -50,6 +51,10 @@ async function main() {
 
   /* Tres trabajadores: con uno no se nota si el masivo aplica a todos. */
   const ids: string[] = [];
+  /* Con registro patronal el SAT pide la clase de riesgo del puesto (NOM44). */
+  const puestoId = (await query<any>(
+    `INSERT INTO nomina_puestos (company_id, nombre, riesgo_puesto) VALUES ($1,'ZZ PUESTO DE PRUEBA','1') RETURNING id`,
+    [companyId])).rows[0].id;
   const gente = [
     ['ZZ60', 'IVAN',  'NAVA',   'NAIV900404AB5', 'NAIV900404HDFVVN05'],
     ['ZZ61', 'SARA',  'PEREZ',  'PESA900505CD6', 'PESA900505MDFRRR06'],
@@ -61,11 +66,11 @@ async function main() {
          (company_id, num_empleado, nombre, apellido_pat, rfc, curp, nss,
           fecha_ingreso, tipo_contrato, tipo_regimen, tipo_jornada,
           periodicidad_pago, tipo_nomina, zona_geografica, regimen_fiscal, uso_cfdi,
-          salario_diario, salario_diario_integrado, estado, entidad_federativa, activo)
+          salario_diario, salario_diario_integrado, estado, entidad_federativa, activo, puesto_id)
        VALUES ($1,$2,$3,$4,$5,$6,'12345678905','2023-01-10','01','02','01','02','O',
-               'general','605','CN01', 500, 525,'JAL','JAL',true)
+               'general','605','CN01', 500, 525,'JAL','JAL',true,$7)
        RETURNING id`,
-      [companyId, num, nom, pat, rfc, curp]
+      [companyId, num, nom, pat, rfc, curp, puestoId]
     );
     ids.push(r.rows[0].id);
   }
@@ -258,9 +263,13 @@ async function main() {
   /* Se limpia para lo que sigue. */
   await prenomina.guardarCaptura(companyId, periodoId, [
     { empleadoId: ids[0], otrosIngresos: [{ clave: '029', importe: 1500 }], otrasDeducciones: [] },
+    /* Lo que el CFDI pide además del importe: el desglose de las horas extra y el
+     * tipo y los días de la incapacidad (matriz del SAT, NOM84 y NOM94). */
     { empleadoId: ids[1], otrosIngresos: [{ clave: '029', importe: 1500 },
-                                          { clave: '019', importe: 300 }],
-      otrasDeducciones: [{ clave: '006', importe: 200 }] },
+                                          { clave: '019', importe: 300,
+                                            detalle: { horasExtra: [{ dias: 1, tipoHoras: '01', horas: 2, importe: 300 }] } }],
+      otrasDeducciones: [{ clave: '006', importe: 200,
+                           detalle: { incapacidad: { dias: 1, tipoIncapacidad: '02' } } }] },
   ] as any);
   await query(
     `UPDATE nomina_empleados SET salario_diario = 500, salario_diario_integrado = 525
