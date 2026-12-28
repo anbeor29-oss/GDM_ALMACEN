@@ -173,8 +173,8 @@ describe('partirGravadoExento', () => {
 
   it('vales de despensa: exentos hasta 40 % de la UMA mensual', () => {
     // 0.40 × 3,300.72 = 1,320.288
-    expect(partirGravadoExento('015', 1000, ctx).gravado).toBe(0);
-    expect(partirGravadoExento('015', 2000, ctx).gravado).toBeCloseTo(679.71, 2);
+    expect(partirGravadoExento('029', 1000, ctx).gravado).toBe(0);
+    expect(partirGravadoExento('029', 2000, ctx).gravado).toBeCloseTo(679.71, 2);
   });
 
   it('premios de puntualidad: exentos hasta 10 % del salario del periodo', () => {
@@ -223,7 +223,7 @@ describe('calcularRecibo — la regla del salario mínimo (Art. 93 Fr. XIV)', ()
   });
 
   it('si recibe un ingreso gravado PIERDE la exención y el sueldo entra a la base', () => {
-    const r = calcularRecibo({ ...base, otrosIngresos: [{ clave: '012', importe: 5000 }] }, E2026);
+    const r = calcularRecibo({ ...base, otrosIngresos: [{ clave: '038', importe: 5000 }] }, E2026);
     expect(r.detalle.sueldoExentoPorSalarioMinimo).toBe(false);
     // 315.04 × 7 = 2,205.28 de sueldo + 5,000 de bono
     expect(r.baseGravable).toBe(pesos(2205.28 + 5000));
@@ -242,7 +242,7 @@ describe('calcularRecibo — el recibo completo cuadra', () => {
     const r = calcularRecibo({
       salarioDiario: 500, sdi: 527.40, dias: 15,
       zona: 'general', periodicidad: 'QUINCENAL',
-      otrosIngresos: [{ clave: '015', importe: 800 }],
+      otrosIngresos: [{ clave: '029', importe: 800 }],
       otrasDeducciones: [{ clave: '012', importe: 250 }],
       infonavit: { tiene: true, tipo: 'porcentaje', valor: 20, seguroDanosDiario: 1.5 },
       pension: { tiene: true, tipo: 'porcentaje', monto: 15 },
@@ -259,7 +259,7 @@ describe('calcularRecibo — el recibo completo cuadra', () => {
     const r = calcularRecibo({
       salarioDiario: 500, sdi: 527.40, dias: 15,
       zona: 'general', periodicidad: 'QUINCENAL',
-      otrosIngresos: [{ clave: '002', importe: 12000 }, { clave: '015', importe: 2000 }],
+      otrosIngresos: [{ clave: '002', importe: 12000 }, { clave: '029', importe: 2000 }],
     }, E2026);
     for (const p of r.percepciones) {
       expect(pesos(p.gravado + p.exento)).toBe(p.importe);
@@ -270,7 +270,7 @@ describe('calcularRecibo — el recibo completo cuadra', () => {
     const r = calcularRecibo({
       salarioDiario: 500, sdi: 527.40, dias: 15,
       zona: 'general', periodicidad: 'QUINCENAL',
-      otrosIngresos: [{ clave: '012', importe: 100 }],
+      otrosIngresos: [{ clave: '038', importe: 100 }],
     }, E2026);
     expect(r.percepciones[0].clave).toBe('001');
     expect(r.percepciones[0].importe).toBe(7500);

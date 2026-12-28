@@ -137,31 +137,38 @@ export interface ConceptoPercepcion {
   factor?: number;
 }
 
+/*
+ * Las claves son las del c_TipoPercepcion OFICIAL (ver `claves-sat.ts`), y el
+ * nombre es el del catálogo o uno más corto que diga lo mismo. Hasta el
+ * 28/12/2026 aquí había claves propias que en el SAT significan otra cosa
+ * (ERRORES #211); `claves-sat.test.ts` vigila que no vuelva a pasar.
+ */
 export const PERCEPCIONES: ConceptoPercepcion[] = [
-  { clave: '014', nombre: 'Cuotas sindicales pagadas por el patrón', tipo: 'exento_total' },
+  { clave: '013', nombre: 'Cuotas sindicales pagadas por el patrón', tipo: 'exento_total' },
   { clave: '050', nombre: 'Viáticos comprobados',                    tipo: 'exento_total' },
-  { clave: '024', nombre: 'Seguro de retiro / vida',                  tipo: 'exento_total' },
-  { clave: '028', nombre: 'Seguro de gastos médicos mayores',         tipo: 'exento_total' },
+  { clave: '024', nombre: 'Seguro de retiro',                         tipo: 'exento_total' },
+  { clave: '012', nombre: 'Seguro de gastos médicos mayores',         tipo: 'exento_total' },
   { clave: '004', nombre: 'Reembolso de gastos médicos',              tipo: 'exento_total' },
-  { clave: '029', nombre: 'Subsidio por incapacidad',                 tipo: 'exento_total' },
-  { clave: '030', nombre: 'Becas educativas',                         tipo: 'exento_total' },
-  { clave: '036', nombre: 'Ayuda para anteojos / dental',             tipo: 'exento_total' },
-  { clave: '038', nombre: 'Ayuda para gastos de funeral',             tipo: 'exento_total' },
-  { clave: '035', nombre: 'Ayuda para artículos escolares',           tipo: 'exento_total' },
+  { clave: '014', nombre: 'Subsidios por incapacidad',                tipo: 'exento_total' },
+  { clave: '015', nombre: 'Becas para trabajadores y/o hijos',        tipo: 'exento_total' },
+  { clave: '035', nombre: 'Ayuda para anteojos',                      tipo: 'exento_total' },
+  { clave: '037', nombre: 'Ayuda para gastos de funeral',             tipo: 'exento_total' },
+  { clave: '034', nombre: 'Ayuda para artículos escolares',           tipo: 'exento_total' },
 
+  /* 050NC no es clave del SAT: es la forma de capturar viáticos SIN comprobar,
+   * que gravan completos. En el recibo y en el CFDI salen como 050. */
   { clave: '050NC', nombre: 'Viáticos NO comprobados',                tipo: 'gravado_total' },
-  { clave: '012', nombre: 'Gratificaciones / bonos',                  tipo: 'gravado_total' },
-  { clave: '046', nombre: 'Comisiones',                               tipo: 'gravado_total' },
-  { clave: '039', nombre: 'Otros ingresos gravados',                  tipo: 'gravado_total' },
+  { clave: '038', nombre: 'Otros ingresos por salarios (bonos, gratificaciones)', tipo: 'gravado_total' },
+  { clave: '028', nombre: 'Comisiones',                               tipo: 'gravado_total' },
 
   { clave: '002', nombre: 'Aguinaldo',        tipo: 'smg', factor: 30 },
   { clave: '021', nombre: 'Prima vacacional', tipo: 'smg', factor: 15 },
   { clave: '003', nombre: 'PTU',              tipo: 'smg', factor: 15 },
 
   { clave: '047', nombre: 'Alimentación',            tipo: 'uma_diaria', factor: 0.40 },
-  { clave: '040', nombre: 'Jubilaciones y pensiones', tipo: 'uma_diaria', factor: 15 },
+  { clave: '039', nombre: 'Jubilaciones, pensiones o haberes de retiro', tipo: 'uma_diaria', factor: 15 },
 
-  { clave: '015', nombre: 'Vales de despensa', tipo: 'uma_mensual_pct', factor: 0.40 },
+  { clave: '029', nombre: 'Vales de despensa', tipo: 'uma_mensual_pct', factor: 0.40 },
 
   { clave: '048', nombre: 'Habitación',             tipo: 'sal_pct', factor: 0.10 },
   { clave: '010', nombre: 'Premios de puntualidad', tipo: 'sal_pct', factor: 0.10 },
@@ -171,8 +178,8 @@ export const PERCEPCIONES: ConceptoPercepcion[] = [
   { clave: '020', nombre: 'Prima dominical',       tipo: 'manual' },
   { clave: '022', nombre: 'Prima de antigüedad',   tipo: 'manual' },
   { clave: '025', nombre: 'Indemnización',         tipo: 'manual' },
-  { clave: '006', nombre: 'Caja / fondo de ahorro', tipo: 'manual' },
-  { clave: '037', nombre: 'Ayuda para transporte', tipo: 'manual' },
+  { clave: '006', nombre: 'Caja de ahorro',        tipo: 'manual' },
+  { clave: '036', nombre: 'Ayuda para transporte', tipo: 'manual' },
   { clave: '023', nombre: 'Pagos por separación',  tipo: 'manual' },
 ];
 
@@ -183,7 +190,7 @@ export const DEDUCCIONES: Array<{ clave: string; nombre: string }> = [
   { clave: '007', nombre: 'Pensión alimenticia' },
   { clave: '012', nombre: 'Anticipo de salarios / préstamos' },
   { clave: '017', nombre: 'Adquisición de artículos de la empresa' },
-  { clave: '018', nombre: 'Fondo de ahorro (cuota del trabajador)' },
+  { clave: '018', nombre: 'Cuota a caja de ahorro o cooperativa (del trabajador)' },
   { clave: '019', nombre: 'Cuotas sindicales' },
   { clave: '013', nombre: 'Pagos hechos con exceso al trabajador' },
   { clave: '016', nombre: 'Descuento por daños o averías' },
@@ -653,10 +660,14 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
   if (imss.total > 0)  deducciones.push({ clave: '001', concepto: 'Seguridad social', importe: imss.total });
   if (isr > 0)         deducciones.push({ clave: '002', concepto: 'ISR', importe: isr });
   if (infonavit.credito > 0) {
-    deducciones.push({ clave: '004', concepto: 'Crédito INFONAVIT', importe: infonavit.credito });
+    /* 009 = «Préstamos provenientes del INFONAVIT»: así lo pide el SAT en sus
+     * preguntas frecuentes del complemento de nómina. Hasta el 28/12/2026 salía
+     * como 004 «Otros» (ERRORES #211). El seguro de daños se cobra con el crédito
+     * y se entera junto con él, por eso lleva la misma clave. */
+    deducciones.push({ clave: '009', concepto: 'Crédito INFONAVIT', importe: infonavit.credito });
   }
   if (infonavit.seguroDanos > 0) {
-    deducciones.push({ clave: '004', concepto: 'Seguro de daños INFONAVIT', importe: infonavit.seguroDanos });
+    deducciones.push({ clave: '009', concepto: 'Seguro de daños INFONAVIT', importe: infonavit.seguroDanos });
   }
   if (pension > 0)     deducciones.push({ clave: '007', concepto: 'Pensión alimenticia', importe: pension });
 

@@ -101,16 +101,21 @@ export function porcentajeCv(
     if (base) return base.patron_pct;
   }
 
+  /* Los renglones se leen como tramos CONTINUOS: «2.51 a 3.00 UMA» es «más de
+   * 2.50 y hasta 3.00». La tabla del DOF escribe los límites con dos decimales
+   * y deja huecos de una centésima entre renglones (2.50 → 2.51); un SBC de
+   * 2.505 UMA no caía en ninguno y se le cobraba la tasa MÁS ALTA de la tabla
+   * (ERRORES #212). Ahora gana el primer tramo cuyo tope alcanza al salario. */
   const enUma = umaDiaria > 0 ? sbc / umaDiaria : 0;
-  for (const e of escala) {
-    if (e.es_minimo) continue;
-    const dentro =
-      enUma >= e.desde_uma && (e.hasta_uma === null || enUma <= e.hasta_uma);
-    if (dentro) return e.patron_pct;
+  const tramos = escala
+    .filter((e) => !e.es_minimo)
+    .sort((x, y) => x.desde_uma - y.desde_uma);
+  for (const e of tramos) {
+    if (e.hasta_uma === null || enUma <= e.hasta_uma) return e.patron_pct;
   }
-  /* Arriba del último tramo: el último renglón es abierto y ya debió atrapar.
-   * Si no lo hizo, se usa el mayor en vez de devolver cero, que provisionaría
-   * de menos justo en los sueldos más caros. */
+  /* Sólo llega aquí si la tabla no tiene renglón abierto («4.01 en adelante»):
+   * se usa el mayor en vez de devolver cero, que provisionaría de menos justo
+   * en los sueldos más caros. */
   return Math.max(...escala.map((e) => e.patron_pct));
 }
 

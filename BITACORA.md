@@ -11,6 +11,28 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 — Claves de percepción del SAT y cuotas IMSS 2023–2030
+
+- **Claves (ERRORES #211):** se bajó el `cat_Nomina.xls` del SAT (c_TipoPercepcion v2 rev. 4,
+  12/06/2026) y se cotejó. Trece percepciones mandaban la clave de otro concepto (despensa 015
+  «becas», comisiones 046 «asimilados», bonos 012 «gastos médicos mayores», jubilaciones 040
+  inexistente…). Nuevo `nomina/claves-sat.ts` con el catálogo; `motor.ts`,
+  `nomina-conceptos.data.ts` y la lista de raya con las claves oficiales; INFONAVIT 004→009.
+  Migración `2026-12-31a_claves_nomina_sat.sql`: traduce captura, cuentas, SBC, ISN y recibos de
+  NEXO sin timbrar, en una sola pasada (es una permutación), con candado para no repetirse.
+  Lo timbrado no se toca: `scripts/claves-nomina-afectadas.js` lo lista.
+- **Cuotas IMSS (ERRORES #212):** `2026-12-31b_cuotas_imss_2023_2030.sql` siembra la escala de
+  cesantía y vejez 2023–2030 (transitorio Segundo, DOF 16/12/2020; tabla de la liga del
+  usuario), **sin confirmar**. Cotejo: 2030 = art. 168 fr. II a) del DOF; 2026 = la validada.
+  `porcentajeCv` lee los renglones como tramos continuos: un SBC de 3.005 UMA pagaba 7.513 %.
+- Verificado: migración ensayada con datos inventados en una transacción revertida (permutación
+  sin encadenar, choque 012/039, timbrado y CONTPAQ intactos, segunda corrida sin efecto);
+  aplicada en local; 2,934 pruebas en verde; sabotaje de la regla de la escala.
+- **No hecho:** los nodos del XML que faltan (HorasExtra, Incapacidades, Jubilación,
+  Separación, OtrosPagos). Anotado en PENDIENTES.
+
+---
+
 ## 27/12/2026 (cierre) — PDF del diésel agropecuario y documento de arranque
 
 - `docs/ESTIMULO_DIESEL_AGROPECUARIO.pdf` (generador `docs/estimulo_agro_pdf.py`): cómo funciona el

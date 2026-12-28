@@ -71,8 +71,8 @@ Lo que queda:
    tesorería, vehículos). Hoy la calculadora es informativa y no guarda nada.
 4. **Región fronteriza** (norte y sur): se guardan las publicaciones pero no se
    extraen.
-5. **Cuotas IMSS 2027** (tabla de la reforma de 2020): marcadas «pendiente de
-   publicación»; capturar cuando salgan.
+5. **Cuotas IMSS 2023–2030** sembradas el 28/12/2026 (transitorio Segundo, DOF
+   16/12/2020) como «capturado, sin confirmar»: validarlas en Indicadores.
 6. La UMA no tiene vigencia por fecha dentro del motor de nómina (decisión P5).
 
 ## 🔴 COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF
@@ -266,9 +266,9 @@ en cuanto salgan:
   ese INPC (hacia el 9 de enero). Sigue siendo propuesta: hay que cotejarla y firmarla.
 - **Tarifa del Art. 96 (Anexo 8 de la RMF 2027)** — DOF de fin de diciembre.
 - **Subsidio al empleo 2027** — decreto anual, y depende de la UMA de febrero.
-- **Cuotas IMSS 2027** — la tabla `nomina_cuotas_imss` sólo tiene 2026, y el **escalón de
-  cesantía y vejez** del transitorio de la reforma de 2020 sube cada 1 de enero hasta 2030.
-  No se sembró porque no venía en la publicación de la CONASAMI: no se inventan tasas.
+- **Cuotas IMSS 2027** — ✅ sembradas el 28/12/2026 de 2023 a 2030 (migración
+  `2026-12-31b`, transitorio Segundo del DOF 16/12/2020). Entran **sin confirmar**: cotejarlas
+  y validarlas en Contabilidad → Indicadores (ERRORES #212).
 
 Mientras falten, **una nómina de 2027 no se puede calcular**: el motor se detiene en vez de
 usar los números de 2026. Eso es lo correcto, pero conviene saberlo antes del 1 de enero.
@@ -2366,13 +2366,36 @@ Antes de tocar cada una, lo mismo que en el #210: el tipo de la columna y quien 
 
 ---
 
-## Nomina: claves de percepcion que no son las del SAT (26/12/2026)
+## Nomina: claves de percepcion que no son las del SAT — ✅ 28/12/2026
 
-`motor.ts` usa claves propias y las manda **tal cual** al CFDI, donde esas mismas claves
-significan otra cosa. Sospechosas: 012, 014, 015, 028, 029, 030, 035 a 040 y 046. Los
-descuentos de INFONAVIT y su seguro salen con `004` («otros»). Se cotejo con
-publicaciones de terceros, **no con el archivo oficial `c_TipoPercepcion`**: eso es lo
-primero que hay que hacer. Las cuentas de la poliza no dependen de esto.
+Arreglado (ERRORES #211): el motor y el catálogo de cuentas usan el `c_TipoPercepcion`
+oficial; INFONAVIT = 009. Lo guardado se tradujo con la migración `2026-12-31a`.
+
+Queda:
+- **Recibos ya timbrados con clave vieja:** no se tocan. Listarlos en el Web Shell de Render
+  con `node scripts/claves-nomina-afectadas.js` y decidir con el contador si alguno se
+  cancela y se vuelve a timbrar.
+- **Nodos que el XML de nómina todavía no arma** (ya estaba así; con las claves correctas
+  el PAC ahora sí lo va a notar):
+  - 019 horas extra → nodo `HorasExtra` (días, tipo, horas, importe);
+  - 014 subsidio por incapacidad → nodo `Incapacidades`;
+  - 039 / 044 jubilación → nodo `JubilacionPensionRetiro`;
+  - 022 / 023 / 025 separación → nodo `SeparacionIndemnizacion`, y `TotalPercepciones` debe
+    sumarlos (hoy es igual a `TotalSueldos`, que los excluye);
+  - `OtrosPagos` (subsidio al empleo, 002) no se escribe.
+  Hasta entonces, un recibo con esas percepciones puede ser rechazado al timbrar.
+
+## Ensayos viejos de nómina que fallan (visto el 28/12/2026, ANTES y después del cambio de claves)
+
+Se corrieron con `npx ts-node -r dotenv/config scripts/<x>.ts` y con el código anterior
+(`git stash`) dan exactamente lo mismo, así que no los causó el cambio de claves:
+- **`probar-finiquito.ts` — vacaciones 49,576 contra 8,775.89 esperados** (≈124 días a $400 en
+  vez de 22). Puede ser un error real del cálculo de vacaciones del finiquito, o que el ensayo
+  depende de la fecha de hoy. **Investigar antes de emitir un finiquito.**
+- `probar-cierre.ts` — 3 recibos donde espera otro número, y el filtro por estatus no cuadra:
+  parece residuo de datos en la base local.
+- `probar-nomina.ts` — «mismo número de empleado» truena por el RFC XAXX010101000 que ya existe
+  en la base local (otro residuo).
 
 ## Fase 5 de produccion: lo que quedo fuera a proposito
 

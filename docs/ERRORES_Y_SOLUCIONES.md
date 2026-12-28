@@ -8296,3 +8296,69 @@ las de los ayudantes y la limpieza.
 **La leccion:** la guardia del #183 solo miraba Produccion, y el mismo error seguia en 26
 archivos mas. Cuando algo falla por la zona del servidor, falla en todos lados: se busca en
 todo el codigo y la guardia lo vigila completo (`src/hora-mexico.test.ts`).
+
+---
+
+## 211. Las claves de percepción de nómina no eran las del SAT
+
+**Síntoma:** el motor mandaba al CFDI de nómina claves propias que en el catálogo
+`c_TipoPercepcion` del SAT significan otra cosa. Los vales de despensa salían con la
+015, que para el SAT es «Becas»; las comisiones con la 046, «Ingresos asimilados a
+salarios»; los bonos con la 012, «Seguro de gastos médicos mayores»; las jubilaciones
+con la 040, que **no existe**. Trece claves en total. El crédito INFONAVIT salía como
+deducción 004 «Otros», y la columna INFONAVIT de la lista de raya sumaba la 012, que son
+los préstamos de la empresa. Ninguna prueba lo detectaba porque las pruebas usaban las
+mismas claves que el código.
+
+**Causa:** la lista de percepciones se escribió de memoria y nunca se cotejó contra el
+Excel oficial. El catálogo de cuentas de la póliza copió las mismas claves. Los recibos
+importados (CONTPAQ, bóveda de XML) sí traen la clave del SAT, así que una misma clave
+quería decir dos cosas según de dónde viniera el recibo.
+
+**Arreglo (28/12/2026):**
+- `claves-sat.ts` guarda el catálogo oficial (`cat_Nomina.xls` del SAT, c_TipoPercepcion
+  versión 2 rev. 4 del 12/06/2026, 48 claves). `motor.ts` y `nomina-conceptos.data.ts`
+  usan las claves del SAT. INFONAVIT = 009, como lo indica el SAT en sus preguntas
+  frecuentes del complemento de nómina. La lista de raya lee el INFONAVIT de la 009.
+- `claves-sat.test.ts` revisa que cada concepto del motor exista en el catálogo **y**
+  que sea el mismo concepto, comparando una palabra del nombre. No basta con que la
+  clave exista: la 015 vieja existía, y era «becas».
+- La migración `2026-12-31a_claves_nomina_sat.sql` traduce lo guardado: captura, cuenta
+  de cada concepto, integración al SBC, exclusiones del ISN y los recibos de NEXO
+  cerrados sin timbrar (JSON y XML). Es una permutación (la 015 va a 029 y la 029 va a
+  014), así que se aplica de una vez por renglón, nunca una sustitución tras otra. Una
+  prueba cuida que la tabla de la migración sea la misma que la del código. Ensayada con
+  datos inventados: la despensa quedó en 029 sin encadenarse a 014.
+- Lo **timbrado** no se toca: ese XML es el que tiene el SAT. Para ver cuáles se fueron
+  con una clave vieja: `node scripts/claves-nomina-afectadas.js` (sólo lee).
+
+**Lección:** una clave de catálogo del SAT se coteja contra el archivo del SAT, no
+contra otra lista hecha a mano. La prueba tiene que comparar contra la fuente: si
+compara contra el mismo código, sólo confirma que el código hace lo que hace.
+
+---
+
+## 212. Cesantía y vejez: un SBC entre dos renglones pagaba la tasa más alta
+
+**Síntoma:** la escala patronal de cesantía y vejez escribe los renglones como
+«2.51 a 3.00 UMA», «3.01 a 3.50 UMA»… con huecos de una centésima. Un SBC de 3.005 UMA
+no caía en ningún renglón, y `porcentajeCv` le aplicaba la tasa MÁS ALTA de la tabla
+(7.513 % en 2026, 11.875 % en 2030) en vez de 6.361 %. Sólo afecta la provisión
+patronal estimada; el IMSS liquida con su propio cálculo.
+
+**Causa:** la búsqueda pedía `desde ≤ SBC ≤ hasta`, leyendo los límites al pie de la
+letra.
+
+**Arreglo (28/12/2026):** los renglones se leen como tramos continuos («más de 3.00 y
+hasta 3.50»): gana el primero cuyo tope alcanza al salario. Prueba en
+`imss-patronal.test.ts`; con la regla vieja falla (sabotaje hecho).
+
+**De paso:** la escala estaba sólo para 2026. La migración
+`2026-12-31b_cuotas_imss_2023_2030.sql` siembra de 2023 a 2030 la tabla del transitorio
+Segundo del decreto (DOF 16/12/2020), tomada de la reproducción que pasó el usuario.
+Se cotejó contra el DOF: la columna 2030 es igual a la tabla definitiva del art. 168, y
+la 2026 a la ya validada. La fuente de 2026 citaba un transitorio «Décimo Noveno» que no
+es el que corresponde.
+
+**Lección:** una tabla con límites de dos decimales casi nunca quiere dejar huecos.
+Se prueba justo en la orilla y entre dos renglones, no sólo en medio de cada uno.

@@ -97,7 +97,7 @@ describe('claveCatalogo', () => {
     expect(claveCatalogo('DEDUCCION', '011', claves)).toEqual({ clave: 'FONACOT', propio: true });
     expect(claveCatalogo('DEDUCCION', '009', claves)).toEqual({ clave: 'INFONAVIT', propio: true });
     expect(claveCatalogo('DEDUCCION', '018', claves)).toEqual({ clave: '004', propio: false });
-    expect(claveCatalogo('PERCEPCION', '005', claves)).toEqual({ clave: '039', propio: false });
+    expect(claveCatalogo('PERCEPCION', '005', claves)).toEqual({ clave: '038', propio: false });
   });
 });
 

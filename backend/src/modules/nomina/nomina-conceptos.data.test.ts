@@ -48,12 +48,12 @@ describe('la cuenta de gasto que se propone es la que el SAT llama así', () => 
   });
 
   test.each([
-    ['PERCEPCION', '003', 'PTU'], ['PERCEPCION', '015', 'Despensa'], ['PERCEPCION', '022', 'Primas de antigüedad'],
+    ['PERCEPCION', '003', 'PTU'], ['PERCEPCION', '029', 'Despensa'], ['PERCEPCION', '022', 'Primas de antigüedad'],
     ['PERCEPCION', '023', 'Indemnizaciones'], ['PERCEPCION', '025', 'Indemnizaciones'],
     ['PERCEPCION', '049', 'Premios de asistencia'], ['PERCEPCION', '050', 'Viáticos y gastos de viaje'],
-    ['PERCEPCION', '002', 'Aguinaldo'], ['PERCEPCION', '021', 'Prima vacacional'], ['PERCEPCION', '014', 'Cuotas sindicales'],
-    ['PERCEPCION', '006', 'Fondo de ahorro'], ['PERCEPCION', '037', 'Transporte'],
-    ['PERCEPCION', '038', 'Ayuda en gastos funerarios'], ['PERCEPCION', '004', 'Servicio médico'],
+    ['PERCEPCION', '002', 'Aguinaldo'], ['PERCEPCION', '021', 'Prima vacacional'], ['PERCEPCION', '013', 'Cuotas sindicales'],
+    ['PERCEPCION', '006', 'Fondo de ahorro'], ['PERCEPCION', '036', 'Transporte'],
+    ['PERCEPCION', '037', 'Ayuda en gastos funerarios'], ['PERCEPCION', '004', 'Servicio médico'],
     ['PROVISION', 'ISN_G', 'Impuesto estatal sobre nóminas'],
     ['PROVISION', 'ISN_P', 'Provisión de impuesto estatal sobre nómina por pagar'],
   ])('%s %s → %s', (grupo, clave, nombre) => expect(propuesta(grupo, clave)).toBe(nombre));

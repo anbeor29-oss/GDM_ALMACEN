@@ -43,7 +43,10 @@ function encabezadoDe(lado: 'P' | 'D', clave: string): string {
 }
 
 /** Las tres deducciones con columna propia; no entran a las variables. */
-const FIJAS_DEDUCCION = new Set(['001', '002', '012']);   // IMSS, ISR, INFONAVIT
+/* 009 = INFONAVIT (c_TipoDeduccion). Hasta el 28/12/2026 decía 012, que es
+ * «Anticipo de salarios»: la columna INFONAVIT sumaba los préstamos de la
+ * empresa y el INFONAVIT de verdad caía en otra (ERRORES #211). */
+const FIJAS_DEDUCCION = new Set(['001', '002', '009']);   // IMSS, ISR, INFONAVIT
 
 export async function generarListaDeRaya(
   companyId: string,
@@ -154,7 +157,7 @@ export async function generarListaDeRaya(
     celda(ws, fila, col++, n2(r.isr),  { tinta: 'rojo' }); acumula('isr', r.isr);
 
     const infonavit = r.deducciones
-      .filter((x: any) => x.clave === '012')
+      .filter((x: any) => x.clave === '009')
       .reduce((a: number, x: any) => a + x.importe, 0);
     celda(ws, fila, col++, infonavit ? n2(infonavit) : '', { tinta: 'rojo' });
     acumula('infonavit', infonavit);
