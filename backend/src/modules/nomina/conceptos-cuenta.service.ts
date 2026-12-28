@@ -61,7 +61,7 @@ export async function faltantesPorGrupo(companyId: string): Promise<Record<Grupo
 
 /** Palabras con las que se reconoce cada concepto en el NOMBRE de la cuenta del
  *  respaldo. Normalizadas al comparar (sin acentos, mayúsculas). */
-const PALABRAS_CONCEPTO: Record<string, string[]> = {
+export const PALABRAS_CONCEPTO: Record<string, string[]> = {
   'PERCEPCION|001': ['SUELDO', 'SALARIO', 'RAYA', 'JORNAL', 'REMUNERAC'],
   'PERCEPCION|019': ['HORA EXTRA', 'TIEMPO EXTRA', 'EXTRAORDINARIA'],
   'PERCEPCION|020': ['DOMINICAL'],
@@ -69,15 +69,15 @@ const PALABRAS_CONCEPTO: Record<string, string[]> = {
   'PERCEPCION|002': ['AGUINALDO', 'GRATIFICACION ANUAL'],
   'PERCEPCION|003': ['PTU', 'UTILIDADES', 'REPARTO'],
   'PERCEPCION|010': ['PUNTUALID', 'ASISTENCIA'],
-  'PERCEPCION|012': ['GRATIFICAC', 'BONO', 'INCENTIVO'],
-  'PERCEPCION|015': ['DESPENSA', 'VALE'],
-  'PERCEPCION|046': ['COMISION'],
+  'PERCEPCION|038': ['GRATIFICAC', 'BONO', 'INCENTIVO', 'OTRAS PERCEP', 'OTROS INGRESOS GRAVAD'],
+  'PERCEPCION|029': ['DESPENSA', 'VALE'],
+  'PERCEPCION|028': ['COMISION'],
+  'PERCEPCION|046': ['ASIMILAD'],
   'PERCEPCION|022': ['ANTIGUEDAD'],
   'PERCEPCION|023': ['FINIQUITO', 'SEPARACION', 'LIQUIDACION'],
   'PERCEPCION|025': ['INDEMNIZAC'],
   'PERCEPCION|049': ['ASISTENCIA'],
   'PERCEPCION|050': ['VIATICO'],
-  'PERCEPCION|039': ['OTRAS PERCEP', 'OTROS INGRESOS GRAVAD'],
   'PERCEPCION|SUBSIDIO': ['SUBSIDIO'],
   'DEDUCCION|002': ['ISR', 'IMPUESTO SOBRE LA RENTA', 'I.S.R'],
   'DEDUCCION|001': ['IMSS', 'SEGURO SOCIAL'],

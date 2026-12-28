@@ -2368,12 +2368,34 @@ no lo dice.
 ## Nomina: claves de percepcion que no son las del SAT — ✅ 28/12/2026
 
 Arreglado (ERRORES #211): el motor y el catálogo de cuentas usan el `c_TipoPercepcion`
-oficial; INFONAVIT = 009. Lo guardado se tradujo con la migración `2026-12-31a`.
+oficial; INFONAVIT = 009. Lo guardado se tradujo con la migración `2026-12-31a`. Lo que faltaba
+(ERRORES #215) y el subsidio sumado al neto (ERRORES #214) se arreglaron el mismo día.
 
-Queda:
+Del usuario, después de desplegar:
 - **Recibos ya timbrados con clave vieja:** no se tocan. Listarlos en el Web Shell de Render
   con `node scripts/claves-nomina-afectadas.js` y decidir con el contador si alguno se
-  cancela y se vuelve a timbrar.
+  cancela y se vuelve a timbrar. El mismo listado dice qué cuentas quizá quedaron en el concepto
+  equivocado: se corrigen en Contabilidad → Asignación de cuentas → Nómina.
+- **Recibos cerrados con el subsidio sumado al neto:** `node scripts/subsidio-de-mas.js` (con
+  `detalle`, por trabajador). Los que no se timbraron no se pueden timbrar así, y un periodo
+  cerrado no se reabre. **Falta la herramienta que los corrija**, si sale alguno.
+- **Fondo de ahorro y seguro de vida:** ya tienen su concepto, 005 y 011. Quien los captura en 006 o
+  024 debe cambiarlos, y ponerles su cuenta y su exclusión del impuesto sobre nómina.
+- **Clasificar para el SBC** los conceptos que salen «Sin clasificar» (Nómina → IMSS · IDSE → SBC
+  variable). Antes se omitían sin avisar.
+
+**Decisiones que mueven el ISR y nadie ha tomado:**
+- Puntualidad (010) y asistencia (049): NEXO exenta el 10 %; la guía del SAT las trata como gravadas.
+- Cuotas sindicales que paga el patrón (013): NEXO las exenta completas; la guía, gravadas.
+- Aguinaldo y prima vacacional: NEXO topa la exención en salarios mínimos ($9,451.20 en 30 días); el
+  SAT, en UMA ($3,519.30).
+
+Queda en el código:
+- **El SBC calculado nunca se guarda** en `nomina_sbc_calculo`: la consulta de trabajadores no trae el
+  `id`. Nadie lee esa tabla, y al activarlo puede tronar porque `dias_devengados` es entero.
+- «Asignar desde respaldo» puede tomar una cuenta de asimilados por la de sueldos: las dos dicen
+  «salarios».
+- La prenómina avisa que falta el salario diario en un pago a asimilados, que no lo lleva.
 - **Nodos que el XML de nómina todavía no arma** (ya estaba así; con las claves correctas
   el PAC ahora sí lo va a notar):
   - 019 horas extra → nodo `HorasExtra` (días, tipo, horas, importe);

@@ -112,8 +112,10 @@ export function parseReciboNominaXml(xml: string): ReciboXml | null {
 /* ═══════════════ Del código del SAT al concepto del catálogo de NEXO ═══════════════ */
 
 /** A qué concepto del catálogo va un código del XML. `propio` = false cuando cae al cajón. */
-export function claveCatalogo(grupo: GrupoXml, tipo: string, claves: Set<string>): { clave: string; propio: boolean } {
-  const clave = claveDeConcepto(grupo, tipo);
+export function claveCatalogo(
+  grupo: GrupoXml, tipo: string, claves: Set<string>, concepto?: string,
+): { clave: string; propio: boolean } {
+  const clave = claveDeConcepto(grupo, tipo, concepto);
   return claves.has(`${grupo}|${clave}`)
     ? { clave, propio: true }
     : { clave: CONCEPTO_RESPALDO[grupo], propio: false };
@@ -177,7 +179,7 @@ export function armarPolizaCorrida(
   let otros = 0, neto = 0;
   for (const r of recibos) {
     for (const c of r.conceptos) {
-      const { clave, propio } = claveCatalogo(c.grupo, c.tipo, claves);
+      const { clave, propio } = claveCatalogo(c.grupo, c.tipo, claves, c.concepto);
       const m = c.grupo === 'PERCEPCION' ? perc : ded;
       m.set(clave, r2((m.get(clave) || 0) + c.importe));
       if (!propio) {

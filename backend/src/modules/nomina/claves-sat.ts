@@ -131,3 +131,82 @@ export const REMAPEO_PERCEPCION_2026_12: Readonly<Record<string, string>> = {
   '040': '039',   // Jubilaciones y pensiones (la 040 no existe)
   '046': '028',   // Comisiones (la 046 es «asimilados»)
 };
+
+/**
+ * Cómo se llamaba en NEXO cada clave VIEJA.
+ *
+ * Un recibo timbrado antes del 28/12/2026 conserva la suya: es la que tiene el SAT y no
+ * se toca. Pero al LEERLO —para la póliza, el impuesto sobre nómina o el SBC— hay que
+ * saber qué quiso decir, y la clave sola no alcanza: «015» es despensa en uno viejo y
+ * becas en uno nuevo. La clave CON su nombre sí: ningún concepto de hoy repite uno de
+ * estos pares, y `claves-sat.test.ts` lo vigila.
+ */
+export const NOMBRE_ANTES_2026_12: Readonly<Record<string, string>> = {
+  '012': 'Gratificaciones / bonos',
+  '014': 'Cuotas sindicales pagadas por el patrón',
+  '015': 'Vales de despensa',
+  '028': 'Seguro de gastos médicos mayores',
+  '029': 'Subsidio por incapacidad',
+  '030': 'Becas educativas',
+  '035': 'Ayuda para artículos escolares',
+  '036': 'Ayuda para anteojos / dental',
+  '037': 'Ayuda para transporte',
+  '038': 'Ayuda para gastos de funeral',
+  '039': 'Otros ingresos gravados',
+  '040': 'Jubilaciones y pensiones',
+  '046': 'Comisiones',
+};
+
+/** La clave del SAT que le toca a una percepción que escribió NEXO. */
+export function claveDeHoy(clave: string, concepto?: string | null): string {
+  const antes = NOMBRE_ANTES_2026_12[clave];
+  return antes && antes === (concepto || '').trim() ? REMAPEO_PERCEPCION_2026_12[clave] : clave;
+}
+
+/**
+ * Las percepciones de un recibo guardado, con la clave que les toca hoy.
+ *
+ * Sólo traduce las que hizo NEXO. Lo importado ya traía la clave del SAT, y ahí «046
+ * Comisiones» puede ser de verdad un asimilado por comisiones.
+ */
+export function percepcionesDeHoy<T extends { clave: string; concepto?: string | null }>(
+  percepciones: T[] | null | undefined, origen: string | null | undefined,
+): T[] {
+  const lista = Array.isArray(percepciones) ? percepciones : [];
+  if (origen !== 'NEXO') return lista;
+  return lista.map((p) => ({ ...p, clave: claveDeHoy(p.clave, p.concepto) }));
+}
+
+/**
+ * Lo que se le paga a un asimilado a salarios va TODO aquí, se llame como se llame lo
+ * capturado, y grava completo (Guía de llenado del complemento de nómina, nota 8, p. 83).
+ */
+export const ASIMILADO = { clave: '046', nombre: 'Ingresos asimilados a salarios' } as const;
+
+/**
+ * El descuento es del INFONAVIT: el crédito, o el seguro de daños que se cobra con él.
+ *
+ * El crédito va en 009 (preguntas frecuentes del SAT). El seguro va en 004 «Otros»: el
+ * SAT no lo menciona, y la guía manda ahí la deducción que no está en su catálogo
+ * (p. 67). Hasta el 28/12/2026 los dos salían en 004, así que se reconoce por el nombre.
+ */
+export function esInfonavit(d: { clave: string; concepto?: string | null }): boolean {
+  return d.clave === '009' || (d.clave === '004' && /infonavit/i.test(d.concepto || ''));
+}
+
+/** Las deducciones de un recibo guardado por NEXO, con la clave que les toca hoy. */
+export function deduccionesDeHoy<T extends { clave: string; concepto?: string | null }>(
+  deducciones: T[] | null | undefined,
+): T[] {
+  const deHoy: Record<string, string> = {
+    'Crédito INFONAVIT': '009', 'Seguro de daños INFONAVIT': '004',
+  };
+  return (Array.isArray(deducciones) ? deducciones : [])
+    .map((d) => (esInfonavit(d) ? { ...d, clave: deHoy[d.concepto || ''] || d.clave } : d));
+}
+
+/**
+ * Percepciones que NEXO todavía no puede timbrar: con ellas el SAT exige además el nodo
+ * JubilacionPensionRetiro (validación NOM79; Guía de llenado, p. 53) y el XML no lo lleva.
+ */
+export const SIN_PODER_TIMBRAR: ReadonlySet<string> = new Set(['039', '044']);

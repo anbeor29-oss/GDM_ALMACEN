@@ -453,8 +453,9 @@ function TablaIsr({ d }: any) {
       </Caja>
 
       <p className="text-xs text-gray-500">
-        El <b>subsidio</b> va aparte porque no es una retención: es dinero que se le
-        entregó al trabajador y que el patrón acredita.
+        El <b>subsidio</b> va aparte porque no es una retención: es la parte del ISR que
+        no se le retuvo al trabajador. Ya está restado en «ISR retenido» y no se paga
+        aparte (decreto del 01/05/2024).
       </p>
 
       <PorPeriodo filas={d.porPeriodo} columnas={[

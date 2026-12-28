@@ -3,7 +3,10 @@
  * recibo puede traer. Lo que falte aquí detiene la póliza y no hay pantalla donde
  * arreglarlo: así estuvieron las faltas, los préstamos y FONACOT.
  */
+jest.mock('../../config/database', () => ({ query: jest.fn() }));
+
 import { CONCEPTOS_NOMINA, claveDeConcepto } from './nomina-conceptos.data';
+import { PALABRAS_CONCEPTO } from './conceptos-cuenta.service';
 import { PERCEPCIONES, DEDUCCIONES } from './motor';
 import { construirCatalogoSat } from '../accounting/catalogo-sat.data';
 
@@ -32,6 +35,10 @@ test('ningún concepto se repite', () => {
   expect(new Set(k).size).toBe(k.length);
 });
 
+test('la cuenta del subsidio no se exige: NEXO ya no lo paga, sólo la usan los recibos que lo traen', () => {
+  expect(CONCEPTOS_NOMINA.find((c) => c.clave === 'SUBSIDIO')?.opcional).toBe(true);
+});
+
 test('las faltas y las incapacidades bajan el gasto de sueldos, no crean una deuda', () => {
   const sueldo = enLista('PERCEPCION', '001')!.sugerida;
   expect(enLista('DEDUCCION', '020')!.sugerida).toBe(sueldo);
@@ -53,8 +60,41 @@ describe('la cuenta de gasto que se propone es la que el SAT llama así', () => 
     ['PERCEPCION', '049', 'Premios de asistencia'], ['PERCEPCION', '050', 'Viáticos y gastos de viaje'],
     ['PERCEPCION', '002', 'Aguinaldo'], ['PERCEPCION', '021', 'Prima vacacional'], ['PERCEPCION', '013', 'Cuotas sindicales'],
     ['PERCEPCION', '006', 'Fondo de ahorro'], ['PERCEPCION', '036', 'Transporte'],
+    ['PERCEPCION', '005', 'Fondo de ahorro'], ['PERCEPCION', '011', 'Previsión social'],
+    ['PERCEPCION', '054', 'Días festivos'], ['PERCEPCION', '055', 'Días festivos'],
+    ['PERCEPCION', '046', 'Asimilados a salarios'],
     ['PERCEPCION', '037', 'Ayuda en gastos funerarios'], ['PERCEPCION', '004', 'Servicio médico'],
     ['PROVISION', 'ISN_G', 'Impuesto estatal sobre nóminas'],
     ['PROVISION', 'ISN_P', 'Provisión de impuesto estatal sobre nómina por pagar'],
   ])('%s %s → %s', (grupo, clave, nombre) => expect(propuesta(grupo, clave)).toBe(nombre));
+});
+
+describe('el crédito y el seguro de daños del INFONAVIT van a la misma cuenta', () => {
+  test.each([
+    ['009', 'Crédito INFONAVIT', 'INFONAVIT'], ['009', undefined, 'INFONAVIT'],
+    ['004', 'Seguro de daños INFONAVIT', 'INFONAVIT'],
+    ['004', 'Botas', '004'], ['004', undefined, '004'], ['011', 'Cuota FONACOT', 'FONACOT'],
+  ])('deducción %s «%s» → %s', (clave, concepto, va) =>
+    expect(claveDeConcepto('DEDUCCION', clave, concepto)).toBe(va));
+
+  test('en percepciones la clave no cambia', () => {
+    expect(claveDeConcepto('PERCEPCION', '011', 'Prima de seguro de vida')).toBe('011');
+    expect(claveDeConcepto('PERCEPCION', '009', undefined)).toBe('009');
+  });
+});
+
+describe('la cuenta del respaldo se le propone al concepto que dice su nombre', () => {
+  const propuestaPara = (cuenta: string) => Object.entries(PALABRAS_CONCEPTO)
+    .filter(([k, palabrasDe]) => k.startsWith('PERCEPCION|') && palabrasDe.some((p) => cuenta.includes(p)))
+    .map(([k]) => k.split('|')[1]);
+
+  test.each([
+    ['BONOS Y GRATIFICACIONES', '038'], ['OTROS INGRESOS GRAVADOS', '038'], ['VALES DE DESPENSA', '029'],
+    ['COMISIONES A VENDEDORES', '028'], ['HONORARIOS ASIMILADOS', '046'],
+  ])('«%s» → %s', (cuenta, clave) => expect(propuestaPara(cuenta)).toEqual([clave]));
+
+  test('todas las palabras son de un concepto que existe', () => {
+    const lista = new Set(CONCEPTOS_NOMINA.map((c) => `${c.grupo}|${c.clave}`));
+    expect(Object.keys(PALABRAS_CONCEPTO).filter((k) => !lista.has(k))).toEqual([]);
+  });
 });

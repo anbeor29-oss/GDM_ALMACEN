@@ -27,6 +27,7 @@ import { NotFoundError } from '../../middleware/errorHandler';
 import { fmtMoney, montoEnLetra } from '../cfdi/pdf-helpers';
 import { getCompanyLogo } from '../cfdi/logo-cache';
 import { renderReciboDetallado } from './pdf-recibo-detallado';
+import { xmlPorTimbrar } from './cierre.service';
 
 type Doc = PDFKit.PDFDocument;
 
@@ -143,7 +144,7 @@ export async function generarReciboPDF(
   reciboId: string
 ): Promise<{ buffer: Buffer; nombre: string; timbrado: boolean }> {
   const r = await query<any>(
-    `SELECT r.*, p.tipo, p.numero AS periodo_numero, p.anio, p.concepto,
+    `SELECT r.*, p.tipo, p.numero AS periodo_numero, p.anio, p.concepto, p.es_asimilados,
             TO_CHAR(p.fecha_inicio,'YYYY-MM-DD') AS fecha_inicio,
             TO_CHAR(p.fecha_fin,'YYYY-MM-DD')    AS fecha_fin,
             TO_CHAR(p.fecha_pago,'YYYY-MM-DD')   AS fecha_pago,
@@ -162,7 +163,7 @@ export async function generarReciboPDF(
 
   /* El timbrado manda sobre el pre-timbre: es el que tiene el UUID y los sellos.
    * Si no hay timbrado todavía, se imprime el pre-timbre con su sello de agua. */
-  const xml: string = rec.xml_timbrado || rec.xml_pretimbre || '';
+  const xml: string = rec.xml_timbrado || xmlPorTimbrar(rec) || '';
   const timbrado = !!rec.xml_timbrado && !!rec.uuid;
   if (!xml) throw new NotFoundError('Ese recibo no tiene XML: vuelve a cerrar el periodo.');
 

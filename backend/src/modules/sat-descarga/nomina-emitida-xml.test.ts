@@ -44,10 +44,11 @@ const xmlRecibo = (o: { fechaPago?: string; ini?: string; fin?: string; tipo?: s
 </cfdi:Comprobante>`;
 
 // El catálogo REAL de NEXO, con la cuenta sugerida en cada concepto de uso común y los
-// opcionales sin asignar, como los tiene quien no los usa.
+// opcionales sin asignar, como los tiene quien no los usa. El subsidio es opcional porque
+// NEXO ya no lo paga, pero estos recibos sí lo traen.
 const catalogo = CONCEPTOS_NOMINA.map((c) => ({
   grupo: c.grupo, clave: c.clave, nombre: c.nombre, opcional: c.opcional,
-  cuenta: (c.opcional ? null : c.sugerida) as string | null,
+  cuenta: (c.opcional && c.clave !== 'SUBSIDIO' ? null : c.sugerida) as string | null,
 }));
 const resolver = (codigo: string) => ({ id: `id-${codigo}`, codigo, nombre: `Cuenta ${codigo}` });
 const recibo = (o?: Parameters<typeof xmlRecibo>[0]) => parseReciboNominaXml(xmlRecibo(o)) as ReciboXml;
@@ -83,7 +84,7 @@ describe('parseReciboNominaXml', () => {
 });
 
 describe('claveCatalogo', () => {
-  const claves = new Set(catalogo.filter((c) => !c.opcional).map((c) => `${c.grupo}|${c.clave}`));
+  const claves = new Set(catalogo.filter((c) => c.cuenta || !c.opcional).map((c) => `${c.grupo}|${c.clave}`));
 
   it('el catálogo trae los conceptos de los que depende el mapeo', () => {
     for (const k of ['PERCEPCION|SUBSIDIO', 'NETO|NETO', 'DEDUCCION|FONACOT', 'DEDUCCION|INFONAVIT',
@@ -96,6 +97,8 @@ describe('claveCatalogo', () => {
     expect(claveCatalogo('PERCEPCION', '001', claves)).toEqual({ clave: '001', propio: true });
     expect(claveCatalogo('DEDUCCION', '011', claves)).toEqual({ clave: 'FONACOT', propio: true });
     expect(claveCatalogo('DEDUCCION', '009', claves)).toEqual({ clave: 'INFONAVIT', propio: true });
+    expect(claveCatalogo('DEDUCCION', '004', claves, 'Seguro de daños INFONAVIT')).toEqual({ clave: 'INFONAVIT', propio: true });
+    expect(claveCatalogo('DEDUCCION', '004', claves, 'Botas')).toEqual({ clave: '004', propio: true });
     expect(claveCatalogo('DEDUCCION', '018', claves)).toEqual({ clave: '004', propio: false });
     expect(claveCatalogo('PERCEPCION', '005', claves)).toEqual({ clave: '038', propio: false });
   });
@@ -138,6 +141,20 @@ describe('armarPolizaCorrida', () => {
     expect(a.cuadra).toBe(true);
     expect(a.sumaCargo).toBe(15000);
     expect(a.totales).toEqual({ percepciones: 14000, otrosPagos: 1000, deducciones: 2501, neto: 12499 });
+  });
+
+  it('el seguro de daños del INFONAVIT se suma a su crédito aunque venga en la 004', () => {
+    const r = recibo();
+    r.conceptos = r.conceptos.map((c) => (c.tipo === '011' ? { ...c, tipo: '009', concepto: 'Crédito INFONAVIT' }
+      : c.tipo === '018' ? { ...c, tipo: '004', concepto: 'Seguro de daños INFONAVIT' } : c));
+    const a = armarPolizaCorrida([r], catalogo, resolver);
+    expect(a.lineas.filter((l) => l.codigo === '211.03').map((l) => l.abono)).toEqual([300]);
+    expect(a.cuadra).toBe(true);
+  });
+
+  it('si el recibo trae subsidio pagado y nadie le puso cuenta, se pide: no se va al cajón', () => {
+    const sin = catalogo.map((c) => (c.clave === 'SUBSIDIO' ? { ...c, cuenta: null } : c));
+    expect(armarPolizaCorrida([recibo()], sin, resolver).faltantes.map((f) => f.clave)).toEqual(['SUBSIDIO']);
   });
 
   it('un concepto sin cuenta se reporta y NO se arma la póliza', () => {

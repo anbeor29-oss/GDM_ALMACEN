@@ -37,6 +37,7 @@ import * as periodosSvc from './periodos.service';
 import * as finiquitoSvc from './finiquito.service';
 import * as vacacionesSvc from './vacaciones.service';
 import * as isnSvc from './isn.service';
+import { SIN_PODER_TIMBRAR } from './claves-sat';
 import {
   calcularRecibo, EntradaCalculo, Periodicidad, Zona, pesos, partirGravadoExento,
   costoDeFaltas, DEDUCCIONES_POR_DIAS,
@@ -564,6 +565,9 @@ export async function calcular(
     if (!e.entidad_federativa) faltantes.push('entidad federativa');
     if (!e.tipo_jornada) faltantes.push('tipo de jornada');
     if (sd <= 0) faltantes.push('salario diario');
+    if (recibo.percepciones.some((p) => SIN_PODER_TIMBRAR.has(p.clave))) {
+      faltantes.push('que NEXO ponga en el XML los datos de la jubilación');
+    }
 
     const avisos: string[] = [];
     if (Number(e.salario_diario_integrado) <= 0 && sd > 0) {

@@ -13,6 +13,13 @@
  * traen alguna de esas claves, para decidir con el contador si alguno se cancela
  * y se vuelve a timbrar. No cambia nada.
  *
+ * Una clave sola no dice si está mal: la 029 era «subsidio por incapacidad» y hoy es,
+ * bien puesta, «vales de despensa». Por eso se busca la clave CON el nombre que llevaba.
+ *
+ * También lista las cuentas de la póliza que pudieron quedar en el concepto equivocado:
+ * el botón que las asigna desde el respaldo siguió unas horas con las claves viejas
+ * (ERRORES #215).
+ *
  * Ojo al leer: la clave que se ve es la que quedó en el SAT, y el significado
  * que se pensó es el de la columna «se quiso decir».
  *
@@ -20,7 +27,19 @@
  *   node scripts/claves-nomina-afectadas.js
  */
 
+const path = require('path');
 const { Pool } = require('pg');
+
+/* Cómo se llamaba cada clave vieja y cuál le toca lo dice el código, que es quien las
+ * traduce al leer: copiarlo aquí es como se desfasan. */
+let NOMBRE_ANTES, REMAPEO;
+try {
+  ({ NOMBRE_ANTES_2026_12: NOMBRE_ANTES, REMAPEO_PERCEPCION_2026_12: REMAPEO } = require(
+    path.join(__dirname, '..', 'dist', 'modules', 'nomina', 'claves-sat')));
+} catch (e) {
+  console.error('\nNo encontré dist/: compila primero (npm run build) y vuelve a correrlo.\n');
+  process.exit(1);
+}
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -28,22 +47,14 @@ const pool = new Pool({
     ? { rejectUnauthorized: false } : undefined,
 });
 
-/* Lo que la clave VIEJA quería decir en NEXO, y su clave correcta en el SAT. */
-const VIEJAS = {
-  '012': ['Gratificaciones / bonos', '038'],
-  '014': ['Cuotas sindicales pagadas por el patrón', '013'],
-  '015': ['Vales de despensa', '029'],
-  '028': ['Seguro de gastos médicos mayores', '012'],
-  '029': ['Subsidio por incapacidad', '014'],
-  '030': ['Becas', '015'],
-  '035': ['Ayuda para artículos escolares', '034'],
-  '036': ['Ayuda para anteojos', '035'],
-  '037': ['Ayuda para transporte', '036'],
-  '038': ['Ayuda para gastos de funeral', '037'],
-  '039': ['Otros ingresos gravados', '038'],
-  '040': ['Jubilaciones y pensiones', '039'],
-  '046': ['Comisiones', '028'],
-};
+/* Las palabras con que el botón «desde el respaldo» encontraba cada cuenta, y la clave
+ * en la que la dejaba, que ya era de otro concepto. */
+const CUENTA_CRUZADA = [
+  ['012', 'GRATIFICAC|BONO|INCENTIVO', 'bonos', '038', 'seguro de gastos médicos mayores'],
+  ['015', 'DESPENSA|VALE', 'vales de despensa', '029', 'becas'],
+  ['039', 'OTRAS PERCEP|OTROS INGRESOS GRAVAD', 'otros ingresos', '038', 'jubilaciones'],
+  ['046', 'COMISION', 'comisiones', '028', 'asimilados a salarios'],
+];
 
 (async () => {
   const { rows } = await pool.query(
@@ -57,9 +68,9 @@ const VIEJAS = {
        LEFT JOIN nomina_periodos p ON p.id = r.periodo_id
       CROSS JOIN LATERAL jsonb_array_elements(r.percepciones) e
       WHERE r.origen = 'NEXO' AND r.uuid IS NOT NULL
-        AND e->>'clave' = ANY($1::text[])
+        AND TRIM(e->>'concepto') = $1::jsonb ->> (e->>'clave')
       ORDER BY c.business_name, r.timbrado_at, r.num_empleado`,
-    [Object.keys(VIEJAS)]
+    [JSON.stringify(NOMBRE_ANTES)]
   );
   const infonavit = await pool.query(
     `SELECT c.business_name AS empresa, COUNT(DISTINCT r.id) AS recibos
@@ -67,14 +78,23 @@ const VIEJAS = {
        JOIN companies c ON c.id = r.company_id
       CROSS JOIN LATERAL jsonb_array_elements(r.deducciones) e
       WHERE r.origen = 'NEXO' AND r.uuid IS NOT NULL
-        AND e->>'clave' = '004' AND e->>'concepto' ILIKE '%INFONAVIT%'
+        AND e->>'clave' = '004' AND e->>'concepto' = 'Crédito INFONAVIT'
       GROUP BY c.business_name ORDER BY 1`
   );
+  const cuentas = [];
+  for (const [clave, palabras, era, debe, hoyEs] of CUENTA_CRUZADA) {
+    const r = await pool.query(
+      `SELECT c.business_name AS empresa, a.codigo, a.nombre
+         FROM nomina_concepto_cuenta n
+         JOIN companies c ON c.id = n.company_id
+         JOIN accounting_accounts a ON a.company_id = n.company_id AND a.codigo = n.cuenta_codigo
+        WHERE n.grupo = 'PERCEPCION' AND n.clave = $1 AND UPPER(a.nombre) ~ $2
+        ORDER BY 1`, [clave, palabras]);
+    for (const x of r.rows) cuentas.push({ ...x, clave, era, debe, hoyEs });
+  }
 
   if (rows.length === 0 && infonavit.rows.length === 0) {
-    console.log('Ningún recibo timbrado por NEXO trae una clave vieja. No hay nada que revisar.');
-    await pool.end();
-    return;
+    console.log('Ningún recibo timbrado por NEXO trae una clave vieja.');
   }
 
   if (rows.length) {
@@ -82,14 +102,20 @@ const VIEJAS = {
     console.log(['EMPRESA', 'RFC', 'PERIODO', 'TIMBRADO', 'EMPLEADO', 'UUID',
       'CLAVE EN EL SAT', 'SE QUISO DECIR', 'CLAVE CORRECTA', 'IMPORTE'].join(' | '));
     for (const x of rows) {
-      const [quiso, correcta] = VIEJAS[x.clave];
       console.log([x.empresa, x.rfc, x.periodo || '', x.timbrado || '', `${x.num_empleado} ${x.nombre}`,
-        x.uuid, x.clave, quiso, correcta, Number(x.importe).toFixed(2)].join(' | '));
+        x.uuid, x.clave, x.concepto, REMAPEO[x.clave], Number(x.importe).toFixed(2)].join(' | '));
     }
   }
   if (infonavit.rows.length) {
     console.log('\nCRÉDITO INFONAVIT timbrado como 004 «Otros» (lo correcto es 009):');
     for (const x of infonavit.rows) console.log(`  ${x.empresa}: ${x.recibos} recibos`);
+  }
+  if (cuentas.length) {
+    console.log('\nCUENTAS que quizá quedaron en otro concepto (Contabilidad → Asignación de cuentas → Nómina):');
+    for (const x of cuentas) {
+      console.log(`  ${x.empresa}: la ${x.codigo} «${x.nombre}» está en ${x.clave} (${x.hoyEs}); ` +
+        `si es la de ${x.era}, va en ${x.debe}`);
+    }
   }
   console.log('\nNada se cambió. Cancelar y volver a timbrar es decisión del contador.');
   await pool.end();

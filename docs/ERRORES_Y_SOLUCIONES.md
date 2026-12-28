@@ -8399,3 +8399,87 @@ verdad, pero sin timbrar.
 
 **La leccion:** dos errores se pueden tapar entre si. Antes de corregir un corte hay que ver
 que recogia por accidente el equivocado.
+
+---
+
+## 214. El subsidio al empleo se le sumaba al neto del trabajador
+
+**Síntoma:** a quien le tocaba subsidio al empleo, el neto le salía más alto de lo debido. El
+motor lo restaba del ISR, que es lo correcto, y además lo sumaba al neto como «otros pagos».
+Son hasta $535.65 al mes por persona en 2026, para quien gana hasta $11,492.66 al mes. El
+recibo tampoco se podía timbrar: su `Total` no era percepciones menos deducciones.
+
+**Causa:** se mezclaron dos reglas. Con el decreto anterior (DOF 11/12/2013), lo que sobraba del
+subsidio se le entregaba al trabajador. Con el vigente (DOF 01/05/2024, artículo segundo, segundo
+párrafo), el subsidio sólo baja el ISR y lo que sobre no se entrega. El motor lo restaba del ISR
+con la regla nueva y lo pagaba con la vieja.
+
+**Arreglo (28/12/2026):**
+- `motor.ts`: neto = percepciones − deducciones. El subsidio queda como dato informativo.
+- Al cerrar, `total_otros_pagos` va en 0 y lo aplicado se guarda en
+  `nomina_recibos.subsidio_aplicado` (migración `2026-12-31d`), de donde lo lee el reporte de ISR.
+- La cuenta 110.01 del subsidio ya sólo la piden los recibos viejos o importados.
+- **Lo ya cerrado no se toca** (decisión del usuario). Un recibo cerrado con el subsidio sumado no
+  se manda al PAC: NEXO lo dice, con el neto correcto. Un periodo cerrado no se puede reabrir, así
+  que corregirlo es un paso aparte.
+- `node scripts/subsidio-de-mas.js` dice por empresa y periodo cuánto fue de más; con `detalle`,
+  por trabajador. Sólo lee.
+
+**Cómo se probó:** el neto de cada recibo contra percepciones menos deducciones, en el motor y
+contra Postgres (`scripts/ensayo/claves-nomina.ts`, 40 de 40). Devolver el subsidio al neto o a
+otros pagos hace caer las pruebas.
+
+**Lección:** el neto del recibo y el `Total` del XML son la misma cifra calculada por dos caminos, y
+nadie los comparaba. Donde haya dos caminos, la prueba es que lleguen al mismo número.
+
+---
+
+## 215. Claves de nómina, segunda vuelta: lo que el #211 dejó a medias
+
+**Síntoma:** al revisar el #211 concepto por concepto contra la guía de llenado del SAT salieron más
+casos:
+
+- **Lo timbrado con clave vieja se leía mal por dentro.** La póliza, el impuesto sobre nómina y el SBC
+  tomaban la clave tal cual: una despensa timbrada con 015 se iba a la cuenta de becas.
+- **Dos conceptos juntaban claves distintas:** «Caja / fondo de ahorro» (006 y 005) y «Seguro de
+  retiro / vida» (024 y 011). Lo dental iba con los anteojos y es de la 004.
+- **Faltaban la 054 y la 055,** días de descanso laborados, vigentes desde el 01/01/2026.
+- **Los asimilados** salían con sus conceptos sueltos y con la 001 en ceros. La guía pide todo en 046
+  (nota 8, p. 83), y el SAT rechaza una percepción en ceros (validaciones NOM75 y NOM110).
+- **El seguro de daños del INFONAVIT** se había ido a la 009 junto con el crédito. El SAT no lo menciona,
+  y la guía manda a la 004 lo que no está en el catálogo (p. 67).
+- **Las jubilaciones (039 y 044)** se mandaban al PAC sin el nodo que el SAT exige con ellas (NOM79).
+- **«Asignar desde respaldo»** seguía buscando con las claves viejas: ponía la cuenta de los bonos en
+  la 012, que ya es seguro de gastos médicos mayores.
+- **La clasificación de conceptos para el SBC nunca se guardaba** (mandaba un nulo a una columna que no
+  lo acepta). De haberse guardado, un administrador le habría cambiado el criterio a todas las
+  empresas. Y lo que nadie había clasificado se quedaba fuera del cálculo sin decirlo.
+- **Al importar un recibo,** cualquier 004 «Otros» se anunciaba como INFONAVIT, y la 009 no.
+- **La póliza de la quincena** ponía a un renglón que junta varios conceptos el nombre del primero.
+
+**Causa:** el #211 corrigió la tabla del motor. Las demás piezas que usan una clave tenían su propia copia
+o su propio supuesto de qué significa.
+
+**Arreglo (28/12/2026):**
+- NEXO traduce **al leer y al armar el XML**, no en la base. `claveDeHoy()` reconoce lo viejo por la
+  clave **y** el nombre, y sólo en recibos hechos por NEXO: en uno importado, la 015 sí es becas.
+- Un recibo cerrado y sin timbrar rearma sus bloques de percepciones y deducciones al verlo, al
+  imprimirlo y al timbrarlo. No se guarda nada y el resto del XML queda como se cerró.
+- El crédito del INFONAVIT va en 009 y su seguro en 004. En la póliza, la lista de raya y la rejilla
+  siguen juntos: se le deben a la misma institución.
+- Una jubilación se detiene antes del PAC, con su motivo, y la prenómina lo avisa desde la captura.
+- La clasificación del SBC es por empresa (`nomina_sbc_clasificacion`, migración `2026-12-31e`) y manda
+  sobre el criterio general. Lo que falte por clasificar se avisa con su nombre y su importe.
+- `node scripts/claves-nomina-afectadas.js` ahora busca la clave con su nombre, y lista las cuentas que
+  quizá quedaron en el concepto equivocado.
+
+**Lo que NO se movió, porque cambia el ISR y lo decide el usuario:** NEXO exenta el 10 % de puntualidad
+(010) y asistencia (049), y todas las cuotas sindicales que paga el patrón (013); el SAT las trata como
+gravadas. Y topa el aguinaldo y la prima vacacional en salarios mínimos, no en UMA.
+
+**Cómo se probó:** seis recibos normales dan el mismo XML, byte por byte, que antes del cambio. Se
+rompieron 72 reglas a propósito, 60 contra las pruebas y 12 contra la base, y las 72 caen. El ensayo
+nuevo usa un PAC de mentira: no se timbró nada, ni en pruebas.
+
+**Lección:** cuando una clave cambia de significado, la clave sola ya no alcanza para leer el pasado.
+Hace falta saber también cómo se llamaba y quién la escribió.

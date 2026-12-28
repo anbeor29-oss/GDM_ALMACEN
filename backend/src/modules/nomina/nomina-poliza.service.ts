@@ -3,7 +3,8 @@
  * cuenta (PLAN_CONTABILIDAD §2.4 F). No calcula importes: los da el recibo.
  *
  *   Percepciones            → CARGO a gasto 601.xx (por su clave del Anexo 20)
- *   Subsidio al empleo       → CARGO a 110.01 (activo: saldo a favor vs ISR)
+ *   Subsidio al empleo       → CARGO a 110.01 (activo: saldo a favor vs ISR). Sólo en
+ *                              recibos viejos o importados: hoy baja el ISR y no se paga
  *   Deducciones (ISR, IMSS…) → ABONO a pasivo 216.xx / 205 (retención al trabajador)
  *   Neto por pagar           → ABONO a 210.01 (provisión de sueldos por pagar)
  *   Impuesto sobre nómina    → CARGO a gasto 601.29 y ABONO a pasivo 212.01, por
@@ -20,7 +21,8 @@
 import { query } from '../../config/database';
 import { crearPoliza, LineaPoliza } from '../accounting/polizas.service';
 import { conceptosConCuenta } from './conceptos-cuenta.service';
-import { claveDeConcepto, CONCEPTO_RESPALDO } from './nomina-conceptos.data';
+import { CONCEPTOS_NOMINA, claveDeConcepto, CONCEPTO_RESPALDO } from './nomina-conceptos.data';
+import { percepcionesDeHoy } from './claves-sat';
 import * as isnSvc from './isn.service';
 import { ResultadoIsn, conceptoDePoliza } from './isn';
 import { TIMBRADO_MX } from './timbrado-mx';
@@ -39,6 +41,8 @@ export interface ReciboPoliza {
   fecha_inicio: string; fecha_fin: string; finiquito_tipo: string | null;
   /** Estado donde se prestó el servicio y día en que se pagó: deciden el impuesto sobre nómina. */
   entidad: string | null; fecha_pago: string; es_asimilados: boolean;
+  /** Quién hizo el recibo: 'NEXO' o el sistema del que se importó. */
+  origen: string;
 }
 
 type Partida = LineaPoliza & { codigo?: string; nombre?: string };
@@ -54,7 +58,7 @@ async function cargarRecibo(companyId: string, reciboId: string): Promise<Recibo
     `SELECT r.id, r.uuid, r.estatus, r.num_empleado, r.nombre, r.rfc, r.dias,
             r.total_percepciones, r.total_deducciones, COALESCE(r.total_otros_pagos,0) AS total_otros_pagos,
             r.total_gravado, r.total_exento, r.isr, r.imss, r.neto,
-            r.percepciones, r.deducciones, r.periodo_id,
+            r.percepciones, r.deducciones, r.periodo_id, r.origen,
             p.numero AS periodo_numero, p.concepto AS periodo_concepto,
             TO_CHAR(p.fecha_inicio,'YYYY-MM-DD') AS fecha_inicio,
             TO_CHAR(p.fecha_fin,'YYYY-MM-DD') AS fecha_fin, p.finiquito_tipo,
@@ -123,6 +127,19 @@ export async function representacionFiniquito(companyId: string, reciboId: strin
   };
 }
 
+/**
+ * Cómo se lee en la póliza un renglón que junta varios recibos.
+ *
+ * Con un solo nombre, ése. Con varios —el crédito y el seguro del INFONAVIT, dos
+ * uniformes distintos, los bonos y los «otros»— el de la lista: poner el del primero que
+ * apareció decía «Botas» para todo lo que se vendió en la quincena.
+ */
+function rotuloJunto(grupo: string, clave: string, nombres: Set<string>): string {
+  const [primero] = nombres;
+  if (nombres.size === 1) return primero;
+  return CONCEPTOS_NOMINA.find((c) => c.grupo === grupo && c.clave === clave)?.nombre || primero;
+}
+
 /** Las cuentas que la empresa asignó a cada concepto, y la lista de lo que haga falta. */
 async function cuentasDeConcepto(companyId: string) {
   const cfg = await conceptosConCuenta(companyId);
@@ -149,6 +166,7 @@ async function cuentasDeConcepto(companyId: string) {
  */
 export async function armarPoliza(companyId: string, reciboId: string) {
   const r = await cargarRecibo(companyId, reciboId);
+  const percepciones = percepcionesDeHoy(r.percepciones, r.origen);
   const { cuentaDe, pushFaltante, faltantes } = await cuentasDeConcepto(companyId);
   const lineas: Partida[] = [];
 
@@ -162,7 +180,7 @@ export async function armarPoliza(companyId: string, reciboId: string) {
   };
 
   // ── Percepciones → cargo 601.xx ──
-  for (const p of r.percepciones) {
+  for (const p of percepciones) {
     const importe = round2((Number(p.gravado) || 0) + (Number(p.exento) || 0));
     if (importe <= 0) continue;
     const cod = cuentaDe('PERCEPCION', p.clave);
@@ -185,10 +203,11 @@ export async function armarPoliza(companyId: string, reciboId: string) {
   for (const d of r.deducciones) {
     const importe = round2(d.importe);
     if (importe <= 0) continue;
-    const cod = cuentaDe('DEDUCCION', d.clave);
-    if (!cod) { pushFaltante('DEDUCCION', d.clave, d.concepto, importe); continue; }
+    const clave = claveDeConcepto('DEDUCCION', d.clave, d.concepto);
+    const cod = cuentaDe('DEDUCCION', clave);
+    if (!cod) { pushFaltante('DEDUCCION', clave, d.concepto, importe); continue; }
     const cta = await resolver(cod);
-    if (!cta) { pushFaltante('DEDUCCION', d.clave, `${d.concepto} (cuenta ${cod} inexistente)`, importe); continue; }
+    if (!cta) { pushFaltante('DEDUCCION', clave, `${d.concepto} (cuenta ${cod} inexistente)`, importe); continue; }
     lineas.push({ account_id: cta.id, codigo: cod, nombre: cta.nombre, abono: importe, concepto: d.concepto, uuid_cfdi: r.uuid });
   }
 
@@ -203,7 +222,7 @@ export async function armarPoliza(companyId: string, reciboId: string) {
 
   // ── Impuesto sobre nómina → cargo 601.29 / abono 212.01 ──
   const isn = await isnSvc.deRecibos(companyId, r.fecha_pago, [{
-    estado: r.entidad, percepciones: r.percepciones, deducciones: r.deducciones, asimilado: !!r.es_asimilados,
+    estado: r.entidad, percepciones, deducciones: r.deducciones, asimilado: !!r.es_asimilados,
   }]);
   lineas.push(...await partidasIsn(companyId, isn, cuentaDe, pushFaltante));
 
@@ -344,7 +363,7 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
   if (p.finiquito_tipo) throw new ValidationError('Ese periodo es un finiquito/liquidación: usa la póliza por recibo.');
 
   const rec = await query<any>(
-    `SELECT COALESCE(r.total_otros_pagos,0) AS total_otros_pagos, r.neto, r.percepciones, r.deducciones, r.uuid,
+    `SELECT COALESCE(r.total_otros_pagos,0) AS total_otros_pagos, r.neto, r.percepciones, r.deducciones, r.uuid, r.origen,
             ${ENTIDAD_DEL_RECIBO} AS entidad
        FROM nomina_recibos r
        LEFT JOIN nomina_empleados e ON e.id = r.empleado_id
@@ -352,21 +371,24 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
     [periodoId, companyId]);
   if (rec.rows.length === 0) throw new ValidationError('El periodo no tiene recibos calculados todavía.');
 
-  // Agregado por CLAVE de concepto (percepciones y deducciones), más subsidio y neto.
-  const perc = new Map<string, { concepto: string; importe: number }>();
-  const ded = new Map<string, { concepto: string; importe: number }>();
+  // Agregado por concepto de la lista (percepciones y deducciones), más subsidio y neto.
+  type Junto = Map<string, { nombres: Set<string>; importe: number }>;
+  const perc: Junto = new Map();
+  const ded: Junto = new Map();
+  const juntar = (m: Junto, clave: string, concepto: string, importe: number) => {
+    if (importe <= 0) return;
+    const e = m.get(clave) || { nombres: new Set<string>(), importe: 0 };
+    e.nombres.add(concepto); e.importe += importe; m.set(clave, e);
+  };
   let subsidio = 0, neto = 0, timbrados = 0;
   for (const row of rec.rows) {
     if (row.uuid) timbrados++;
-    for (const x of (Array.isArray(row.percepciones) ? row.percepciones : [])) {
-      const imp = (Number(x.gravado) || 0) + (Number(x.exento) || 0);
-      if (imp <= 0) continue;
-      const e = perc.get(x.clave) || { concepto: x.concepto, importe: 0 }; e.importe += imp; perc.set(x.clave, e);
+    row.percepciones = percepcionesDeHoy(row.percepciones, row.origen);
+    for (const x of row.percepciones) {
+      juntar(perc, x.clave, x.concepto, (Number(x.gravado) || 0) + (Number(x.exento) || 0));
     }
     for (const x of (Array.isArray(row.deducciones) ? row.deducciones : [])) {
-      const imp = Number(x.importe) || 0;
-      if (imp <= 0) continue;
-      const e = ded.get(x.clave) || { concepto: x.concepto, importe: 0 }; e.importe += imp; ded.set(x.clave, e);
+      juntar(ded, claveDeConcepto('DEDUCCION', x.clave, x.concepto), x.concepto, Number(x.importe) || 0);
     }
     subsidio += Number(row.total_otros_pagos) || 0;
     neto += Number(row.neto) || 0;
@@ -378,11 +400,12 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
   // Percepciones → cargo 601.xx
   for (const [clave, v] of perc) {
     const importe = round2(v.importe); if (importe <= 0) continue;
+    const concepto = rotuloJunto('PERCEPCION', clave, v.nombres);
     const cod = cuentaDe('PERCEPCION', clave);
-    if (!cod) { pushFaltante('PERCEPCION', clave, v.concepto, importe); continue; }
+    if (!cod) { pushFaltante('PERCEPCION', clave, concepto, importe); continue; }
     const cta = await resolverCuenta(companyId, cod);
-    if (!cta) { pushFaltante('PERCEPCION', clave, `${v.concepto} (cuenta ${cod} inexistente)`, importe); continue; }
-    lineas.push({ account_id: cta.id, codigo: cod, nombre: cta.nombre, cargo: importe, concepto: v.concepto });
+    if (!cta) { pushFaltante('PERCEPCION', clave, `${concepto} (cuenta ${cod} inexistente)`, importe); continue; }
+    lineas.push({ account_id: cta.id, codigo: cod, nombre: cta.nombre, cargo: importe, concepto });
   }
   // Subsidio al empleo → cargo 110.01
   const subs = round2(subsidio);
@@ -395,11 +418,12 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
   // Deducciones → abono 216.xx / 205
   for (const [clave, v] of ded) {
     const importe = round2(v.importe); if (importe <= 0) continue;
+    const concepto = rotuloJunto('DEDUCCION', clave, v.nombres);
     const cod = cuentaDe('DEDUCCION', clave);
-    if (!cod) { pushFaltante('DEDUCCION', clave, v.concepto, importe); continue; }
+    if (!cod) { pushFaltante('DEDUCCION', clave, concepto, importe); continue; }
     const cta = await resolverCuenta(companyId, cod);
-    if (!cta) { pushFaltante('DEDUCCION', clave, `${v.concepto} (cuenta ${cod} inexistente)`, importe); continue; }
-    lineas.push({ account_id: cta.id, codigo: cod, nombre: cta.nombre, abono: importe, concepto: v.concepto });
+    if (!cta) { pushFaltante('DEDUCCION', clave, `${concepto} (cuenta ${cod} inexistente)`, importe); continue; }
+    lineas.push({ account_id: cta.id, codigo: cod, nombre: cta.nombre, abono: importe, concepto });
   }
   // Neto → abono 210.01
   const netoR = round2(neto);
@@ -412,7 +436,7 @@ export async function armarPolizaPeriodo(companyId: string, periodoId: string) {
   // Impuesto sobre nómina → cargo 601.29 / abono 212.01, por estado
   const isn = await isnSvc.deRecibos(companyId, p.fecha_pago || p.fecha_fin, rec.rows.map((row) => ({
     estado: row.entidad || null,
-    percepciones: Array.isArray(row.percepciones) ? row.percepciones : [],
+    percepciones: row.percepciones,
     deducciones: Array.isArray(row.deducciones) ? row.deducciones : [],
     asimilado: !!p.es_asimilados,
   })));

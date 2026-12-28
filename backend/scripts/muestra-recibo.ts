@@ -40,12 +40,12 @@ async function main() {
     percepciones: [
       { tipo: '001', clave: '001', concepto: 'Sueldos, salarios, rayas y jornales', gravado: 15_000, exento: 0, importe: 15_000 },
       { tipo: '029', clave: '014', concepto: 'Vales de despensa', gravado: 1_200, exento: 1_800, importe: 3_000 },
-      { tipo: '049', clave: '021', concepto: 'Participación de los trabajadores en las utilidades', gravado: 0, exento: 500, importe: 500 },
+      { tipo: '003', clave: '021', concepto: 'Participación de los trabajadores en las utilidades', gravado: 0, exento: 500, importe: 500 },
     ],
     deducciones: [
       { tipo: '002', clave: '002', concepto: 'ISR', importe: 2_412.4 },
       { tipo: '001', clave: '001', concepto: 'Seguridad social', importe: 900 },
-      { tipo: '004', clave: '004', concepto: 'Otros (crédito INFONAVIT)', importe: 1_000 },
+      { tipo: '009', clave: '009', concepto: 'Crédito INFONAVIT', importe: 1_000 },
     ],
     otrosPagos: [
       { tipo: '002', clave: '002', concepto: 'Subsidio para el empleo', gravado: 0, exento: 0, importe: 0 },

@@ -31,6 +31,8 @@
  *   la base incluye el salario. Esa regla se conserva tal cual.
  */
 
+import { ASIMILADO } from './claves-sat';
+
 /* ═══════════════════ LO QUE EL MOTOR NECESITA SABER ═══════════════════ */
 
 export interface RenglonTarifa {
@@ -146,9 +148,12 @@ export interface ConceptoPercepcion {
 export const PERCEPCIONES: ConceptoPercepcion[] = [
   { clave: '013', nombre: 'Cuotas sindicales pagadas por el patrón', tipo: 'exento_total' },
   { clave: '050', nombre: 'Viáticos comprobados',                    tipo: 'exento_total' },
+  /* 024 y 011 eran un solo concepto («Seguro de retiro / vida»), igual que 006 y 005
+   * («Caja / fondo de ahorro»). El SAT los separa; cada uno grava como gravaba junto. */
   { clave: '024', nombre: 'Seguro de retiro',                         tipo: 'exento_total' },
+  { clave: '011', nombre: 'Prima de seguro de vida',                  tipo: 'exento_total' },
   { clave: '012', nombre: 'Seguro de gastos médicos mayores',         tipo: 'exento_total' },
-  { clave: '004', nombre: 'Reembolso de gastos médicos',              tipo: 'exento_total' },
+  { clave: '004', nombre: 'Reembolso de gastos médicos, dentales y hospitalarios', tipo: 'exento_total' },
   { clave: '014', nombre: 'Subsidios por incapacidad',                tipo: 'exento_total' },
   { clave: '015', nombre: 'Becas para trabajadores y/o hijos',        tipo: 'exento_total' },
   { clave: '035', nombre: 'Ayuda para anteojos',                      tipo: 'exento_total' },
@@ -176,9 +181,14 @@ export const PERCEPCIONES: ConceptoPercepcion[] = [
 
   { clave: '019', nombre: 'Horas extras',          tipo: 'manual' },
   { clave: '020', nombre: 'Prima dominical',       tipo: 'manual' },
+  /* Vigentes desde el 01/01/2026. La exención depende de cuánto gana la persona y de lo
+   * que ya se le exentó por horas extra en la semana (Art. 93 Fr. I LISR): se captura. */
+  { clave: '054', nombre: 'Días de descanso laborados', tipo: 'manual' },
+  { clave: '055', nombre: 'Días de descanso obligatorios laborados', tipo: 'manual' },
   { clave: '022', nombre: 'Prima de antigüedad',   tipo: 'manual' },
   { clave: '025', nombre: 'Indemnización',         tipo: 'manual' },
   { clave: '006', nombre: 'Caja de ahorro',        tipo: 'manual' },
+  { clave: '005', nombre: 'Fondo de ahorro',       tipo: 'manual' },
   { clave: '036', nombre: 'Ayuda para transporte', tipo: 'manual' },
   { clave: '023', nombre: 'Pagos por separación',  tipo: 'manual' },
 ];
@@ -295,8 +305,15 @@ export const DEDUCCIONES_POR_DIAS = new Set(['020']);   // faltas y retardos
  *
  * La base se mensualiza, se busca el renglón, se resta el subsidio y el
  * resultado se devuelve a la escala del periodo. El subsidio NUNCA hace que el
- * ISR sea negativo: `Math.max(…, 0)`. Lo que sobra del subsidio se entrega
- * como "subsidio al empleo" y se reporta aparte, no como un ISR en contra.
+ * ISR sea negativo: `Math.max(…, 0)`.
+ *
+ * LO QUE SOBRA DEL SUBSIDIO NO SE ENTREGA
+ * Con el decreto anterior (DOF 11/12/2013) la diferencia se le pagaba al
+ * trabajador. Con el vigente (DOF 01/05/2024, artículo segundo, segundo párrafo)
+ * no se aplica después ni se entrega «cantidad alguna por concepto del subsidio
+ * para el empleo». Así que el `isr` que sale de aquí ya lo trae restado, y
+ * `subsidio` sólo INFORMA de cuánto fue: sumarlo al neto lo pagaría dos veces
+ * (ERRORES #214).
  */
 export function calcularIsr(
   baseGravablePeriodo: number,
@@ -517,7 +534,8 @@ export interface EntradaCalculo {
   infonavit?: DatosInfonavit;
   pension?: DatosPension;
   /** Asimilados a salarios: ISR mensual sobre el ingreso, SIN subsidio y sin
-   *  IMSS. El ingreso va como "otros ingresos" y es totalmente gravable. */
+   *  IMSS. El ingreso va como "otros ingresos", es totalmente gravable y sale
+   *  en un solo renglón con la clave 046. */
   asimilado?: boolean;
   /** Pago extraordinario (aguinaldo): NO hay sueldo por días ni cuotas IMSS /
    *  INFONAVIT (el aguinaldo ya va integrado en el SDI, Art. 27 LSS). Lo pagado
@@ -557,9 +575,11 @@ export interface Recibo {
   deducciones: Deduccion[];
   totalPercepciones: number;
   totalDeducciones: number;
-  totalOtrosPagos: number;
   baseGravable: number;
+  /** Lo que se le retiene, con el subsidio YA restado. */
   isr: number;
+  /** Cuánto bajó el ISR por el subsidio al empleo. Es informativo: no se paga ni
+   *  entra al neto. */
   subsidio: number;
   imss: number;
   neto: number;
@@ -604,9 +624,12 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
     if (imp <= 0) continue;
     /* Asimilados: el ingreso es totalmente gravable, sin la exención del Art. 93
      * (que es de la relación laboral). Se aplica el ISR al ingreso completo. */
-    const { gravado, exento } = asimilado
-      ? { gravado: pesos(imp), exento: 0 }
-      : partirGravadoExento(oi.clave, imp, ctx, oi.gravadoManual);
+    if (asimilado) {
+      gravadoOtros += pesos(imp);
+      totalOtros += imp;
+      continue;
+    }
+    const { gravado, exento } = partirGravadoExento(oi.clave, imp, ctx, oi.gravadoManual);
     const cat = PERCEPCION_POR_CLAVE.get(oi.clave);
     percepciones.push({
       /* Los viáticos no comprobados se capturan como '050NC' para poder
@@ -622,10 +645,21 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
 
   /* ── La exención del salario mínimo ── */
   const ganaMinimo = salarioDiario <= smgDeZona(e, zona);
-  const sueldoExento = ganaMinimo && gravadoOtros === 0;
+  const sueldoExento = !asimilado && ganaMinimo && gravadoOtros === 0;
   const sueldoGravable = sueldoExento ? 0 : sueldo;
 
-  if (!extra) percepciones.unshift({
+  const baseGravable = pesos(sueldoGravable + gravadoOtros);
+  const totalPercepciones = pesos(sueldo + totalOtros);
+
+  if (asimilado) {
+    /* Un solo renglón, en la 046. Un asimilado no tiene sueldo: antes llevaba además
+     * la 001 en ceros, que el SAT rechaza (validaciones NOM75 y NOM110). */
+    if (totalPercepciones > 0) percepciones.push({
+      clave: ASIMILADO.clave,
+      concepto: ASIMILADO.nombre,
+      gravado: totalPercepciones, exento: 0, importe: totalPercepciones,
+    });
+  } else if (!extra) percepciones.unshift({
     clave: '001',
     concepto: 'Sueldos, salarios, rayas y jornales',
     gravado: sueldoGravable,
@@ -633,9 +667,6 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
     importe: sueldo,
     esSueldoDelPeriodo: true,
   });
-
-  const baseGravable = pesos(sueldoGravable + gravadoOtros);
-  const totalPercepciones = pesos(sueldo + totalOtros);
 
   /* ── Impuestos y cuotas ── */
   let { isr, subsidio, baseMensual, renglon } = calcularIsr(baseGravable, periodicidad, e, { sinSubsidio: !!asimilado });
@@ -662,12 +693,12 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
   if (infonavit.credito > 0) {
     /* 009 = «Préstamos provenientes del INFONAVIT»: así lo pide el SAT en sus
      * preguntas frecuentes del complemento de nómina. Hasta el 28/12/2026 salía
-     * como 004 «Otros» (ERRORES #211). El seguro de daños se cobra con el crédito
-     * y se entera junto con él, por eso lleva la misma clave. */
+     * como 004 «Otros» (ERRORES #211). El seguro de daños se queda en 004: el SAT no
+     * le dio clave (ver `esInfonavit`). */
     deducciones.push({ clave: '009', concepto: 'Crédito INFONAVIT', importe: infonavit.credito });
   }
   if (infonavit.seguroDanos > 0) {
-    deducciones.push({ clave: '009', concepto: 'Seguro de daños INFONAVIT', importe: infonavit.seguroDanos });
+    deducciones.push({ clave: '004', concepto: 'Seguro de daños INFONAVIT', importe: infonavit.seguroDanos });
   }
   if (pension > 0)     deducciones.push({ clave: '007', concepto: 'Pensión alimenticia', importe: pension });
 
@@ -687,21 +718,17 @@ export function calcularRecibo(entrada: EntradaCalculo, e: Ejercicio): Recibo {
 
   const totalDeducciones = pesos(deducciones.reduce((s, d) => s + d.importe, 0));
 
-  /* El subsidio entregado en efectivo va en OtrosPagos del CFDI, no como una
-   * percepción: no es un ingreso del trabajador sino un pago del fisco. */
-  const totalOtrosPagos = subsidio;
-
   return {
     percepciones,
     deducciones,
     totalPercepciones,
     totalDeducciones,
-    totalOtrosPagos,
     baseGravable,
     isr,
     subsidio,
     imss: imss.total,
-    neto: pesos(totalPercepciones - totalDeducciones + totalOtrosPagos),
+    /* El subsidio no aparece: ya está dentro del ISR, que se retuvo de menos. */
+    neto: pesos(totalPercepciones - totalDeducciones),
     detalle: {
       sueldoPeriodo: sueldo,
       sueldoExentoPorSalarioMinimo: sueldoExento,

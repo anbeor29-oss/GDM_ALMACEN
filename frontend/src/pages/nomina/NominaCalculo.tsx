@@ -35,6 +35,11 @@ import { useCapacidades, CAP } from '@/utils/capacidades';
 const money = (n: any) =>
   Number(n ?? 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
+/* En qué columna va un descuento. El crédito y el seguro de daños del INFONAVIT se
+ * timbran con claves distintas (009 y 004), pero al revisar es un solo descuento, y la
+ * 004 es la de «Otros». */
+const columnaDeduc = (d: any): string => (/infonavit/i.test(d.concepto || '') ? '009' : d.clave);
+
 const TIPOS = [
   { id: 'SEMANAL',   label: 'Semanal',   emoji: '📅', detalle: 'Hasta 53 periodos al año' },
   { id: 'QUINCENAL', label: 'Quincenal', emoji: '📆', detalle: '24 periodos al año' },
@@ -74,13 +79,14 @@ export function NominaCalculoPage() {
     for (const r of (pre?.renglones || [])) {
       for (const d of (r.deducciones || [])) {
         if (['001', '002', '011', '012'].includes(d.clave)) continue;
-        if (!m.has(d.clave)) m.set(d.clave, d.concepto || `D${d.clave}`);
+        const col = columnaDeduc(d);
+        if (!m.has(col)) m.set(col, col === '009' ? 'INFONAVIT' : d.concepto || `D${d.clave}`);
       }
     }
     return [...m.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
   }, [pre]);
   const dedDe = (r: any, clave: string) =>
-    (r.deducciones || []).filter((d: any) => d.clave === clave)
+    (r.deducciones || []).filter((d: any) => columnaDeduc(d) === clave)
       .reduce((s: number, d: any) => s + (Number(d.importe) || 0), 0);
   const totalDed = (clave: string) =>
     (pre?.renglones || []).reduce((a: number, r: any) => a + dedDe(r, clave), 0);
@@ -781,7 +787,9 @@ export function NominaCalculoPage() {
                           <Cifra rotulo="Exento" valor={money(pre.totales.exento)} />
                           {pre.totales.subsidio > 0 && (
                             <Cifra rotulo="Subsidio al empleo"
-                              valor={money(pre.totales.subsidio)} />
+                              valor={money(pre.totales.subsidio)}
+                              nota="ya restado del ISR"
+                              titulo="Es ISR que no se les retuvo. No se paga aparte ni se suma al neto (decreto del 01/05/2024)." />
                           )}
                           {/* Lo paga la empresa y no toca el neto: por eso va aquí,
                               con las cifras del pie, y no como columna. */}

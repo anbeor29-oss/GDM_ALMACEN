@@ -141,6 +141,12 @@ describe('la base de un recibo', () => {
     expect(baseDelRecibo({ ...pago, asimilado: true }, []).base).toBe(800000n);
     expect(baseDelRecibo({ ...pago, asimilado: false }, [ASIMILADOS]).base).toBe(800000n);
   });
+
+  test('la clave 046 es de asimilados aunque el periodo no lo diga', () => {
+    const pago = { estado: 'JAL', percepciones: [{ clave: '001', gravado: 500 }, { clave: '046', gravado: 8000 }], deducciones: [] };
+    expect(baseDelRecibo(pago, [ASIMILADOS]).base).toBe(50000n);
+    expect(baseDelRecibo(pago, []).base).toBe(850000n);
+  });
 });
 
 describe('el impuesto', () => {

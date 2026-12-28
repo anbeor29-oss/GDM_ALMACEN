@@ -11,6 +11,28 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 — Subsidio al empleo en el neto, y las claves de nómina separadas de las del SAT
+
+**Decisión del usuario:** «Corrijo el neto y separo las claves; lo ya guardado no se toca».
+
+- **Subsidio (ERRORES #214):** el neto ya no lo suma. Desde el decreto del 01/05/2024 sólo baja el ISR.
+  El recibo guarda lo aplicado en `subsidio_aplicado` (migración `2026-12-31d`), que es lo que lee el
+  reporte de ISR.
+- **Claves (ERRORES #215):** NEXO traduce al leer y al armar el XML, sin migrar lo guardado. Se separan
+  005/006 y 011/024, entran 054 y 055, el asimilado sale todo en 046 y el seguro de daños del INFONAVIT
+  regresa a la 004. Jubilaciones no se dejan timbrar mientras falte su nodo.
+- **SBC bimestral:** la clasificación de conceptos ya se guarda, es por empresa (migración
+  `2026-12-31e`) y avisa de lo que nadie ha clasificado.
+- **Para revisar producción,** dos scripts que sólo leen: `scripts/claves-nomina-afectadas.js` y
+  `scripts/subsidio-de-mas.js` (con `detalle`, por trabajador).
+- **Verificado:** 3,070 pruebas y tipos de backend y frontend; ensayo `scripts/ensayo/claves-nomina.ts`
+  contra Postgres, 40 de 40, y el del ISN, 35 de 35; 72 sabotajes, todos detectados; la rejilla, la
+  clasificación del SBC y la asignación de cuentas vistas en el navegador, en local.
+- **No hecho:** nada se probó contra el PAC ni en producción. Los recibos ya cerrados conservan su neto.
+  Quedan tres decisiones del usuario que mueven el ISR (PENDIENTES § «Nomina: claves de percepcion»).
+
+---
+
 ## 28/12/2026 — Claves de percepción del SAT y cuotas IMSS 2023–2030
 
 - **Claves (ERRORES #211):** se bajó el `cat_Nomina.xls` del SAT (c_TipoPercepcion v2 rev. 4,

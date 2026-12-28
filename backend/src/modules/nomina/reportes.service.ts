@@ -218,13 +218,17 @@ export async function cfdi(companyId: string, f: Filtro) {
   };
 }
 
+/* Cuánto subsidio llevó cada recibo. Los cerrados antes del 28/12/2026 lo guardaron
+ * en otros pagos, y los importados traen ahí lo que diga su sistema (ERRORES #214). */
+const SUBSIDIO = 'COALESCE(r.subsidio_aplicado, r.total_otros_pagos)';
+
 /**
  * Reporte de ISR — lo retenido por el Art. 96.
  *
  * Se agrupa por TRABAJADOR y no por periodo: así se lee como la constancia
  * anual y se cuadra con lo que cada quien va a ver en su declaración. La
- * columna del subsidio va aparte porque no es una retención — es dinero que se
- * le entregó y que el patrón acredita.
+ * columna del subsidio va aparte porque no es una retención: es la parte del ISR
+ * que NO se le retuvo. La tarifa da `isr + subsidio`.
  */
 export async function isr(companyId: string, f: Filtro) {
   revisarRango(f);
@@ -237,7 +241,7 @@ export async function isr(companyId: string, f: Filtro) {
             SUM(r.total_exento)                  AS exento,
             SUM(r.total_percepciones)            AS percepciones,
             SUM(r.isr)                           AS isr,
-            SUM(r.total_otros_pagos)             AS subsidio
+            SUM(${SUBSIDIO})                     AS subsidio
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
       WHERE ${cond}
@@ -253,7 +257,7 @@ export async function isr(companyId: string, f: Filtro) {
             COUNT(*)::int         AS trabajadores,
             SUM(r.total_gravado)  AS gravado,
             SUM(r.isr)            AS isr,
-            SUM(r.total_otros_pagos) AS subsidio
+            SUM(${SUBSIDIO})      AS subsidio
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
       WHERE ${cond}

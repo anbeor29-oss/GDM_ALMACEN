@@ -26,6 +26,7 @@
 import { ValidationError } from '../../middleware/errorHandler';
 import { fechaMx } from '../../utils/fecha-mx';
 import { PERCEPCIONES } from './motor';
+import { ASIMILADO } from './claves-sat';
 
 /** Las 32 entidades, con su clave del catálogo c_Estado del SAT. */
 export const ESTADOS_MX: ReadonlyArray<{ clave: string; nombre: string }> = [
@@ -71,9 +72,9 @@ export function nombreEstado(clave: string): string {
 }
 
 /**
- * Los pagos a asimilados a salarios no son una clave de percepción: pueden traer
- * cualquiera. Lo que los distingue es el periodo, y por eso llevan su propia
- * marca dentro de la lista de lo que el estado no grava.
+ * Los pagos a asimilados a salarios llevan su propia marca dentro de la lista de lo
+ * que el estado no grava. Se reconocen por la clave 046 del SAT o por el periodo: los
+ * recibos anteriores al 28/12/2026 traen cualquier clave.
  */
 export const ASIMILADOS = 'ASIMILADOS';
 
@@ -196,13 +197,15 @@ export function impuestoDe(baseEnCentavos: bigint, tasa: string): bigint {
 /** Cómo se llega de lo pagado a la base, para UN recibo. En centavos. */
 export function baseDelRecibo(r: ReciboParaIsn, excluye: string[]) {
   const fuera = new Set(excluye);
+  const sinAsimilados = fuera.has(ASIMILADOS);
   let percepciones = 0n;
   let noGravado = 0n;
   for (const p of r.percepciones || []) {
     const importe = centavos(p.gravado) + centavos(p.exento);
     if (importe <= 0n) continue;
     percepciones += importe;
-    if (fuera.has(p.clave) || (r.asimilado && fuera.has(ASIMILADOS))) noGravado += importe;
+    const esAsimilado = r.asimilado || p.clave === ASIMILADO.clave;
+    if (fuera.has(p.clave) || (sinAsimilados && esAsimilado)) noGravado += importe;
   }
   let noPagado = 0n;
   for (const d of r.deducciones || []) {

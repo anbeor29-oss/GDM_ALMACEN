@@ -484,10 +484,11 @@ router.get('/tiempo-extra/:periodoId/pdf', asyncHandler(async (req: Request, res
 
 /* ── SBC bimestral / salario variable (Checador etapa 4) ── */
 router.get('/sbc/integracion', asyncHandler(async (req: Request, res: Response) =>
-  res.json({ success: true, data: await sbcBimestral.listarIntegracion() })));
+  res.json({ success: true, data: await sbcBimestral.listarIntegracion(companyId(req)) })));
 
 router.put('/sbc/integracion', soloAdmin, asyncHandler(async (req: Request, res: Response) =>
-  res.json({ success: true, data: await sbcBimestral.guardarIntegracion(String(req.body?.clave || ''), !!req.body?.integra, req.body?.confirmado) })));
+  res.json({ success: true, data: await sbcBimestral.guardarIntegracion(
+    companyId(req), String(req.body?.clave || ''), req.body?.integra, req.user?.userId) })));
 
 /** Calcula (y guarda) el SBC variable del bimestre. */
 router.post('/sbc/:anio/:bimestre/calcular', soloAdmin, asyncHandler(async (req: Request, res: Response) => {

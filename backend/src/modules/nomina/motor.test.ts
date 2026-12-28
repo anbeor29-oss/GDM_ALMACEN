@@ -237,8 +237,107 @@ describe('calcularRecibo — la regla del salario mínimo (Art. 93 Fr. XIV)', ()
   });
 });
 
+/**
+ * El subsidio se resta del ISR y ahí se acaba (ERRORES #214).
+ *
+ * Decreto del DOF 01/05/2024, artículo segundo, segundo párrafo: lo que sobre no se
+ * aplica después ni se entrega. Los números de abajo están hechos a mano, con el
+ * subsidio de 2026 (535.65 al mes hasta 11,492.66 de ingreso) sobre la tarifa de este
+ * banco de pruebas.
+ */
+describe('calcularRecibo — el subsidio al empleo no se paga', () => {
+  const conDecreto: Ejercicio = {
+    ...E2026, subsidio: [{ limite_inferior: 0.01, limite_superior: 11492.66, subsidio: 535.65 }],
+  };
+  const base = {
+    salarioDiario: 350, sdi: 367.26, zona: 'general' as const, periodicidad: 'QUINCENAL' as const,
+  };
+
+  /**
+   * Quincena completa, 350 × 15 = 5,250.
+   *   al mes: 5,250 × 30.4/15 = 10,640 → renglón 3
+   *   tarifa: 371.83 + (10,640 − 6,332.06) × 10.88 % = 840.533872
+   *   menos el subsidio: 840.533872 − 535.65 = 304.883872 → a la quincena 150.44
+   *   IMSS: (367.26 − 339.42) × 0.4 % × 15 + 367.26 × (0.625 % + 1.125 %) × 15 = 98.08
+   *   neto: 5,250 − 150.44 − 98.08 = 5,001.48
+   * Con el error salían 5,265.78: los 264.30 del subsidio, otra vez.
+   */
+  it('una quincena con subsidio paga percepciones menos deducciones, y nada más', () => {
+    const r = calcularRecibo({ ...base, dias: 15 }, conDecreto);
+    expect(r.isr).toBe(150.44);
+    expect(r.subsidio).toBe(264.30);
+    expect(r.imss).toBe(98.08);
+    expect(r.neto).toBe(5001.48);
+  });
+
+  /**
+   * Sólo 3 días, 1,050: al mes 2,128 → tarifa 14.32 + 1,381.95 × 6.40 % = 102.7648.
+   * El subsidio (535.65) lo cubre completo y sobra: el ISR queda en cero y lo que
+   * sobra no se le da a nadie. Neto = 1,050 − 19.62 de IMSS.
+   */
+  it('lo que sobra del subsidio no se entrega', () => {
+    const r = calcularRecibo({ ...base, dias: 3 }, conDecreto);
+    expect(r.isr).toBe(0);
+    expect(r.subsidio).toBe(50.71);
+    expect(r.neto).toBe(1030.38);
+  });
+
+  it('el subsidio que se informa es justo lo que el ISR bajó', () => {
+    const sin: Ejercicio = { ...conDecreto, subsidio: [] };
+    for (const dias of [3, 9, 15]) {
+      const con = calcularRecibo({ ...base, dias }, conDecreto);
+      expect(con.subsidio).toBeGreaterThan(0);
+      expect(con.isr + con.subsidio).toBeCloseTo(calcularRecibo({ ...base, dias }, sin).isr, 1);
+    }
+  });
+});
+
+describe('los conceptos que el SAT separa gravan igual que cuando iban juntos', () => {
+  const ctx = { ejercicio: E2026, zona: 'general' as const, salarioDiario: 500, dias: 15 };
+
+  it.each([['005', '006'], ['011', '024'], ['054', '019'], ['055', '019']])('%s grava como %s', (nueva, otra) => {
+    for (const manual of [undefined, 0, 400]) {
+      expect(partirGravadoExento(nueva, 1000, ctx, manual)).toEqual(partirGravadoExento(otra, 1000, ctx, manual));
+    }
+  });
+
+  it('el seguro de vida es exento y el fondo de ahorro grava lo que se capture', () => {
+    expect(partirGravadoExento('011', 1000, ctx)).toEqual({ gravado: 0, exento: 1000 });
+    expect(partirGravadoExento('005', 1000, ctx, 250)).toEqual({ gravado: 250, exento: 750 });
+  });
+});
+
+describe('calcularRecibo — asimilados a salarios', () => {
+  const base = {
+    salarioDiario: 0, sdi: 0, dias: 30, zona: 'general' as const, periodicidad: 'MENSUAL' as const, asimilado: true,
+  };
+
+  /* 10,000 al mes: 371.83 + (10,000 − 6,332.06) × 10.88 % = 770.90. Sin subsidio ni IMSS. */
+  it('todo lo que se le paga sale en un solo renglón, en la 046 y gravado', () => {
+    const r = calcularRecibo({
+      ...base, otrosIngresos: [{ clave: '028', importe: 7000 }, { clave: '050', importe: 3000 }],
+    }, E2026);
+    expect(r.percepciones).toEqual([
+      { clave: '046', concepto: 'Ingresos asimilados a salarios', gravado: 10000, exento: 0, importe: 10000 },
+    ]);
+    expect(r.deducciones).toEqual([expect.objectContaining({ clave: '002', importe: 770.90 })]);
+    expect(r.subsidio).toBe(0);
+    expect(r.neto).toBe(9229.10);
+  });
+
+  it('sin pago no lleva percepciones: el SAT rechaza una en ceros', () => {
+    expect(calcularRecibo(base, E2026).percepciones).toEqual([]);
+  });
+
+  it('la exención de quien gana el salario mínimo es de la relación laboral, no suya', () => {
+    const r = calcularRecibo({ ...base, salarioDiario: 300, sdi: 300 }, E2026);
+    expect(r.percepciones).toEqual([expect.objectContaining({ clave: '046', gravado: 9000, exento: 0 })]);
+    expect(r.isr).toBeGreaterThan(0);
+  });
+});
+
 describe('calcularRecibo — el recibo completo cuadra', () => {
-  it('neto = percepciones − deducciones + subsidio entregado', () => {
+  it('neto = percepciones − deducciones', () => {
     const r = calcularRecibo({
       salarioDiario: 500, sdi: 527.40, dias: 15,
       zona: 'general', periodicidad: 'QUINCENAL',
@@ -252,7 +351,7 @@ describe('calcularRecibo — el recibo completo cuadra', () => {
     const sumaDed  = pesos(r.deducciones.reduce((s, d) => s + d.importe, 0));
     expect(r.totalPercepciones).toBe(sumaPerc);
     expect(r.totalDeducciones).toBe(sumaDed);
-    expect(r.neto).toBe(pesos(r.totalPercepciones - r.totalDeducciones + r.totalOtrosPagos));
+    expect(r.neto).toBe(pesos(sumaPerc - sumaDed));
   });
 
   it('cada percepción reparte su importe entre gravado y exento, sin perder centavos', () => {

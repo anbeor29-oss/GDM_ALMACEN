@@ -16,6 +16,8 @@
  * provisiones y el neto llevan clave interna porque no vienen en el CFDI. La
  * `sugerida` es sólo una pista del agrupador SAT; la cuenta la fija el usuario.
  */
+import { ASIMILADO, esInfonavit } from './claves-sat';
+
 export type GrupoConcepto = 'PERCEPCION' | 'DEDUCCION' | 'NETO' | 'PROVISION';
 
 export interface ConceptoNomina {
@@ -29,14 +31,17 @@ export interface ConceptoNomina {
   opcional?: true;
 }
 
-/** Claves del recibo que en esta lista tienen nombre propio. */
-const CON_NOMBRE_PROPIO: Record<string, string> = {
-  'DEDUCCION|011': 'FONACOT',
-  'DEDUCCION|009': 'INFONAVIT',
+/**
+ * Con qué clave se busca aquí un concepto del recibo.
+ *
+ * El nombre del concepto hace falta por el seguro de daños del INFONAVIT: se timbra en
+ * la 004 «Otros», pero se le debe al INFONAVIT igual que su crédito y va a su cuenta.
+ */
+export const claveDeConcepto = (grupo: string, clave: string, concepto?: string | null): string => {
+  if (grupo !== 'DEDUCCION') return clave;
+  if (esInfonavit({ clave, concepto })) return 'INFONAVIT';
+  return clave === '011' ? 'FONACOT' : clave;
 };
-/** Con qué clave se busca aquí un concepto del recibo. */
-export const claveDeConcepto = (grupo: string, clave: string): string =>
-  CON_NOMBRE_PROPIO[`${grupo}|${clave}`] || clave;
 
 /** Adónde va lo que no tiene concepto propio (p. ej. una nómina traída de otro sistema):
  *  así ninguna póliza se atora por una clave a la que nadie puede ponerle cuenta. */
@@ -47,6 +52,8 @@ export const CONCEPTOS_NOMINA: ConceptoNomina[] = [
   { grupo: 'PERCEPCION', clave: '001', nombre: 'Sueldos, salarios, rayas y jornales', lado: 'cargo', sugerida: '601.01' },
   { grupo: 'PERCEPCION', clave: '019', nombre: 'Horas extra', lado: 'cargo', sugerida: '601.01' },
   { grupo: 'PERCEPCION', clave: '020', nombre: 'Prima dominical', lado: 'cargo', sugerida: '601.01' },
+  { grupo: 'PERCEPCION', clave: '054', nombre: 'Días de descanso laborados', lado: 'cargo', sugerida: '601.09', opcional: true },
+  { grupo: 'PERCEPCION', clave: '055', nombre: 'Días de descanso obligatorios laborados', lado: 'cargo', sugerida: '601.09', opcional: true },
   { grupo: 'PERCEPCION', clave: '021', nombre: 'Prima vacacional', lado: 'cargo', sugerida: '601.07' },
   { grupo: 'PERCEPCION', clave: '002', nombre: 'Gratificación anual (aguinaldo)', lado: 'cargo', sugerida: '601.12' },
   { grupo: 'PERCEPCION', clave: '003', nombre: 'Participación de utilidades (PTU)', lado: 'cargo', sugerida: '601.21' },
@@ -59,10 +66,12 @@ export const CONCEPTOS_NOMINA: ConceptoNomina[] = [
   { grupo: 'PERCEPCION', clave: '025', nombre: 'Indemnizaciones', lado: 'cargo', sugerida: '601.13' },
   { grupo: 'PERCEPCION', clave: '049', nombre: 'Premios de asistencia', lado: 'cargo', sugerida: '601.04' },
   { grupo: 'PERCEPCION', clave: '050', nombre: 'Viáticos', lado: 'cargo', sugerida: '601.49' },
-  { grupo: 'PERCEPCION', clave: '004', nombre: 'Reembolso de gastos médicos', lado: 'cargo', sugerida: '601.17', opcional: true },
+  { grupo: 'PERCEPCION', clave: '004', nombre: 'Reembolso de gastos médicos, dentales y hospitalarios', lado: 'cargo', sugerida: '601.17', opcional: true },
+  { grupo: 'PERCEPCION', clave: '005', nombre: 'Fondo de ahorro (aportación de la empresa)', lado: 'cargo', sugerida: '601.19', opcional: true },
   { grupo: 'PERCEPCION', clave: '006', nombre: 'Caja de ahorro (aportación de la empresa)', lado: 'cargo', sugerida: '601.19', opcional: true },
   { grupo: 'PERCEPCION', clave: '013', nombre: 'Cuotas sindicales pagadas por el patrón', lado: 'cargo', sugerida: '601.20', opcional: true },
   { grupo: 'PERCEPCION', clave: '024', nombre: 'Seguro de retiro', lado: 'cargo', sugerida: '601.23', opcional: true },
+  { grupo: 'PERCEPCION', clave: '011', nombre: 'Prima de seguro de vida', lado: 'cargo', sugerida: '601.23', opcional: true },
   { grupo: 'PERCEPCION', clave: '012', nombre: 'Seguro de gastos médicos mayores', lado: 'cargo', sugerida: '601.17', opcional: true },
   { grupo: 'PERCEPCION', clave: '014', nombre: 'Subsidios por incapacidad', lado: 'cargo', sugerida: '601.25', opcional: true },
   { grupo: 'PERCEPCION', clave: '015', nombre: 'Becas para trabajadores y/o hijos', lado: 'cargo', sugerida: '601.23', opcional: true },
@@ -73,12 +82,15 @@ export const CONCEPTOS_NOMINA: ConceptoNomina[] = [
   { grupo: 'PERCEPCION', clave: '039', nombre: 'Jubilaciones, pensiones o haberes de retiro', lado: 'cargo', sugerida: '601.25', opcional: true },
   { grupo: 'PERCEPCION', clave: '047', nombre: 'Alimentación', lado: 'cargo', sugerida: '601.25', opcional: true },
   { grupo: 'PERCEPCION', clave: '048', nombre: 'Habitación', lado: 'cargo', sugerida: '601.25', opcional: true },
-  { grupo: 'PERCEPCION', clave: 'SUBSIDIO', nombre: 'Subsidio al empleo por aplicar', lado: 'cargo', sugerida: '110.01' },
+  { grupo: 'PERCEPCION', clave: ASIMILADO.clave, nombre: ASIMILADO.nombre, lado: 'cargo', sugerida: '601.31', opcional: true },
+  /* NEXO ya no lo genera: desde el decreto de 2024 el subsidio baja el ISR y no se
+   * entrega. Lo traen los recibos viejos y los importados de otros sistemas. */
+  { grupo: 'PERCEPCION', clave: 'SUBSIDIO', nombre: 'Subsidio al empleo por aplicar', lado: 'cargo', sugerida: '110.01', opcional: true },
 
   /* ── Deducciones (abono → pasivo por retención al trabajador) ── */
   { grupo: 'DEDUCCION', clave: '002', nombre: 'ISR retenido por sueldos', lado: 'abono', sugerida: '216.02' },
   { grupo: 'DEDUCCION', clave: '001', nombre: 'Retención de IMSS (obrero)', lado: 'abono', sugerida: '216.01' },
-  { grupo: 'DEDUCCION', clave: 'INFONAVIT', nombre: 'Crédito INFONAVIT (descuento al trabajador)', lado: 'abono', sugerida: '211.03' },
+  { grupo: 'DEDUCCION', clave: 'INFONAVIT', nombre: 'INFONAVIT: crédito y seguro de daños (descuento al trabajador)', lado: 'abono', sugerida: '211.03' },
   { grupo: 'DEDUCCION', clave: 'FONACOT', nombre: 'FONACOT (descuento al trabajador)', lado: 'abono', sugerida: '213.01' },
   { grupo: 'DEDUCCION', clave: '007', nombre: 'Pensión alimenticia', lado: 'abono', sugerida: '213.02' },
   /* Faltas e incapacidades no se le deben a nadie: bajan el mismo gasto de sueldos. */

@@ -5249,8 +5249,8 @@ class APIClient {
     const r = await this.client.get<APIResponse<any[]>>('/nomina/sbc/integracion');
     return r.data;
   }
-  async guardarSbcIntegracion(clave: string, integra: boolean, confirmado?: boolean) {
-    const r = await this.client.put<APIResponse<any>>('/nomina/sbc/integracion', { clave, integra, confirmado });
+  async guardarSbcIntegracion(clave: string, integra: boolean) {
+    const r = await this.client.put<APIResponse<any>>('/nomina/sbc/integracion', { clave, integra });
     return r.data;
   }
   async calcularSbcBimestral(anio: number, bimestre: number) {

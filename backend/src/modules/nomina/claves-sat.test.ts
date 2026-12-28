@@ -6,7 +6,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { PERCEPCIONES, DEDUCCIONES, calcularRecibo, Ejercicio } from './motor';
 import { CONCEPTOS_NOMINA, CONCEPTO_RESPALDO } from './nomina-conceptos.data';
-import { C_TIPO_PERCEPCION, C_TIPO_DEDUCCION, REMAPEO_PERCEPCION_2026_12 } from './claves-sat';
+import {
+  ASIMILADO, C_TIPO_PERCEPCION, C_TIPO_DEDUCCION, NOMBRE_ANTES_2026_12, REMAPEO_PERCEPCION_2026_12,
+  SIN_PODER_TIMBRAR, claveDeHoy, deduccionesDeHoy, esInfonavit, percepcionesDeHoy,
+} from './claves-sat';
 
 /** Quita acentos, mayúsculas y signos para comparar nombres. */
 const norm = (s: string) =>
@@ -18,13 +21,15 @@ const norm = (s: string) =>
  * concepto. (La 015 de antes existía… y era «becas».)
  */
 const PALABRA: Record<string, string> = {
-  '002': 'aguinaldo', '003': 'ptu', '004': 'medic', '006': 'caja', '010': 'puntualidad',
+  '002': 'aguinaldo', '003': 'ptu', '004': 'dentales', '005': 'fondo de ahorro', '006': 'caja',
+  '010': 'puntualidad', '011': 'seguro de vida',
   '012': 'medicos mayores', '013': 'sindicales', '014': 'incapacidad', '015': 'becas',
   '019': 'horas extra', '020': 'dominical', '021': 'vacacional', '022': 'antig',
   '023': 'separacion', '024': 'retiro', '025': 'indemniza', '028': 'comisiones',
   '029': 'despensa', '034': 'escolares', '035': 'anteojos', '036': 'transporte',
-  '037': 'funeral', '038': 'otros ingresos', '039': 'jubilaciones', '047': 'alimentacion',
-  '048': 'habitacion', '049': 'asistencia', '050': 'viaticos',
+  '037': 'funeral', '038': 'otros ingresos', '039': 'jubilaciones', '046': 'asimilados',
+  '047': 'alimentacion', '048': 'habitacion', '049': 'asistencia', '050': 'viaticos',
+  '054': 'descanso laborados', '055': 'descanso obligatorios laborados',
 };
 
 describe('claves de percepción del motor = c_TipoPercepcion del SAT', () => {
@@ -61,7 +66,7 @@ describe('claves de deducción', () => {
     expect(C_TIPO_DEDUCCION[clave as string]).toBeDefined();
   });
 
-  it('el crédito INFONAVIT y su seguro de daños salen con 009, no con 004', () => {
+  it('el crédito INFONAVIT sale con 009, y su seguro de daños, que no tiene clave propia, con 004', () => {
     /* Un ejercicio de banco de pruebas: aquí sólo importa la clave, no el ISR. */
     const e: Ejercicio = {
       anio: 2026, umaDiaria: 113.14, umaMensual: 3300.72, umiDiaria: 100.81,
@@ -74,8 +79,62 @@ describe('claves de deducción', () => {
       infonavit: { tiene: true, tipo: 'cuota_fija', valor: 1000, seguroDanosDiario: 0.5 },
     } as any, e);
     const inf = r.deducciones.filter((d) => /INFONAVIT/.test(d.concepto));
-    expect(inf.length).toBeGreaterThan(0);
-    for (const d of inf) expect(d.clave).toBe('009');
+    expect(inf.map((d) => [d.clave, d.concepto])).toEqual([
+      ['009', 'Crédito INFONAVIT'], ['004', 'Seguro de daños INFONAVIT'],
+    ]);
+    /* Con claves distintas, los dos se siguen reconociendo como del INFONAVIT. */
+    expect(inf.every(esInfonavit)).toBe(true);
+    expect(esInfonavit({ clave: '004', concepto: 'Botas' })).toBe(false);
+    expect(esInfonavit({ clave: '012', concepto: 'Préstamo para pagar el INFONAVIT' })).toBe(false);
+  });
+});
+
+describe('leer lo que NEXO guardó con las claves viejas', () => {
+  const viejos = Object.entries(NOMBRE_ANTES_2026_12);
+
+  it('hay un nombre viejo por cada clave que se tradujo', () => {
+    expect(Object.keys(NOMBRE_ANTES_2026_12).sort()).toEqual(Object.keys(REMAPEO_PERCEPCION_2026_12).sort());
+  });
+
+  it('ningún concepto de hoy se llama como uno viejo con la misma clave: se traduciría por error', () => {
+    const deHoy = [...PERCEPCIONES, ASIMILADO, ...CONCEPTOS_NOMINA.filter((c) => c.grupo === 'PERCEPCION')];
+    for (const c of deHoy) expect(claveDeHoy(c.clave, c.nombre)).toBe(c.clave);
+  });
+
+  it('un concepto que la migración ya tradujo conserva su nombre viejo y no se vuelve a traducir', () => {
+    for (const [vieja, nombre] of viejos) {
+      const hoy = claveDeHoy(vieja, nombre);
+      expect(hoy).toBe(REMAPEO_PERCEPCION_2026_12[vieja]);
+      expect(claveDeHoy(hoy, nombre)).toBe(hoy);
+    }
+  });
+
+  it('la clave sola no basta: la 015 es despensa en un recibo viejo y becas en uno nuevo', () => {
+    expect(claveDeHoy('015', 'Vales de despensa')).toBe('029');
+    expect(claveDeHoy('015', 'Becas para trabajadores y/o hijos')).toBe('015');
+    expect(claveDeHoy('015', null)).toBe('015');
+  });
+
+  it('sólo se traduce lo que hizo NEXO: en otro sistema «046 Comisiones» puede ser un asimilado', () => {
+    const p = [{ clave: '046', concepto: 'Comisiones', gravado: 100 }];
+    expect(percepcionesDeHoy(p, 'NEXO')).toEqual([{ clave: '028', concepto: 'Comisiones', gravado: 100 }]);
+    expect(percepcionesDeHoy(p, 'CONTPAQ')).toEqual(p);
+    expect(percepcionesDeHoy(p, undefined)).toEqual(p);
+    expect(percepcionesDeHoy(null, 'NEXO')).toEqual([]);
+    expect(p[0].clave).toBe('046');   // lo guardado no se toca
+  });
+
+  it('el crédito INFONAVIT pasa a 009 y el seguro a 004, vengan como vengan; lo demás no cambia', () => {
+    const d = (clave: string, concepto: string) => ({ clave, concepto, importe: 1 });
+    expect(deduccionesDeHoy([
+      d('004', 'Crédito INFONAVIT'), d('004', 'Seguro de daños INFONAVIT'),
+      d('009', 'Crédito INFONAVIT'), d('009', 'Seguro de daños INFONAVIT'),
+      d('004', 'Otros descuentos'), d('004', 'Diferencia de INFONAVIT'), d('012', 'Préstamo'),
+    ]).map((x) => x.clave)).toEqual(['009', '004', '009', '004', '004', '004', '012']);
+  });
+
+  it('las que no se pueden timbrar existen en el catálogo del SAT', () => {
+    for (const c of SIN_PODER_TIMBRAR) expect(norm(C_TIPO_PERCEPCION[c])).toContain('jubilaciones');
   });
 });
 

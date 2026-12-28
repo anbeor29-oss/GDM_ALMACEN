@@ -305,15 +305,17 @@ export async function proponerDesdeXml(
    * exención de ISR y la cuota obrera del IMSS. */
   del('zona_geografica', 'general', 'omision');
 
-  /* Si el XML trae descuento de INFONAVIT (D004/D005 del c_TipoDeduccion) se
-   * dice, pero NO se llena solo: el importe de un recibo es de ESE periodo, y
-   * el expediente guarda la regla del descuento, no su resultado. */
-  const infonavit = (det.nomina.deducciones || []).filter(
-    (d: any) => d.tipo === '004' || d.tipo === '005'
+  /* Si el XML trae descuento de vivienda se dice, pero NO se llena solo: el
+   * importe de un recibo es de ESE periodo, y el expediente guarda la regla del
+   * descuento, no su resultado. En el c_TipoDeduccion: 009 préstamos del
+   * INFONAVIT, 010 crédito de vivienda, 005 aportación al fondo de vivienda. La
+   * 004 es «Otros»: sólo cuenta si el concepto lo nombra. */
+  const vivienda = (det.nomina.deducciones || []).filter(
+    (d: any) => ['005', '009', '010'].includes(d.tipo) || /infonavit/i.test(d.concepto || '')
   );
-  if (infonavit.length > 0) {
+  if (vivienda.length > 0) {
     avisos.push(
-      `El recibo trae descuento de INFONAVIT (${infonavit
+      `El recibo trae descuento de INFONAVIT o de vivienda (${vivienda
         .map((d: any) => `${d.concepto} $${Number(d.importe).toFixed(2)}`)
         .join(', ')}). El expediente guarda la REGLA del descuento —porcentaje, ` +
       'cuota fija o VSM— no el importe de un periodo, así que hay que capturarla.'

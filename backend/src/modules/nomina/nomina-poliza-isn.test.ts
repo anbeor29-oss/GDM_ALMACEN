@@ -11,7 +11,9 @@ import { query } from '../../config/database';
 import { crearPoliza } from '../accounting/polizas.service';
 import { conceptosConCuenta } from './conceptos-cuenta.service';
 import { CONCEPTOS_NOMINA } from './nomina-conceptos.data';
-import { armarPoliza, armarPolizaPeriodo, generarPoliza, generarPolizaPeriodo } from './nomina-poliza.service';
+import {
+  armarPoliza, armarPolizaPeriodo, generarPoliza, generarPolizaPeriodo, representacionFiniquito,
+} from './nomina-poliza.service';
 
 const q = query as unknown as jest.Mock;
 const crear = crearPoliza as jest.Mock;
@@ -220,6 +222,90 @@ describe('cada concepto del recibo encuentra su cuenta', () => {
   });
 });
 
+describe('el INFONAVIT: dos claves del SAT, una sola cuenta', () => {
+  const deducciones = [
+    { clave: '009', concepto: 'Crédito INFONAVIT', importe: 700 },
+    { clave: '004', concepto: 'Seguro de daños INFONAVIT', importe: 15 },
+    { clave: '004', concepto: 'Botas', importe: 285 },
+  ];
+  const caso = () => base({ recibos: [recibo('JAL', 10000, 0, { neto: '9000', deducciones, origen: 'NEXO' })], tasas: [] });
+
+  test('el crédito y el seguro se juntan; lo demás de la 004 va aparte', async () => {
+    caso();
+    asignadas({ ...CUENTAS, 'DEDUCCION|INFONAVIT': '211.03', 'DEDUCCION|004': '205.06' });
+    const r = await armarPolizaPeriodo(EMPRESA, PERIODO);
+    expect(partida(r, '211.03')).toMatchObject([
+      { abono: 715, concepto: 'INFONAVIT: crédito y seguro de daños (descuento al trabajador)' }]);
+    expect(partida(r, '205.06')).toMatchObject([{ abono: 285, concepto: 'Botas' }]);
+    expect(r.cuadra).toBe(true);
+  });
+
+  test('sin la cuenta INFONAVIT la póliza se detiene y pide ésa', async () => {
+    caso();
+    asignadas({ ...CUENTAS, 'DEDUCCION|004': '205.06' });
+    const r = await armarPolizaPeriodo(EMPRESA, PERIODO);
+    expect(r.cuadra).toBe(false);
+    expect(r.faltantes).toMatchObject([{ grupo: 'DEDUCCION', clave: 'INFONAVIT', importe: 715 }]);
+  });
+});
+
+describe('un recibo timbrado con las claves viejas se asienta por lo que quiso decir', () => {
+  const percepciones = [
+    { clave: '001', concepto: 'Sueldo', gravado: 1000, exento: 0 },
+    { clave: '015', concepto: 'Vales de despensa', gravado: 0, exento: 200 },
+    { clave: '046', concepto: 'Comisiones', gravado: 300, exento: 0 },
+  ];
+  const cuentas = {
+    ...CUENTAS, 'PERCEPCION|029': '601.14', 'PERCEPCION|028': '601.10',
+    'PERCEPCION|015': '601.23', 'PERCEPCION|046': '601.31',
+  };
+  const caso = async (origen: string, excluye: string[] = []) => {
+    base({ recibos: [recibo('JAL', 1500, 0, { percepciones, origen })], tasas: [tasa('JAL', '3.00', excluye)] });
+    asignadas(cuentas);
+    return armarPolizaPeriodo(EMPRESA, PERIODO);
+  };
+
+  test('si lo hizo NEXO: despensa y comisiones, no becas ni asimilados', async () => {
+    const r = await caso('NEXO');
+    expect(partida(r, '601.14')).toMatchObject([{ cargo: 200, concepto: 'Vales de despensa' }]);
+    expect(partida(r, '601.10')).toMatchObject([{ cargo: 300, concepto: 'Comisiones' }]);
+    expect([...partida(r, '601.23'), ...partida(r, '601.31')]).toEqual([]);
+    expect(r.cuadra).toBe(true);
+  });
+
+  test('si lo hizo otro sistema, la clave ya era la del SAT', async () => {
+    const r = await caso('CONTPAQ');
+    expect(partida(r, '601.23')).toMatchObject([{ cargo: 200 }]);
+    expect(partida(r, '601.31')).toMatchObject([{ cargo: 300 }]);
+  });
+
+  test('y el impuesto sobre nómina deja fuera lo que el estado dice, por su concepto', async () => {
+    expect((await caso('NEXO', ['029'])).isn.renglones[0]).toMatchObject({ noGravado: 200, base: 1300 });
+    expect((await caso('NEXO', ['ASIMILADOS'])).isn.renglones[0]).toMatchObject({ noGravado: 0, base: 1500 });
+    expect((await caso('CONTPAQ', ['ASIMILADOS'])).isn.renglones[0]).toMatchObject({ noGravado: 300, base: 1200 });
+  });
+
+  test('las dos consultas traen quién hizo el recibo', async () => {
+    await caso('NEXO');
+    base({ recibos: [], tasas: [] });
+    await armarPoliza(EMPRESA, 'r1').catch(() => undefined);
+    const sqls = q.mock.calls.map((c) => c[0]).filter((s: string) => /FROM nomina_recibos r/.test(s));
+    expect(sqls.length).toBeGreaterThan(1);
+    for (const s of sqls) expect(s).toMatch(/r\.origen/);
+  });
+});
+
+test('un renglón que junta varios nombres lleva el de la lista; con uno solo, el suyo', async () => {
+  const bonos = (concepto: string) => recibo('JAL', 100, 0, {
+    percepciones: [{ clave: '038', concepto, gravado: 100, exento: 0 }] });
+  asignadas({ ...CUENTAS, 'PERCEPCION|038': '601.25' });
+  base({ recibos: [bonos('Bono de fin de obra'), bonos('Bono de fin de obra')], tasas: [] });
+  expect(partida(await armarPolizaPeriodo(EMPRESA, PERIODO), '601.25')).toMatchObject([{ cargo: 200, concepto: 'Bono de fin de obra' }]);
+  base({ recibos: [bonos('Bono de fin de obra'), bonos('Premio')], tasas: [] });
+  const [junto] = partida(await armarPolizaPeriodo(EMPRESA, PERIODO), '601.25');
+  expect(junto.concepto).toBe(CONCEPTOS_NOMINA.find((c) => c.grupo === 'PERCEPCION' && c.clave === '038')!.nombre);
+});
+
 describe('la póliza del finiquito', () => {
   const UUID = '44444444-4444-4444-8444-444444444444';
   const finiquito = (mas: any = {}) => ({
@@ -253,6 +339,23 @@ describe('la póliza del finiquito', () => {
       tasas: [tasa('JAL', '3.00')],
     });
     expect((await armarPoliza(EMPRESA, 'r1')).isn).toMatchObject({ base: 34000, impuesto: 1020 });
+  });
+
+  test('con claves viejas y seguro INFONAVIT, igual que la del periodo; lo que se imprime no se traduce', async () => {
+    const percepciones = [{ clave: '039', concepto: 'Otros ingresos gravados', gravado: 35000, exento: 0 }];
+    base({
+      recibos: [finiquito({ origen: 'NEXO', percepciones, neto: '34985', isr: '0',
+        deducciones: [{ clave: '004', concepto: 'Seguro de daños INFONAVIT', importe: 15 }] })],
+      tasas: [tasa('JAL', '3.00', ['038'])],
+    });
+    asignadas({ ...CUENTAS, 'PERCEPCION|038': '601.25', 'DEDUCCION|INFONAVIT': '211.03' });
+    const r = await armarPoliza(EMPRESA, 'r1');
+    expect(partida(r, '601.25')).toMatchObject([{ cargo: 35000 }]);
+    expect(partida(r, '211.03')).toMatchObject([{ abono: 15 }]);
+    expect(r.isn).toMatchObject({ base: 0, impuesto: 0 });
+    expect(r.cuadra).toBe(true);
+    const papel = await representacionFiniquito(EMPRESA, 'r1');
+    expect(papel.percepciones).toMatchObject([{ clave: '039', concepto: 'Otros ingresos gravados' }]);
   });
 
   test('se asienta al generarla', async () => {

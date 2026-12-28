@@ -801,8 +801,10 @@ function SbcBimestral() {
     catch (e: any) { setMsg(e?.response?.data?.message || 'No se pudo calcular.'); }
     finally { setBusy(false); }
   };
-  const toggleIntegra = async (clave: string, integra: boolean) => {
-    try { await api.guardarSbcIntegracion(clave, integra); intQ.refetch(); } catch { /* noop */ }
+  const clasificar = async (clave: string, integra: boolean) => {
+    setMsg('');
+    try { await api.guardarSbcIntegracion(clave, integra); await intQ.refetch(); }
+    catch (e: any) { setMsg(e?.response?.data?.message || 'No se pudo guardar la clasificación.'); }
   };
 
   return (
@@ -831,11 +833,15 @@ function SbcBimestral() {
 
       {verConceptos && (
         <div className="bg-white rounded-lg shadow border p-3">
-          <p className="text-xs text-gray-500 mb-2">¿Qué conceptos INTEGRAN la parte variable del SBC? (criterio Art. 27 — valídalo). Toca para cambiar.</p>
+          <p className="text-xs text-gray-500 mb-2">¿Qué conceptos INTEGRAN la parte variable del SBC? (criterio Art. 27 — valídalo). Lo que cambies vale sólo para tu empresa. Lo que siga «Sin clasificar» no entra al cálculo, y al calcular se avisa.</p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
             {conceptos.map((c) => (
-              <label key={c.clave} className="flex items-start gap-2 text-sm border rounded px-2 py-1.5">
-                <input type="checkbox" checked={!!c.integra} onChange={(e) => toggleIntegra(c.clave, e.target.checked)} className="mt-0.5 h-4 w-4 accent-violet-600" />
+              <label key={c.clave} className={`flex items-start gap-2 text-sm border rounded px-2 py-1.5 ${c.integra === null ? 'bg-amber-50 border-amber-200' : ''}`}>
+                <select value={c.integra === null ? '' : c.integra ? 'si' : 'no'} onChange={(e) => clasificar(c.clave, e.target.value === 'si')} className="border rounded text-xs py-0.5 shrink-0">
+                  <option value="" disabled>Sin clasificar</option>
+                  <option value="si">Integra</option>
+                  <option value="no">No integra</option>
+                </select>
                 <span><b className="font-mono text-xs">{c.clave}</b> {c.nombre}{c.nota ? <span className="block text-[10px] text-gray-400">{c.nota}</span> : null}</span>
               </label>
             ))}

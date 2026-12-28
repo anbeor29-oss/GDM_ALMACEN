@@ -28,10 +28,11 @@ import {
 } from './estilo-excel';
 import { calcular, CapturaPorTrabajador } from './prenomina.service';
 import { PERCEPCIONES, DEDUCCIONES } from './motor';
+import { ASIMILADO, esInfonavit } from './claves-sat';
 
 const n2 = (v: any) => Math.round((Number(v) || 0) * 100) / 100;
 
-const NOMBRE_PERCEPCION = new Map(PERCEPCIONES.map((p) => [p.clave, p.nombre]));
+const NOMBRE_PERCEPCION = new Map([...PERCEPCIONES, ASIMILADO].map((p) => [p.clave, p.nombre]));
 const NOMBRE_DEDUCCION  = new Map(DEDUCCIONES.map((d) => [d.clave, d.nombre]));
 
 /** "P004 · REEMBOLSO GASTOS MÉDICOS" — como en el formato de la casa. */
@@ -42,11 +43,14 @@ function encabezadoDe(lado: 'P' | 'D', clave: string): string {
   return `${lado}${clave} · ${(nombre || 'CONCEPTO').toUpperCase()}`;
 }
 
-/** Las tres deducciones con columna propia; no entran a las variables. */
-/* 009 = INFONAVIT (c_TipoDeduccion). Hasta el 28/12/2026 decía 012, que es
- * «Anticipo de salarios»: la columna INFONAVIT sumaba los préstamos de la
- * empresa y el INFONAVIT de verdad caía en otra (ERRORES #211). */
-const FIJAS_DEDUCCION = new Set(['001', '002', '009']);   // IMSS, ISR, INFONAVIT
+/**
+ * Las tres deducciones con columna propia (IMSS, ISR, INFONAVIT); no entran a las
+ * variables. La del INFONAVIT junta el crédito y su seguro de daños, que se timbran con
+ * claves distintas. Hasta el 28/12/2026 sumaba la 012, «Anticipo de salarios»: salían
+ * ahí los préstamos de la empresa y el INFONAVIT caía en otra (ERRORES #211).
+ */
+const conColumnaPropia = (x: { clave: string; concepto?: string }) =>
+  x.clave === '001' || x.clave === '002' || esInfonavit(x);
 
 export async function generarListaDeRaya(
   companyId: string,
@@ -72,7 +76,7 @@ export async function generarListaDeRaya(
       if (!(x as any).esSueldoDelPeriodo) clavesPercepcion.add(x.clave);
     }
     for (const x of r.deducciones) {
-      if (!FIJAS_DEDUCCION.has(x.clave)) clavesDeduccion.add(x.clave);
+      if (!conColumnaPropia(x)) clavesDeduccion.add(x.clave);
     }
   }
   const percep = [...clavesPercepcion].sort();
@@ -157,14 +161,14 @@ export async function generarListaDeRaya(
     celda(ws, fila, col++, n2(r.isr),  { tinta: 'rojo' }); acumula('isr', r.isr);
 
     const infonavit = r.deducciones
-      .filter((x: any) => x.clave === '009')
+      .filter(esInfonavit)
       .reduce((a: number, x: any) => a + x.importe, 0);
     celda(ws, fila, col++, infonavit ? n2(infonavit) : '', { tinta: 'rojo' });
     acumula('infonavit', infonavit);
 
     for (const c of deduc) {
       const v = r.deducciones
-        .filter((x: any) => x.clave === c)
+        .filter((x: any) => x.clave === c && !conColumnaPropia(x))
         .reduce((a: number, x: any) => a + x.importe, 0);
       celda(ws, fila, col++, v ? n2(v) : '', { tinta: 'rojo' });
       acumula(`D${c}`, v);
