@@ -5,6 +5,23 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟡 REVOLUT: CUENTA E INVERSIÓN DIARIA — lector hecho (28/12/2026), falta la póliza
+
+1. **Al desplegar:** la migración `2027-01-01a_bancos_cuenta_inversion.sql` corre sola. Para llevar la inversión,
+   dar de alta en Tesorería una cuenta tipo «Inversión» (banco 170 · REVOLUT) y subirle el mismo PDF; la chequera va
+   en su cuenta de cheques.
+2. **Póliza de los intereses:** los renglones van netos (lo que mueve el saldo). Para la contabilidad, el ingreso
+   por intereses es el **bruto** y el ISR retenido va aparte; el lector ya da los dos totales (`inversion.interesBruto`
+   y `inversion.retencion`), pero nadie arma la póliza todavía. Las cuentas las elige cada empresa.
+3. **Retención implícita** ≈0.90 % anual (sale de dividir la retención entre el saldo promedio): sólo informativa.
+   No se escribió ninguna tasa de ley en el código.
+4. **Redondeos en Revpoints:** Revolut los factura como servicio (84121500) con IVA. En el estado de muestra el CFDI
+   va a XAXX010101000, uso S01: ese IVA no se acredita. Falta decidir con el contador si se registran como gasto.
+5. **Otros bancos con inversión** (Nu «Dinero generado», Mercado Pago, cuentas de inversión de BBVA): no se separan.
+   Una cuenta tipo «Inversión» de otro banco carga los movimientos tal como vienen, con aviso.
+6. **Retiros de la inversión a la cuenta:** el estado de muestra no trae ninguno. El lector los reconoce por el saldo,
+   pero el concepto que use Revolut para ellos no se ha visto.
+
 ## 🟠 TIMBRAR NÓMINA CON SW — la ruta ya es la correcta, SW no la ha visto (28/12/2026)
 
 La nómina va por `/cfdi33/issue/v4`, donde SW sella el XML (ERRORES #218). Aquí no hay token y no se ha

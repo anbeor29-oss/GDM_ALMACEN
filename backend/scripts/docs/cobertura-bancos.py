@@ -56,6 +56,7 @@ CUENTAS = [
     ("Consubanco", "Cheques", "Propio (CONSUCUENTA)", "Estado real"),
     ("Nu México", "Cuenta", "Propio (narrativo)", "Estado real"),
     ("Mercado Pago", "Cuenta", "Propio (valor+saldo pegados)", "Estado real"),
+    ("Revolut", "Cuenta + INVERSIÓN diaria", "Propio (separa los dos productos)", "Estado real"),
     ("Stripe", "Cobrador de pagos", "Propio (bruto/comisión/neto)", "Prueba automática"),
     ("Banorte", "TARJETA DE CRÉDITO", "Propio (pasivo)", "Estado real"),
     ("Banco Plata", "TARJETA DE CRÉDITO", "Propio (pasivo)", "Prueba automática"),

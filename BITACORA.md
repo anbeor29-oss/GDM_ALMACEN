@@ -11,6 +11,34 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 — Revolut: la cuenta en pesos y la inversión diaria, por separado
+
+**Pedido del usuario:** estudiar un estado de cuenta nuevo (Revolut), separar los movimientos de la banca
+digital de los de la inversión, que los movimientos integren los rendimientos diarios y verificarlos contra los
+datos de la inversión, y agregar el banco a la cobertura.
+
+- **Lector propio** `treasury/extractor-revolut.ts`. Un PDF de Revolut trae dos productos con su propio saldo:
+  «Cuenta en pesos mexicanos» y la inversión «Rendimientos Diarios». El lado de cada renglón sale de la diferencia
+  de saldos (el texto no dice en qué columna iba el importe).
+- **Tipo de cuenta «Inversión»** en Tesorería (migración `2027-01-01a`). Una cuenta de cheques carga la cuenta en
+  pesos; una de inversión carga los rendimientos netos de cada día y las aportaciones.
+- **Verificación de la inversión** con lo que el propio estado declara: suma de netos diarios = interés obtenido
+  − retención; entrante = aportaciones + interés bruto; saliente = retención; interés recalculado (saldo de cada
+  día × tasa ÷ 360, la base que cuadra); un rendimiento por día; los traspasos de la cuenta casan día por día.
+- **Redondeos en Revpoints:** son cargos con IVA; se cotejan contra el CFDI que Revolut adjunta al PDF y se avisa
+  si va a público en general (sin IVA acreditable).
+- **Cobertura:** Revolut (170, de la CLABE del propio estado) en la lista de la app, en el catálogo de bancos y en
+  `docs/COBERTURA_BANCOS.pdf`.
+- **Verificado:** contra el estado real de noviembre (38 movimientos de la cuenta y 39 de la inversión; las ocho
+  verificaciones en verde; el CFDI de los redondeos casa al centavo). El estado real **no** entró al repositorio: las 9 pruebas
+  usan una muestra inventada; 4 sabotajes detectados. Pantalla vista en local: alta de cuenta de inversión y carga.
+- **Hallazgo:** el recuadro final del banco («Resumen de los saldos y movimientos») no cuadra consigo mismo; NEXO
+  avisa y se guía por el resumen de cada producto.
+- **No hecho:** la póliza de los intereses (bruto e ISR retenido) no se genera sola; otros bancos con inversión
+  no se separan (PENDIENTES § «Revolut»).
+
+---
+
 ## 28/12/2026 — La nómina va a SW por la ruta que sella el XML
 
 **Decisión del usuario:** «Arreglo por dónde se manda la nómina a SW, sin timbrar de verdad».

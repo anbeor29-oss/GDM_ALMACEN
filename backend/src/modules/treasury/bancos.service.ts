@@ -40,7 +40,7 @@ const pesos = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
    y fintechs del catálogo de México que aún no tienen lector dedicado. Formato del
    reporte, igual que los de activos fijos. */
 const BANCOS_COBERTURA: Array<{ banco: string; clave: string; estado: 'Procesado' | 'Pendiente'; formato: string }> = [
-  // ── Procesados (14) ──
+  // ── Procesados (15) ──
   { banco: 'BBVA México',           clave: '012', estado: 'Procesado', formato: 'Tabular' },
   { banco: 'Banorte',               clave: '072', estado: 'Procesado', formato: 'Tabular' },
   { banco: 'Banamex (Citibanamex)', clave: '002', estado: 'Procesado', formato: 'Tabular' },
@@ -55,6 +55,8 @@ const BANCOS_COBERTURA: Array<{ banco: string; clave: string; estado: 'Procesado
   { banco: 'Nu México',             clave: '—',   estado: 'Procesado', formato: 'Narrativo' },
   { banco: 'Mercado Pago',          clave: '722', estado: 'Procesado', formato: 'Saldos y movimientos' },
   { banco: 'Consubanco',            clave: '140', estado: 'Procesado', formato: 'Tabular (saldos)' },
+  /* Clave = los 3 primeros dígitos de la CLABE que imprime el propio estado de Revolut. */
+  { banco: 'Revolut',               clave: '170', estado: 'Procesado', formato: 'Cuenta + inversión diaria' },
   // ── Pendientes (por agregar lector) ──
   { banco: 'Inbursa',               clave: '036', estado: 'Pendiente', formato: '—' },
   { banco: 'Banco Azteca',          clave: '127', estado: 'Pendiente', formato: '—' },
@@ -124,13 +126,15 @@ export interface DatosCuenta {
   cuentaContableId?: string | null;
   /** CHEQUES (default) o TARJETA_CREDITO. Una tarjeta es un pasivo: su
    *  cuenta_contable_id apunta a la cuenta de PASIVO de la tarjeta, y su
-   *  saldo_inicial es el ADEUDO de partida. */
-  tipo?: 'CHEQUES' | 'TARJETA_CREDITO';
+   *  saldo_inicial es el ADEUDO de partida. INVERSION es un activo como la de
+   *  cheques; de un estado que trae cuenta e inversión (Revolut) se carga la
+   *  inversión. */
+  tipo?: 'CHEQUES' | 'TARJETA_CREDITO' | 'INVERSION';
   /** Sólo tarjetas: cuenta de gasto por defecto para los cargos sin CFDI. */
   cuentaGastosId?: string | null;
 }
 
-const TIPOS_CUENTA = ['CHEQUES', 'TARJETA_CREDITO'] as const;
+const TIPOS_CUENTA = ['CHEQUES', 'TARJETA_CREDITO', 'INVERSION'] as const;
 const normalizarTipo = (t?: string) =>
   (TIPOS_CUENTA as readonly string[]).includes(String(t)) ? String(t) : 'CHEQUES';
 
@@ -363,7 +367,18 @@ export async function cargarEstadoDeCuenta(
   if (cuenta.rows.length === 0) throw new NotFoundError('Cuenta no encontrada');
 
   // El Excel llega ya extraído (columnas fijas); el resto se parsea del texto.
-  const extraccion = d.extraccionPre ?? extraerMovimientos(d.texto, { anio, mes });
+  /* Una cuenta de INVERSIÓN carga la sección de la inversión cuando el estado trae
+   * las dos (Revolut). Los demás lectores no separan inversión: se avisa abajo. */
+  const esInversion = cuenta.rows[0].tipo === 'INVERSION';
+  const extraccion = d.extraccionPre
+    ?? extraerMovimientos(d.texto, { anio, mes, producto: esInversion ? 'inversion' : 'cuenta' });
+  if (esInversion && extraccion.producto !== 'inversion' && !d.extraccionPre) {
+    extraccion.avisos.unshift(
+      `La cuenta es de INVERSIÓN, pero el lector de ${extraccion.banco || 'este banco'} no separa una ` +
+      'inversión en el estado: se cargaron los movimientos tal como vienen. Revisa que sea el ' +
+      'documento de la inversión.'
+    );
+  }
 
   /* Que el TIPO de la cuenta cuadre con lo que trae el documento: subir un estado
    * de tarjeta a una cuenta de cheques (o al revés) mete el adeudo donde va el

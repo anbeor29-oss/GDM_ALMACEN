@@ -121,6 +121,9 @@ export function BancosCuentas() {
                   {c.tipo === 'TARJETA_CREDITO' && (
                     <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 uppercase tracking-wide">Tarjeta</span>
                   )}
+                  {c.tipo === 'INVERSION' && (
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 uppercase tracking-wide">Inversión</span>
+                  )}
                 </p>
                 <p className="text-xs text-gray-500">
                   {c.banco_nombre}
@@ -172,7 +175,8 @@ export function BancosCuentas() {
                 Sin ella no se puede contabilizar ni usar el banco para pagos. */}
             <div className="mt-3 pt-3 border-t">
               <p className="text-[11px] text-gray-500 uppercase tracking-wide">
-                {c.tipo === 'TARJETA_CREDITO' ? 'Cuenta de pasivo (201/205-xx)' : 'Cuenta contable (102-xx)'}
+                {c.tipo === 'TARJETA_CREDITO' ? 'Cuenta de pasivo (201/205-xx)'
+                  : c.tipo === 'INVERSION' ? 'Cuenta contable de la inversión' : 'Cuenta contable (102-xx)'}
               </p>
               {puedeEditar ? (
                 <SelectorCuentaId cuentas={ctasMov} value={c.cuenta_contable_id || null}
@@ -285,7 +289,9 @@ function ModalCuenta({ onCerrar, onListo }: any) {
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg shadow-2xl w-full max-w-lg">
         <div className="flex items-center justify-between p-5 border-b">
-          <h3 className="font-bold text-gray-900">{esTarjeta ? 'Nueva tarjeta de crédito' : 'Nueva cuenta bancaria'}</h3>
+          <h3 className="font-bold text-gray-900">
+            {esTarjeta ? 'Nueva tarjeta de crédito' : f.tipo === 'INVERSION' ? 'Nueva cuenta de inversión' : 'Nueva cuenta bancaria'}
+          </h3>
           <button onClick={onCerrar} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
         </div>
 
@@ -295,13 +301,20 @@ function ModalCuenta({ onCerrar, onListo }: any) {
           {/* Cheques (activo) o tarjeta de crédito (pasivo): cambia cómo cuadra el
               estado y contra qué cuenta se concilia. */}
           <div className="flex gap-2">
-            {[['CHEQUES', 'Cuenta de cheques'], ['TARJETA_CREDITO', 'Tarjeta de crédito']].map(([v, lbl]) => (
+            {[['CHEQUES', 'Cuenta de cheques'], ['INVERSION', 'Inversión'], ['TARJETA_CREDITO', 'Tarjeta de crédito']].map(([v, lbl]) => (
               <button key={v} type="button" onClick={() => setF({ ...f, tipo: v })}
                 className={`flex-1 px-3 py-2 rounded-lg text-sm border ${f.tipo === v ? 'border-emerald-500 bg-emerald-50 text-emerald-800 font-medium' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
                 {lbl}
               </button>
             ))}
           </div>
+          {f.tipo === 'INVERSION' && (
+            <p className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded px-3 py-2">
+              Para el banco que trae la inversión en el mismo estado de cuenta que la chequera
+              (Revolut «Rendimientos Diarios»): al subir aquí ese PDF se cargan los rendimientos
+              diarios y las aportaciones, y la chequera se sube a su propia cuenta de cheques.
+            </p>
+          )}
 
           <label className="block">
             <span className="text-xs text-gray-600">Cómo la llaman *</span>
@@ -380,7 +393,8 @@ function ModalCuenta({ onCerrar, onListo }: any) {
               pasivo). Con ella, la conciliación contabiliza/coteja cada movimiento. */}
           <label className="block">
             <span className="text-xs text-gray-600">
-              {esTarjeta ? 'Cuenta de PASIVO de la tarjeta (201/205-xx)' : 'Cuenta contable (102-xx)'}
+              {esTarjeta ? 'Cuenta de PASIVO de la tarjeta (201/205-xx)'
+                : f.tipo === 'INVERSION' ? 'Cuenta contable de la inversión' : 'Cuenta contable (102-xx)'}
             </span>
             <select value={f.cuentaContableId} onChange={(e) => setF({ ...f, cuentaContableId: e.target.value })}
               className="input w-full">
@@ -754,6 +768,63 @@ function ModalCargarEstado({ cuenta, mesInicial, anioInicial, onCerrar, onListo 
                     La comisión viene con IVA incluido: la base es <b>comisión ÷ 1.16</b> y el IVA la
                     diferencia. Este desglose es el papel de trabajo —para <b>acreditar</b> el IVA hace
                     falta el CFDI que el cobrador emite por sus comisiones—.
+                  </p>
+                </div>
+              )}
+
+              {/* ── INVERSIÓN DIARIA (Revolut «Rendimientos Diarios») ──
+                  Viene aunque se haya cargado la chequera, para que se sepa que
+                  existe. Cada verificación compara los movimientos contra lo que el
+                  propio estado declara: nada sale de una tasa escrita en NEXO. */}
+              {ext.inversion && (
+                <div className={`rounded-lg border p-3 ${ext.inversion.cuadra ? 'border-sky-200 bg-sky-50/60' : 'border-rose-300 bg-rose-50'}`}>
+                  <p className="font-semibold text-sky-900 text-sm">
+                    Inversión «{ext.inversion.producto}»
+                    {ext.producto === 'inversion' ? ' — estos son los movimientos cargados' : ' — no se cargó: va en su propia cuenta de inversión'}
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-2 text-sm">
+                    <Cifra r="Saldo inicial" v={money(ext.inversion.saldoInicial)} />
+                    <Cifra r="Aportaciones" v={money(ext.inversion.aportaciones)} />
+                    <Cifra r={`Rendimientos netos (${ext.inversion.diasConRendimiento} días)`} v={money(ext.inversion.rendimientosNetos)} />
+                    <Cifra r="Saldo final" v={money(ext.inversion.saldoFinal)} />
+                    {ext.inversion.interesBruto != null && <Cifra r={`Interés bruto (tasa ${ext.inversion.tasaAnualBruta}% anual)`} v={money(ext.inversion.interesBruto)} />}
+                    {ext.inversion.retencion != null && <Cifra r="ISR retenido" v={money(ext.inversion.retencion)} />}
+                    {ext.inversion.brutoRecalculado != null && <Cifra r={`Interés recalculado (base ${ext.inversion.baseDias})`} v={money(ext.inversion.brutoRecalculado)} />}
+                    {ext.inversion.gatNominal != null && <Cifra r="GAT nominal / real" v={`${ext.inversion.gatNominal}% / ${ext.inversion.gatReal}%`} />}
+                  </div>
+                  <ul className="mt-2 space-y-0.5 text-xs">
+                    {ext.inversion.verificaciones.map((x: any, i: number) => (
+                      <li key={i} className={x.ok ? 'text-emerald-800' : 'text-rose-800 font-medium'}>
+                        {x.ok ? '✓' : '✗'} {x.prueba} <span className="text-gray-500">— {x.detalle}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-[11px] text-sky-800 mt-2">
+                    Los renglones van con el rendimiento <b>neto</b>, que es lo que mueve el saldo. Para la
+                    póliza, el ingreso por intereses es el <b>bruto</b> y el ISR retenido va aparte.
+                    {ext.inversion.retencionAnualImplicita != null &&
+                      ` La retención equivale a ≈${ext.inversion.retencionAnualImplicita}% anual sobre el saldo promedio.`}
+                  </p>
+                </div>
+              )}
+
+              {/* Cargos con IVA que no son comisión (Revolut: redondeos en Revpoints),
+                  cotejados contra el CFDI que el banco adjunta al PDF. */}
+              {ext.cargosConIva && (
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3">
+                  <p className="font-semibold text-indigo-900 text-sm">
+                    {ext.cargosConIva.concepto} ({ext.cargosConIva.veces} cargos)
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-2 text-sm">
+                    <Cifra r="Total (con IVA)" v={money(ext.cargosConIva.total)} />
+                    <Cifra r="Base" v={money(ext.cargosConIva.base)} />
+                    <Cifra r="IVA" v={money(ext.cargosConIva.iva)} />
+                  </div>
+                  <p className="text-[11px] text-indigo-800 mt-2">
+                    {ext.cargosConIva.cfdi
+                      ? <>CFDI {ext.cargosConIva.cfdi.uuid} a {ext.cargosConIva.cfdi.rfcReceptor}: total {money(ext.cargosConIva.cfdi.total)}
+                          {ext.cargosConIva.cfdi.cuadra ? ' — casa con los cargos.' : ' — NO casa con los cargos.'}</>
+                      : 'El PDF no trae el CFDI de estos cargos: para acreditar el IVA hace falta pedirlo al banco.'}
                   </p>
                 </div>
               )}

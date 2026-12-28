@@ -64,6 +64,9 @@ export const BANKS_MX: BankMx[] = [
   { code: '160', name: 'BANCO S3' },
   { code: '166', name: 'BANCO DEL BIENESTAR' },
   { code: '168', name: 'HIPOTECARIA FEDERAL' },
+  /* 170: los tres primeros dígitos de la CLABE que imprime el estado de cuenta de
+   * Revolut Bank (cotejado el 28/12/2026 con un estado real; no estaba en la lista). */
+  { code: '170', name: 'REVOLUT' },
   { code: '600', name: 'MONEX (casa de bolsa)' },
   { code: '601', name: 'GBM' },
   { code: '602', name: 'MASARI' },

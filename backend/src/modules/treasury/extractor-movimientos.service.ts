@@ -36,6 +36,10 @@
 
 /* ══════════════════ TIPOS ══════════════════ */
 
+import { esRevolut, extraerRevolut } from './extractor-revolut';
+import type { InversionExtraida, CargosConIva } from './extractor-revolut';
+export type { InversionExtraida, CargosConIva, VerificacionInversion } from './extractor-revolut';
+
 export interface MovimientoExtraido {
   fecha: string;              // ISO AAAA-MM-DD
   concepto: string;
@@ -91,6 +95,15 @@ export interface ResultadoExtraccion {
     /** Cargos de facturación, que salen del saldo como movimiento aparte. */
     porFacturacion?: number;
   };
+  /** Qué producto del documento se cargó: la cuenta o la inversión (Revolut). */
+  producto?: 'cuenta' | 'inversion';
+  /** BANCO CON INVERSIÓN DIARIA (Revolut «Rendimientos Diarios»): la inversión con sus
+   *  rendimientos y su verificación contra el resumen de ganancias. Viene aunque se
+   *  haya cargado la cuenta, para que se sepa que existe. */
+  inversion?: InversionExtraida;
+  /** Cargos con IVA que no son comisión del banco (Revolut: redondeos en Revpoints),
+   *  cotejados contra el CFDI que el banco adjunta. */
+  cargosConIva?: CargosConIva;
 }
 
 /* ══════════════════ UTILIDADES ══════════════════ */
@@ -484,6 +497,7 @@ function detectarBanco(texto: string): string {
       || (/STRIPE/.test(t) && /(COMISIONES\s*STRIPE|BALANCE\s*TRANSACTIONS|PAGOS?\s*A\s*BANCO|PAYOUT)/.test(t))) {
     return 'Stripe';
   }
+  if (esRevolut(texto))                                                   return 'Revolut';
   if (/BBA130722BR7|MULTIPLE,?\s*BANCREA|SOYBANCREA/.test(t))            return 'Bancrea';
   if (/BBA830831LJ2|MAESTRA\s*PYME|BBVA\s*M[ÉE]XICO,?\s*S/.test(t))      return 'BBVA';
   if (/BRM940216|BANREGIO\s*GRUPO|BANCO\s*REGIONAL/.test(t))             return 'BanRegio';
@@ -2560,7 +2574,9 @@ function extraerStripe(
  */
 export function extraerMovimientos(
   texto: string,
-  opciones: { anio?: number; mes?: number } = {}
+  /** `producto`: de un estado con cuenta e inversión (Revolut), cuál se carga.
+   *  Lo decide el tipo de la cuenta de Tesorería. */
+  opciones: { anio?: number; mes?: number; producto?: 'cuenta' | 'inversion' } = {}
 ): ResultadoExtraccion {
   const r = extraerMovimientosBase(texto, opciones);
   return { ...r, periodo: r.periodo ?? detectarPeriodo(texto, opciones.anio) };
@@ -2568,7 +2584,7 @@ export function extraerMovimientos(
 
 function extraerMovimientosBase(
   texto: string,
-  opciones: { anio?: number; mes?: number } = {}
+  opciones: { anio?: number; mes?: number; producto?: 'cuenta' | 'inversion' } = {}
 ): ResultadoExtraccion {
   const avisos: string[] = [];
 
@@ -2604,6 +2620,12 @@ function extraerMovimientosBase(
       ],
     };
   }
+
+  /* REVOLUT: banca digital e inversión diaria en el mismo PDF. Va ANTES de separar
+   * importes pegados: su lector ya sabe cortar «$90.00$300.44», y la separación
+   * genérica le dejaría el aviso de «importes pegados» a un documento que se lee
+   * completo. */
+  if (esRevolut(texto)) return extraerRevolut(texto, { producto: opciones.producto }, avisos);
 
   /* Si el PDF trajo los importes pegados (pdf-parse colapsa espacios), se
    * separan por sus centavos ANTES de nada. Es determinista y no inventa cifras. */
