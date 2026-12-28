@@ -225,7 +225,7 @@ S = []
 
 # 1 ---------------------------------------------------------------------------
 S += [P('Producción — mapa de flujo y funcionamiento', 'h1'),
-      P('GDM NEXO · estado al 27/12/2026 · fases 1 a 7 del plan <i>docs/PRODUCCION_Y_COSTOS.md</i>', 'chico'),
+      P('GDM NEXO · estado al 27/12/2026 · fases 1 a 8 del plan <i>docs/PRODUCCION_Y_COSTOS.md</i>', 'chico'),
       Spacer(1, 8),
       P('Este documento es para conocer el módulo y probarlo. Dice qué hace cada pantalla, en qué orden '
         'se captura la primera vez, cómo vive una orden, cómo llegan las horas de la gente al costo, quién '
@@ -245,9 +245,9 @@ S += [P('Producción — mapa de flujo y funcionamiento', 'h1'),
           ['3', 'Centros, recursos y energía', 'Máquinas y personas, capacidad normal, tarifa por hora, fuentes de energía y conciliación de la factura', 'Hecha'],
           ['4', 'Órdenes y consumos', 'Orden, reservas, sacar y devolver material (baja el almacén de verdad)', 'Hecha'],
           ['5', 'Mano de obra, máquina y energía', 'Reparto de las horas del checador, máquina y energía estándar, capacidad del mes', 'Hecha'],
-          ['6', 'Costeo y cierre', 'Entregas parciales al estándar, terminar, cerrar con el costo real; mermas y subproductos', 'Hecha (sin los agentes A4 y A5)'],
-          ['7', 'Contabilización', 'Una póliza por orden al cerrarla; costo de ventas de lo fabricado; puentes saldados cada mes; cuadre', '<b>Hecha hoy</b>'],
-          ['8', 'Piloto', 'Una empresa, un producto, un mes, cuadrado a mano', 'Falta'],
+          ['6', 'Costeo y cierre', 'Entregas parciales al estándar, terminar, cerrar con el costo real; mermas y subproductos', 'Hecha'],
+          ['7', 'Contabilización', 'Una póliza por orden al cerrarla; costo de ventas y ajustes de lo fabricado; puentes saldados cada mes; cuadre', 'Hecha'],
+          ['8', 'Piloto', 'Papel de trabajo con fórmulas para cuadrar a mano; revisión de cierres (A4 y A5)', '<b>Lista hoy</b>; falta correrla con una empresa real'],
       ], [0.3 * inch, 1.7 * inch, 4.3 * inch, 1.0 * inch]),
       Spacer(1, 8),
       recuadro('<b>Hasta dónde llega hoy una orden:</b> hasta <b>CERRADA</b>. Se autoriza, se libera, se saca y '
@@ -282,19 +282,19 @@ S += [P('Las pantallas, una por una', 'h2'),
         'con que se conecta.'),
       tabla([
           ['Pantalla', 'Pestañas', 'Para qué', 'Necesita antes'],
-          ['<b>Órdenes de producción</b>', 'Órdenes · Nueva orden',
+          ['<b>Órdenes de producción</b>', 'Órdenes · Nueva orden · Revisión de cierres',
            'Lo que se va a fabricar. Autorizar, liberar (aparta material), sacar y devolver material, cancelar. '
            'En el detalle: insumos, <b>Lo producido</b> (entregar, terminar, cerrar), movimientos, historia y '
-           '<b>Mano de obra, máquina y energía</b>.',
+           '<b>Mano de obra, máquina y energía</b>; cerrada, la <b>Revisión del cierre</b>.',
            'Una receta con versión autorizada; almacén con existencias de los insumos.'],
           ['<b>Mano de obra y capacidad</b>', 'Reparto de horas · Capacidad del mes',
            'Proponer el reparto de las horas checadas de un centro y unas fechas; corregir; aplicar; anular. '
            'Ver lo usado y lo no absorbido de cada máquina y persona.',
            'Centro productivo; personas ligadas a su trabajador; checadas; órdenes en proceso con etapas de ese centro.'],
           ['<b>Contabilización</b>', 'Órdenes por contabilizar · Costo de ventas · Puentes del mes · Cuadre',
-           'Las órdenes cerradas cuya póliza espera (y por qué); el costo de ventas de lo fabricado de un mes terminado; '
-           'saldar los puentes de mano de obra e indirectos; el cuadre póliza = orden = kardex.',
-           'Las diez cuentas en Contabilidad → Asignación de cuentas → Producción. Sólo con «ver costos».'],
+           'Las órdenes cerradas cuya póliza espera (y por qué); el costo de ventas y los ajustes de lo fabricado de un mes '
+           'terminado; saldar los puentes; el cuadre póliza = orden = kardex; el botón <b>Papel de trabajo</b> (Excel para cuadrar a mano).',
+           'Las once cuentas en Contabilidad → Asignación de cuentas → Producción. Sólo con «ver costos».'],
           ['<b>Recetas y costo</b>', 'Materiales · Qué sale · Operaciones · Simular',
            'Qué lleva un producto y en qué cantidad base; qué sale (principal y subproductos); las etapas con su centro, '
            'máquina y minutos; la <b>merma normal</b> (%); el simulador da el costo de un lote.',
@@ -323,7 +323,7 @@ S += [P('Las pantallas, una por una', 'h2'),
           ['7', 'Producción → Órdenes', 'Nueva orden → autorizar → liberar → sacar material.'],
           ['8', 'Checador', 'La gente checa entrada y salida.'],
           ['9', 'Producción → Mano de obra', 'Proponer, revisar, aplicar. Ver el costo en la orden y la capacidad del mes.'],
-          ['10', 'Contabilidad → Asignación de cuentas → Producción', 'Las diez cuentas de la póliza (antes de cerrar la primera orden).'],
+          ['10', 'Contabilidad → Asignación de cuentas → Producción', 'Las once cuentas de la póliza (antes de cerrar la primera orden).'],
           ['11', 'Producción → Órdenes', 'Lo producido: entregar al almacén, terminar, calcular el cierre y cerrar. Sale la póliza.'],
       ], [0.5 * inch, 2.0 * inch, 4.8 * inch]),
       PageBreak()]
@@ -484,11 +484,44 @@ S += [P('La póliza: de la orden a la contabilidad', 'h2'),
         'tarde, el resto lo recoge el mes siguiente.'),
       P('El costo de ventas de lo fabricado', 'h3'),
       P('Con el mes terminado, Contabilización → Costo de ventas suma las salidas por venta de lo fabricado menos sus '
-        'devoluciones, al costo del kardex: cargo a costo de ventas, abono a terminados. Lo de reventa no entra. Una vez por mes.'),
+        'devoluciones, al costo del kardex: cargo a costo de ventas, abono a terminados. Lo que salió del almacén <b>sin '
+        'venderse</b> (ajuste, merma de almacén, robo, dañado) menos lo que entró por ajuste va, en la misma póliza, a la '
+        'cuenta de ajustes de terminados. Lo de reventa no entra. Una vez por mes.'),
       recuadro('<b>La póliza espera, la orden no:</b> si falta una cuenta o el mes está cerrado en contabilidad, la orden se '
                'cierra igual y su póliza queda en Contabilización → Órdenes por contabilizar, con el motivo. Cerrar dos veces o '
                'contabilizar dos veces hace <b>una</b> póliza. Si se borra la póliza en el Libro diario, la orden regresa a '
                'pendientes.'),
+      PageBreak()]
+
+# 6d --------------------------------------------------------------------------
+S += [P('El piloto: cuadrar a mano y revisar los cierres', 'h2'),
+      P('<b>El papel de trabajo.</b> En Contabilización, con el mes elegido, «Papel de trabajo» baja un Excel de nueve hojas: '
+        'Órdenes, Material, Mano de obra, Entregas, Pólizas, Puentes, Kardex, Cuadre y un Léeme. Junto a cada cifra de NEXO hay una '
+        'columna <b>«a mano»</b> que es una fórmula de Excel sobre los datos de origen, y una <b>«Diferencia»</b> que debe dar cero. '
+        'El contador no tiene que creerle a NEXO: recalcula en la hoja.'),
+      tabla([
+          ['Cuadre', 'Debe dar'],
+          ['1. Material', 'Hoja Material = columna Material de Órdenes = abono a materias primas en Pólizas.'],
+          ['2. Mano de obra', 'Hoja Mano de obra = columna Mano de obra de Órdenes = abono al puente de mano de obra.'],
+          ['3. Terminados', 'Entregado + última entrega + subproductos = cargo a terminados.'],
+          ['4. Producción en proceso', 'Cargos − abonos = 0.'],
+          ['5. Puentes', 'Saldo al cierre en cero después de saldarlos.'],
+          ['6. Costo de ventas', 'Ventas − devoluciones del kardex = costo de ventas de lo fabricado.'],
+      ], [1.9 * inch, 5.4 * inch]),
+      Spacer(1, 6),
+      P('<b>La revisión del cierre</b> (agentes A4 y A5 del plan). Es aritmética, sin inteligencia artificial: explica y avisa, '
+        'no cambia nada. En cada orden cerrada y en Órdenes → «Revisión de cierres»:'),
+      li('<b>Por qué se movió el costo:</b> el unitario contra la orden anterior de la misma receta, partido en precio y consumo de '
+         'cada insumo, mano de obra, máquina y energía, subproductos y merma anormal. Los factores suman <b>exacto</b> el cambio.'),
+      li('<b>La merma fuera de patrón:</b> la merma de la orden contra los últimos doce lotes de la receta. Con menos de tres no '
+         'hay patrón. Si se sale por arriba (material que se va por otro lado) o por abajo (merma sin capturar), también lo dice el '
+         'aviso del cierre.'),
+      P('Un ejemplo hecho a mano: el lote anterior costó $0.5600 por pieza y éste $0.6210 (+10.9%). El alambre subió de $40 a $42 '
+        'el kilo: +$0.0210. Se usaron 10.5 kg en vez de 10 para las mismas mil piezas (la merma pasó de 2.9% a 4.0%): +$0.0200. '
+        'La mano de obra pasó de $100 a $120: +$0.0200. Suma: +$0.0610.', 'chico'),
+      recuadro('<b>El piloto con una empresa real</b> está listo para correrse y no se ha corrido: una empresa, un producto, un mes '
+               'completo. La guía paso a paso y qué prueba cubre cada uno de los catorce criterios del plan están en '
+               '<i>docs/PILOTO_PRODUCCION.md</i>.', AZUL_CL, AZUL),
       PageBreak()]
 
 # 7 ---------------------------------------------------------------------------
@@ -505,7 +538,7 @@ S += [P('Quién puede hacer qué', 'h2'),
           ['produccion:consumir', '<b>Sacar y devolver</b> material (baja existencias).', 'Jefe, Operador, Almacén'],
           ['produccion:mano_obra', 'Repartir horas del checador y ver la capacidad (enseña cuántas horas checó cada quien).', 'Jefe'],
           ['produccion:cerrar', 'Entregar lo producido, terminar, reanudar y cerrar.', 'Jefe, Operador'],
-          ['produccion:costos', '<b>Ver</b> costos, tarifas e importes; capturar tarifas y precios; <b>Contabilización</b> (pólizas, costo de ventas, puentes). <b>No la hereda un gerente.</b>', 'Jefe'],
+          ['produccion:costos', '<b>Ver</b> costos, tarifas e importes; capturar tarifas y precios; <b>Contabilización</b> (pólizas, costo de ventas, puentes, papel de trabajo); el desglose en pesos de la revisión del cierre. <b>No la hereda un gerente.</b>', 'Jefe'],
       ], [1.6 * inch, 4.4 * inch, 1.3 * inch]),
       Spacer(1, 4),
       P('Sin <b>produccion:costos</b> el servidor quita los importes antes de mandarlos: la pantalla enseña «—» (nunca $0.00) '
@@ -591,12 +624,19 @@ pasos = [
     ]),
     ('Contabilizar', [
         ('Sin cuentas', 'Antes de asignar cuentas, cierra una orden de prueba.', 'Se cierra; el aviso dice «La póliza quedó PENDIENTE» y qué cuentas faltan.'),
-        ('Cuentas', 'Contabilidad → Asignación de cuentas → Producción: elige las diez cuentas de tu catálogo.', '«Están todas».'),
+        ('Cuentas', 'Contabilidad → Asignación de cuentas → Producción: elige las once cuentas de tu catálogo.', '«Están todas».'),
         ('Pendientes', 'Producción → Contabilización → Órdenes por contabilizar: «Ver la póliza» y luego «Contabilizar las listas».', 'La póliza cuadra; la orden desaparece de la lista.'),
         ('Otra vez', 'Cierra otra orden.', 'El aviso dice «Se asentó la póliza N».'),
         ('Cuadre', 'Pestaña Cuadre, el mes del cierre.', 'Palomitas en material y entradas; producción en proceso $0.00.'),
         ('Puentes', 'Puentes del mes, un mes ya terminado con órdenes cerradas → Saldar.', 'Saldo del puente $0.00 y «Saldado: póliza N».'),
         ('Costo de ventas', 'Costo de ventas, un mes terminado en que se vendió lo fabricado → Contabilizar.', 'Póliza por el total; lo de reventa no aparece.'),
+    ]),
+    ('Piloto', [
+        ('Papel', 'Contabilización, el mes del cierre → Papel de trabajo.', 'Baja el Excel; en cada hoja la «Diferencia» da 0.00.'),
+        ('A mano', 'Haz los seis cuadres del Léeme con la hoja abierta.', 'Los seis cierran.'),
+        ('Revisión', 'Cierra otra orden de la misma receta y ábrela.', 'Revisión del cierre: por qué se movió el costo contra la anterior.'),
+        ('Merma', 'Con tres lotes cerrados, cierra uno con mucha más merma.', 'El aviso del cierre dice «Se sale del patrón por arriba».'),
+        ('Pólizas', 'Contabilidad → Pólizas → pestaña Producción.', 'Las pólizas de producción del mes con sus partidas.'),
     ]),
 ]
 S += [P('Guion de prueba paso a paso', 'h2'),
@@ -617,9 +657,9 @@ S += [Spacer(1, 4),
 # 9 ---------------------------------------------------------------------------
 S += [P('Límites conocidos', 'h2'),
       P('Lo que esta versión no hace, a propósito (está anotado en <i>docs/PENDIENTES.md</i>):'),
-      li('<b>Salidas de terminados que no son venta</b> (ajuste, merma de almacén, robo) no se contabilizan desde Producción; el costo de ventas de la <b>reventa</b> sigue como siempre.'),
-      li('Las pólizas de producción se ven en el <b>Libro diario</b> y en Contabilización; el hub de Pólizas no tiene pestaña propia.'),
-      li('<b>Sin agentes de IA del cierre</b> (A4 y A5 del plan): el cálculo está; la revisión automática y la explicación de la variación, no.'),
+      li('El costo de ventas de la <b>reventa</b> sigue como siempre; una compra de algo que también se fabrica entra por la póliza de compras.'),
+      li('El <b>piloto con una empresa real</b> no se ha corrido.'),
+      li('La revisión del cierre (A4 y A5) es <b>aritmética, sin modelo de lenguaje</b>: no redacta, enseña los factores.'),
       li('La mano de obra del <b>costo estándar</b> es la tarifa promedio de las personas del centro × las horas de gente de la receta.'),
       li('<b>Horas de máquina sólo estándar.</b> Nadie captura las horas reales de la máquina.'),
       li('<b>Una orden cuenta sus horas de máquina en el mes en que empezó</b>, aunque termine el siguiente (capacidad y conciliación de energía).'),
@@ -631,6 +671,9 @@ S += [P('Límites conocidos', 'h2'),
       li('Una persona que checa pero cuyas horas nadie reparte aparece con cero horas usadas en la capacidad.'),
       Spacer(1, 8),
       P('Lo que encontraron las pruebas de esta fase', 'h2'),
+      P('Fase 8: el ensayo del piloto monta un mes, baja el papel de trabajo, lo evalúa como Excel y cuadra a mano (29 '
+        'comprobaciones); 16 pruebas de la revisión del cierre, con 500 combinaciones al azar que cuadran exacto; 4 sabotajes '
+        'detectados. Salió que el ensayo de recursos esperaba todavía las horas normales y no las de las órdenes (ERRORES #208).'),
       P('Fase 7: 21 pruebas de los asientos, ensayo contra la base en UTC con 45 comprobaciones (una sola póliza aunque se '
         'cierre dos veces o se contabilice dos veces a la vez, puente en cero, póliza = orden = kardex, mes cerrado), 10 sabotajes '
         'detectados. Salió que «Una sola cuenta» de ventas y compras nunca se había guardado (ERRORES #207).'),

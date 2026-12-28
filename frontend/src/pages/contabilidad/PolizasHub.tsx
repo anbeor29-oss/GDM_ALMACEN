@@ -11,15 +11,17 @@
  *   Pago de compras → REP recibidos y compras PUE: el PAGO que cancela el pasivo.
  *   Depreciaciones  → la corrida mensual de depreciación del activo fijo.
  *   Nómina          → el asiento de nómina / asimilados.
+ *   Producción      → las pólizas del módulo de Producción (sólo si la empresa
+ *                     lo tiene): se generan en Producción → Contabilización.
  *   Libro diario    → TODAS las pólizas juntas (el motor y el editor de siempre).
  *
  * No duplica motor: cada pestaña reutiliza lo que ya existe (la vista de
  * comprobantes, el modal de asiento, la pantalla consolidada de pólizas).
  */
 import { Fragment, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, TrendingUp, ShoppingCart, Wallet, Coins, Package, Users, Layers, PlayCircle } from 'lucide-react';
+import { BookOpen, TrendingUp, ShoppingCart, Wallet, Coins, Package, Users, Layers, PlayCircle, Factory } from 'lucide-react';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import api from '@/services/api';
 import { aniosContables } from '@/utils/anios';
@@ -32,7 +34,7 @@ import { Eye } from 'lucide-react';
 const MESES = ['Todo el año', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-type Tab = 'ventas' | 'compras' | 'cobros' | 'pagos' | 'deprec' | 'nomina' | 'libro';
+type Tab = 'ventas' | 'compras' | 'cobros' | 'pagos' | 'deprec' | 'nomina' | 'produccion' | 'libro';
 const TABS: Array<[Tab, string, any]> = [
   ['ventas', 'Ventas', TrendingUp],
   ['compras', 'Compras', ShoppingCart],
@@ -40,6 +42,7 @@ const TABS: Array<[Tab, string, any]> = [
   ['pagos', 'Pago de compras', Coins],
   ['deprec', 'Depreciaciones', Package],
   ['nomina', 'Nómina', Users],
+  ['produccion', 'Producción', Factory],
   ['libro', 'Libro diario', Layers],
 ];
 
@@ -47,6 +50,10 @@ export function PolizasHubPage() {
   const [params, setParams] = useSearchParams();
   const inicial = (params.get('tab') as Tab) || 'ventas';
   const [tab, setTab] = useState<Tab>(TABS.some(([k]) => k === inicial) ? inicial : 'ventas');
+  /* La pestaña de Producción sólo aparece si la empresa tiene el módulo: la ruta
+   * de sus cuentas está cerrada por el módulo, así que si responde, lo tiene. */
+  const prodQ = useQuery({ queryKey: ['cuentas-prod'], queryFn: () => api.cuentasProduccion(), retry: false });
+  const tabs = TABS.filter(([k]) => k !== 'produccion' || prodQ.isSuccess);
   const ir = (t: Tab) => {
     setTab(t);
     const p = new URLSearchParams(params); p.set('tab', t); setParams(p, { replace: true });
@@ -79,7 +86,7 @@ export function PolizasHubPage() {
 
       {/* Pestañas (estilo hoja de Excel: inactivas verde claro, activa azul) */}
       <div className="flex flex-wrap gap-1.5">
-        {TABS.map(([k, label, Icono], i) => (
+        {tabs.map(([k, label, Icono], i) => (
           <button key={k} onClick={() => ir(k)} className={`${claseOpcion(i, tab === k)} inline-flex items-center gap-1.5`}>
             <Icono size={15} /> {label}
           </button>
@@ -93,8 +100,89 @@ export function PolizasHubPage() {
       {tab === 'pagos' && <PagosContabilizar modo="pagos" />}
       {tab === 'deprec' && <DeprecPanel onEditar={editarPoliza} />}
       {tab === 'nomina' && <NominaPanel />}
+      {tab === 'produccion' && <ProduccionPanel onEditar={editarPoliza} />}
       {tab === 'libro' && <PolizasListaPage />}
     </div>
+  );
+}
+
+/* La tabla de polizas de un mes con sus partidas (Depreciaciones y Produccion). */
+const totalPoliza = (p: any) => (p.lineas || []).reduce((a: number, l: any) => a + Number(l.cargo || 0), 0);
+function TablaPolizasMes({ polizas, abierta, setAbierta, onEditar }: {
+  polizas: any[]; abierta: string | null; setAbierta: (id: string | null) => void; onEditar: (id: string) => void;
+}) {
+  const totalDe = totalPoliza;
+  return (
+    <table className="w-full text-sm">
+      <thead className="bg-gray-50 border-b text-xs text-gray-500 uppercase">
+        <tr>
+          <th className="px-3 py-2 text-left">Folio</th>
+          <th className="px-3 py-2 text-left">Fecha</th>
+          <th className="px-3 py-2 text-left">Concepto</th>
+          <th className="px-3 py-2">Estado</th>
+          <th className="px-3 py-2 text-right">Importe</th>
+          <th className="px-3 py-2"></th>
+        </tr>
+      </thead>
+      <tbody className="divide-y">
+        {polizas.map((p) => (
+          <Fragment key={p.id}>
+            <tr className="hover:bg-gray-50 cursor-pointer" onClick={() => setAbierta(abierta === p.id ? null : p.id)}>
+              <td className="px-3 py-2">
+                {/* El folio en AZUL abre el editor, igual que en el Libro
+                    diario. `stopPropagation` para que el clic no despliegue
+                    además las partidas. */}
+                <button onClick={(e) => { e.stopPropagation(); onEditar(p.id); }}
+                  title="Editar esta póliza en el Libro diario"
+                  className="font-bold text-blue-600 hover:underline tabular-nums
+                    focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-300 rounded">
+                  #{p.folio}
+                </button>
+              </td>
+              <td className="px-3 py-2 text-gray-600">{fechaMx(p.fecha)}</td>
+              <td className="px-3 py-2 text-gray-800">{p.concepto}</td>
+              <td className="px-3 py-2 text-center">
+                <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                  p.estado === 'ASENTADA' ? 'bg-emerald-100 text-emerald-800'
+                  : p.estado === 'REVERSADA' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+                  {p.estado}
+                </span>
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums font-semibold">{money(totalDe(p))}</td>
+              <td className="px-3 py-2 text-right"><Eye size={15} className="inline text-gray-400" /></td>
+            </tr>
+            {abierta === p.id && (
+              <tr>
+                <td colSpan={6} className="px-3 pb-3 bg-gray-50/60">
+                  <table className="w-full text-xs">
+                    <thead className="text-gray-500">
+                      <tr>
+                        <th className="px-2 py-1 text-left">Cuenta</th>
+                        <th className="px-2 py-1 text-left">Nombre</th>
+                        <th className="px-2 py-1 text-left">Concepto</th>
+                        <th className="px-2 py-1 text-right">Cargo</th>
+                        <th className="px-2 py-1 text-right">Abono</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(p.lineas || []).map((l: any, i: number) => (
+                        <tr key={i} className="border-t border-gray-200">
+                          <td className="px-2 py-1 font-mono">{l.codigo}</td>
+                          <td className="px-2 py-1 text-gray-600">{l.nombre}</td>
+                          <td className="px-2 py-1 text-gray-500">{l.concepto}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{Number(l.cargo) ? money(l.cargo) : ''}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{Number(l.abono) ? money(l.abono) : ''}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </td>
+              </tr>
+            )}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -123,7 +211,6 @@ function DeprecPanel({ onEditar }: { onEditar: (id: string, anio: number, mes: n
   const polizas: any[] = ((polizasQ.data as any)?.data?.polizas || [])
     .filter((p: any) => String(p.origen).toUpperCase() === 'DEPRECIACION');
   const [abierta, setAbierta] = useState<string | null>(null);
-  const totalDe = (p: any) => (p.lineas || []).reduce((a: number, l: any) => a + Number(l.cargo || 0), 0);
 
   const correr = async () => {
     if (!mes) { setMsg('Elige un mes concreto: la depreciación es mensual.'); return; }
@@ -187,76 +274,8 @@ function DeprecPanel({ onEditar }: { onEditar: (id: string, anio: number, mes: n
             Si el mes no tiene activos depreciables, no se genera ninguna.
           </p>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 border-b text-xs text-gray-500 uppercase">
-              <tr>
-                <th className="px-3 py-2 text-left">Folio</th>
-                <th className="px-3 py-2 text-left">Fecha</th>
-                <th className="px-3 py-2 text-left">Concepto</th>
-                <th className="px-3 py-2">Estado</th>
-                <th className="px-3 py-2 text-right">Importe</th>
-                <th className="px-3 py-2"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {polizas.map((p) => (
-                <Fragment key={p.id}>
-                  <tr className="hover:bg-gray-50 cursor-pointer" onClick={() => setAbierta(abierta === p.id ? null : p.id)}>
-                    <td className="px-3 py-2">
-                      {/* El folio en AZUL abre el editor, igual que en el Libro
-                          diario. `stopPropagation` para que el clic no despliegue
-                          además las partidas. */}
-                      <button onClick={(e) => { e.stopPropagation(); onEditar(p.id, anio, mes); }}
-                        title="Editar esta póliza en el Libro diario"
-                        className="font-bold text-blue-600 hover:underline tabular-nums
-                          focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-300 rounded">
-                        #{p.folio}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2 text-gray-600">{fechaMx(p.fecha)}</td>
-                    <td className="px-3 py-2 text-gray-800">{p.concepto}</td>
-                    <td className="px-3 py-2 text-center">
-                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
-                        p.estado === 'ASENTADA' ? 'bg-emerald-100 text-emerald-800'
-                        : p.estado === 'REVERSADA' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
-                        {p.estado}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">{money(totalDe(p))}</td>
-                    <td className="px-3 py-2 text-right"><Eye size={15} className="inline text-gray-400" /></td>
-                  </tr>
-                  {abierta === p.id && (
-                    <tr>
-                      <td colSpan={6} className="px-3 pb-3 bg-gray-50/60">
-                        <table className="w-full text-xs">
-                          <thead className="text-gray-500">
-                            <tr>
-                              <th className="px-2 py-1 text-left">Cuenta</th>
-                              <th className="px-2 py-1 text-left">Nombre</th>
-                              <th className="px-2 py-1 text-left">Concepto</th>
-                              <th className="px-2 py-1 text-right">Cargo</th>
-                              <th className="px-2 py-1 text-right">Abono</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(p.lineas || []).map((l: any, i: number) => (
-                              <tr key={i} className="border-t border-gray-200">
-                                <td className="px-2 py-1 font-mono">{l.codigo}</td>
-                                <td className="px-2 py-1 text-gray-600">{l.nombre}</td>
-                                <td className="px-2 py-1 text-gray-500">{l.concepto}</td>
-                                <td className="px-2 py-1 text-right tabular-nums">{Number(l.cargo) ? money(l.cargo) : ''}</td>
-                                <td className="px-2 py-1 text-right tabular-nums">{Number(l.abono) ? money(l.abono) : ''}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+          <TablaPolizasMes polizas={polizas} abierta={abierta} setAbierta={setAbierta}
+            onEditar={(id) => onEditar(id, anio, mes)} />
         )}
       </div>
 
@@ -264,6 +283,57 @@ function DeprecPanel({ onEditar }: { onEditar: (id: string, anio: number, mes: n
         La póliza mensual es idempotente (no se duplica). El detalle de activos y su cálculo vive en
         <b> Activo fijo</b>; aquí se corre y se asienta la depreciación del periodo.
       </p>
+    </div>
+  );
+}
+
+/* ── Producción: las pólizas del módulo (se generan en Producción → Contabilización) ── */
+function ProduccionPanel({ onEditar }: { onEditar: (id: string, anio: number, mes: number) => void }) {
+  const hoy = new Date();
+  const [anio, setAnio] = useState(hoy.getFullYear());
+  const [mes, setMes] = useState<number>(hoy.getMonth() + 1);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const anios = aniosContables();
+  const polizasQ = useQuery({ queryKey: ['polizas-prod', anio, mes], queryFn: () => api.getPolizas(anio, mes) });
+  const polizas: any[] = ((polizasQ.data as any)?.data?.polizas || [])
+    .filter((p: any) => String(p.origen).toUpperCase() === 'PRODUCCION');
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-wrap items-center gap-3">
+        <Factory className="text-violet-600" size={22} />
+        <div>
+          <h2 className="font-semibold text-gray-900">Pólizas de producción</h2>
+          <p className="text-xs text-gray-500">
+            Una por orden al cerrarla, el costo de ventas y los ajustes de lo fabricado, y el saldo de los puentes.
+            Se generan en <Link to="/produccion/contabilidad" className="text-blue-600 hover:underline">Producción → Contabilización</Link>.
+          </p>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className="input py-1.5 text-sm">
+            {MESES.slice(1).map((m, i) => <option key={i + 1} value={i + 1}>{m}</option>)}
+          </select>
+          <select value={anio} onChange={(e) => setAnio(Number(e.target.value))} className="input py-1.5 text-sm w-24">
+            {anios.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-2.5 border-b bg-gray-50 text-sm font-semibold text-gray-700">
+          Pólizas de producción de {MESES[mes]} {anio}
+        </div>
+        {polizasQ.isError ? (
+          <p className="p-4 text-sm text-rose-700">
+            No se pudieron traer las pólizas: {(polizasQ.error as any)?.message || 'el servidor no respondió.'}
+          </p>
+        ) : polizasQ.isLoading ? (
+          <p className="p-4 text-sm text-gray-500" role="status">Cargando…</p>
+        ) : polizas.length === 0 ? (
+          <p className="p-4 text-sm text-gray-500">No hay pólizas de producción en este mes.</p>
+        ) : (
+          <TablaPolizasMes polizas={polizas} abierta={abierta} setAbierta={setAbierta}
+            onEditar={(id) => onEditar(id, anio, mes)} />
+        )}
+      </div>
     </div>
   );
 }

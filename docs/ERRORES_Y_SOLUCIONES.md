@@ -8212,9 +8212,11 @@ el mes (`kwhDeOrdenesDelMes`). El ensayo de la fase 3 sigue esperando
 El motor hace lo que la fase 5 decidió; el que está viejo es el ensayo. No lo
 causó la fase 7 (no toca energía ni recursos).
 
-**Pendiente:** actualizar la sección 7 del ensayo para que cree una orden que
-empiece en marzo de 2026 con la extrusora (160 h estándar) y vuelva a esperar el
-déficit de 3,100 contra 2,172 kWh. Anotado en PENDIENTES.
+**Arreglo (27/12/2026, fase 8):** la sección 7 del ensayo crea una orden que
+empieza el 10/03/2026 y pide **120 h** de extrusora —a propósito no las 160 horas
+normales, para que el ensayo distinga de dónde sale el estimado— y espera
+19.375 × 120 = 2,325 kWh, todavía en déficit contra lo facturado. El ensayo vuelve
+a dar 76 bien.
 
 **Lección:** la regla #199 (correr los ensayos de todas las fases al cerrar una)
 no se cumplió al cerrar la fase 5 o la 6; si se hubiera corrido, esto salía ahí.

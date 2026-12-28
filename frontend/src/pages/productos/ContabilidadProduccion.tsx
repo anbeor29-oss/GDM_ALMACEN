@@ -14,7 +14,7 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, CheckCircle2, AlertTriangle, Loader2, XCircle, Eye } from 'lucide-react';
+import { Calculator, CheckCircle2, AlertTriangle, Loader2, XCircle, Eye, FileSpreadsheet } from 'lucide-react';
 import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
@@ -40,6 +40,12 @@ export function ContabilidadProduccionPage() {
   const [mes, setMes] = useState(hoy.getMonth() + 1);
   const { puede, cargando } = useCapacidades();
   const anios = Array.from({ length: 6 }, (_, i) => hoy.getFullYear() - i);
+  const [bajando, setBajando] = useState(false);
+  const bajarPapel = async () => {
+    setBajando(true);
+    try { await api.papelTrabajoProduccion(anio, mes); }
+    catch (e) { avisar(mensajeDe(e)); } finally { setBajando(false); }
+  };
 
   return (
     <div className="p-6 max-w-[1200px] mx-auto">
@@ -76,6 +82,11 @@ export function ContabilidadProduccionPage() {
                 <select value={anio} onChange={(e) => setAnio(Number(e.target.value))} className="input py-1.5 text-sm w-24">
                   {anios.map((a) => <option key={a} value={a}>{a}</option>)}
                 </select>
+                <button onClick={bajarPapel} disabled={bajando}
+                  title="Excel del mes con cada cifra de NEXO junto a su fórmula a mano, para cuadrar el piloto"
+                  className="inline-flex items-center gap-1.5 border px-3 py-1.5 rounded-lg text-sm font-medium disabled:opacity-40 border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
+                  <FileSpreadsheet className="w-4 h-4" /> {bajando ? 'Generando…' : 'Papel de trabajo'}
+                </button>
               </div>
             )}
           </div>
@@ -229,10 +240,13 @@ function CostoVentas({ anio, mes }: { anio: number; mes: number }) {
   if (q.error) return <NoCargo error={q.error} />;
   const d = q.data?.data;
   const sinCosto = d.productos.reduce((s: number, p: any) => s + p.sinCosto, 0);
+  const ajusteNeto = (Number(d.ajustes.salidas) - Number(d.ajustes.entradas)).toFixed(2);
+  const hayAlgo = Number(d.total) !== 0 || Number(ajusteNeto) !== 0;
 
   const contabilizar = async () => {
     if (!(await confirmar(`¿Contabilizar el costo de ventas de lo fabricado de ${d.periodo}?\n\n`
-      + `Cargo a costo de ventas y abono a terminados por ${dinero(d.total)}. Se hace una sola vez por mes.`))) return;
+      + `Costo de ventas ${dinero(d.total)} y ajustes de almacén ${dinero(ajusteNeto)}, contra terminados. `
+      + 'Se hace una sola vez por mes.'))) return;
     setOcupado(true);
     try {
       const r = await api.contabilizarCostoVentasProduccion(anio, mes);
@@ -245,7 +259,9 @@ function CostoVentas({ anio, mes }: { anio: number; mes: number }) {
     <div>
       <p className="text-sm text-gray-600 mb-3">
         Las salidas por venta de lo <strong>fabricado</strong> en {d.periodo}, menos sus devoluciones, al costo del kardex.
-        Lo de reventa no entra: su costo de ventas se lleva como siempre.
+        Lo de reventa no entra: su costo de ventas se lleva como siempre. Lo fabricado que salió del almacén
+        <strong> sin venderse</strong> (ajuste, merma, robo, dañado), menos lo que entró por ajuste, va a la cuenta de
+        ajustes de terminados en la misma póliza.
       </p>
       {sinCosto > 0 && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2 mb-3">
@@ -256,20 +272,25 @@ function CostoVentas({ anio, mes }: { anio: number; mes: number }) {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-gray-600 text-xs"><tr>
             <th className="px-3 py-2 text-left">Producto</th><th className="px-3 py-2 text-right">Vendido</th>
-            <th className="px-3 py-2 text-right">Devuelto</th><th className="px-3 py-2 text-right">Costo</th>
+            <th className="px-3 py-2 text-right">Devuelto</th><th className="px-3 py-2 text-right">Costo de ventas</th>
+            <th className="px-3 py-2 text-right">Salió sin venderse</th><th className="px-3 py-2 text-right">Entró por ajuste</th>
           </tr></thead>
           <tbody className="divide-y">
             {d.productos.length === 0 && (
-              <tr><td colSpan={4} className="px-3 py-4 text-center text-gray-500">En {d.periodo} no se vendió nada fabricado.</td></tr>
+              <tr><td colSpan={6} className="px-3 py-4 text-center text-gray-500">En {d.periodo} no se vendió ni se ajustó nada fabricado.</td></tr>
             )}
             {d.productos.map((p: any) => (
               <tr key={p.productId}>
                 <td className="px-3 py-2">{p.producto}</td><td className="px-3 py-2 text-right">{cifra(p.vendido)}</td>
                 <td className="px-3 py-2 text-right">{cifra(p.devuelto)}</td><td className="px-3 py-2 text-right">{dinero(p.costo)}</td>
+                <td className="px-3 py-2 text-right">{dinero(p.ajusteSalidas)}</td>
+                <td className="px-3 py-2 text-right">{dinero(p.ajusteEntradas)}</td>
               </tr>
             ))}
             <tr className="font-semibold bg-gray-50"><td colSpan={3} className="px-3 py-2">Total</td>
-              <td className="px-3 py-2 text-right">{dinero(d.total)}</td></tr>
+              <td className="px-3 py-2 text-right">{dinero(d.total)}</td>
+              <td className="px-3 py-2 text-right">{dinero(d.ajustes.salidas)}</td>
+              <td className="px-3 py-2 text-right">{dinero(d.ajustes.entradas)}</td></tr>
           </tbody>
         </table>
       </div>
@@ -279,7 +300,7 @@ function CostoVentas({ anio, mes }: { anio: number; mes: number }) {
       ) : !d.mesTerminado ? (
         <p className="text-sm text-gray-600">{d.periodo} no ha terminado: se contabiliza a partir del día 1 siguiente.</p>
       ) : (
-        <button onClick={contabilizar} disabled={ocupado || Number(d.total) === 0} className="btn-primary text-sm disabled:opacity-50">
+        <button onClick={contabilizar} disabled={ocupado || !hayAlgo} className="btn-primary text-sm disabled:opacity-50">
           {ocupado ? 'Contabilizando…' : `Contabilizar ${d.periodo}`}
         </button>
       )}

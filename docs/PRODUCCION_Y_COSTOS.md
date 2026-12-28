@@ -732,9 +732,9 @@ Lo que el motor asegura por diseño, cada una con su prueba:
 | 3 | **Centros de costo, recursos y energía** | Recursos con potencia y vida útil, capacidad normal, tarifas, fuentes de energía y su conciliación. Agente A6 | No | No | Hecha |
 | 4 | **Órdenes y consumos** | Orden, reserva, consumo, devolución, vía `applyMovement` | **Sí** | No | Hecha: la orden llega hasta EN PROCESO |
 | 5 | **Mano de obra, energía e indirectos** | Puente checador → orden; consumo de energía por orden; reparto; costo no absorbido | Sí | No | Hecha: reparto del checador, máquina y energía estándar, capacidad del mes |
-| 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | Hecha: entregas parciales al estándar, ajuste al cierre, merma con tolerancia, foto del costo. **Sin los agentes A4 y A5** |
+| 6 | **Costeo y cierre** | Costo unitario, subproductos, mermas, parciales. Agentes A4 y A5 | Sí | No | Hecha: entregas parciales al estándar, ajuste al cierre, merma con tolerancia, foto del costo. A4 y A5 hechos en la fase 8 (sin modelo de lenguaje) |
 | 7 | **Contabilización** | `origen='PRODUCCION'`, conciliación de puentes | Sí | **Sí** | Hecha: una póliza por orden al cerrar, costo de ventas de lo fabricado, puentes saldados cada mes, cuadre |
-| 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | |
+| 8 | **Piloto** | Una empresa, un producto, un mes, cuadrado a mano | — | — | Lista y ensayada: papel de trabajo con fórmulas, revisión de cierres (A4/A5), ensayo `piloto.ts`. **Falta correrlo con una empresa real** (`docs/PILOTO_PRODUCCION.md`) |
 
 ### 9.1 Lo que se decidió en la fase 6 (27/12/2026)
 
@@ -777,11 +777,28 @@ Lo que el motor asegura por diseño, cada una con su prueba:
   de gasto que elija la empresa. Se salda el saldo ACUMULADO al cierre del mes,
   así que lo contabilizado tarde en un mes ya saldado lo recoge el siguiente. Lo
   no absorbido se queda en el gasto. No hay asiento aparte de capacidad ociosa.
-- Diez papeles en `accounting_cuentas_fijas` (`PROD_MP`, `PROD_PEP`, `PROD_TERM`,
+- Diez papeles (once desde la fase 8) en `accounting_cuentas_fijas` (`PROD_MP`, `PROD_PEP`, `PROD_TERM`,
   `PROD_MO_APL`, `PROD_IND_APL`, `PROD_MERMA`, `PROD_VARIACION`,
   `PROD_COSTO_VENTA`, `PROD_MO_GASTO`, `PROD_IND_GASTO`). La depreciación de las
   máquinas productivas se sigue cargando a gasto; al saldar el puente de
   indirectos se le resta lo que pasó al producto.
+
+### 9.3 Lo que se hizo en la fase 8 (27/12/2026)
+
+- **Papel de trabajo del piloto** (Producción → Contabilización → «Papel de
+  trabajo»): Excel del mes con cada cifra de NEXO junto a su fórmula a mano y una
+  «Diferencia» que debe dar cero. Guía y matriz de criterios en
+  `docs/PILOTO_PRODUCCION.md`.
+- **A4 y A5 sin modelo de lenguaje.** NEXO no tiene uno configurado y no hace falta:
+  la desviación se parte por sustitución en cadena (precio y consumo de cada
+  insumo, mano de obra, máquina y energía, subproductos, merma anormal), y los
+  factores suman exacto el cambio del unitario. La merma se compara contra los
+  últimos doce lotes; con menos de tres no hay patrón. Ninguno escribe nada.
+- **Salidas de terminados que no son venta** (ajuste, merma de almacén, robo,
+  dañado) y entradas por ajuste: van en la póliza mensual del costo de ventas,
+  contra un papel nuevo, `PROD_AJUSTE_TERM`.
+- Pestaña **Producción** en el hub de Pólizas (sólo si la empresa tiene el módulo).
+- El piloto **con una empresa real** queda para el usuario.
 
 **Las fases 1 a 3 no tocan nada vivo.** Se pueden hacer enseguida y ya dan
 valor: un simulador que dice cuánto costaría un lote antes de fabricarlo.

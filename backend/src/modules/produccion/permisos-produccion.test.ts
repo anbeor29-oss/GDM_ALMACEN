@@ -141,10 +141,22 @@ describe('LO QUE PIDE CADA RUTA', () => {
 });
 
 describe('FASE 7: LA CONTABILIZACION', () => {
-  it('se leyeron sus rutas', () => expect(CONTABILIDAD.length).toBe(10));
+  it('se leyeron sus rutas (10 de la fase 7 + el papel de trabajo de la 8)', () => expect(CONTABILIDAD.length).toBe(11));
   it('TODO ES DINERO: cada ruta pide produccion:costos, menos la lista de papeles y cuentas', () => {
     expect(CONTABILIDAD.filter(([r, c]) => r !== 'GET /cuentas' && c !== 'produccion:costos')).toEqual([]);
     expect(CONTABILIDAD.find(([r]) => r === 'GET /cuentas')?.[1]).toBeUndefined();
+  });
+});
+
+describe('FASE 8: LA REVISION DEL CIERRE (A4 y A5)', () => {
+  it('solo lee: no pide capacidad, la puerta es el modulo y los importes los quita el filtro', () => {
+    const rev = TODAS.filter(([r]) => /revision/.test(r));
+    expect(rev.map(([r]) => r).sort()).toEqual(['ordenes GET /:id/revision', 'ordenes GET /revision-cierres']);
+    expect(rev.every(([, c]) => !c)).toBe(true);
+  });
+  it('la lista del mes va ANTES de /:id, o Express la tomaria por una orden', () => {
+    const rutas = TODAS.map(([r]) => r);
+    expect(rutas.indexOf('ordenes GET /revision-cierres')).toBeLessThan(rutas.indexOf('ordenes GET /:id'));
   });
 });
 

@@ -335,6 +335,13 @@ async function ensayar(companyId: string, userId: string, almacenId: string) {
   const venta = await enNov(clavo, 'SALE_OUT', 100, '0.979592', true);
   const dev = await enNov(clavo, 'CUSTOMER_RETURN', 10, '0.979592', false);
   const reventa = await enNov(ajeno, 'SALE_OUT', 5, '7', true);
+  /* Lo fabricado que sale sin venderse (merma de almacen 3, danado 2) y lo que
+   * entra por ajuste (1): va a la cuenta de ajustes, no al costo de ventas.
+   * 5 x 0.979592 = 4.89796 → 4.90; 1 x 0.979592 → 0.98; neto 3.92. */
+  await enNov(clavo, 'SHRINKAGE', 3, '0.979592', true);
+  await enNov(clavo, 'DAMAGED', 2, '0.979592', true);
+  await enNov(clavo, 'ADJUSTMENT_IN', 1, '0.979592', false);
+  await enNov(ajeno, 'SHRINKAGE', 1, '7', true);
   void applyMovement;
   const esperado = (await query<any>(
     `SELECT ROUND(SUM(CASE WHEN movement_type='SALE_OUT' THEN 1 ELSE -1 END * quantity * unit_cost), 2)::text AS v
@@ -344,10 +351,15 @@ async function ensayar(companyId: string, userId: string, almacenId: string) {
   check('el clavo vendido 100 y devuelto 10, a su costo del kardex', linea && num(linea.vendido) === 100 && num(linea.devuelto) === 10
     && linea.costo === esperado, `${JSON.stringify(linea)} esperado ${esperado}`);
   check('LO DE REVENTA NO ENTRA', !cv.productos.some((p: any) => p.productId === ajeno));
+  check('SALIDAS QUE NO SON VENTA: merma y danado $4.90, entrada por ajuste $0.98',
+    linea && linea.ajusteSalidas === '4.90' && linea.ajusteEntradas === '0.98', JSON.stringify(linea));
+  check('y no se mezclan con el costo de ventas', linea && linea.costo === esperado);
   const solo = cv.productos.length === 1;
   const hc = await contabilizarCostoVentas(companyId, 2026, 11, userId);
   check('se contabiliza noviembre', hc.estado === 'HECHA', JSON.stringify(hc));
   if (solo) check('cargo costo de ventas por lo mismo que dice el kardex', num(await saldoRol(companyId, cuentas.PROD_COSTO_VENTA)) === num(esperado));
+  check('LOS AJUSTES VAN A SU CUENTA: neto $3.92', num(await saldoRol(companyId, cuentas.PROD_AJUSTE_TERM)) === 3.92,
+    String(await saldoRol(companyId, cuentas.PROD_AJUSTE_TERM)));
   check('una vez', (await contabilizarCostoVentas(companyId, 2026, 11, userId)).estado === 'YA_ESTABA');
   const cvd = await queDice(() => contabilizarCostoVentas(companyId, 2026, 12, userId));
   check('DICIEMBRE NO HA TERMINADO: todavia no', /no ha terminado/.test(cvd), cvd);
@@ -360,8 +372,8 @@ async function ensayar(companyId: string, userId: string, almacenId: string) {
   const term = num(await saldoRol(companyId, cuentas.PROD_TERM));
   const kardexTerm = num((await query<any>(
     `SELECT ROUND(SUM(e.costo_total), 2)::text AS v FROM orden_entregas e WHERE e.orden_id = ANY($1::uuid[]) AND e.tipo <> 'MERMA'`,
-    [[A.id, B.id]])).rows[0].v) - num(esperado);
-  if (solo) check('terminados en la balanza = entradas de las ordenes − costo de lo vendido', Math.abs(term - kardexTerm) < 0.005, `${term} ${kardexTerm}`);
+    [[A.id, B.id]])).rows[0].v) - num(esperado) - 3.92;
+  if (solo) check('terminados en la balanza = entradas de las ordenes − costo de lo vendido − ajustes', Math.abs(term - kardexTerm) < 0.005, `${term} ${kardexTerm}`);
 }
 
 async function limpiar(companyId: string) {

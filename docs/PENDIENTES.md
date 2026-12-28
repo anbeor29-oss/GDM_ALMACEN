@@ -2,28 +2,27 @@
 
 > Lista viva de lo que falta. Actualizada 2026-12-15 noche (buzón del SAT guardado con purga a 2 años; lista de vigencias en super admin). Lo hecho se documenta en `BITACORA.md`.
 
-## 🟡 PRODUCCIÓN: lo que quedó después de la fase 7 (27/12/2026)
+## 🟡 PRODUCCIÓN: las ocho fases hechas (27/12/2026); falta el piloto con una empresa real
 
-1. **Al desplegar la fase 7:** cada empresa que fabrica tiene que elegir sus diez
-   cuentas en Contabilidad → Asignación de cuentas → **Producción**. Mientras
-   falte una que la póliza use, la orden se cierra igual y su póliza espera en
-   Producción → Contabilización. Las órdenes cerradas ANTES de la fase 7 aparecen
-   ahí como pendientes, con la fecha en que se cerraron: revisar antes de
-   contabilizarlas si su mes ya se declaró.
-1b. **Fase 7, lo que no se hizo:** salidas de terminados que no son venta
-   (ajuste, merma de almacén, robo) no se contabilizan; el costo de ventas de la
-   mercancía de reventa sigue como hoy; una pestaña «Producción» en el hub de
-   Pólizas (hoy se ven en el Libro diario). El mes del costo de ventas se corta
-   como el kardex (hora de la base); si el kardex cambia de corte, cambiar los dos.
-1c. **Ensayo de recursos viejo (ERRORES #208):** actualizar la sección 7 de
-   `scripts/ensayo/recursos.ts` para que cree una orden en marzo de 2026.
-2. **Agentes A4 y A5** del plan (revisión del cierre, explicación de la
-   variación): **no se hicieron**. La fase 6 dejó el cálculo y la foto; los
-   agentes van aparte.
+1. **Al desplegar:** cada empresa que fabrica elige sus **once** cuentas en
+   Contabilidad → Asignación de cuentas → **Producción**. Mientras falte una que la
+   póliza use, la orden se cierra igual y su póliza espera en Producción →
+   Contabilización. Las órdenes cerradas ANTES de la fase 7 aparecen ahí como
+   pendientes, con la fecha en que se cerraron: revisar antes de contabilizarlas si
+   su mes ya se declaró.
+2. **Piloto con una empresa real** (fase 8): elegir empresa, producto y mes, y
+   seguir `docs/PILOTO_PRODUCCION.md`. NEXO ya trae el papel de trabajo y la
+   revisión de cierres; el ensayo con datos inventados pasa.
 3. En Super Admin, marcar **«Producción»** a las empresas con lista explícita de
    módulos que sí fabrican y todavía no tienen recetas (la migración sólo lo puso
    a las que ya tenían datos).
-4. Piloto (fase 8): una empresa, un producto, un mes, cuadrado a mano.
+4. Lo que se dejó fuera a propósito: el costo de ventas de la mercancía de
+   **reventa** sigue como hoy; una compra de un producto que también se fabrica
+   entra por la póliza de compras, no por producción. El mes del costo de ventas y
+   del papel de trabajo se corta como el kardex (hora de la base); si el kardex
+   cambia de corte, cambiar los tres.
+5. A4 y A5 son aritmética, sin modelo de lenguaje; si algún día se quiere la
+   explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
 
 ## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 

@@ -1,5 +1,5 @@
 /**
- * /produccion/contabilidad — FASE 7.
+ * /produccion/contabilidad — FASE 7 (y el papel de trabajo del piloto, fase 8).
  *
  * Todo es dinero, asi que todo pide `produccion:costos`, menos la lista de
  * papeles y sus cuentas (nombres y codigos, ni un importe): la usa la pestaña
@@ -17,6 +17,7 @@ import {
   cuadreDelMes, exigirPeriodo,
 } from './contabilidad.service';
 import { nombreRol, pesos } from './contabilidad';
+import { papelDeTrabajoExcel } from './papel-trabajo.service';
 
 const router = Router();
 router.use(authenticateToken);
@@ -108,6 +109,17 @@ router.get('/cuadre', requireCapability(COSTOS),
   asyncHandler(async (req: Request, res: Response) => {
     const { anio, mes } = periodoDe(req.query);
     res.json({ success: true, data: await cuadreDelMes(empresa(req), anio, mes) });
+  }));
+
+/** FASE 8. El papel de trabajo del mes en Excel: cada cifra de NEXO junto a su
+ *  formula «a mano», para cuadrar el piloto sin creerle al sistema. */
+router.get('/papel-trabajo', requireCapability(COSTOS),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { anio, mes } = periodoDe(req.query);
+    const { buffer, nombre } = await papelDeTrabajoExcel(empresa(req), anio, mes);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+    res.send(buffer);
   }));
 
 export default router;

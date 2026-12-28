@@ -20,7 +20,7 @@
 
 export type Rol =
   | 'PROD_MP' | 'PROD_PEP' | 'PROD_TERM' | 'PROD_MO_APL' | 'PROD_IND_APL'
-  | 'PROD_MERMA' | 'PROD_VARIACION' | 'PROD_COSTO_VENTA' | 'PROD_MO_GASTO' | 'PROD_IND_GASTO';
+  | 'PROD_MERMA' | 'PROD_VARIACION' | 'PROD_COSTO_VENTA' | 'PROD_AJUSTE_TERM' | 'PROD_MO_GASTO' | 'PROD_IND_GASTO';
 
 /** Los papeles, en el orden en que los ensena la pantalla de asignacion. */
 export const ROLES: ReadonlyArray<{ rol: Rol; nombre: string; para: string; naturaleza: string }> = [
@@ -40,6 +40,8 @@ export const ROLES: ReadonlyArray<{ rol: Rol; nombre: string; para: string; natu
     para: 'La diferencia que la última entrega no pudo absorber al cerrar.' },
   { rol: 'PROD_COSTO_VENTA', nombre: 'Costo de ventas de lo fabricado', naturaleza: 'Resultado',
     para: 'Lo que costó lo fabricado que se vendió en el mes.' },
+  { rol: 'PROD_AJUSTE_TERM', nombre: 'Ajustes y mermas del almacén de terminados', naturaleza: 'Resultado',
+    para: 'Lo fabricado que salió del almacén sin venderse (ajuste, merma, robo, dañado) menos lo que entró por ajuste.' },
   { rol: 'PROD_MO_GASTO', nombre: 'Gasto de sueldos contra el que se salda la mano de obra',
     naturaleza: 'Resultado', para: 'La nómina ya cargó el sueldo aquí; al saldar, se le resta lo que pasó al producto.' },
   { rol: 'PROD_IND_GASTO', nombre: 'Gasto de indirectos contra el que se salda la máquina y energía',
@@ -149,11 +151,21 @@ export function asientoDeCierre(f: FotoCosto, folio: string): Renglon[] {
 // ===========================================================================
 
 /** Positivo: se vendio mas de lo que regreso. Negativo: las devoluciones ganaron. */
-export function asientoCostoVentas(importe: string, periodo: string): Renglon[] {
+/**
+ * El mes del almacen de terminados: lo vendido (menos devoluciones) va al costo
+ * de ventas; lo que salio sin venderse (ajuste, merma, robo, danado) menos lo que
+ * entro por ajuste va a la cuenta de ajustes. Terminados se abona con todo.
+ */
+export function asientoCostoVentas(
+  importe: string, periodo: string,
+  ajustes: { salidas: string; entradas: string } = { salidas: '0', entradas: '0' },
+): Renglon[] {
   const c = centavos(importe);
+  const aj = centavos(ajustes.salidas) - centavos(ajustes.entradas);
   return sinNulos([
     lado('PROD_COSTO_VENTA', c, true, `Costo de ventas de lo fabricado · ${periodo}`),
-    lado('PROD_TERM', c, false, `Salidas por venta de lo fabricado · ${periodo}`),
+    lado('PROD_AJUSTE_TERM', aj, true, `Ajustes y mermas de lo fabricado en almacén · ${periodo}`),
+    lado('PROD_TERM', c + aj, false, `Salidas de lo fabricado que no regresan · ${periodo}`),
   ]);
 }
 

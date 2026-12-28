@@ -29,6 +29,7 @@ import {
 } from './ordenes.service';
 import { QUE_SIGNIFICA, ESTADOS } from './ordenes';
 import { conversionDeOrden } from './conversion.service';
+import { revisionDeCierre, revisionesDelMes } from './revision.service';
 import {
   estadoDelCierre, entregarParcial, terminarOrden, reanudarOrden, cerrarOrden,
 } from './cierre.service';
@@ -76,6 +77,19 @@ router.get('/disponible',
     }
     const datos = await disponibleDe(empresa(req), warehouseId, productId, pedido);
     res.json({ success: true, data: datos });
+  }));
+
+/** FASE 8 (agentes A4 y A5). Las ordenes cerradas del mes con su revision:
+ *  cuanto se movio el unitario contra el lote anterior y si la merma se salio
+ *  del patron. Solo lee; los importes los quita el filtro de costos. */
+router.get('/revision-cierres',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await revisionesDelMes(empresa(req), Number(req.query.anio), Number(req.query.mes)) });
+  }));
+
+router.get('/:id/revision',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await revisionDeCierre(empresa(req), req.params.id) });
   }));
 
 router.get('/:id',

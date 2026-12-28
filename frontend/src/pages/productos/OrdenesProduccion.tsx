@@ -49,7 +49,7 @@ import CampoFecha from '@/components/CampoFecha';
 import { CAP, useCapacidades } from '@/utils/capacidades';
 import { PANTALLAS, rutaUnidades } from '@/utils/pantallasProduccion';
 
-const TABS = ['Órdenes', 'Nueva orden'] as const;
+const TABS = ['Órdenes', 'Nueva orden', 'Revisión de cierres'] as const;
 type Tab = (typeof TABS)[number];
 
 /** El color de cada estado. Va literal porque Tailwind sólo genera lo que ve. */
@@ -132,8 +132,141 @@ export function OrdenesProduccionPage() {
           {tab === 'Nueva orden' && (
             <NuevaOrden onCreada={(id) => { setAbierta(id); setTab('Órdenes'); }} />
           )}
+          {tab === 'Revisión de cierres' && <RevisionCierres onAbrir={setAbierta} />}
         </>
       )}
+    </div>
+  );
+}
+
+// ===========================================================================
+// LA REVISION DEL CIERRE (fase 8: agentes A4 y A5)
+// ===========================================================================
+
+const MESES_REV = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+  'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+/** Las órdenes cerradas de un mes: cuánto se movió el unitario y si la merma se salió del patrón. */
+function RevisionCierres({ onAbrir }: { onAbrir: (id: string) => void }) {
+  const hoy = new Date();
+  const [anio, setAnio] = useState(hoy.getFullYear());
+  const [mes, setMes] = useState(hoy.getMonth() + 1);
+  const q = useQuery({ queryKey: ['prod-revisiones', anio, mes], queryFn: () => api.revisionesCierres(anio, mes) });
+  const d = q.data?.data;
+  const anios = Array.from({ length: 4 }, (_, i) => hoy.getFullYear() - i);
+  return (
+    <div>
+      <p className="text-sm text-gray-600 mb-3">
+        Cada orden cerrada contra la anterior de su misma receta: cuánto se movió el costo unitario y por qué, y si
+        la merma se salió de lo que suele salir. Es una revisión automática: <strong>explica y avisa, no cambia nada</strong>.
+        Abre la orden para ver el desglose.
+      </p>
+      <div className="flex gap-2 mb-3">
+        <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className="input py-1.5 text-sm">
+          {MESES_REV.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+        </select>
+        <select value={anio} onChange={(e) => setAnio(Number(e.target.value))} className="input py-1.5 text-sm w-24">
+          {anios.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+      </div>
+      {q.isLoading ? <Cargando que="las revisiones" /> : q.error ? <NoCargo error={q.error} /> : (
+        <div className="bg-white rounded-lg shadow border overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-gray-600 text-xs"><tr>
+              <th className="px-3 py-2 text-left">Orden</th><th className="px-3 py-2 text-left">Producto</th>
+              <th className="px-3 py-2 text-left">Cerrada</th><th className="px-3 py-2 text-right">Unitario</th>
+              <th className="px-3 py-2 text-left">Contra</th><th className="px-3 py-2 text-right">Cambio</th>
+              <th className="px-3 py-2 text-right">Merma</th><th className="px-3 py-2 text-left">Patrón de merma</th>
+            </tr></thead>
+            <tbody className="divide-y">
+              {d.ordenes.length === 0 && (
+                <tr><td colSpan={8} className="px-3 py-4 text-center text-gray-500">
+                  No se cerró ninguna orden en {MESES_REV[mes - 1].toLowerCase()} de {anio}.
+                </td></tr>
+              )}
+              {d.ordenes.map((o: any) => (
+                <tr key={o.ordenId} className="hover:bg-gray-50">
+                  <td className="px-3 py-2">
+                    <button onClick={() => onAbrir(o.ordenId)} className="font-semibold text-blue-600 hover:underline whitespace-nowrap">{o.folio}</button>
+                  </td>
+                  <td className="px-3 py-2">{o.producto}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{o.cerrada}</td>
+                  <td className="px-3 py-2 text-right">{dineroFino(o.unitario)}</td>
+                  <td className="px-3 py-2">{o.anterior || <span className="text-gray-400">primera</span>}</td>
+                  <td className={`px-3 py-2 text-right ${String(o.cambioPct || '').startsWith('-') ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {o.anterior ? o.cambioPct : '—'}
+                  </td>
+                  <td className="px-3 py-2 text-right">{o.mermaPct}</td>
+                  <td className="px-3 py-2">
+                    {!o.mermaSuficiente ? <span className="text-gray-400">sin historia</span>
+                      : o.mermaFuera ? (
+                        <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                          {o.mermaLado === 'ARRIBA' ? 'Por arriba' : 'Por abajo'}
+                        </span>
+                      ) : <span className="text-emerald-700">Normal</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** En el detalle de una orden cerrada: por qué se movió el costo (A4) y la merma (A5). */
+function RevisionDelCierre({ ordenId }: { ordenId: string }) {
+  const q = useQuery({ queryKey: ['prod-revision', ordenId], queryFn: () => api.revisionCierreOrden(ordenId) });
+  const { puede } = useCapacidades();
+  if (q.isLoading) return <Cargando que="la revisión del cierre" />;
+  if (q.error) return <NoCargo error={q.error} />;
+  const r = q.data?.data;
+  const dv = r.desviacion || {};
+  const m = r.merma || {};
+  return (
+    <div className="bg-white rounded-lg shadow border p-4 mb-5">
+      <h3 className="font-semibold mb-1">Revisión del cierre</h3>
+      <p className="text-xs text-gray-500 mb-3">Automática: explica y avisa, no cambia ningún costo.</p>
+
+      <div className="mb-3">
+        <div className="text-sm font-medium text-gray-700 mb-1">Por qué se movió el costo</div>
+        {!puede(CAP.prodCostos) ? (
+          <p className="text-sm text-gray-500">Para ver el desglose en pesos se necesita «ver costos».</p>
+        ) : (
+          <>
+            <p className="text-sm text-gray-800">{dv.frase}</p>
+            {dv.factores?.length > 0 && (
+              <table className="text-sm mt-2">
+                <tbody className="divide-y">
+                  {dv.factores.map((f: any) => (
+                    <tr key={f.clave}>
+                      <td className="pr-4 py-1">{f.nombre}{f.detalle && <span className="text-gray-500"> · {f.detalle}</span>}</td>
+                      <td className={`py-1 text-right ${Number(f.porPieza) > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                        {Number(f.porPieza) > 0 ? '+' : ''}{dineroFino(f.porPieza)} por pieza
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="font-semibold"><td className="pr-4 py-1">Cambio del unitario</td>
+                    <td className="py-1 text-right">{dineroFino(dv.cambioPorPieza)} ({dv.cambioPct})</td></tr>
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
+
+      <div>
+        <div className="text-sm font-medium text-gray-700 mb-1">Merma contra los lotes anteriores</div>
+        <p className={`text-sm ${m.fuera ? 'text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2' : 'text-gray-800'}`}>
+          {m.frase}
+        </p>
+        {m.historia?.length > 0 && (
+          <p className="text-xs text-gray-500 mt-1">
+            Lotes: {m.historia.map((h: any) => `${h.folio} ${h.pct}`).join(' · ')}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -548,6 +681,7 @@ function DetalleOrden({ id, onCerrar }: { id: string; onCerrar: () => void }) {
         </>
       )}
 
+      {o.estado === 'CERRADA' && <RevisionDelCierre ordenId={o.id} />}
       {o.estado !== 'BORRADOR' && o.estado !== 'CANCELADA' && <Conversion orden={o} />}
       {o.consumos?.length > 0 && <Movimientos orden={o} />}
       {o.eventos?.length > 0 && <Bitacora orden={o} />}
@@ -1303,7 +1437,10 @@ function Cierre({ orden, refrescar }: { orden: any; refrescar: () => Promise<voi
         : pol.estado === 'HECHA' || pol.estado === 'YA_ESTABA' ? `\n\nSe asentó la póliza ${pol.folio} del ${pol.fecha}.`
         : pol.estado === 'PENDIENTE' ? `\n\nLa póliza quedó PENDIENTE: ${pol.motivo}\nLa ves en Producción → Contabilización.`
         : '';
-      avisar((r.data?.aviso || 'Orden cerrada. Su costo quedó fijo.') + dePoliza);
+      /* Fase 8 (A5): si la merma se salió del patrón de la receta, se dice. */
+      const rm = r.data?.revisionMerma;
+      const deMerma = rm?.fuera ? `\n\n${rm.frase}` : '';
+      avisar((r.data?.aviso || 'Orden cerrada. Su costo quedó fijo.') + dePoliza + deMerma);
       limpiar();
       await recargar();
     }

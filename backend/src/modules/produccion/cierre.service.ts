@@ -28,6 +28,7 @@ import { ConversionImposible, _interno } from './unidades';
 import { conversionDeOrden, conversionDeLote, manoObraEstandarDeLote } from './conversion.service';
 import { calcularCierre, valorAlEstandar, valorDeSubproducto, ResultadoCierre } from './cierre';
 import { contabilizarOrdenSinFallar } from './contabilidad.service';
+import { revisionDeCierre } from './revision.service';
 import {
   EstadoOrden, exigirTransicion, normalizarClaveEvento, aCantidadDeInventario, QUE_SIGNIFICA,
 } from './ordenes';
@@ -579,6 +580,11 @@ export async function cerrarOrden(
    * no la puede tumbar: si falta una cuenta, la orden queda cerrada y la poliza
    * espera en Produccion → Contabilizacion. Reintentar el cierre la vuelve a
    * intentar; nunca hace dos (G6). */
-  if (!res.vistaPrevia) res.poliza = await contabilizarOrdenSinFallar(companyId, ordenId, userId);
+  if (!res.vistaPrevia) {
+    res.poliza = await contabilizarOrdenSinFallar(companyId, ordenId, userId);
+    /* A5: si la merma se salio del patron de la receta, el aviso del cierre lo
+     * dice. Solo avisa; un fallo aqui no tumba nada. */
+    try { res.revisionMerma = (await revisionDeCierre(companyId, ordenId)).merma; } catch { /* informativo */ }
+  }
   return res;
 }

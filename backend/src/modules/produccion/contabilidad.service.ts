@@ -244,6 +244,9 @@ export async function contabilizarPendientes(companyId: string, userId?: string)
 /* Lo fabricado: lo que alguna receta dice que sale, o lo que ya entro de una
  * orden. Lo de reventa no esta aqui: su costo de ventas se sigue haciendo como
  * hoy. */
+/** Salidas de terminados que no son venta ni traspaso: van a la cuenta de ajustes. */
+const SALIDAS_AJUSTE = `'ADJUSTMENT_OUT', 'SHRINKAGE', 'THEFT', 'DAMAGED'`;
+
 const SQL_FABRICADOS = `
   SELECT r.product_id FROM recetas r WHERE r.company_id = $1
   UNION SELECT s.product_id FROM receta_salidas s WHERE s.company_id = $1
@@ -257,17 +260,24 @@ export async function costoVentasDelMes(companyId: string, anio: number, mes: nu
     `SELECT m.product_id, p.sku, p.name,
             SUM(m.quantity) FILTER (WHERE m.movement_type = 'SALE_OUT')::text AS vendido,
             SUM(m.quantity) FILTER (WHERE m.movement_type = 'CUSTOMER_RETURN')::text AS devuelto,
-            ROUND(SUM(CASE WHEN m.movement_type = 'SALE_OUT' THEN 1 ELSE -1 END
-                      * m.quantity * COALESCE(m.unit_cost, 0)), 2)::text AS costo,
+            COALESCE(ROUND(SUM(CASE m.movement_type WHEN 'SALE_OUT' THEN 1 WHEN 'CUSTOMER_RETURN' THEN -1 ELSE 0 END
+                      * m.quantity * COALESCE(m.unit_cost, 0)), 2), 0)::text AS costo,
+            COALESCE(ROUND(SUM(m.quantity * COALESCE(m.unit_cost, 0))
+                      FILTER (WHERE m.movement_type IN (${SALIDAS_AJUSTE})), 2), 0)::text AS aj_salidas,
+            COALESCE(ROUND(SUM(m.quantity * COALESCE(m.unit_cost, 0))
+                      FILTER (WHERE m.movement_type = 'ADJUSTMENT_IN'), 2), 0)::text AS aj_entradas,
             COUNT(*) FILTER (WHERE m.unit_cost IS NULL)::int AS sin_costo
        FROM inventory_movements m
        JOIN products p ON p.id = m.product_id
-      WHERE m.company_id = $1 AND m.movement_type IN ('SALE_OUT', 'CUSTOMER_RETURN')
+      WHERE m.company_id = $1
+        AND m.movement_type IN ('SALE_OUT', 'CUSTOMER_RETURN', 'ADJUSTMENT_IN', ${SALIDAS_AJUSTE})
         AND m.created_at >= $2::date AND m.created_at < ($2::date + INTERVAL '1 month')
         AND m.product_id IN (${SQL_FABRICADOS})
       GROUP BY m.product_id, p.sku, p.name
       ORDER BY p.sku`, [companyId, ini]);
   const total = r.rows.reduce((s: bigint, x: any) => s + centavos(x.costo), CERO);
+  const ajSalidas = r.rows.reduce((s: bigint, x: any) => s + centavos(x.aj_salidas), CERO);
+  const ajEntradas = r.rows.reduce((s: bigint, x: any) => s + centavos(x.aj_entradas), CERO);
   const term = await query<any>(
     `SELECT ($1::date + INTERVAL '1 month')::date <= ${HOY_MX} AS terminado`, [ini]);
   const pol = await query<any>(
@@ -280,8 +290,10 @@ export async function costoVentasDelMes(companyId: string, anio: number, mes: nu
     productos: r.rows.map((x: any) => ({
       productId: x.product_id, producto: `${x.sku} — ${x.name}`,
       vendido: x.vendido ?? '0', devuelto: x.devuelto ?? '0', costo: x.costo, sinCosto: x.sin_costo,
+      ajusteSalidas: x.aj_salidas, ajusteEntradas: x.aj_entradas,
     })),
     total: pesos(total),
+    ajustes: { salidas: pesos(ajSalidas), entradas: pesos(ajEntradas) },
     mesTerminado: term.rows[0].terminado === true,
     poliza: pol.rows[0] ? { folio: pol.rows[0].folio, importe: pol.rows[0].importe } : null,
   };
@@ -296,8 +308,10 @@ export async function contabilizarCostoVentas(companyId: string, anio: number, m
   if (!d.mesTerminado) {
     throw new ValidationError(`${d.periodo} no ha terminado: su costo de ventas se contabiliza a partir del día 1 siguiente.`);
   }
-  const renglones = asientoCostoVentas(d.total, d.periodo);
-  if (renglones.length === 0) return { estado: 'SIN_IMPORTE', motivo: `En ${d.periodo} no se vendió nada fabricado.` };
+  const renglones = asientoCostoVentas(d.total, d.periodo, d.ajustes);
+  if (renglones.length === 0) {
+    return { estado: 'SIN_IMPORTE', motivo: `En ${d.periodo} no se vendió ni se ajustó nada fabricado.` };
+  }
   const cuentas = await cuentasDeProduccion(companyId);
   const faltan = rolesQueFaltan(renglones, cuentas);
   if (faltan.length) throw new ValidationError(`Falta asignar la cuenta de: ${faltanTxt(faltan)}.`);
@@ -305,7 +319,7 @@ export async function contabilizarCostoVentas(companyId: string, anio: number, m
   if (await periodoCerrado(companyId, fecha)) throw new ValidationError(`${d.periodo} está cerrado en contabilidad.`);
   const res = await asentar({
     companyId, userId, evento: 'COSTO_VENTA', anio, mes, fecha,
-    concepto: `Producción · costo de ventas de lo fabricado, ${d.periodo}`,
+    concepto: `Producción · costo de ventas y ajustes de lo fabricado, ${d.periodo}`,
     origenUuid: `PROD-CV-${anio}-${dos(mes)}`, regla: 'produccion_costo_venta_v1', renglones, cuentas,
   });
   return { estado: res.yaEstaba ? 'YA_ESTABA' : 'HECHA', folio: res.folio, importe: d.total };

@@ -59,6 +59,21 @@ async function main() {
       [companyId]);
     await query(`DELETE FROM fuentes_energia WHERE company_id = $1 AND codigo LIKE 'ENS-%'`,
                 [companyId]);
+    /* La orden de marzo que pide horas de la extrusora (ver la seccion 7). */
+    const prod = (await query<any>(
+      `SELECT id FROM products WHERE company_id = $1 AND sku = 'ENS-REC-TUBO'`, [companyId])).rows.map((x) => x.id);
+    if (prod.length) {
+      await query(`DELETE FROM ordenes_produccion WHERE company_id = $1 AND product_id = ANY($2::uuid[])`, [companyId, prod]);
+      const vers = (await query<any>(
+        `SELECT v.id FROM receta_versiones v JOIN recetas r ON r.id = v.receta_id
+          WHERE r.company_id = $1 AND r.product_id = ANY($2::uuid[])`, [companyId, prod])).rows.map((x) => x.id);
+      for (const t of ['receta_operaciones', 'receta_salidas']) {
+        await query(`DELETE FROM ${t} WHERE version_id = ANY($1::uuid[])`, [vers]);
+      }
+      await query(`DELETE FROM receta_versiones WHERE id = ANY($1::uuid[])`, [vers]);
+      await query(`DELETE FROM recetas WHERE company_id = $1 AND product_id = ANY($2::uuid[])`, [companyId, prod]);
+      await query(`DELETE FROM products WHERE id = ANY($1::uuid[])`, [prod]);
+    }
     await query(`DELETE FROM recursos WHERE company_id = $1 AND codigo LIKE 'ENS-%'`,
                 [companyId]);
     await query(`DELETE FROM centros_costo WHERE company_id = $1 AND codigo LIKE 'ENS-%'`,
@@ -336,12 +351,43 @@ async function main() {
   check('guardarlo dos veces NO duplica el renglon', ce2.length === 1, `${ce2.length}`);
   check('y la nota se actualizo', ce2[0].nota === 'medido en marzo', ce2[0].nota || '');
 
-  /* PRIMERO EL DEFICIT. Con 19.375 kWh/h x 160 horas normales el estimado da
-   * 3,100 kWh, y la factura del 15 al 15 solo aporta 2,172 al mes de marzo. No
+  /* DESDE LA FASE 5 el estimado sale de las ORDENES que empezaron en el mes,
+   * no de las horas normales de la maquina (ERRORES #208). Se crea una orden que
+   * empieza el 10/03/2026 y pide 120 h de extrusora (no las 160 normales, para
+   * que se note de donde sale): la receta dice 7,200 min de maquina por 1 tubo
+   * y la orden es de 1 tubo. */
+  const almacen = (await query<any>(
+    `SELECT id FROM warehouses WHERE company_id = $1 AND deleted_at IS NULL AND is_active LIMIT 1`,
+    [companyId])).rows[0]?.id;
+  if (!almacen) throw new Error('La empresa del ensayo no tiene almacen activo');
+  const tubo = (await query<any>(
+    `INSERT INTO products (company_id, sku, name, clave_sat, unit_code, unit_name, base_price, avg_cost, last_cost)
+     VALUES ($1,'ENS-REC-TUBO','ENS-REC-TUBO','01010101','H87','H87',0,0,0) RETURNING id`,
+    [companyId])).rows[0].id;
+  const receta = (await query<any>(
+    `INSERT INTO recetas (company_id, product_id, nombre, cantidad_base, unidad_base)
+     VALUES ($1,$2,'ENS-REC Tubo',1,'H87') RETURNING id`, [companyId, tubo])).rows[0].id;
+  const version = (await query<any>(
+    `INSERT INTO receta_versiones (company_id, receta_id, version, estado, autorizada_at, vigente_desde)
+     VALUES ($1,$2,1,'AUTORIZADA',now(),'2026-01-01') RETURNING id`, [companyId, receta])).rows[0].id;
+  await query(
+    `INSERT INTO receta_salidas (company_id, version_id, product_id, tipo, cantidad, unidad)
+     VALUES ($1,$2,$3,'PRINCIPAL',1,'H87')`, [companyId, version, tubo]);
+  await query(
+    `INSERT INTO receta_operaciones (company_id, version_id, secuencia, nombre, minutos_maquina, recurso_id, centro_costo_id)
+     VALUES ($1,$2,10,'Extrusión',7200,$3,$4)`, [companyId, version, extrusora.id, linea.id]);
+  await query(
+    `INSERT INTO ordenes_produccion (company_id, folio, receta_id, version_id, product_id, cantidad, unidad,
+                                     almacen_insumos_id, almacen_terminado_id, estado, fecha_inicio, liberada_por, liberada_at)
+     VALUES ($1,'ENS-REC-0001',$2,$3,$4,1,'H87',$5,$5,'EN_PROCESO','2026-03-10',$6,now())`,
+    [companyId, receta, version, tubo, almacen, userId]);
+
+  /* PRIMERO EL DEFICIT. Con 19.375 kWh/h x 120 horas de la orden el estimado da
+   * 2,325 kWh, y la factura del 15 al 15 solo aporta 2,172 al mes de marzo. No
    * hay nada que repartir: falta capturar factura. */
   const deficit = await conciliacionDe(companyId, luz.id, 2026, 3);
-  check('el estimado sale de los recursos',
-        Number(deficit.estimado) > 0, deficit.estimado);
+  check('el estimado sale de las ordenes del mes: 2,325 kWh (no de las 160 h normales)',
+        Number(deficit.estimado) === 2325, deficit.estimado);
   check('el facturado es solo la parte prorrateada al mes',
         Number(deficit.facturado) > 0 && Number(deficit.facturado) < 4200,
         deficit.facturado);
@@ -358,7 +404,7 @@ async function main() {
   check('UN DEFICIT NO SE REPARTE', noHayQueRepartir);
 
   /* Ahora el caso de verdad: se baja el consumo por hora a 10 kWh para que el
-   * estimado -1,600 kWh- quede por debajo de lo facturado. */
+   * estimado -1,200 kWh- quede por debajo de lo facturado. */
   await guardarConsumoEnergia(companyId, extrusora.id,
     { fuenteId: luz.id, consumo: '10', base: 'HORA' });
 

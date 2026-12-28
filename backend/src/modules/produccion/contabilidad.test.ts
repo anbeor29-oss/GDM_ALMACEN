@@ -99,6 +99,21 @@ describe('EL COSTO DE VENTAS DE LO FABRICADO', () => {
     exigirCuadre(rs);
   });
   it('cero no hace poliza', () => expect(asientoCostoVentas('0.00', 'x')).toEqual([]));
+
+  it('las salidas que no son venta van a ajustes y las entradas por ajuste las restan', () => {
+    const rs = asientoCostoVentas('812.40', 'noviembre 2026', { salidas: '50.25', entradas: '10.00' });
+    const de = (rol: string) => rs.find((x) => x.rol === rol)!;
+    expect(pesos(de('PROD_COSTO_VENTA').cargo)).toBe('812.40');
+    expect(pesos(de('PROD_AJUSTE_TERM').cargo)).toBe('40.25');
+    expect(pesos(de('PROD_TERM').abono)).toBe('852.65');
+    expect(() => exigirCuadre(rs)).not.toThrow();
+  });
+
+  it('si entro mas por ajuste de lo que salio, ajustes se abona y terminados se carga', () => {
+    const rs = asientoCostoVentas('0', 'x', { salidas: '0', entradas: '30.00' });
+    expect(rs.map((x) => [x.rol, pesos(x.cargo), pesos(x.abono)])).toEqual([
+      ['PROD_AJUSTE_TERM', '0.00', '30.00'], ['PROD_TERM', '30.00', '0.00']]);
+  });
 });
 
 describe('SALDAR UN PUENTE (criterio 7)', () => {
@@ -122,8 +137,8 @@ describe('LAS CUENTAS', () => {
     expect(rolesQueFaltan(rs, { PROD_PEP: 1, PROD_MP: 1, PROD_TERM: 1 }).sort())
       .toEqual(['PROD_IND_APL', 'PROD_MERMA', 'PROD_MO_APL']);
   });
-  it('los diez papeles caben en accounting_cuentas_fijas.agrupador (VARCHAR 40)', () => {
-    expect(ROLES).toHaveLength(10);
+  it('los once papeles caben en accounting_cuentas_fijas.agrupador (VARCHAR 40)', () => {
+    expect(ROLES).toHaveLength(11);
     expect(ROLES.every((r) => r.rol.length <= 40 && r.rol.startsWith('PROD_'))).toBe(true);
   });
   it('NINGUN NUMERO DE CUENTA NI AGRUPADOR SAT ESTA ESCRITO EN EL CODIGO', () => {

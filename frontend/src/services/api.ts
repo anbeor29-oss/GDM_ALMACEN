@@ -5940,6 +5940,26 @@ class APIClient {
     return r.data;
   }
 
+  /** Fase 8: el papel de trabajo del mes (Excel con formulas para cuadrar a mano). */
+  async papelTrabajoProduccion(anio: number, mes: number) {
+    const r = await this.client.get('/produccion/contabilidad/papel-trabajo', {
+      params: { anio, mes }, responseType: 'blob',
+    });
+    const blob = new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await this.downloadFile(blob, `papel-trabajo-produccion-${anio}-${String(mes).padStart(2, '0')}.xlsx`);
+  }
+
+  // --- Produccion: revision del cierre (fase 8, agentes A4 y A5) --------------
+  async revisionCierreOrden(id: string) {
+    const r = await this.client.get<APIResponse<any>>(`/produccion/ordenes/${id}/revision`);
+    return r.data;
+  }
+
+  async revisionesCierres(anio: number, mes: number) {
+    const r = await this.client.get<APIResponse<any>>('/produccion/ordenes/revision-cierres', { params: { anio, mes } });
+    return r.data;
+  }
+
   async repartosManoObra() {
     const r = await this.client.get<APIResponse<any>>('/produccion/mano-obra');
     return r.data;

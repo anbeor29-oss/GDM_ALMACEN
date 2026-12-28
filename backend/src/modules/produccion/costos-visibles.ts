@@ -38,6 +38,8 @@ export const CAMPOS_DE_PESOS = new Set<string>([
   'valorSubproductos', 'distribuible', 'costoBuenas', 'costoPorProcesada', 'costoEstandarUnitario',
   'valorEntregado', 'valorEntregadoPrevio', 'costoUltimaEntrega', 'unitarioUltimaEntrega',
   'costoCierre',
+  // Fase 8: la revision del cierre (A4).
+  'porPieza', 'cambioPorPieza', 'sumaFactores', 'unitarioEstandar', 'unitarioReal',
 ]);
 
 /**

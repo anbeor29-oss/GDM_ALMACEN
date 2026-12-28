@@ -11,6 +11,38 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 27/12/2026 — Producción, fase 8: el piloto, y se cierran las fases
+
+**Contexto.** El usuario pidió arrancar la fase 8 y terminar todas las fases de
+producción.
+
+**Qué se hizo.**
+- **Papel de trabajo del piloto**: Excel del mes (nueve hojas) con cada cifra de
+  NEXO junto a su fórmula a mano y su «Diferencia». Botón en Producción →
+  Contabilización. Guía y matriz de los 14 criterios en `docs/PILOTO_PRODUCCION.md`.
+- **Agentes A4 y A5** (pendientes desde la fase 6), sin modelo de lenguaje: por qué
+  se movió el unitario contra el lote anterior (los factores suman exacto el
+  cambio) y la merma contra los últimos doce lotes. Pestaña «Revisión de cierres»
+  en Órdenes, panel en cada orden cerrada, y el aviso del cierre dice si la merma
+  se salió del patrón.
+- **Ajustes de terminados** (ajuste, merma de almacén, robo, dañado, entrada por
+  ajuste) en la póliza mensual, contra el papel nuevo `PROD_AJUSTE_TERM`.
+- Pestaña **Producción** en el hub de Pólizas.
+- **Ensayo de recursos** arreglado (ERRORES #208).
+
+**Comprobación.** 16 pruebas de A4/A5 (500 combinaciones al azar que cuadran
+exacto), 2 de ajustes; ensayo `piloto.ts` (29 OK): monta noviembre, baja el papel
+de trabajo, lo evalúa como Excel y cuadra a mano material, mano de obra,
+terminados, producción en proceso, puentes y costo de ventas. 3 sabotajes al papel
+y 1 a los ajustes, todos detectados. Ensayos de las ocho fases en verde.
+
+**No se hizo:** el piloto con una empresa real (lo corre el usuario); costo de
+ventas de la reventa. Ver PENDIENTES.
+
+---
+
+**Además, dos guías en PDF del estímulo a combustibles (DOF):** `docs/ESTIMULO_DIESEL_INDICADORES.pdf` (lo que ve el usuario en Indicadores: tarjeta de vigencia, histórico, calculadora) y `docs/ESTIMULO_DIESEL_SUPERADMIN.pdf` (pestañas, cotejo, candados y cómo encenderlo en producción). Generador `docs/estimulo_combustibles_pdf.py`. Los ejemplos usan cifras inventadas, marcadas como tales.
+
 ## 27/12/2026 — Producción, fase 7: la contabilización
 
 **Contexto.** El usuario pidió la fase 7. Decidió: **una póliza por orden, al
