@@ -107,6 +107,11 @@ services:
       # proveedores. Encenderlo cuando se quiera que corra solo.
       - key: ENABLE_69B_CRON
         value: "false"
+      # Estimulo a combustibles (DOF): revisa cada 15 min si ya toca la consulta
+      # diaria (hora en Super Admin). Solo LEE el DOF: todo entra PENDIENTE y
+      # nada se aprueba solo. Ver dof-estimulos-cron.ts.
+      - key: ENABLE_DOF_ESTIMULOS_CRON
+        value: "true"
       # Direccion del Listado completo del 69-B en datos abiertos del SAT.
       # Se deja configurable porque vive en un almacenamiento ajeno y puede
       # cambiar sin aviso: cuando cambie se ajusta aqui, sin volver a desplegar.
