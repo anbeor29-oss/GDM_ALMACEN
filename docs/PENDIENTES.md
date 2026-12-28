@@ -1,6 +1,9 @@
 # Pendientes — GDM NEXO
 
-> Lista viva de lo que falta. Actualizada 2026-12-15 noche (buzón del SAT guardado con purga a 2 años; lista de vigencias en super admin). Lo hecho se documenta en `BITACORA.md`.
+> Lista viva de lo que falta. Actualizada 27/12/2026 noche. Lo hecho se documenta en `BITACORA.md`.
+>
+> **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
+> (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
 ## 🟡 PRODUCCIÓN: las ocho fases hechas (27/12/2026); falta el piloto con una empresa real
 
@@ -53,9 +56,10 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
 Hecho (ver BITACORA 27/12/2026 y `docs/PLAN_INDICADORES_DIESEL.md` §Desvíos).
 Lo que queda:
 
-1. **Al desplegar:** en Render poner `ENABLE_DOF_ESTIMULOS_CRON=true` y reiniciar.
-2. **Super Admin → Estímulos a combustibles → Configuración:** «Importar histórico»
-   2026 (y 2027 cuando haya acuerdos). La consulta diaria trae las cuotas 2027
+1. **(HECHO 27/12/2026)** ~~En Render poner `ENABLE_DOF_ESTIMULOS_CRON=true`~~: puesto por el usuario y
+   verificado (ya salieron los acuerdos).
+2. **Super Admin → Estímulos a combustibles → Configuración:** el histórico 2026 ya se importó; falta
+   **aprobar todo el año** con la casilla «seleccionar todos» (commit `c4d940e`). 2027 cuando haya acuerdos. La consulta diaria trae las cuotas 2027
    (DOF 22/12/2026). Aprobar **primero las cuotas** y luego los semanales.
 3. **Fase 7 del plan:** ligar el estímulo a la compra (CFDI de combustible,
    tesorería, vehículos). Hoy la calculadora es informativa y no guarda nada.
@@ -118,7 +122,7 @@ aviso a los clientes, si lo manda, lo redacta él.
 
 A los **nuevos** no les aplica nada de esto: contratan con la lista publicada.
 
-**2. HAY COMMITS SIN EMPUJAR (15/12/2026 noche).** El ultimo:
+**2. (HECHO: al 27/12/2026 todo está empujado, `gdmalmacen/main` = `5d5c608`.)** Texto original — HAY COMMITS SIN EMPUJAR (15/12/2026 noche). El ultimo:
 `catalogo: renumerar segun la hoja de calculo revisada a mano`. Toca pantallas,
 asi que **hace falta subir el ZIP**.
 

@@ -11,6 +11,18 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 27/12/2026 (cierre) — PDF del diésel agropecuario y documento de arranque
+
+- `docs/ESTIMULO_DIESEL_AGROPECUARIO.pdf` (generador `docs/estimulo_agro_pdf.py`): cómo funciona el
+  estímulo agropecuario en NEXO y en qué se distingue del diésel marino (LIF art. 20-A fr. I segundo
+  párrafo; RMF 2026 regla 9.1.2). El marino se calcula como maquinaria; su aviso de embarcaciones y su
+  informe trimestral quedaron como pendiente.
+- `docs/ARRANQUE_2026-12-28.md`: estado de cada pendiente (funciona / a medias / sin empezar / del
+  usuario / en espera) y orden sugerido para el 28/12. `PENDIENTES.md` apunta ahí; se marcaron como
+  hechos el reloj del DOF en Render y los commits sin empujar del 15/12.
+- ZIP del hosting regenerado el 27/12 a las 22:31 con las pantallas de diésel, casetas y agropecuario
+  (sin subir).
+
 ## 27/12/2026 — Diésel agropecuario (LIF art. 20-A fr. II num. 2 y fr. III) en Cédulas fiscales
 
 **Contexto.** El usuario pidió arrancar el estímulo del diésel agropecuario.
