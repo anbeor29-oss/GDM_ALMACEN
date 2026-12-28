@@ -41,6 +41,7 @@ import logger from '../../middleware/logger';
 import { applyMovementTx } from '../inventory/inventory.service';
 import * as creditNotes from '../credit-notes/credit-notes.service';
 import { createSale, todayMx } from './pos.service';
+import { enElDiaMx, enMexicoSinZona, fechaMx } from '../../utils/fecha-mx';
 
 const IVA_RATE = 0.16;
 /** c_TipoRelacion 03 — devolución de mercancía sobre facturas previas. */
@@ -69,7 +70,8 @@ const centavos = (n: number) => Math.round(n * 100) / 100;
 
 async function leerVenta(client: PoolClient | null, companyId: string, saleId: string, bloquear = false) {
   const sql = `SELECT s.id, s.folio, s.status, s.payment_form, s.subtotal, s.tax, s.total,
-                      s.sold_at, s.warehouse_id, s.invoice_id, s.global_invoice_id, s.user_email,
+                      TO_CHAR(${enMexicoSinZona('s.sold_at')}, 'YYYY-MM-DD HH24:MI') AS sold_at,
+                      s.warehouse_id, s.invoice_id, s.global_invoice_id, s.user_email,
                       w.code AS warehouse_code,
                       f.id    AS factura_id,   f.serie AS factura_serie,
                       f.folio AS factura_folio, f.cfdi_uuid AS factura_uuid,
@@ -171,7 +173,7 @@ export async function estadoDeVenta(companyId: string, saleId: string) {
   const venta = await leerVenta(null, companyId, saleId);
   const partidas = await partidasDelTicket(null, saleId);
   const via = viaDeVenta(venta);
-  const esDeHoy = String(venta.sold_at).slice(0, 10) === todayMx();
+  const esDeHoy = venta.sold_at.slice(0, 10) === todayMx();
 
   let aviso: string;
   if (venta.status === 'CANCELLED') {
@@ -179,8 +181,7 @@ export async function estadoDeVenta(companyId: string, saleId: string) {
   } else if (via === 'DIRECTO') {
     aviso = esDeHoy
       ? 'Venta de hoy sin facturar: el cambio se hace directo, no se emite ningún comprobante.'
-      : `Venta del ${String(venta.sold_at).slice(8, 10)}/${String(venta.sold_at).slice(5, 7)}/` +
-        `${String(venta.sold_at).slice(0, 4)} cuyo día no se ha cerrado: todavía no está en ` +
+      : `Venta del ${fechaMx(venta.sold_at)} cuyo día no se ha cerrado: todavía no está en ` +
         'ninguna factura, así que el cambio se hace directo.';
   } else if (!venta.factura_uuid) {
     aviso = `Esta venta quedó en la factura ${venta.factura_serie || ''}${venta.factura_folio}, ` +
@@ -749,8 +750,10 @@ export async function procesarCambio(
 
 const SELECT_MOVIMIENTO = `
   SELECT r.id, r.folio, r.tipo, r.via, r.importe_devuelto, r.importe_entregado,
-         r.diferencia, r.motivo, r.created_at, r.user_email,
-         v.folio  AS venta_folio, v.sold_at AS venta_fecha,
+         r.diferencia, r.motivo, r.user_email,
+         TO_CHAR(${enMexicoSinZona('r.created_at')}, 'YYYY-MM-DD HH24:MI') AS created_at,
+         v.folio  AS venta_folio,
+         TO_CHAR(${enMexicoSinZona('v.sold_at')}, 'YYYY-MM-DD HH24:MI') AS venta_fecha,
          nv.folio AS nueva_venta_folio,
          cn.serie AS nc_serie, cn.folio AS nc_folio, cn.uuid AS nc_uuid, cn.total AS nc_total,
          (SELECT COALESCE(json_agg(json_build_object(
@@ -769,7 +772,7 @@ export async function listarMovimientos(companyId: string, dateStr?: string) {
   const day = dateStr || todayMx();
   const r = await query<any>(
     `${SELECT_MOVIMIENTO}
-      WHERE r.company_id = $1 AND r.created_at::date = $2::date
+      WHERE r.company_id = $1 AND ${enElDiaMx('r.created_at', '$2::date')}
       ORDER BY r.folio DESC`,
     [companyId, day]
   );
@@ -815,7 +818,8 @@ export async function ventasRecientes(
   const d = Math.min(Math.max(Number(dias) || 7, 1), 120);
 
   const r = await query<any>(
-    `SELECT s.id, s.folio, s.status, s.total, s.sold_at, s.payment_form, s.user_email,
+    `SELECT s.id, s.folio, s.status, s.total, s.payment_form, s.user_email,
+            TO_CHAR(${enMexicoSinZona('s.sold_at')}, 'YYYY-MM-DD HH24:MI') AS sold_at,
             s.invoice_id, s.global_invoice_id,
             f.serie AS factura_serie, f.folio AS factura_folio, f.cfdi_uuid AS factura_uuid,
             COUNT(i.id)::int AS items_count,

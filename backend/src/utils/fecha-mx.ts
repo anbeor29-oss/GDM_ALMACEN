@@ -56,6 +56,10 @@ export const HOY_MX = `(NOW() AT TIME ZONE 'America/Mexico_City')::date`;
 export const inicioEnMexico = (dia: string) =>
   `((${dia})::timestamp AT TIME ZONE 'America/Mexico_City')`;
 
+/** La columna cae en ese día de México. `columna::date = dia` mira el de la base. */
+export const enElDiaMx = (columna: string, dia: string) =>
+  `(${columna} >= ${inicioEnMexico(dia)} AND ${columna} < ${inicioEnMexico(`${dia} + INTERVAL '1 day'`)})`;
+
 /**
  * HOY en México, 'AAAA-MM-DD', cuando la cuenta se hace en JavaScript.
  * `new Date().toISOString().slice(0, 10)` es el día en UTC: el mismo error que

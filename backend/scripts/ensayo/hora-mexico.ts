@@ -1,6 +1,6 @@
 /**
  * Ensayo de LA HORA DE MEXICO contra Postgres, con la base en UTC como en Render
- * (ERRORES #210).
+ * (ERRORES #210 y #213).
  *
  * En la maquina de quien programa la base corre en hora de Mexico y nada de esto se
  * ve: el Kardex cortaba el mes en UTC, lo que vence hoy salia vencido despues de las
@@ -65,6 +65,10 @@ import * as sua from '../../src/modules/nomina/sua-export.service';
 import * as reportes from '../../src/modules/nomina/reportes.service';
 import { finiquitosTimbrados } from '../../src/modules/nomina/nomina-poliza.service';
 import { listarExpedientes } from '../../src/modules/pld/pld.service';
+import mostrador from '../../src/modules/pos/pos.routes';
+import { createSale, closeDay } from '../../src/modules/pos/pos.service';
+import { estadoDeVenta, listarMovimientos, ventasRecientes } from '../../src/modules/pos/pos-cambios.service';
+import * as pac from '../../src/modules/pac/pac.service';
 
 let ok = 0;
 const fallos: string[] = [];
@@ -106,6 +110,9 @@ function ruta(router: any, metodo: string, camino: string, req: any): Promise<an
 }
 
 async function limpiar() {
+  for (const antes of ['pos_returns', 'pos_sales', 'invoices']) {          // no dejan borrar el producto
+    await query(`DELETE FROM ${antes} WHERE company_id = $1`, [E]);
+  }
   await query(`DELETE FROM nomina_periodos WHERE company_id = $1`, [E]);   // arrastra los recibos
   await query(`DELETE FROM companies WHERE id = $1`, [E]);                 // y esta, lo demas
   await query(`DROP SCHEMA IF EXISTS ensayo_reloj CASCADE`);
@@ -453,12 +460,69 @@ async function horas() {
     [`ANA ${SE_LEE}`, 'BETO 2026-12-26 00:00']);
 }
 
+/* ── 8. El mostrador ──────────────────────────────────────────────────────── */
+async function puntoDeVenta() {
+  console.log('\n--- 8. Punto de venta ---');
+  const venta: Record<number, string> = {};
+  for (const [folio, total, cuando] of [
+    [1, 116, '2026-12-24T01:00:00Z'],      // 23/12 19:00, un dia que nunca se cerro
+    [2, 232, '2026-12-26T05:57:00Z'],      // 25/12 23:57, cuando el cierre ya habia pasado
+    [3, 348, '2026-12-26T06:30:00Z'],      // 26/12 00:30
+    [4, 464, '2026-12-27T00:30:00Z'],      // 26/12 18:30
+    [5, 580, '2027-01-01T01:00:00Z'],      // 31/12 19:00
+  ] as Array<[number, number, string]>) {
+    venta[folio] = await uno(
+      `INSERT INTO pos_sales (company_id, warehouse_id, folio, total, sold_at)
+       VALUES ($1, $2, $3, $4, $5::timestamptz) RETURNING id`, [E, ALMACEN, folio, total, cuando]) as string;
+  }
+  for (const [folio, cuando] of [[1, '2026-12-26T01:00:00Z'], [2, '2026-12-27T01:10:00Z']]) {   // 25/12 19:00 y 26/12 19:10
+    await query(
+      `INSERT INTO pos_returns (company_id, folio, tipo, via, pos_sale_id, warehouse_id, created_at)
+       VALUES ($1, $2, 'DEVOLUCION', 'DIRECTO', $3, $4, $5::timestamptz)`, [E, folio, venta[1], ALMACEN, cuando]);
+  }
+
+  const { sales, summary } = await ruta(mostrador, 'get', '/sales', {});
+  es('las ventas de hoy, con su hora', sales.map((s: any) => `${s.folio}: ${s.sold_at}`),
+    ['4: 2026-12-26 18:30', '3: 2026-12-26 00:30']);
+  es('y lo que suman', [summary.date, summary.open, summary.total], ['2026-12-26', 2, 812]);
+  es('las devoluciones de hoy', (await listarMovimientos(E)).movimientos.map((m: any) => [m.folio, m.created_at, m.venta_fecha]),
+    [[2, '2026-12-26 19:10', '2026-12-23 19:00']]);
+  es('la busqueda del ticket', (await ventasRecientes(E, 7)).map((s: any) => s.sold_at),
+    ['2026-12-31 19:00', '2026-12-26 18:30', '2026-12-26 00:30', '2026-12-25 23:57', '2026-12-23 19:00']);
+
+  const leeElCajero = async (folio: number) => {
+    const r = await estadoDeVenta(E, venta[folio]);
+    return [r.esDeHoy, r.venta.soldAt, r.aviso.split(':')[0]];
+  };
+  es('al cajero, la de hoy se le dice de hoy', await leeElCajero(4), [true, '2026-12-26 18:30', 'Venta de hoy sin facturar']);
+  es('y la de otro dia, con su fecha', await leeElCajero(1),
+    [false, '2026-12-23 19:00', 'Venta del 23/12/2026 cuyo día no se ha cerrado']);
+
+  /* Aqui no se timbra: el cierre deja la factura en borrador y sigue. */
+  (pac as any).stampInvoice = async () => { throw new Error('en el ensayo no se timbra'); };
+  const cierra = async (dia?: string) => {
+    const r = await closeDay(E, dia);
+    const f = (await query<any>(`SELECT global_meses, global_anio FROM invoices WHERE id = $1`, [r.invoiceId])).rows[0];
+    return [r.salesIncluded, r.totalInvoiced, f ? `${f.global_meses}/${f.global_anio}` : null];
+  };
+  es('lo cobrado ayer a las 23:57 tiene su factura global', await cierra('2026-12-25'), [1, 232, '12/2026']);
+  es('la de hoy lleva lo de las 00:30 y lo de las 18:30', await cierra(), [2, 812, '12/2026']);
+  es('lo del 31 a las 19:00 se factura en diciembre', await cierra('2026-12-31'), [1, 580, '12/2026']);
+  es('y a enero no le toca nada', await cierra('2027-01-01'), [0, 0, null]);
+
+  /* Esta si lleva la hora de verdad: `sold_at` la llena la base con su propio reloj. */
+  const ahora = () => uno(`SELECT TO_CHAR(clock_timestamp() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI')`) as Promise<string>;
+  const antes = await ahora();
+  const { sold_at } = await createSale(E, { warehouseId: ALMACEN, items: [{ productId: PRODUCTO, quantity: 1, unitPrice: 10 }] }, {});
+  es('y al cobrar, la caja contesta con la hora de Mexico', antes <= sold_at && sold_at <= await ahora(), true);
+}
+
 async function main() {
   console.log(`\n=== ENSAYO: la hora de Mexico, con la base en ${ZONA} ===`);
   try {
     await limpiar();
     await preparar();
-    for (const parte of [piezas, kardex, produccion, vencimientos, hoy, descargaSat, buzonSat, horas]) await parte();
+    for (const parte of [piezas, kardex, produccion, vencimientos, hoy, descargaSat, buzonSat, horas, puntoDeVenta]) await parte();
   } finally {
     await limpiar();
   }

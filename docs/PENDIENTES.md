@@ -2317,33 +2317,32 @@ Lo que esta fase deja pendiente, sabiendolo:
 
 ## Dias y meses en UTC: lo que falta (27/12/2026)
 
-El Kardex, los `CURRENT_DATE` y las horas de las bitacoras ya se corrigieron (ERRORES #183 y
-#210). Al buscarlos salieron otras formas del mismo error, que la guardia
-(`src/hora-mexico.test.ts`) todavia no vigila:
+El Kardex, los `CURRENT_DATE`, las horas de las bitacoras y el punto de venta ya se
+corrigieron (ERRORES #183, #210 y #213). Al buscarlos salieron otras formas del mismo error,
+que la guardia (`src/hora-mexico.test.ts`) todavia no vigila:
 
-- **El corte del punto de venta, lo primero.** Compara `sold_at::date` (sin zona, lo llena
-  `NOW()`) con el dia de Mexico. En Render, lo que se vende despues de las 18:00 no sale en
-  las ventas de hoy ni entra en la factura global del dia: cae en el corte de manana. Esta en
-  `pos.routes.ts`, en `closeDay` de `pos.service.ts` y, para las devoluciones, en
-  `pos-cambios.service.ts`.
-- **Ahi mismo, y en cualquier zona:** el aviso de una venta sin facturar dice «Venta del
-  27/ec/Sun» y nunca reconoce una de hoy. `estadoDeVenta` le hace `String()` a un `Date`, que
-  no da AAAA-MM-DD.
-- **Horas que la pantalla toma crudas,** como `horaMx(s.sold_at)`: salen en UTC en el punto
-  de venta, conteos fisicos, mensajes, contrato, manifiesto, ordenes de compra y pagos. El
-  #55 las dio por hora de pared, y en Render lo que guarda `NOW()` es la de UTC.
+- **Horas que la pantalla toma crudas,** con `horaMx` o `fechaHoraMx`: salen en UTC en conteos
+  fisicos, mensajes, contrato, manifiesto, ordenes de compra y pagos. El #55 las dio por hora
+  de pared, y en Render lo que guarda `NOW()` es la de UTC. Se arregla como en el #213: que la
+  base mande la hora de Mexico ya escrita.
 - **El mes en curso,** la ultima noche de cada mes: `date_trunc('month', NOW())` y
   `TO_CHAR(..., 'YYYY-MM')` en `admin-companies`, `admin-prepaid`, `timbres-inventario`,
   `archive`, `billing`, `prueba-y-prorrateo` y la vista `v_stamp_usage_current`. En
   JavaScript, `monthStart()` de «Congelar mes» y `mesesDelEjercicio()` de la descarga del SAT.
 - **«Hoy» con `new Date().toISOString().slice(0, 10)`:** 25 lugares del backend y 27 del
   frontend. Es el dia en UTC en cualquier maquina, asi que esto tambien se ve en local.
-- **Reportes de ecommerce y actividad del equipo:** cortan por el dia de la base.
+- **Reportes de ecommerce, actividad del equipo y estimulo de casetas** (alta y baja de los
+  vehiculos): cortan por el dia de la base.
 - **Fechas sin hora:** cuando se pauso una empresa, cuando se pago una mensualidad, y las listas
   de carta porte y de tiendas.
 - **AAAA-MM-DD a la vista** en Solicitudes de demo, Declaraciones y Programacion del SAT.
 
 Antes de tocar cada una, lo mismo que en el #210: el tipo de la columna y quien la escribe.
+
+**Del punto de venta queda una cosa:** el boton de cerrar el dia solo cierra hoy. Lo que se
+venda despues de cerrar a mano lo recoge el cierre de las 23:55, que solo corre con
+`ENABLE_INVENTORY_CRON=true`. Sin el, esas ventas se quedan sin factura global y la pantalla
+no lo dice.
 
 ---
 

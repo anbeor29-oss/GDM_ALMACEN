@@ -18,6 +18,7 @@ import logger from '../../middleware/logger';
 import { applyMovementTx, getOrCreateDefaultWarehouse } from '../inventory/inventory.service';
 import * as invoicesService from '../invoices/invoices.service';
 import * as productsService from '../products/products.service';
+import { enElDiaMx, enMexicoSinZona } from '../../utils/fecha-mx';
 
 const PUBLIC_RFC = 'XAXX010101000';
 const GLOBAL_SKU = 'VENTA-GLOBAL';
@@ -118,7 +119,8 @@ export async function createSale(
       `INSERT INTO pos_sales
          (company_id, warehouse_id, folio, status, payment_form, subtotal, tax, total, user_id, user_email)
        VALUES ($1, $2, $3, 'OPEN', $4, $5, $6, $7, $8, $9)
-       RETURNING id, folio, total, sold_at`,
+       RETURNING id, folio, total,
+                 TO_CHAR(${enMexicoSinZona('sold_at')}, 'YYYY-MM-DD HH24:MI') AS sold_at`,
       [companyId, warehouseId, folio, input.paymentForm || '01',
        subtotal, tax, total, user.userId || null, user.email || null]
     );
@@ -335,6 +337,10 @@ export interface CloseDayResult {
  * Cierre del día: factura global de las ventas OPEN de la fecha dada
  * (default hoy). Un concepto por ticket. Idempotente: las ventas quedan
  * IN_GLOBAL y no vuelven a facturarse.
+ *
+ * El día va de medianoche a medianoche DE MÉXICO. Con el de la base, que en
+ * producción es UTC, lo vendido el 31 a las 19:00 se facturaba el 1, con el
+ * mes siguiente en la factura (ERRORES #213).
  */
 export async function closeDay(
   companyId: string,
@@ -346,7 +352,7 @@ export async function closeDay(
   // 1) Ventas OPEN del día (fuera de TX: la creación de factura usa su propio flujo)
   const salesR = await query<any>(
     `SELECT id, folio, total FROM pos_sales
-      WHERE company_id = $1 AND status = 'OPEN' AND sold_at::date = $2::date
+      WHERE company_id = $1 AND status = 'OPEN' AND ${enElDiaMx('sold_at', '$2::date')}
       ORDER BY folio`,
     [companyId, day]
   );
@@ -425,19 +431,30 @@ export async function closeDay(
   };
 }
 
-/** Cierre para todas las empresas activas (cron 23:55). */
+/**
+ * Cierre para todas las empresas activas (cron 23:55): primero lo que quedó
+ * abierto de AYER y luego hoy.
+ *
+ * Lo que se cobra entre las 23:55 y la medianoche ya no alcanza el cierre de su
+ * día, y el del siguiente no lo ve. Va en su propia factura global, con la fecha
+ * y el mes en que se vendió. Casi siempre no hay nada, y entonces no se emite.
+ */
 export async function closeDayAllCompanies(): Promise<void> {
+  const hoy = todayMx();
+  const ayer = new Date(Date.parse(hoy) - 86_400_000).toISOString().slice(0, 10);
   const companies = await query<{ id: string; business_name: string }>(
     `SELECT id, business_name FROM companies c WHERE ${OPERATIVA('c')} AND is_active = true`
   );
   for (const c of companies.rows) {
-    try {
-      const r = await closeDay(c.id);
-      if (r.salesIncluded > 0) {
-        logger.info(`[pos-cron] ${c.business_name}: global ${r.folio} (${r.salesIncluded} ventas)`);
+    for (const dia of [ayer, hoy]) {
+      try {
+        const r = await closeDay(c.id, dia);
+        if (r.salesIncluded > 0) {
+          logger.info(`[pos-cron] ${c.business_name} ${dia}: global ${r.folio} (${r.salesIncluded} ventas)`);
+        }
+      } catch (e) {
+        logger.error(`[pos-cron] ${c.business_name} ${dia} falló: ${(e as Error).message}`);
       }
-    } catch (e) {
-      logger.error(`[pos-cron] ${c.business_name} falló: ${(e as Error).message}`);
     }
   }
 }

@@ -40,7 +40,8 @@ export function registerInventoryCron(): void {
   }, { timezone: 'America/Mexico_City' });
 
   // '55 23 * * *' → diario 23:55: cierre POS — factura global al público en
-  // general con las ventas OPEN del día (conclusión de ALMACEN.MD).
+  // general con las ventas OPEN del día (conclusión de ALMACEN.MD), y antes
+  // la de lo que quedó abierto de ayer, si algo se cobró después de las 23:55.
   // Idempotente: las ventas quedan IN_GLOBAL y no se re-facturan.
   cron.schedule('55 23 * * *', () => {
     import('../modules/pos/pos.service')

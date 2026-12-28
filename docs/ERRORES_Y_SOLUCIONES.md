@@ -8362,3 +8362,40 @@ es el que corresponde.
 
 **Lección:** una tabla con límites de dos decimales casi nunca quiere dejar huecos.
 Se prueba justo en la orilla y entre dos renglones, no sólo en medio de cada uno.
+
+---
+
+## 213. El punto de venta facturaba la noche con el dia siguiente
+
+**Sintoma:** en Render, no en local. Lo que se vendia despues de las 18:00 no salia en las
+ventas de hoy ni entraba en la factura global de ese dia: caia en la de manana. Lo del 31 en
+la noche se facturaba el 1, con el mes siguiente en el nodo de la factura global. Las horas de
+la lista, del buscador y de los cambios salian seis horas adelante.
+
+Y en cualquier zona, el aviso antes de un cambio decia «Venta del 27/ec/Sun» y nunca
+reconocia una venta de hoy.
+
+**La causa:** la misma del #210. `sold_at` y `pos_returns.created_at` son `timestamp` sin
+zona y las llena `NOW()`; `sold_at::date` es el dia de la base. Lo del aviso es aparte: `pg`
+entrega esa columna como `Date`, y `String()` de un `Date` no da AAAA-MM-DD.
+
+**La solucion:** las ventas de hoy, el cierre y las devoluciones cortan con
+`enElDiaMx(columna, dia)`, de medianoche a medianoche de Mexico. La hora sale de la base ya
+escrita con `TO_CHAR`, y con eso el aviso tambien lee bien.
+
+**El hueco que tapaba el error.** Con el dia bien cortado, lo que se cobra entre las 23:55 y
+la medianoche ya no alcanza el cierre de su dia, y el del siguiente no lo ve. Lo mismo le
+pasaria a lo vendido la noche anterior a desplegar esto. Por eso el cierre de las 23:55 cierra
+primero lo que quedo abierto de ayer, en su propia factura global y con la fecha de ayer, y
+luego hoy. Mas atras no va: un dia que nunca se cerro sigue abierto, y se cierra con
+`POST /pos/close-day` y su fecha.
+
+**Lo ya facturado no cambia.** Las globales que salieron con el dia o el mes siguiente se
+quedan como estan.
+
+**Como se probo:** once casos mas en `scripts/ensayo/hora-mexico.ts` (65 de 65), que con el
+codigo de antes fallan los once: lo del 31 a las 19:00 salia como 01/2027. El cierre corre de
+verdad, pero sin timbrar.
+
+**La leccion:** dos errores se pueden tapar entre si. Antes de corregir un corte hay que ver
+que recogia por accidente el equivocado.

@@ -8,7 +8,7 @@
  * una prueba que depende del reloj de la máquina sólo falla cuando se viaja.
  */
 import {
-  fechaHoraMx, fechaMx, hoyMx, enMexico, enMexicoSinZona, inicioEnMexico, HOY_MX,
+  fechaHoraMx, fechaMx, hoyMx, enMexico, enMexicoSinZona, inicioEnMexico, enElDiaMx, HOY_MX,
 } from './fecha-mx';
 
 describe('fechaHoraMx', () => {
@@ -59,6 +59,12 @@ describe('las piezas de SQL', () => {
   it('EL CORTE LLEVA ::timestamp: con un date a secas, la cuenta sale al revés', () => {
     expect(inicioEnMexico('$3::date'))
       .toBe(`(($3::date)::timestamp AT TIME ZONE 'America/Mexico_City')`);
+  });
+
+  it('un día va de su medianoche a la siguiente, contra la columna a secas', () => {
+    expect(enElDiaMx('s.sold_at', '$2::date')).toBe(
+      `(s.sold_at >= (($2::date)::timestamp AT TIME ZONE 'America/Mexico_City')` +
+      ` AND s.sold_at < (($2::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'America/Mexico_City'))`);
   });
 
   it('hoy es el de México, no el de la base', () => {

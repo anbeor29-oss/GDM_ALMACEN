@@ -10,6 +10,7 @@ import { authenticateToken, authorize, requireCapability } from '../../middlewar
 import { asyncHandler, ValidationError, ForbiddenError } from '../../middleware/errorHandler';
 import { requireModule } from '../../middleware/permissions';
 import { query } from '../../config/database';
+import { enElDiaMx, enMexicoSinZona } from '../../utils/fecha-mx';
 import { createSale, cancelSale, closeDay, todayMx } from './pos.service';
 import { facturarVenta } from './factura-individual.service';
 import {
@@ -70,14 +71,15 @@ router.get(
     const day = String(req.query.date || todayMx());
     const r = await query<any>(
       `SELECT s.id, s.folio, s.status, s.payment_form, s.subtotal, s.tax, s.total,
-              s.sold_at, s.user_email, s.global_invoice_id,
+              TO_CHAR(${enMexicoSinZona('s.sold_at')}, 'YYYY-MM-DD HH24:MI') AS sold_at,
+              s.user_email, s.global_invoice_id,
               w.code AS warehouse_code,
               COUNT(i.id)::int AS items_count,
               COALESCE(SUM(i.quantity), 0) AS units
          FROM pos_sales s
          JOIN warehouses w ON w.id = s.warehouse_id
          LEFT JOIN pos_sale_items i ON i.pos_sale_id = s.id
-        WHERE s.company_id = $1 AND s.sold_at::date = $2::date
+        WHERE s.company_id = $1 AND ${enElDiaMx('s.sold_at', '$2::date')}
         GROUP BY s.id, w.code
         ORDER BY s.folio DESC`,
       [companyId(req), day]
