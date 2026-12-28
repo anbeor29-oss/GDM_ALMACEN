@@ -48,9 +48,14 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
    «Maquinaria (fr. I)» y el monto sale con la misma regla. Falta: el aviso por buzón al 31 de marzo con las
    embarcaciones (nombre, matrícula, eslora y tonelaje, capacidad, millas por litro), el informe trimestral por
    embarcación y revisar si «Combustible marítimo» (15101509) debe detectarse.
-7. Siguen fuera: biodiésel con pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y
+7. **Corrección del 27/12:** el precio rebajado del diésel pesquero y agropecuario en la bomba **sí
+   es un estímulo fiscal** (Acuerdo SHCP del 30/12/2015; Ley de Energía para el Campo). Lo aplica
+   quien vende, sobre la cuota disminuida, no el contribuyente en su declaración. El Acuerdo
+   190/2026 (DOF 22/12/2026, nota SIDOF 5808626) lo fija en **0.00 %** para enero de 2027. NEXO no
+   lo lee; si algún mes deja de ser 0 % y un cliente lo pide, sumarlo al lector del DOF.
+8. Siguen fuera: biodiésel con pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y
    liga con la declaración anual.
-8. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
+9. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
 
 ## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 
@@ -74,6 +79,11 @@ Lo que queda:
 
 Las tarifas del Art. 96 para 2027 están **sembradas por probabilidad** (copia de
 2026), no publicadas. El Anexo 8 de la RMF 2027 sale a finales de diciembre.
+
+**28/12/2026:** cotejadas contra la proyección de contadormx.com (mensual y anual,
+11/11 renglones iguales), que **no es fuente**. El DOF, leído por el SIDOF, todavía
+no trae la RMF 2027 (ediciones del 22 al 28/12). La marca sigue. Detalle y comando
+para revisar cada día en `docs/ISR_2027.md` § «Cotejo del 28/12/2026».
 
 Mientras tanto el sistema avisa en Nómina → Parámetros, y el aviso va el primero
 de la lista. **Cuando salga:**
