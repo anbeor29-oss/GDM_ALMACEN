@@ -73,6 +73,14 @@ describe('xmlPorTimbrar', () => {
     expect(xml).toContain('TotalSueldos="8000.00" TotalGravado="8000.00" TotalExento="0.00"');
   });
 
+  test('FormaPago no va en la nómina, y se le quita al recibo que se cerró con ella', () => {
+    const r = recibo([P('001', 'Sueldo', 100)], []);
+    expect(r.xml_pretimbre).toContain('MetodoPago="PUE"');
+    expect(r.xml_pretimbre).not.toContain('FormaPago');
+    const antes = r.xml_pretimbre.replace('MetodoPago="PUE"', 'MetodoPago="PUE" FormaPago="99"');
+    expect(xmlPorTimbrar({ ...r, xml_pretimbre: antes })).toBe(r.xml_pretimbre);
+  });
+
   test('un signo de pesos en el nombre del concepto se copia, no se interpreta', () => {
     const r = recibo([P('038', "Bono $& $1 $' <A&B>", 100)], []);
     expect(r.xml_pretimbre).toContain('Concepto="Bono $&amp; $1 $&apos; &lt;A&amp;B&gt;"');

@@ -108,21 +108,23 @@ function esErrorCsdEnBoveda(result: StampResult): boolean {
 }
 
 /**
- * Timbra por JSON y, si el PAC responde que NO tiene el CSD del emisor en su
+ * Timbra y, si el PAC responde que NO tiene el CSD del emisor en su
  * bóveda, lo SUBE con el que NEXO ya guarda (provider.registrarCsd) y reintenta
  * UNA vez. Así el timbrado deja de depender de que alguien cargue el CSD a mano
  * en el panel del PAC — NEXO ya guarda .cer/.key/contraseña de cada empresa.
  *
  * El camino feliz NO cambia: el registro sólo ocurre ante ese error puntual, y
  * sólo si el provider expone registrarCsd y NEXO tiene el CSD guardado.
+ *
+ * `emitir` es el timbrado, por JSON o por XML: las dos rutas sellan con la bóveda.
  */
-async function stampFromJsonConAutoRegistroCsd(
+async function conAutoRegistroCsd(
   companyId: string,
-  payload: any,
   credentials: PACCredentials,
+  emitir: () => Promise<StampResult>,
 ): Promise<StampResult> {
   const provider = getProvider();
-  const primero = await provider.stampFromJson!(payload, credentials);
+  const primero = await emitir();
   if (
     primero.success ||
     typeof provider.registrarCsd !== 'function' ||
@@ -154,7 +156,15 @@ async function stampFromJsonConAutoRegistroCsd(
     };
   }
   logger.info(`[CSD] Registrado en la bóveda del PAC para ${companyId}; reintentando timbrado.`);
-  return provider.stampFromJson!(payload, credentials);
+  return emitir();
+}
+
+function stampFromJsonConAutoRegistroCsd(
+  companyId: string,
+  payload: any,
+  credentials: PACCredentials,
+): Promise<StampResult> {
+  return conAutoRegistroCsd(companyId, credentials, () => getProvider().stampFromJson!(payload, credentials));
 }
 
 /**
@@ -294,34 +304,48 @@ async function postTimbradoEmitido(
 }
 
 /**
- * Timbra un XML ya armado con el PAC activo.
+ * Timbra un XML ya armado y SIN SELLAR con el PAC activo. Es el camino de la nómina.
  *
- * Existe para que OTROS comprobantes —hoy el Complemento de Pago— usen el mismo
- * camino que las facturas en vez de inventarse el suyo. El complemento se
- * estuvo "timbrando" con un uuidv4() local: la factura quedaba PAID y el saldo
- * en cero, pero el SAT nunca se enteraba. En un CFDI PPD el complemento es
- * obligación legal, así que era un hueco fiscal, no un detalle de pantalla.
+ * El PAC lo sella con el CSD de su bóveda. Hasta el 28/12/2026 se mandaba por
+ * stamp(), que pide el XML ya sellado: el mismo tropiezo de pagos y notas de
+ * crédito que se cuenta en timbrarJson (ERRORES #218).
  *
  * Devuelve el resultado tal cual: quien llama decide qué hacer si `success` es
- * false. Aquí NO se traga el error — un pago que no se timbró no debe quedar
+ * false. Aquí NO se traga el error — un recibo que no se timbró no debe quedar
  * guardado como timbrado.
  */
 export async function timbrarXml(companyId: string, xml: string): Promise<StampResult> {
   await assertPuedeTimbrar(companyId);   // en modo prueba no se timbra real
   const provider = getProvider();
-  return provider.stamp(xml, await getCredentials(companyId));
+  const credentials = await getCredentials(companyId);
+  // El MOCK no tiene bóveda ni sella: simula desde el XML.
+  if (typeof provider.stampUnsealed !== 'function') return provider.stamp(xml, credentials);
+
+  /* Mismo candado que las facturas: en PRUEBAS sólo sale el RFC de prueba. Va antes
+   * del registro del CSD para no subir allá el certificado de una empresa real. */
+  const rfc = (/<cfdi:Emisor\b[^>]*?\sRfc="([^"]*)"/.exec(xml)?.[1] || '').replace(/&amp;/g, '&');
+  if (provider.name === 'SW_SAPIEN' && credentials.env !== 'production' && rfc !== 'EKU9003173C9') {
+    throw new ValidationError(
+      `Esta empresa está en PRUEBAS, y ahí NEXO sólo timbra con el RFC de prueba EKU9003173C9; ` +
+      `ésta emite con ${rfc || 'un RFC que no viene en el XML'}. Para timbrar de verdad hay que ` +
+      `pasarla a PRODUCCIÓN en Súper Admin.`
+    );
+  }
+  return conAutoRegistroCsd(companyId, credentials, () => provider.stampUnsealed!(xml, credentials));
 }
 
 /**
  * Timbra un comprobante a partir del payload JSON — la ruta de EMISIÓN.
  *
  * Esta es la que hay que usar para pagos y notas de crédito, y la razón está en
- * la diferencia entre las dos rutas de SW:
+ * la diferencia entre las rutas de SW:
  *
  *   · /v3/cfdi33/issue/json/v4  (emisión) — recibe el comprobante SIN SELLAR y
  *     SW lo sella con el CSD de su bóveda, luego lo timbra. Es la que usan las
  *     facturas, y por eso funcionan.
  *   · /cfdi33/stamp/v4          (timbrado) — exige un XML YA SELLADO.
+ *   · /cfdi33/issue/v4          (emisión) — como la primera, pero desde el XML sin
+ *     sellar: es la de la nómina (timbrarXml).
  *
  * Pagos y NC se estaban mandando por la segunda con un XML sin sellar, y SW
  * respondía "Xml CFDI no proporcionado o viene vacío". No era el formato del

@@ -11,7 +11,8 @@
  *   personal — solo el token en `.env` cifrado.
  *
  * Endpoints usados:
- *   POST /cfdi33/stamp/v4    Timbrado (soporta XML CFDI 4.0)
+ *   POST /cfdi33/stamp/v4    Timbrado de un XML CFDI 4.0 YA SELLADO
+ *   POST /cfdi33/issue/v4    Emisión: el XML va sin sellar y SW lo sella (nómina)
  *   POST /cfdi33/cancel/{rfc} Cancelación
  *   GET  /account/balance    Estado de cuenta (timbres restantes)
  *   POST /security/authenticate Login opcional (si usas user/pwd)
@@ -22,7 +23,7 @@
  *   · Los errores del SAT vienen en `messageDetail`, no en `message`.
  */
 
-import axios, { AxiosError, AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance, AxiosResponse } from 'axios';
 import logger from '../../../middleware/logger';
 import {
   CsdParaCancelar,
@@ -59,6 +60,15 @@ function readEnvConfig(envOverride?: 'sandbox' | 'production'): SWTokenSource | 
     : process.env.SW_SAPIEN_TOKEN)?.trim();
   if (!token) return null;
   return { token, env: env as 'sandbox' | 'production' };
+}
+
+/** SW pide que Sello, NoCertificado y Certificado viajen, pero vacíos: él los llena. */
+function conSelloVacio(xml: string): string {
+  return xml.replace(/<cfdi:Comprobante\b[^>]*>/, (tag) => {
+    const faltan = ['Sello', 'NoCertificado', 'Certificado']
+      .filter((a) => !new RegExp(`\\s${a}=`).test(tag));
+    return tag.replace('<cfdi:Comprobante', ['<cfdi:Comprobante', ...faltan.map((a) => `${a}=""`)].join(' '));
+  });
 }
 
 export class SWSapienProvider implements IPACProvider {
@@ -204,6 +214,80 @@ export class SWSapienProvider implements IPACProvider {
     } catch (e) {
       return this.handleAxiosError(e, 'timbrado');
     }
+  }
+
+  /* ─────────────── TIMBRADO DE UN XML SIN SELLAR (Emisión SW) ─────────────── */
+
+  /**
+   * POST /cfdi33/issue/v4 — «Emisión Timbrado»: SW sella el XML con el CSD de su
+   * bóveda y lo timbra. Es la ruta de la nómina, que arma XML y no JSON.
+   *
+   * Como lo pide https://developers.sw.com.mx/knowledge-base/emision-timbrado-cfdi/:
+   *   · el XML va como archivo, en el campo "xml" de un multipart/form-data;
+   *   · Sello, NoCertificado y Certificado van vacíos.
+   *
+   * El rechazo 307 («contiene un timbre previo») trae en `data` el timbre que ya
+   * existía. Pasa al reenviar el mismo XML porque se perdió la primera respuesta: el
+   * comprobante SÍ está en el SAT, así que se toma ese timbre. Darlo por rechazado
+   * lo dejaría timbrado allá y pendiente aquí, sin forma de arreglarlo.
+   */
+  async stampUnsealed(xmlSinSellar: string, credentials: PACCredentials): Promise<StampResult> {
+    const RUTA = '/cfdi33/issue/v4';
+    const cfg = readEnvConfig(credentials.env);
+    if (!cfg) {
+      const falta = credentials.env === 'production' ? 'SW_SAPIEN_TOKEN_PROD' : 'SW_SAPIEN_TOKEN';
+      return { success: false, errors: [`Falta el token de SW en el backend (${falta}).`] };
+    }
+
+    const formulario = new FormData();
+    formulario.append(
+      'xml', new Blob([conSelloVacio(xmlSinSellar)], { type: 'application/xml' }), 'cfdi.xml');
+
+    let r: AxiosResponse<any>;
+    try {
+      /* Cliente propio: el de this.http() fija application/jsontoxml y, con esa
+       * cabecera, axios convierte el formulario en JSON. */
+      r = await axios.create({
+        baseURL: SW_ENDPOINTS[cfg.env],
+        timeout: 30_000,
+        headers: { Authorization: `Bearer ${cfg.token}` },
+      }).post(RUTA, formulario, { validateStatus: () => true });   // el motivo viene en el cuerpo
+    } catch (e) {
+      const causa = (e as AxiosError).code || (e as Error).message;
+      logger.error(`SW Sapien ${RUTA}: sin respuesta (${causa})`);
+      return {
+        success: false,
+        errors: [
+          `SW no contestó (${causa}). Vuelve a intentarlo: si alcanzó a timbrarlo, ` +
+          `regresa ese mismo timbre en vez de hacer otro.`,
+        ],
+      };
+    }
+
+    const { status, message, messageDetail, data } = r.data || {};
+    const previo = status !== 'success' && /^\s*307\b/.test(message || '');
+    if (!data?.uuid || !(status === 'success' || previo)) {
+      /* El código (CFDI40119, NOM42…) viene en message y los importes en
+       * messageDetail: hacen falta los dos para saber qué corregir. */
+      const motivo = [message, String(messageDetail || '').replace(/^[.\s]+/, '')].filter(Boolean).join(' ')
+        || `SW respondió HTTP ${r.status} en ${RUTA} sin decir por qué.`;
+      logger.error(`SW Sapien ${RUTA}: HTTP ${r.status}`, { motivo });
+      return { success: false, errors: [motivo] };
+    }
+    if (previo) logger.warn(`SW Sapien ${RUTA}: ya estaba timbrado; se toma su timbre ${data.uuid}`);
+    return {
+      success: true,
+      uuid: data.uuid,
+      xml_stamped: data.cfdi,
+      sello_sat: data.selloSAT,
+      sello_cfd: data.selloCFDI,
+      no_certificado_sat: data.noCertificadoSAT,
+      fecha_timbrado: data.fechaTimbrado,
+      cadena_original_sat: data.cadenaOriginalSAT,
+      qr_code: data.qrCode,
+      ...(previo ? { already_stamped: true } : {}),
+      errors: [],
+    };
   }
 
   /* ─────────────── TIMBRADO JSON (Emisión SW) ─────────────── */

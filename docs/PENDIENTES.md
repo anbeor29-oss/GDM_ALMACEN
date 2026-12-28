@@ -5,6 +5,39 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟠 TIMBRAR NÓMINA CON SW — la ruta ya es la correcta, SW no la ha visto (28/12/2026)
+
+La nómina va por `/cfdi33/issue/v4`, donde SW sella el XML (ERRORES #218). Aquí no hay token y no se ha
+probado con SW.
+
+**Tuyo, ya desplegado:** en el Web Shell de Render, `node scripts/probar-nomina-sw.js`. Manda una nómina
+inventada al ambiente de PRUEBAS de SW, nunca al real, y dice qué contestó. **Hasta que salga bien, no hay
+que contar con timbrar nómina de verdad.**
+
+**Lo que hoy acabaría en rechazo:**
+1. **Más de 72 horas.** La `Fecha` del CFDI es la del cierre del periodo, y SW rechaza (401) la que pasa de 72
+   horas. No hay cómo volver a fechar el recibo ni reabrir el periodo. Al arreglarlo, cuidado: con otra fecha el
+   sello es otro y se pierde la protección contra timbrar dos veces. Volver a fechar sólo si ya venció y ningún
+   envío anterior quedó sin respuesta.
+2. **Huso horario.** La `Fecha` va siempre en la hora de la Ciudad de México; SW la mide con la del código postal de
+   expedición y rechaza la que está en el futuro. En Baja California, Sonora o Sinaloa va una o dos horas
+   adelantada: se rechazaría lo que se timbre recién cerrado. Las facturas usan la misma hora (`fmtFechaSAT`).
+3. **Asimilados en una empresa con registro patronal.** Con contrato 09, 10 o 99 el SAT prohíbe el registro patronal
+   (NOM43) y NEXO lo escribe. Además exige NSS, fecha de ingreso y clase de riesgo, que un asimilado no tiene: hoy
+   ese recibo ni se manda.
+4. **Recibos sin deducciones,** como los de salario mínimo: sale `Descuento="0.00"` y la guía pide omitirlo (pág. 8).
+   No se sabe si SW lo rechaza.
+5. **Patrón persona física:** falta su CURP (NOM6). NEXO no la pide.
+
+**Visto de paso, en el código, sin cambiar nada:**
+6. **Una factura, un pago o una nota de crédito podrían timbrarse dos veces.** Cada intento lleva la hora del
+   momento: si SW timbra y se pierde la respuesta, el reintento es otro CFDI. SW ofrece para eso el encabezado
+   [customid](https://developers.sw.com.mx/knowledge-base/timbradov4-customid/).
+7. En esos mismos comprobantes, del rechazo se enseñan los importes y no el código ni la explicación
+   (`messageDetail || message` en `sw-sapien.provider.ts`).
+8. Un servidor en simulación «timbra» la nómina con un folio inventado. A pagos y notas de crédito ya se les
+   prohibió.
+
 ## 🟡 NODOS DEL XML DE NÓMINA Y UMA 2016–2026 — hechos (28/12/2026), quedan cotejos
 
 ERRORES #216 y #217. Lo que falta:
@@ -25,12 +58,10 @@ ERRORES #216 y #217. Lo que falta:
 6. La 039 (jubilación en una exhibición) queda manual: quien captura dice cuánto grava.
 
 **Huecos conocidos:**
-7. La `Fecha` del CFDI es la del cierre del periodo. El SAT pide timbrar dentro de 72 h: un periodo
-   cerrado y timbrado días después va a ser rechazado. Falta refrescar la fecha al timbrar.
-8. Emisor persona física: no se revisa la `Curp` del emisor (NOM6).
-9. Un recibo cerrado antes de hoy toma el `RiesgoPuesto` del puesto **actual** del trabajador.
-10. `empleados.faltantesParaTimbrar` todavía no menciona la clase de riesgo.
-11. Salarios mínimos y UMI 2019–2025 sin cotejar; la UMI 2016–2018 quedó vacía.
+7. Un recibo cerrado antes de hoy toma el `RiesgoPuesto` del puesto **actual** del trabajador.
+8. `empleados.faltantesParaTimbrar` todavía no menciona la clase de riesgo.
+9. Salarios mínimos y UMI 2019–2025 sin cotejar; la UMI 2016–2018 quedó vacía.
+10. La fecha de más de 72 h y la CURP del patrón persona física: arriba, en «Timbrar nómina con SW».
 
 ## 🟡 PRODUCCIÓN: las ocho fases hechas (27/12/2026); falta el piloto con una empresa real
 
@@ -2419,25 +2450,11 @@ Del usuario, después de desplegar:
   SAT, en UMA ($3,519.30).
 
 Queda en el código:
-- 🔴 **La nómina se manda al PAC por la ruta equivocada.** `timbrarRecibo` usa `timbrarXml`, que va a
-  `/cfdi33/stamp/v4`: esa ruta pide un XML ya sellado, y el de nómina sale sin sello. Es lo mismo que
-  les pasó a pagos y notas de crédito, que por eso usan `timbrarJson` (está explicado en
-  `pac.service.ts`). Visto en el código el 28/12/2026, no probado contra SW. **Hasta arreglarlo no hay
-  que contar con timbrar nómina de verdad.**
 - **El SBC calculado nunca se guarda** en `nomina_sbc_calculo`: la consulta de trabajadores no trae el
   `id`. Nadie lee esa tabla, y al activarlo puede tronar porque `dias_devengados` es entero.
 - «Asignar desde respaldo» puede tomar una cuenta de asimilados por la de sueldos: las dos dicen
   «salarios».
 - La prenómina avisa que falta el salario diario en un pago a asimilados, que no lo lleva.
-- **Nodos que el XML de nómina todavía no arma** (ya estaba así; con las claves correctas
-  el PAC ahora sí lo va a notar):
-  - 019 horas extra → nodo `HorasExtra` (días, tipo, horas, importe);
-  - 014 subsidio por incapacidad → nodo `Incapacidades`;
-  - 039 / 044 jubilación → nodo `JubilacionPensionRetiro`;
-  - 022 / 023 / 025 separación → nodo `SeparacionIndemnizacion`, y `TotalPercepciones` debe
-    sumarlos (hoy es igual a `TotalSueldos`, que los excluye);
-  - `OtrosPagos` (subsidio al empleo, 002) no se escribe.
-  Hasta entonces, un recibo con esas percepciones puede ser rechazado al timbrar.
 
 ## Ensayos viejos de nómina que fallan (visto el 28/12/2026, ANTES y después del cambio de claves)
 

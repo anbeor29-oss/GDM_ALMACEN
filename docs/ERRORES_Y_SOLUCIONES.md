@@ -8553,9 +8553,59 @@ el subsidio completo que «le correspondió» (decreto, art. Tercero), no el top
 **Cómo se probó:** 35 pruebas del módulo de nodos y 21 de `xml-por-timbrar`; seis sabotajes, todos
 detectados. El complemento armado pasó la validación del XSD de nómina 1.2 con 0 errores (y el control
 positivo, con el orden roto, sí marcó error). Ensayo `claves-nomina.ts` 41 de 41. `probar-captura-y-
-timbre.ts` timbró **en el ambiente de pruebas del PAC** un recibo con horas extra e incapacidad.
-3,078 pruebas del backend.
+timbre.ts` pasó un recibo con horas extra e incapacidad por **el simulador de NEXO, no por el PAC**
+(corregido el 28/12/2026, ver #218). 3,078 pruebas del backend.
 
 **Lección:** el complemento de nómina no es una lista de conceptos: cada clave arrastra un nodo y una
 regla de totales. Validar contra la matriz del SAT antes de mandar, y decir el problema en NEXO, no
 esperar al rechazo del PAC.
+
+## 218. La nómina se mandaba a SW por la ruta que pide un XML ya sellado
+
+**Síntoma:** no se podía timbrar de verdad ningún recibo de nómina. `timbrarRecibo` llama a `timbrarXml`,
+que mandaba el XML por `stamp()` a `/cfdi33/stamp/v4`. Esa ruta timbra un CFDI «previamente sellado», y el de
+la nómina sale sin sello. Las pruebas no lo notaban porque en local contesta el simulador (`MOCK`), que acepta
+lo que sea e inventa el folio. Se vio leyendo el código contra la documentación de SW, no por un rechazo.
+
+**Causa:** SW tiene dos servicios que reciben XML y se llaman casi igual:
+- [Timbrado](https://developers.sw.com.mx/knowledge-base/servicio-de-timbrado/), `/cfdi33/stamp/v4`: el XML va ya
+  sellado.
+- [Emisión Timbrado](https://developers.sw.com.mx/knowledge-base/emision-timbrado-cfdi/), `/cfdi33/issue/v4`: va
+  sin sellar y lo sella SW con el certificado de su bóveda.
+
+Es el mismo tropiezo de pagos y notas de crédito, que se resolvió mandándolos en JSON.
+
+**Arreglo (28/12/2026):**
+- `stampUnsealed()` en `sw-sapien.provider.ts`: un solo envío a `/cfdi33/issue/v4`, como lo pide su
+  documentación (multipart; `Sello`, `NoCertificado` y `Certificado` vacíos). Facturas, pagos y notas de crédito
+  siguen por donde iban.
+- **Si se pierde la respuesta,** el recibo queda pendiente y al reintentar se manda el mismo XML. Según
+  [sus códigos de error](https://developers.sw.com.mx/knowledge-base/listado-de-codigos-de-errores/), SW contesta 307
+  («contiene un timbre previo») con aquel timbre en `data`; NEXO toma ése y no nace otro CFDI. Sólo funciona si el
+  XML es idéntico entre un intento y otro.
+- Si a SW le falta el certificado de la empresa, NEXO lo sube y reintenta, igual que en las facturas.
+- Una empresa en PRUEBAS sólo timbra con el RFC de prueba EKU9003173C9. A una real se le dice antes de mandar
+  nada, ni siquiera su certificado.
+- El rechazo se enseña completo: código, explicación e importes.
+- `FormaPago="99"` ya no va en el XML: «Este campo no debe existir» (guía de llenado de nómina del SAT, rev.
+  16/01/2026, pág. 7; la matriz de errores no lo revisa). A los recibos cerrados y sin timbrar se les quita al
+  timbrarlos. Lo timbrado no se toca.
+
+**Lo que se descartó:**
+- **Mandar la nómina en JSON,** como las facturas: había que reescribir el complemento en otro formato, y lo que
+  se timbra dejaría de ser lo que se ve en pantalla.
+- **El cliente de axios que ya había:** fija la cabecera `application/jsontoxml` y con ella axios convierte el
+  formulario en JSON; el archivo no llega.
+- **El encabezado [customid](https://developers.sw.com.mx/knowledge-base/timbradov4-customid/):** con él, un reenvío
+  regresa sólo el folio; por el sello regresa el timbre completo.
+
+**Cómo se probó:** 24 pruebas nuevas y 37 sabotajes, todos detectados. Ensayo `scripts/ensayo/nomina-pac.ts`
+contra Postgres, con un SW de mentira: 18 de 18, y 13 sabotajes, todos detectados. Un recibo validado contra los
+esquemas del SAT (`cfdv40.xsd` y `nomina12.xsd`). 3,102 pruebas del backend.
+
+**Lo que NO se probó: nada con SW.** En este equipo no hay token. Para preguntarle, en el Web Shell de Render:
+`node scripts/probar-nomina-sw.js`. Manda una nómina inventada al ambiente de PRUEBAS, nunca al real.
+
+**Lección:** en local «timbrado» quiere decir simulado. El #217, la BITÁCORA y el ARRANQUE decían que un recibo se
+había timbrado en el ambiente de pruebas del PAC y fue el simulador; se corrigieron, y también el mensaje de
+`probar-captura-y-timbre.ts` que lo hacía creer. Antes de escribir «timbrado», ver qué PAC contestó.

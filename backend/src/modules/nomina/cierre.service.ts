@@ -130,6 +130,9 @@ export function ponerNodos(xml: string, datos: DatosDelComplemento): { xml: stri
   out = fijarAtributo(out, 'cfdi:Concepto', 'ValorUnitario', n2(n.subTotal));
   out = fijarAtributo(out, 'cfdi:Concepto', 'Importe', n2(n.subTotal));
   out = fijarAtributo(out, 'cfdi:Concepto', 'Descuento', n2(n.descuento));
+  /* «FormaPago: Este campo no debe existir» (guía de llenado de nómina del SAT, pág. 7). Los
+   * recibos cerrados antes del 28/12/2026 lo traen con 99. */
+  out = fijarAtributo(out, 'cfdi:Comprobante', 'FormaPago', null);
 
   /* ── El registro patronal y lo que arrastra (NOM42 a NOM44) ──
    * Un atributo vacío no es «no tiene»: el XSD lo rechaza. Sin registro, el
@@ -209,8 +212,7 @@ export function construirXmlPretimbre(datos: {
                   Total="0.00"
                   Exportacion="01"
                   LugarExpedicion="${x(empresa.postal_code || '')}"
-                  MetodoPago="PUE"
-                  FormaPago="99">
+                  MetodoPago="PUE">
   <cfdi:Emisor Rfc="${x(empresa.rfc)}" Nombre="${x(empresa.business_name)}" RegimenFiscal="${x(empresa.fiscal_regime || '601')}"/>
   <cfdi:Receptor Rfc="${x(recibo.rfc)}" Nombre="${x(recibo.nombre)}" ` +
     `DomicilioFiscalReceptor="${x(empleado.codigo_postal || '')}" ` +

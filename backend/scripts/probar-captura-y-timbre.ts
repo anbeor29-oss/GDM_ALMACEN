@@ -325,7 +325,8 @@ async function main() {
   const uno = recibos[0];
   const t = await cierre.timbrarVarios(companyId, [uno.id]);
   t.timbrados === 1
-    ? bien(`timbrado contra el PAC en modo prueba — UUID ${t.hechos[0]?.uuid?.slice(0, 8)}…`)
+    /* Sin PAC_PROVIDER=SW_SAPIEN y su token contesta el simulador: esto NO prueba nada con SW. */
+    ? bien(`timbrado con el PAC de este .env (sin token de SW, el simulador) — UUID ${t.hechos[0]?.uuid?.slice(0, 8)}…`)
     : mal('no timbró', JSON.stringify(t.fallidos));
 
   const t2 = await cierre.timbrarVarios(companyId, [uno.id]);

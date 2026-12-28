@@ -103,6 +103,16 @@ export interface IPACProvider {
    */
   stampFromJson?(payload: any, credentials: PACCredentials): Promise<StampResult>;
 
+  /**
+   * Sellar y timbrar un XML que va SIN sellar: el PAC le pone el sello con el CSD
+   * que guarda en su bóveda. `stamp()` no sirve para eso: pide el comprobante ya
+   * sellado.
+   *
+   * Si ese mismo XML ya estaba timbrado —se perdió la respuesta anterior— regresa
+   * aquel timbre con `already_stamped`, no un error.
+   */
+  stampUnsealed?(xmlSinSellar: string, credentials: PACCredentials): Promise<StampResult>;
+
   /** Cancelar un CFDI ante el SAT */
   cancel(
     uuid: string,

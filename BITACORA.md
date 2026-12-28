@@ -11,6 +11,21 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 28/12/2026 — La nómina va a SW por la ruta que sella el XML
+
+**Decisión del usuario:** «Arreglo por dónde se manda la nómina a SW, sin timbrar de verdad».
+
+- **Ruta (ERRORES #218):** de `/cfdi33/stamp/v4`, que pide el XML ya sellado, a `/cfdi33/issue/v4`, donde lo sella
+  SW. Facturas, pagos y notas de crédito no cambian.
+- **Respuesta perdida:** al reintentar se manda el mismo XML y se toma el timbre que ya existía (307), sin hacer
+  otro CFDI.
+- **Certificado y candado:** los mismos que las facturas. Una empresa en PRUEBAS sólo timbra con EKU9003173C9.
+- **`FormaPago`** sale del XML de nómina: la guía del SAT dice que no debe existir.
+- **Verificado:** 3,102 pruebas del backend y tipos; ensayo `scripts/ensayo/nomina-pac.ts` contra Postgres con un SW
+  de mentira, 18 de 18; 50 sabotajes, todos detectados; un recibo validado contra los esquemas del SAT.
+- **No hecho: SW no ha visto ninguna nómina,** ni en su ambiente de pruebas; aquí no hay token. Para probarlo en
+  Render: `node scripts/probar-nomina-sw.js`. Lo que todavía sería rechazado, en PENDIENTES § «Timbrar nómina con SW».
+
 ## 28/12/2026 — Nodos del XML de nómina y la UMA 2016–2026
 
 **Pedido del usuario:** «arranca los nodos que le faltan al xml de nomina, actualiza el valor de la uma
@@ -28,8 +43,8 @@ del 2016 al 2026, y colocalas donde deban de ir para tenerlo a la mano».
   evidencia por año; crea 2016–2018. `utils/uma.ts` da la UMA vigente en una fecha (rige desde el 1
   de febrero) y el antilavado ya la usa.
 - **Verificado:** 3,078 pruebas del backend y tipos de backend y frontend; XSD de nómina 1.2 con 0
-  errores; ensayo de claves 41 de 41; un recibo con horas extra e incapacidad timbrado **en el ambiente
-  de pruebas** del PAC. El diálogo de captura y Contabilidad → Indicadores vistos en el navegador, en
+  errores; ensayo de claves 41 de 41; un recibo con horas extra e incapacidad pasado por el simulador de
+  NEXO (aquí decía «en el ambiente de pruebas del PAC»: no fue así, ERRORES #218). El diálogo de captura y Contabilidad → Indicadores vistos en el navegador, en
   local.
 - **No hecho:** nada en producción. La fecha del CFDI no se refresca al timbrar (72 h). Cuatro
   interpretaciones para el contador (PENDIENTES § «Nodos del XML de nómina»).
