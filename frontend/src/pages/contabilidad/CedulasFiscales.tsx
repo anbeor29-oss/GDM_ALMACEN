@@ -16,6 +16,7 @@ import api from '@/services/api';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { aniosContables } from '@/utils/anios';
 import { PapelCapituloX } from './PapelCapituloX';
+import { PanelDiesel } from './PanelDiesel';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${((Number(n) || 0) * 100).toFixed(2)}%`;
@@ -483,7 +484,7 @@ function PanelFuente({ f, origen }: { f: any; origen: 'cfdi' | 'contabilidad' })
 
 export function CedulasFiscalesPage() {
   const [anio, setAnio] = useState(new Date().getFullYear());
-  const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx'>('iva');
+  const [tab, setTab] = useState<'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx' | 'diesel'>('iva');
   /* La pestaña se llama distinto que la cédula en el backend. */
   const CEDULA_DE: Record<string, 'isr-pf' | 'iva' | 'resico' | 'pm-601' | 'plataformas' | 'retenciones' | 'capitulo-x'> = {
     isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
@@ -497,7 +498,12 @@ export function CedulasFiscalesPage() {
     /* `origenEfectivo` y no `origen`: en Retenciones el papel sale del XML
        aunque el botón se hubiera quedado en «Contabilidad» de otra pestaña, y
        el PDF no debe rotular un origen que no se usó. */
-    try { await api.descargarCedula(CEDULA_DE[tab], anio, formato, origenEfectivo); }
+    try {
+      // El diésel tiene su propia puerta: el botón de arriba baja la cédula ANUAL;
+      // la mensual sale de los botones del panel.
+      if (tab === 'diesel') await api.descargarDiesel(anio, formato);
+      else await api.descargarCedula(CEDULA_DE[tab as keyof typeof CEDULA_DE], anio, formato, origenEfectivo);
+    }
     catch (e: any) { setErrorBaja(e?.response?.data?.message || e?.message || 'No se pudo descargar.'); }
     finally { setBajando(null); }
   }
@@ -511,6 +517,7 @@ export function CedulasFiscalesPage() {
   const retiene: boolean = !!regQ.data?.data?.retiene;
   const porNomina: boolean = !!regQ.data?.data?.porNomina;
   const porRetencionesCfdi: boolean = !!regQ.data?.data?.porRetencionesCfdi;
+  const dieselAplica: boolean = !!regQ.data?.data?.diesel?.aplica;
   /* Escotilla: la pantalla esconde lo que no le toca a la empresa, pero nada
    * queda inalcanzable. Un contador que revisa otro régimen, o una empresa que
    * va a empezar a retener y todavía no tiene un CFDI que lo pruebe, prenden
@@ -555,7 +562,7 @@ export function CedulasFiscalesPage() {
    * `origenEfectivo` es lo que de verdad se usa —lo que importa es que la
    * descarga de PDF/Excel no rotule «Contabilidad» en un papel que salió de los
    * XML sólo porque el botón se había quedado ahí de la pestaña anterior—. */
-  const origenBloqueado = tab === 'ret';
+  const origenBloqueado = tab === 'ret' || tab === 'diesel';
   const origenEfectivo: 'cfdi' | 'contabilidad' = origenBloqueado ? 'cfdi' : origen;
 
   const guardarCoef = async () => {
@@ -575,7 +582,7 @@ export function CedulasFiscalesPage() {
    * Se enseña cuando la empresa tiene nómina timbrada o CFDI recibidos con
    * retención, que es lo que el backend averigua en la bóveda. */
   const tabs: Array<{
-    k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx';
+    k: 'isr' | 'resico' | 'pm' | 'plat' | 'iva' | 'ret' | 'capx' | 'diesel';
     label: string; propio: boolean; universal?: boolean; retencion?: boolean; razon?: string;
   }> = [
     { k: 'isr',    label: 'ISR (PF Act. Emp. 612)',   propio: esPF612 },
@@ -593,6 +600,10 @@ export function CedulasFiscalesPage() {
     /* El Capítulo X es de persona moral del Título II; se muestra junto a la de
      * PM porque es la misma empresa la que lo necesita. */
     { k: 'capx',   label: 'Capítulo X (LISR 2027)',    propio: esPM601 },
+    /* El diésel no es de UN régimen: lo puede aplicar cualquiera con ISR propio y
+     * actividad (transporte o maquinaria). El backend dice si el de la empresa
+     * entra (estimulo-diesel.ts → aplicaRegimen). */
+    { k: 'diesel', label: 'Acreditamiento IEPS diésel', propio: dieselAplica },
   ];
   const regimenConocido = !!regimen;
   const leToca = (t: { propio: boolean; universal?: boolean; retencion?: boolean }) => {
@@ -659,7 +670,9 @@ export function CedulasFiscalesPage() {
         <div className={`inline-flex items-center rounded-lg border overflow-hidden text-xs
                         ${origenBloqueado ? 'border-gray-200 opacity-60' : 'border-gray-200'}`}
              title={origenBloqueado
-               ? 'La cédula de Retenciones sale SIEMPRE de los XML: es un papel por RFC y por concepto, y la contabilidad sólo guarda el saldo de la cuenta de retenciones.'
+               ? (tab === 'diesel'
+                   ? 'El acreditamiento del diésel sale SIEMPRE de los XML: hacen falta los litros, la fecha y la forma de pago de cada factura, y la póliza no los guarda.'
+                   : 'La cédula de Retenciones sale SIEMPRE de los XML: es un papel por RFC y por concepto, y la contabilidad sólo guarda el saldo de la cuenta de retenciones.')
                : 'Los dos orígenes nunca se suman: un CFDI contabilizado ya es una póliza'}>
           <span className="px-2 py-1.5 text-gray-500 bg-gray-50 border-r border-gray-200">Origen</span>
           <button onClick={() => { setOrigen('cfdi'); setOrigenTocado(true); }} disabled={origenBloqueado}
@@ -749,6 +762,7 @@ export function CedulasFiscalesPage() {
       )}
       {tab === 'plat' && <PanelPlataformas anio={anio} origen={origen} />}
       {tab === 'ret' && <PanelRetenciones anio={anio} mesVigente={mesVigente} />}
+      {tab === 'diesel' && <PanelDiesel anio={anio} mesVigente={mesVigente} />}
       {tab === 'iva' && (
         <div className="space-y-2">
           <div className="flex justify-end">

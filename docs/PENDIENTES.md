@@ -24,6 +24,18 @@
 5. A4 y A5 son aritmética, sin modelo de lenguaje; si algún día se quiere la
    explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
 
+## 🟡 ACREDITAMIENTO DEL IEPS DEL DIÉSEL — v1 hecha (27/12/2026)
+
+Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMIENTO_DIESEL.md` §2 y §6).
+
+1. **Al desplegar:** la migración `2026-12-30a_estimulo_diesel.sql` corre sola. Sin acuerdos de diésel
+   **APROBADOS** en Super Admin, todo sale en «Revisar»: aprobar el año completo primero.
+2. **Cotejar con un transportista real** un mes completo (litros, cuota, formas de pago) contra su papel.
+3. **RMF 2027:** cuando se publique, revisar el Título 9 (avisos, casetas) y quitar el aviso de la cédula 2027.
+4. Siguen fuera: casetas (fr. V, factor 0.5 de la regla 9.1.8), agro (fr. II num. 2 y III), biodiésel con
+   pedimento, registro de maquinaria, póliza propuesta del ingreso acumulable y liga con la declaración anual.
+5. Abierto en la ley: si el CFDI debe desglosar el IEPS (NEXO no lo exige) y el concepto de la anual para la fr. IV.
+
 ## 🟡 INDICADORES 2026/2027 Y ESTÍMULO AL DIÉSEL — v1 hecha (27/12/2026), falta encenderla
 
 Hecho (ver BITACORA 27/12/2026 y `docs/PLAN_INDICADORES_DIESEL.md` §Desvíos).

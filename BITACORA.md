@@ -11,6 +11,28 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 27/12/2026 — Acreditamiento del IEPS del diésel: fase 0 y v1 en Cédulas fiscales
+
+**Contexto.** El usuario eligió el camino B (acreditamiento real, para transportistas) y pidió arrancar
+la fase 0 para 2026 y 2027, sólo si el régimen lo permite, con la detección desde el XML y la hoja de
+trabajo en Contabilidad → Reportes → Cédulas fiscales, mensual y anual, en PDF y Excel.
+
+**Fase 0 (fuentes oficiales).** LIF 2026 y 2027, art. 20-A: texto igual salvo el tope de casetas
+(300 vs 250 millones). Decreto 27/12/2016, art. Primero: el estímulo baja la cuota → la cuota «con los
+ajustes» es la **cuota disminuida** semanal. RMF 2026, regla 9.1.6: aviso 2/LIF o 3/LIF. LISR art. 113-I:
+RESICO persona física no puede aplicar estímulos. Las claves 15101505, 15101513 y 15101801 se tomaron del
+catálogo del SAT en la base. Detalle en `docs/PLAN_ACREDITAMIENTO_DIESEL.md` §2.
+
+**Decisión.** Papel de trabajo, no póliza: litros × cuota disminuida aprobada vigente en la fecha del
+CFDI. Efectivo no procede en transporte (fr. IV) pero sí en maquinaria. El PPD toma la forma de pago de
+su complemento; sin complemento queda en «Revisar». Biodiésel queda en «Revisar» (exige proporción y
+pedimento). La empresa asigna destino y unidad por renglón, o en bloque.
+
+**Consecuencia.** Pestaña nueva visible sólo si el régimen aplica (o con «Ver todas»). Pruebas: jest 24,
+ensayo contra Postgres 31 (sabotaje de la regla del efectivo: falla como debe), revisión en navegador
+(cambio de destino, bloque, cuatro descargas en 200, PDF revisado a ojo; se reacomodó el mensual porque
+cortaba el motivo). Fuera: casetas, agro, maquinaria registrada, póliza del ingreso acumulable.
+
 ## 27/12/2026 — Producción, fase 8: el piloto, y se cierran las fases
 
 **Contexto.** El usuario pidió arrancar la fase 8 y terminar todas las fases de

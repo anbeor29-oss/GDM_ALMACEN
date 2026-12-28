@@ -1,7 +1,7 @@
 # Plan: acreditamiento del IEPS del diésel (transporte, maquinaria, agro y casetas)
 
 **Fecha:** 27/12/2026. **Decisión del usuario:** camino B (acreditamiento real, no sólo informativo),
-pensado para empresas de transporte. **No trae código.** Toda cifra lleva su fuente; lo que no se
+pensado para empresas de transporte. **Fase 0 cerrada y v1 programada el 27/12/2026 (ver §6).** Toda cifra lleva su fuente; lo que no se
 ha leído en una fuente oficial dice **«Pendiente de verificar»** y no se programa hasta cotejarlo.
 
 ---
@@ -30,20 +30,45 @@ Reglas comunes (párrafos finales del apartado A):
 - El estímulo es **ingreso acumulable** para ISR **cuando efectivamente se acredita**.
 - Los controles y registros los fija el SAT por reglas generales.
 
-## 2. Pendiente de verificar (no se programa sin esto)
+## 2. Fase 0: lo verificado (27/12/2026)
 
-1. **Qué cuota es la de «con los ajustes que correspondan».** Fuentes secundarias (IDC 2018; Grupo
-   Cervel, 02/01/2026) dicen que es la **cuota disminuida** que la SHCP publica cada semana en el DOF
-   — la que NEXO **ya baja y aprueba** en Super Admin. No se encontró la regla de la RMF que lo diga.
-   Hay que leerla en la RMF vigente.
-2. **Si el CFDI de la gasolinera debe traer el IEPS desglosado.** Las fuentes secundarias se
-   contradicen (IDC 2018 cita el art. 19-II LIEPS: no se desglosa; Cervel 2026 dice que sí).
-3. **La forma oficial** con que se acredita y su liga con la declaración anual.
-4. **Controles del SAT** para transporte (bitácora, registros por vehículo, aviso «2/LIF», regla 9.1.6
-   según Cervel) y para casetas (regla 9.1.8 según Cervel: TAG, inventario en marzo, factor 0.5 sin IVA).
-5. **RMF 2027:** suele publicarse a fin de diciembre. Hasta tenerla, las reglas de 2026.
-6. **LIF 2026, art. 20:** la declaración anual de **2026** (que se presenta en 2027) usa la LIF 2026.
-   Hay que leerla también: el sistema guarda los parámetros **por ejercicio**.
+Leído en los textos oficiales; las fuentes secundarias sólo se citan cuando coinciden con ellos.
+
+1. **La cuota es la CUOTA DISMINUIDA del acuerdo semanal.** El **Decreto del 27/12/2016** (DOF; SIDOF
+   nota 5467667), art. Primero: el estímulo «se aplicará en forma directa sobre las cuotas que
+   correspondan, a efecto de disminuir éstas últimas». Junto con la LIF («la cuota… con los ajustes que,
+   en su caso, correspondan, vigente en el momento en que se haya realizado la importación o
+   adquisición»), la cuota con el ajuste es la **cuota disminuida** del Artículo Tercero del acuerdo de
+   la SHCP de la semana de la compra. Los acuerdos semanales citan ese Decreto y el complementario del
+   04/03/2022. Lo dicen igual IDC (2018) y Grupo Cervel (2026). **Ninguna regla de la RMF 2026 lo nombra.**
+   **Monto = litros × cuota disminuida vigente en la fecha del CFDI**, redondeado una vez a centavos.
+2. **LIF 2026 vs LIF 2027 (art. 20, apartado A).** Texto igual en las fr. I, II, III y IV. Diferencias:
+   casetas (fr. V) **< 300 millones en 2026** y **< 250 millones en 2027**; las UMA y los meses de la
+   devolución agro corren un año. Maquinaria **< 60 millones** en los dos. LIF 2026 = DOF 07/11/2025.
+3. **Acreditamiento (fr. I y IV):** sólo contra el **ISR causado del ejercicio**, del **mismo ejercicio**
+   en que se compra, con la forma oficial del SAT; si no se hace, **se pierde**. No hay pagos provisionales.
+4. **RMF 2026 (compilada con la 1a modificación, DOF 09/07/2026), Título 9:**
+   - **9.1.6:** aviso (art. 25 CFF) por buzón tributario dentro de los **15 días** siguientes a la primera
+     declaración en que se aplique: ficha **2/LIF** (transporte) y **3/LIF** (maquinaria).
+   - **9.1.8 (casetas):** aviso en marzo del año siguiente con el inventario de vehículos; bitácora
+     origen/destino que cuadre con el estado del TAG; pago con TAG o medio electrónico; **factor 0.5
+     sobre el importe sin IVA**.
+   - 9.1.3, 9.1.4 y 9.1.5: agro (comprobantes, concepto en la anual, devolución). 9.1.11 y 9.1.12:
+     maquinaria (minería, vehículos de baja velocidad; aviso 6/LIF a más tardar el 31 de mayo).
+5. **Régimen fiscal (LISR, última reforma DOF 13/11/2026):**
+   - **RESICO persona física (art. 113-I, último párrafo): NO** — «no podrán aplicar conjuntamente otros
+     tratamientos fiscales que otorguen beneficios o estímulos».
+   - **RESICO persona moral (Título VII, Cap. XII):** no se encontró prohibición equivalente → **sí**.
+   - Sí: 601, 623, 624 (Coordinados, art. 72), 622 (art. 74; la propia LIF lo cita), 612, 620.
+   - No: sin actividad empresarial con ISR propio del ejercicio (605, 606, 616, 625…) y 603.
+6. **Claves de producto** (c_ClaveProdServ, verificadas en `sat_cp_clave_prod_serv`): **15101505**
+   diésel, **15101513** diésel para uso fuera de carretera, **15101801** biodiésel.
+
+**Sigue abierto:**
+- **IEPS desglosado en el CFDI:** las fuentes secundarias se contradicen. NEXO **no lo exige**: el monto
+  sale de litros × cuota, no del IEPS facturado.
+- **Concepto de la declaración anual** para la fr. IV: la RMF 2026 sólo nombra el del agro (9.1.4).
+- **RMF 2027:** no estaba publicada el 27/12/2026. NEXO lo avisa en la cédula de 2027.
 
 ## 3. Lo que NEXO ya tiene y se reutiliza
 
@@ -80,7 +105,7 @@ Reglas comunes (párrafos finales del apartado A):
 
 | Fase | Contenido | Días |
 |---|---|---|
-| 0 | Verificar los puntos de la §2 (RMF, LIF 2026) y escribir las fuentes aquí | 0.5 |
+| 0 ✅ | Verificar los puntos de la §2 (RMF, LIF 2026) y escribir las fuentes aquí | 0.5 |
 | 1 | Migración: perfil, parámetros por ejercicio, registro de maquinaria, cálculos | 0.5 |
 | 2 | Detección en `cfdi_recibidos` + pantalla «Diésel del mes» con asignación | 1.5 |
 | 3 | Cálculo transporte/maquinaria/agro + papel de trabajo + acumulado anual | 1 |
@@ -88,3 +113,23 @@ Reglas comunes (párrafos finales del apartado A):
 | 5 | Liga a la declaración, póliza propuesta, ensayos, PDF | 1 |
 
 **Orden recomendado:** transporte (fr. IV) y casetas (fr. V) primero, por el cliente transportista.
+
+## 6. Lo hecho en la v1 (27/12/2026)
+
+**Contabilidad → Reportes → Cédulas fiscales → «Acreditamiento IEPS diésel»**, mensual y anual, PDF y Excel.
+
+- `estimulo-diesel.ts` (reglas puras): régimen, formas de pago, lectura del XML, litros × cuota exacta en
+  BigInt, estado por renglón (Procede / Revisar / No procede / No aplica) con su motivo.
+- `estimulo-diesel.service.ts`: detecta en `cfdi_recibidos` (recibidos, tipo I, no cancelados, del
+  ejercicio); PUE = forma del comprobante, **PPD = forma de sus complementos de pago**; cuota del acuerdo
+  **APROBADO** que cubre la fecha (los de prueba no cuentan); ingresos del ejercicio desde los emitidos
+  para el tope de maquinaria (sólo avisa).
+- Migración `2026-12-30a_estimulo_diesel.sql`: `fiscal_diesel_perfil` (destino por omisión, parte
+  relacionada) y `fiscal_diesel_asignacion` (destino y unidad por renglón). Sin cifras fiscales.
+- Exportación: PDF anual (12 meses) y mensual (cada CFDI, motivos numerados al pie); Excel anual
+  (resumen + detalle) y mensual.
+- Pruebas: `estimulo-diesel.test.ts` (24) y `scripts/ensayo/diesel.ts` (31, contra Postgres).
+
+**Fuera de la v1:** casetas (fr. V), factor agro (fr. II num. 2), devolución agro (fr. III), biodiésel
+(queda en «Revisar»), registro de maquinaria, póliza propuesta del ingreso acumulable, liga con la
+declaración y notas de crédito (se avisan; se marcan a mano).

@@ -1569,6 +1569,25 @@ class APIClient {
     return r.data;
   }
   /** Lo que la empresa RETIENE como retenedor (RESICO, honorarios, fletes, nómina…). */
+  /* Acreditamiento del IEPS del diésel (LIF art. 20-A fr. I y IV). */
+  async getCedulaDiesel(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/diesel/${anio}`);
+    return r.data;
+  }
+  async setPerfilDiesel(datos: { destinoOmision: string; parteRelacionada: boolean }) {
+    const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/perfil', datos);
+    return r.data;
+  }
+  async asignarDiesel(filas: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
+    const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/asignacion', { filas });
+    return r.data;
+  }
+  async descargarDiesel(anio: number, formato: 'excel' | 'pdf', mes?: number) {
+    const r = await this.client.get(`/accounting/cedulas/diesel/${anio}/${formato}${mes ? `?mes=${mes}` : ''}`,
+      { responseType: 'blob' });
+    const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
+    await this.downloadFile(r.data as Blob, `Diesel_IEPS_${anio}${mes ? '_' + String(mes).padStart(2, '0') : ''}.${ext}`);
+  }
   async getCedulaRetenciones(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/retenciones/${anio}`);
     return r.data;

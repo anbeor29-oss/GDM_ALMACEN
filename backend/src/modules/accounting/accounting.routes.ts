@@ -37,6 +37,8 @@ import * as apertura from './apertura.service';
 import * as diagnosticoCfdi from './diagnostico-cfdi.service';
 import * as opinionCumpl from './opinion-cumplimiento.service';
 import * as cedulas from './cedulas-fiscales.service';
+import * as estimuloDiesel from './estimulo-diesel.service';
+import * as dieselExport from './estimulo-diesel-export';
 import { cedulaRetenciones } from './retenciones.service';
 import * as validacion from './validacion-contable.service';
 import * as especiales from './reportes-especiales.service';
@@ -1148,6 +1150,34 @@ router.put('/cedulas/capitulo-x/:anio', requireCapability('contabilidad:capturar
       companyId(req), anio, req.body || {}, (req as any).user?.userId);
     res.json({ success: true, data: { captura } });
   }));
+
+/* ── Acreditamiento del IEPS del diésel (LIF art. 20-A fr. I y IV) ──
+ * Van ANTES de la ruta genérica de exportación: si no, su patrón se las traga. */
+router.get('/cedulas/diesel/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await estimuloDiesel.cedulaDiesel(companyId(req), anio) });
+}));
+router.put('/cedulas/diesel/perfil', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloDiesel.setPerfil(companyId(req), req.user?.userId ? String(req.user.userId) : null, req.body || {}) });
+  }));
+router.put('/cedulas/diesel/asignacion', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloDiesel.asignar(companyId(req), req.user?.userId ? String(req.user.userId) : null, req.body?.filas || []) });
+  }));
+router.get('/cedulas/diesel/:anio/:formato(excel|pdf)', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  const mes = req.query.mes !== undefined && req.query.mes !== '' ? Number(req.query.mes) : undefined;
+  const esPdf = req.params.formato === 'pdf';
+  const { buffer, nombre } = esPdf
+    ? await dieselExport.dieselPdf(companyId(req), anio, mes)
+    : await dieselExport.dieselExcel(companyId(req), anio, mes);
+  res.setHeader('Content-Type', esPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+  res.send(buffer);
+}));
 
 /**
  * GET /accounting/cedulas/:cedula/:anio/(excel|pdf) — cualquier cédula a archivo.
