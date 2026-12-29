@@ -11,6 +11,20 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 — Las empresas en pausa ya no salen en «Empresas que administras»
+
+**Pedido del usuario:** una empresa pausada en Super Admin no debe aparecer entre las vigentes del tablero.
+
+- `empresasDelUsuario` (tablero y selector de empresa), el resumen del despacho y el botón «Avanzar descargas
+  del SAT» usan ahora el criterio único `OPERATIVA` (sin borradas ni pausadas).
+- Cambiar a una empresa pausada se rechaza con «está en pausa… se reactiva en Super Admin», no con «no tienes
+  acceso».
+- El panel de Super Admin sigue mostrándolas: desde ahí se reactivan.
+- **Verificado:** en la base local, una segunda empresa pausada desaparece de la lista del usuario, el cambio se
+  rechaza y al reactivarla vuelve. 3 pruebas nuevas, 2 sabotajes detectados, 3,143 pruebas del backend.
+
+---
+
 ## 28/12/2026 (tarde) — Pólizas automáticas de inversiones y los pendientes de Revolut
 
 **Pedido del usuario:** arrancar las pólizas de inversiones en automático y resolver los cuatro pendientes del

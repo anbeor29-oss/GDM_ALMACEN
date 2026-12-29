@@ -21,6 +21,7 @@ import { query } from '../../config/database';
 import { generateToken } from '../../middleware/authentication';
 import { NotFoundError, ForbiddenError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
+import { OPERATIVA } from '../admin/empresa-pausa.service';
 
 export interface EmpresaDelUsuario {
   id: string;
@@ -53,6 +54,10 @@ const SQL_OPINION_NEG = `
 /**
  * Empresas a las que este usuario tiene acceso.
  *
+ * Sin las PAUSADAS (Super Admin → pausar): una empresa que se fue no debe
+ * estorbar en «Empresas que administras» ni en el selector. Sus datos siguen
+ * enteros; al reactivarla vuelve a aparecer sola.
+ *
  * Incluye un respaldo por `users.company_id`: mientras haya usuarios sin migrar
  * a la tabla puente, devolver una lista vacía los dejaría sin poder entrar.
  */
@@ -66,7 +71,7 @@ export async function empresasDelUsuario(userId: string): Promise<EmpresaDelUsua
        JOIN companies c ON c.id = uc.company_id
        ${SQL_OPINION_NEG}
       WHERE uc.user_id = $1
-        AND c.deleted_at IS NULL
+        AND ${OPERATIVA('c')}
       ORDER BY uc.is_default DESC, c.business_name`,
     [userId]
   );
@@ -80,7 +85,7 @@ export async function empresasDelUsuario(userId: string): Promise<EmpresaDelUsua
        FROM users u
        JOIN companies c ON c.id = u.company_id
        ${SQL_OPINION_NEG}
-      WHERE u.id = $1 AND c.deleted_at IS NULL`,
+      WHERE u.id = $1 AND ${OPERATIVA('c')}`,
     [userId]
   );
   return legado.rows;
@@ -142,7 +147,7 @@ export async function resumenDespacho(userId: string, companyId?: string): Promi
       ${opinionVigente('SAT')}
       ${opinionVigente('IMSS')}
      WHERE ${fuente === 'puente' ? 'uc.user_id' : 'u.id'} = $1
-       AND c.deleted_at IS NULL`;
+       AND ${OPERATIVA('c')}`;
 
   let rows = (await query<any>(sql('puente'), [userId])).rows;
   if (!rows.length) rows = (await query<any>(sql('legado'), [userId])).rows;
@@ -197,7 +202,7 @@ export async function cambiarDeEmpresa(
     `SELECT c.id, c.rfc, c.business_name, uc.work_group
        FROM user_companies uc
        JOIN companies c ON c.id = uc.company_id
-      WHERE uc.user_id = $1 AND uc.company_id = $2 AND c.deleted_at IS NULL`,
+      WHERE uc.user_id = $1 AND uc.company_id = $2 AND ${OPERATIVA('c')}`,
     [userId, companyId]
   );
   let empresa = r.rows[0];
@@ -208,13 +213,27 @@ export async function cambiarDeEmpresa(
     const legado = await query<any>(
       `SELECT c.id, c.rfc, c.business_name, u.work_group
          FROM users u JOIN companies c ON c.id = u.company_id
-        WHERE u.id = $1 AND c.id = $2 AND c.deleted_at IS NULL`,
+        WHERE u.id = $1 AND c.id = $2 AND ${OPERATIVA('c')}`,
       [userId, companyId]
     );
     empresa = legado.rows[0];
   }
 
   if (!empresa) {
+    /* Si es suya pero está en pausa, se le dice así: «no tienes acceso» haría
+     * pensar que le quitaron la empresa. */
+    const pausada = await query<{ business_name: string }>(
+      `SELECT c.business_name
+         FROM companies c
+        WHERE c.id = $2 AND c.deleted_at IS NULL AND c.pausada_at IS NOT NULL
+          AND (EXISTS (SELECT 1 FROM user_companies uc WHERE uc.user_id = $1 AND uc.company_id = c.id)
+               OR EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.company_id = c.id))`,
+      [userId, companyId]
+    );
+    if (pausada.rows[0]) {
+      throw new ForbiddenError(
+        `${pausada.rows[0].business_name} está en pausa. Sus datos siguen guardados; se reactiva en Super Admin.`);
+    }
     logger.warn(`Intento de cambiar a una empresa sin acceso: usuario ${userId} → ${companyId}`);
     throw new ForbiddenError('No tienes acceso a esa empresa.');
   }

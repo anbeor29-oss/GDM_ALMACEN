@@ -27,6 +27,7 @@ import * as sugGasto from '../accounting/sugerir-cuenta-gasto.service';
 import * as retenciones from './retenciones-sat.service';
 import { EfirmaInvalida } from './efirma';
 import logger from '../../middleware/logger';
+import { OPERATIVA } from '../admin/empresa-pausa.service';
 // archiver es CJS — require para evitar el namespace import (igual que /archive).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const archiver = require('archiver');
@@ -471,7 +472,7 @@ router.post(
       `SELECT DISTINCT c.company_id, co.business_name
          FROM sat_credenciales c
          JOIN user_companies uc ON uc.company_id = c.company_id
-         JOIN companies co ON co.id = c.company_id AND co.deleted_at IS NULL
+         JOIN companies co ON co.id = c.company_id AND ${OPERATIVA('co')}
         WHERE uc.user_id = $1 AND c.estado = 'ACTIVA'
           AND (c.vigencia_hasta IS NULL OR c.vigencia_hasta > NOW())`,
       [userId]);

@@ -181,6 +181,35 @@ describe('ningun barrido de empresas se olvida del filtro', () => {
   });
 });
 
+/* Las empresas pausadas tampoco estorban en lo que ve el usuario: la lista de
+ * «Empresas que administras», el selector, el cambio de empresa, el resumen del
+ * despacho y el botón «Avanzar descargas del SAT» (29/12/2026). */
+describe('una empresa pausada no aparece entre las vigentes del usuario', () => {
+  const RAIZ = path.resolve(__dirname, '../..');
+  const LISTAS = [
+    'modules/auth/companies-de-usuario.service.ts',
+    'modules/sat-descarga/descarga.routes.ts',
+  ];
+
+  it.each(LISTAS)('%s usa OPERATIVA', (rel) => {
+    const txt = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
+    expect(txt).toMatch(/import .*OPERATIVA.* from .*empresa-pausa\.service/);
+    expect(txt).toMatch(/\$\{OPERATIVA\(/);
+  });
+
+  it('ninguna consulta de las empresas del usuario se quedó con el filtro viejo', () => {
+    const txt = fs.readFileSync(path.join(RAIZ, 'modules/auth/companies-de-usuario.service.ts'), 'utf8');
+    const ini = txt.indexOf('export async function empresasDelUsuario');
+    const fin = txt.indexOf('export async function asociarEmpresa');
+    /* Entre la lista y el cambio de empresa, el único `deleted_at IS NULL` suelto
+     * permitido es el de la consulta que explica POR QUÉ no se pudo cambiar (la
+     * que busca justamente la pausada) y el de la empresa cabecera del despacho. */
+    const tramo = txt.slice(ini, fin);
+    const sueltos = tramo.match(/c\.deleted_at IS NULL(?! AND c\.pausada_at IS NOT NULL)/g) || [];
+    expect(sueltos).toHaveLength(1);
+  });
+});
+
 describe('el login distingue pausa de impago', () => {
   const AUTH = path.resolve(__dirname, '../auth/auth.service.ts');
 
