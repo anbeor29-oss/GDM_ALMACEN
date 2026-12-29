@@ -23,8 +23,15 @@ export const CLAVES_DIESEL: Record<string, { nombre: string; biodiesel: boolean 
   '15101505': { nombre: 'Combustible diesel', biodiesel: false },
   '15101513': { nombre: 'Combustible diesel para uso fuera de carretera', biodiesel: false },
   '15101801': { nombre: 'Biodiesel', biodiesel: true },
+  /* «Combustible marítimo» puede ser diésel marino o combustóleo, y el estímulo es
+   * sólo del diésel o biodiésel. Se detecta para que no se pierda, pero sólo cuenta
+   * como diésel si la descripción del concepto lo dice (ver esDieselMaritimo). */
+  '15101509': { nombre: 'Combustible marítimo', biodiesel: false },
 };
-const DESTINOS: Destino[] = ['TRANSPORTE', 'MAQUINARIA', 'AGROPECUARIO', 'NO_APLICA'];
+const DESTINOS: Destino[] = ['TRANSPORTE', 'MAQUINARIA', 'AGROPECUARIO', 'MARINO', 'NO_APLICA'];
+export const CLAVE_MARITIMO = '15101509';
+/** 15101509 sólo es diésel si la descripción del concepto dice diésel o biodiésel. */
+export const esDieselMaritimo = (descripcion: string) => /di[eé]sel/i.test(String(descripcion || ''));
 
 export interface RenglonDiesel {
   uuid: string; concepto: number; fecha: string; mes: number;
@@ -32,6 +39,8 @@ export interface RenglonDiesel {
   litros: string; claveUnidad: string; importe: string; pedimento: string;
   metodoPago: string; formas: string[]; formasTexto: string;
   destino: Destino; destinoAsignado: boolean; unidad: string; nota: string;
+  /** Sólo MARINO: embarcación a la que se cargó (regla 9.1.2-III). */
+  embarcacionId: string | null; embarcacion: string;
   cuota: string | null; acuerdo: string | null;
   estado: Estado; motivo: string; monto: string;
 }
@@ -49,6 +58,8 @@ export interface CedulaDiesel {
   renglones: RenglonDiesel[];
   meses: MesDiesel[];
   total: { litros: string; monto: string; procede: number; revisar: number; noProcede: number; excluidos: number };
+  /** Embarcaciones vigentes en el ejercicio, para el selector del destino MARINO. */
+  embarcaciones: Array<{ id: string; nombre: string; matricula: string }>;
   avisos: string[];
 }
 
@@ -122,7 +133,7 @@ export async function setPerfil(
 /** Asigna destino/unidad a renglones (en bloque). Sólo a CFDI de diesel de la empresa. */
 export async function asignar(
   companyId: string, userId: string | null,
-  filas: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null; nota?: string | null }>,
+  filas: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null; nota?: string | null; embarcacionId?: string | null }>,
 ) {
   if (!Array.isArray(filas) || !filas.length || filas.length > 500) throw new ValidationError('Manda de 1 a 500 renglones.');
   for (const f of filas) {
@@ -137,15 +148,24 @@ export async function asignar(
   const propios = new Set(ok.rows.map((x: any) => x.u));
   const ajeno = uuids.find((u) => !propios.has(u));
   if (ajeno) throw new NotFoundError(`El CFDI ${ajeno} no está en la bóveda de esta empresa.`);
+  // La embarcación tiene que ser de ESTA empresa y sólo se guarda con destino MARINO.
+  const embs = [...new Set(filas.filter((f) => f.destino === 'MARINO' && f.embarcacionId).map((f) => String(f.embarcacionId)))];
+  for (const id of embs) if (!/^[0-9a-fA-F-]{36}$/.test(id)) throw new ValidationError('Embarcación inválida.');
+  if (embs.length) {
+    const ok2 = await query<any>(
+      `SELECT id FROM fiscal_embarcaciones WHERE company_id=$1 AND deleted_at IS NULL AND id = ANY($2::uuid[])`, [companyId, embs]);
+    if (ok2.rows.length !== embs.length) throw new NotFoundError('La embarcación no es de esta empresa.');
+  }
   for (const f of filas) {
     await query(
-      `INSERT INTO fiscal_diesel_asignacion (company_id, uuid, concepto, destino, unidad, nota, updated_by, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+      `INSERT INTO fiscal_diesel_asignacion (company_id, uuid, concepto, destino, unidad, nota, embarcacion_id, updated_by, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
        ON CONFLICT (company_id, uuid, concepto) DO UPDATE SET destino=EXCLUDED.destino, unidad=EXCLUDED.unidad,
-         nota=EXCLUDED.nota, updated_by=EXCLUDED.updated_by, updated_at=NOW()`,
+         nota=EXCLUDED.nota, embarcacion_id=EXCLUDED.embarcacion_id, updated_by=EXCLUDED.updated_by, updated_at=NOW()`,
       [companyId, f.uuid.toUpperCase(), f.concepto, f.destino,
         f.unidad ? String(f.unidad).trim().slice(0, 80) || null : null,
-        f.nota ? String(f.nota).trim().slice(0, 300) || null : null, userId]);
+        f.nota ? String(f.nota).trim().slice(0, 300) || null : null,
+        f.destino === 'MARINO' && f.embarcacionId ? String(f.embarcacionId) : null, userId]);
   }
   return { asignados: filas.length };
 }
@@ -182,7 +202,17 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
     [companyId, ppd.map((u: string) => `%${u}%`)])).rows.map((r: any) => String(r.xml)) : [];
 
   const asig = await query<any>(
-    `SELECT uuid, concepto, destino, unidad, nota FROM fiscal_diesel_asignacion WHERE company_id=$1`, [companyId]);
+    `SELECT a.uuid, a.concepto, a.destino, a.unidad, a.nota, a.embarcacion_id,
+            CASE WHEN e.id IS NULL THEN '' ELSE e.nombre || ' (' || e.matricula || ')' END AS embarcacion
+       FROM fiscal_diesel_asignacion a
+       LEFT JOIN fiscal_embarcaciones e ON e.id = a.embarcacion_id AND e.deleted_at IS NULL
+      WHERE a.company_id=$1`, [companyId]);
+  const embarcaciones = (await query<any>(
+    `SELECT id, nombre, matricula FROM fiscal_embarcaciones
+      WHERE company_id=$1 AND deleted_at IS NULL
+        AND (fecha_adquisicion IS NULL OR fecha_adquisicion < make_date($2+1,1,1))
+        AND (fecha_baja IS NULL OR fecha_baja >= make_date($2,1,1))
+      ORDER BY nombre`, [companyId, anio])).rows.map((x: any) => ({ id: x.id, nombre: x.nombre, matricula: x.matricula }));
   const asigDe = new Map<string, any>(asig.rows.map((a: any) => [`${a.uuid}#${a.concepto}`, a]));
 
   // Cuotas disminuidas aprobadas de diesel del ejercicio (y de diciembre previo por si acaso).
@@ -218,11 +248,17 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
       const a = asigDe.get(`${c.uuid}#${k.indice}`);
       const destino = (a?.destino || perfil.destinoOmision) as Destino;
       const vigentes = cuotas.filter((q: any) => c.fecha >= q.ini && c.fecha <= q.fin);
-      const r = evaluarRenglon({
+      let r = evaluarRenglon({
         esBiodiesel: def.biodiesel, claveUnidad: k.claveUnidad, cantidad: k.cantidad, destino, formas,
         cuotaDisminuida: vigentes.length === 1 ? vigentes[0].cuota : null, acuerdosEnFecha: vigentes.length,
         parteRelacionada: perfil.parteRelacionada, regimenAplica: aplica.aplica, maquinariaSobreTope: sobreTope,
+        embarcacionAsignada: !!a?.embarcacion_id && !!a?.embarcacion,
       });
+      // «Combustible marítimo» que no dice diésel: puede ser combustóleo, que no tiene estímulo.
+      if (k.clave === CLAVE_MARITIMO && !esDieselMaritimo(k.descripcion) && r.estado === 'PROCEDE') {
+        r = { ...r, estado: 'REVISAR', monto: '0.00',
+          motivo: 'Clave 15101509 «Combustible marítimo» sin la palabra diésel en la descripción: puede ser combustóleo, que no tiene estímulo. Pide al proveedor que lo facture como diésel (15101505) si lo es.' };
+      }
       renglones.push({
         uuid: c.uuid, concepto: k.indice, fecha: c.fecha, mes: Number(c.fecha.slice(5, 7)),
         rfcEmisor: c.rfc_emisor || '', nombreEmisor: c.nombre_emisor || '', clave: k.clave,
@@ -230,6 +266,8 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
         pedimento: k.pedimento, metodoPago: metodo || '', formas,
         formasTexto: formas.length ? [...new Set(formas)].map((f) => `${f} ${NOMBRE_FORMA[f] || ''}`.trim()).join(', ') : '—',
         destino, destinoAsignado: !!a, unidad: a?.unidad || '', nota: a?.nota || '',
+        embarcacionId: destino === 'MARINO' && a?.embarcacion ? a.embarcacion_id : null,
+        embarcacion: destino === 'MARINO' ? (a?.embarcacion || '') : '',
         cuota: vigentes.length === 1 ? vigentes[0].cuota : null,
         acuerdo: vigentes.length === 1 ? vigentes[0].numero_acuerdo : null,
         estado: r.estado, motivo: r.motivo, monto: r.monto,
@@ -274,6 +312,9 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
     avisos.push('El estímulo es ingreso acumulable para ISR en el momento en que se acredita (LIF art. 20-A, párrafo final).');
     avisos.push('Aviso al SAT dentro de los 15 días siguientes a la primera declaración en que se aplique: ficha 2/LIF (transporte) o 3/LIF (maquinaria) (RMF 2026, regla 9.1.6).');
   }
+  if (renglones.some((x) => x.destino === 'MARINO')) {
+    avisos.push(`Vehículos marinos (regla 9.1.2): opinión de cumplimiento positiva (CFF 32-D), aviso de embarcaciones a más tardar el 31/03/${anio} y un informe trimestral por embarcación. Se arman en la sub-pestaña «Marino».`);
+  }
 
   return {
     anio, empresa: { nombre: e.business_name || '', rfc: e.rfc || '', regimen },
@@ -282,6 +323,7 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
       litros: litrosDe(pro), monto: sumar(pro.map((x) => x.monto)), procede: pro.length,
       revisar: cuenta(renglones, 'REVISAR'), noProcede: cuenta(renglones, 'NO_PROCEDE'), excluidos: cuenta(renglones, 'EXCLUIDO'),
     },
+    embarcaciones,
     avisos,
   };
 }

@@ -16,7 +16,7 @@ const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', cu
 const litros = (n: any) => new Intl.NumberFormat('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(Number(n) || 0);
 const ddmm = (iso: string) => iso.split('-').reverse().join('/');
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const DESTINOS: Array<[string, string]> = [['TRANSPORTE', 'Transporte (fr. IV)'], ['MAQUINARIA', 'Maquinaria (fr. I)'], ['AGROPECUARIO', 'Agropecuario (fr. II-2)'], ['NO_APLICA', 'No aplica']];
+const DESTINOS: Array<[string, string]> = [['TRANSPORTE', 'Transporte (fr. IV)'], ['MAQUINARIA', 'Maquinaria (fr. I)'], ['AGROPECUARIO', 'Agropecuario (fr. II-2)'], ['MARINO', 'Vehículos marinos (fr. I)'], ['NO_APLICA', 'No aplica']];
 const ESTADO: Record<string, { t: string; c: string }> = {
   PROCEDE: { t: 'Procede', c: 'bg-emerald-100 text-emerald-800' },
   REVISAR: { t: 'Revisar', c: 'bg-amber-100 text-amber-800' },
@@ -51,8 +51,9 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
   const otras = () => {
     qc.invalidateQueries({ queryKey: ['cedula-casetas', anio] });
     qc.invalidateQueries({ queryKey: ['cedula-agro', anio] });
+    qc.invalidateQueries({ queryKey: ['cedula-marino', anio] });
   };
-  async function guardar(lista: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
+  async function guardar(lista: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null; embarcacionId?: string | null }>) {
     setGuardando(true);
     try { await api.asignarDiesel(lista); await q.refetch(); otras(); setMarcados(new Set()); }
     catch (e: any) { avisar(e?.response?.data?.message || 'No se pudo guardar.'); }
@@ -74,7 +75,7 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
       <div className={`text-xs rounded px-3 py-2 border ${d.aplica.aplica ? 'bg-sky-50 border-sky-200 text-sky-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
         <b>Régimen {d.empresa.regimen || '—'}: {d.aplica.aplica ? 'puede aplicar el estímulo' : 'NO puede aplicar el estímulo'}.</b> {d.aplica.razon}
         {' '}Fuente: {d.parametros?.fuente || 'sin parámetros verificados para este ejercicio'}. Se detecta desde los XML recibidos
-        con clave de diésel (15101505, 15101513) o biodiésel (15101801). Monto = litros × <b>cuota disminuida</b> del acuerdo semanal
+        con clave de diésel (15101505, 15101513), biodiésel (15101801) o combustible marítimo (15101509, sólo si la descripción dice diésel). Monto = litros × <b>cuota disminuida</b> del acuerdo semanal
         aprobado que cubre la fecha del CFDI. En transporte sólo procede lo pagado con monedero, tarjeta, cheque nominativo o transferencia.
       </div>
 
@@ -139,7 +140,7 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
               {DESTINOS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
             </select>
             <button disabled={guardando}
-              onClick={() => guardar(filas.filter((r) => marcados.has(llave(r))).map((r) => ({ uuid: r.uuid, concepto: r.concepto, destino: destinoBloque, unidad: r.unidad || null })))}
+              onClick={() => guardar(filas.filter((r) => marcados.has(llave(r))).map((r) => ({ uuid: r.uuid, concepto: r.concepto, destino: destinoBloque, unidad: r.unidad || null, embarcacionId: r.embarcacionId || null })))}
               className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-sm disabled:opacity-50">
               Aplicar a lo marcado ({filas.filter((r) => marcados.has(llave(r))).length})
             </button>
@@ -193,13 +194,23 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
                     <td className="px-2 py-1 whitespace-nowrap">{r.metodoPago} · {r.formasTexto}</td>
                     <td className="px-2 py-1">
                       <select value={r.destino} disabled={guardando}
-                        onChange={(ev) => guardar([{ uuid: r.uuid, concepto: r.concepto, destino: ev.target.value, unidad: r.unidad || null }])}
+                        onChange={(ev) => guardar([{ uuid: r.uuid, concepto: r.concepto, destino: ev.target.value, unidad: r.unidad || null, embarcacionId: r.embarcacionId || null }])}
                         className={`input py-0.5 text-xs w-36 ${r.destinoAsignado ? '' : 'text-gray-500 italic'}`}
                         title={r.destinoAsignado ? 'Asignado a mano' : 'Por omisión de la empresa'}>
                         {DESTINOS.map(([kk, t]) => <option key={kk} value={kk}>{t}</option>)}
                       </select>
                     </td>
                     <td className="px-2 py-1">
+                      {r.destino === 'MARINO' ? (
+                        /* Diésel marino: el informe trimestral es por embarcación (regla 9.1.2-III). */
+                        <select value={r.embarcacionId || ''} disabled={guardando}
+                          onChange={(ev) => guardar([{ uuid: r.uuid, concepto: r.concepto, destino: 'MARINO', unidad: r.unidad || null, embarcacionId: ev.target.value || null }])}
+                          className={`input py-0.5 text-xs w-36 ${r.embarcacionId ? '' : 'text-amber-700'}`}
+                          title={d.embarcaciones.length ? 'Embarcación a la que se cargó el diésel' : 'Registra las embarcaciones en la sub-pestaña «Marino»'}>
+                          <option value="">{d.embarcaciones.length ? 'Elige embarcación…' : 'Sin embarcaciones'}</option>
+                          {d.embarcaciones.map((e: any) => <option key={e.id} value={e.id}>{e.nombre} ({e.matricula})</option>)}
+                        </select>
+                      ) : (
                       <input value={unidades[k] ?? r.unidad} placeholder="Placa / equipo" maxLength={80}
                         onChange={(ev) => setUnidades({ ...unidades, [k]: ev.target.value })}
                         onBlur={() => {
@@ -207,6 +218,7 @@ export function PanelDiesel({ anio, mesVigente }: { anio: number; mesVigente: nu
                           if (v !== (r.unidad || '')) guardar([{ uuid: r.uuid, concepto: r.concepto, destino: r.destino, unidad: v || null }]);
                         }}
                         className="input py-0.5 text-xs w-28" />
+                      )}
                     </td>
                     <td className="px-2 py-1 text-right whitespace-nowrap" title={r.acuerdo || ''}>{r.cuota ? Number(r.cuota).toFixed(4) : '—'}</td>
                     <td className="px-2 py-1 text-right whitespace-nowrap font-semibold">{money(r.monto)}</td>

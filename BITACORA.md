@@ -11,6 +11,41 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (4) — Diésel marino y aviso de casetas; estímulos por régimen; ISR 2027 por el art. 152
+
+**Pedido del usuario:** (1) arrancar el diésel marino y las casetas y mostrarlas según el régimen fiscal
+(con el check «Ver todas»); (2) «Corrección del motor ISR – ejercicio 2027»: conservar las tarifas 2026 por
+el art. 152 LISR, sin factor automático, con una validación que impida actualizar por inflación sin
+comprobarlo, y registro de versión, fundamento, quién autoriza e historial.
+
+**1. Diésel marino (LIF 20-A fr. I 2º párr.; RMF 2026 regla 9.1.2).** Migración `2027-01-01e`:
+`fiscal_embarcaciones`, `fiscal_embarcacion_millas`, destino MARINO y `embarcacion_id` en la asignación.
+MARINO sin embarcación → Revisar (9.1.2-III exige el informe por embarcación). La clave 15101509
+(«Combustible marítimo») entra al diésel sólo si la descripción dice «diésel»; el combustóleo se queda en
+Revisar y el agro lo ignora. `PanelMarino`: embarcaciones con faltantes, plazo del aviso (31/03 o 30 días tras
+la adquisición), millas por mes y millas por litro, aviso e informe trimestral en Excel y PDF.
+
+**2. Casetas: inventario del aviso de marzo (regla 9.1.8-I).** Registro propio `fiscal_vehiculos_casetas`
+(o «Traer de Carta Porte», idempotente), con faltantes por vehículo y Excel/PDF del aviso.
+
+**3. Estímulos por régimen.** `estimulosPorRegimen`: casetas no para 622, agropecuario sólo 622, marino no para
+624; si el régimen base no aplica, ninguno. Las sub-pestañas que no tocan se ocultan; «Ver todas» las enseña
+atenuadas con la razón.
+
+**4. ISR 2027 (art. 152).** Cotejado: la tarifa 2026 = 2023 × 1.1321 al centavo (64/64) y 1.1321 = INPC
+nov-2025 ÷ nov-2022, así que la base del 10 % es nov-2025 (142.645); la inflación hasta ago-2026 es 1.97 %.
+`art152.ts` (cuenta exacta), `nomina_tarifa_isr_version` + `nomina_tarifa_isr_historial` + trigger que
+rechaza cualquier cambio de la tarifa sin motivo; `guardar()` ya no reescribe una tarifa igual y, si cambia,
+exige motivo (la inflación sólo pasa con > 10 % demostrado). La migración `2027-01-01f` apaga «presunta» de
+2027 tras comprobar que es idéntica a 2026 (si no, se detiene). La pantalla de Parámetros enseña la versión.
+El motor, el redondeo, el subsidio, la UMA y el historial de nóminas no se tocaron.
+
+**Pruebas.** Jest completo 3214/3214; ensayos contra Postgres: marino-casetas 43/0, tarifa-isr-candado 12/0,
+isr-2027 todo bien. Sabotajes: 10 de 11 tumbaron una prueba al primer intento; el del filtro de empresa del
+registro de casetas no, y se corrigió la prueba (ERRORES #221). **No se vieron las pantallas en el navegador.**
+
+---
+
 ## 29/12/2026 (3) — Días de descanso obligatorio en nómina; Faltantes rediseñado; suministros de oficina
 
 **Pedido del usuario:** (1) agregar los días festivos a la nómina 2027; (2) rediseñar Compras → Faltantes, más

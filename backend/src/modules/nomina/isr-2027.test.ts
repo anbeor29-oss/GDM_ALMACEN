@@ -166,10 +166,13 @@ describe('lo presunto se dice en voz alta', () => {
     expect(avisos.some((a) => /PROBABILIDAD|presunt/i.test(a))).toBe(false);
   });
 
-  it('la tabla de consulta se marca presunta y dice que hay que cotejar', () => {
-    expect(TABLAS_ISR[2027].presunta).toBe(true);
-    expect(TABLAS_ISR[2027].fuente).toMatch(/PRESUNTA/);
-    expect(TABLAS_ISR[2027].fuente).toMatch(/COTEJAR/i);
+  it('la tabla de consulta de 2027 ya no es presunta: se conserva la de 2026 por el art. 152', () => {
+    /* 29/12/2026: el art. 152 último párrafo LISR sólo manda actualizar si la
+     * inflación acumulada desde nov-2025 excede del 10 %; no ocurrió, así que 2027
+     * conserva 2026 por ley, no por probabilidad (migración 2027-01-01f). */
+    expect(TABLAS_ISR[2027].presunta).toBe(false);
+    expect(TABLAS_ISR[2027].fuente).toMatch(/art\. 152/);
+    expect(TABLAS_ISR[2027].fuente).toMatch(/CONSERVAN las tablas de 2026/);
     expect(TABLAS_ISR[2026].presunta).toBeFalsy();
   });
 });

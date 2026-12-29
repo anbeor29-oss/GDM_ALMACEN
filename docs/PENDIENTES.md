@@ -120,18 +120,22 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
    **APROBADOS** en Super Admin, todo sale en «Revisar»: aprobar el año completo primero.
 2. **Cotejar con un transportista real** un mes completo (litros, cuota, formas de pago) contra su papel.
 3. **RMF 2027:** cuando se publique, revisar el Título 9 (avisos, casetas) y quitar el aviso de la cédula 2027.
-4. **Casetas (fr. V) hechas** (27/12/2026, plan §7). Pendiente: cotejar las claves de peaje 95111602 y
-   95111603 contra el catCFDI oficial del SAT (el PDF de sugerencias no respondió); bitácora de viaje y
-   cotejo contra el estado de cuenta del TAG; nombre comercial, capacidad y número de serie de los
-   vehículos para el aviso de marzo.
+4. **Casetas (fr. V) hechas** (27/12/2026, plan §7). **Inventario del aviso de marzo HECHO (29/12/2026):**
+   registro propio de vehículos (regla 9.1.8-I: denominación técnica y comercial, capacidad en toneladas o
+   pasajeros, modelo, inventario o serie+placa, alta/baja), «Traer de Carta Porte», Excel y PDF del aviso.
+   Pendiente: cotejar las claves de peaje 95111602 y 95111603 contra el catCFDI oficial del SAT; bitácora de
+   viaje y cotejo contra el estado de cuenta del TAG.
 5. **Agropecuario (fr. II num. 2 y III) hecho** (27/12/2026, plan §8; migración `2026-12-30c_estimulo_agro.sql`).
    Pendiente: probarlo con una empresa agrícola real (un trimestre de devolución completo); confirmar la UMA
    2025 en Indicadores fiscales (el tope de ingresos de la devolución 2026 sale de ella); pedimentos y biodiésel;
    saber si el emisor es estación de servicio.
-6. **Diésel marino** (LIF art. 20-A fr. I, segundo párrafo; RMF 2026 regla 9.1.2): hoy se marca como
-   «Maquinaria (fr. I)» y el monto sale con la misma regla. Falta: el aviso por buzón al 31 de marzo con las
-   embarcaciones (nombre, matrícula, eslora y tonelaje, capacidad, millas por litro), el informe trimestral por
-   embarcación y revisar si «Combustible marítimo» (15101509) debe detectarse.
+6. **Diésel marino HECHO (29/12/2026)** (LIF art. 20-A fr. I, segundo párrafo; RMF 2026 regla 9.1.2): destino
+   propio «Vehículos marinos», registro de embarcaciones, millas por mes, aviso del 31 de marzo (o 30 días tras la
+   adquisición) y el informe trimestral por embarcación en Excel y PDF; la clave 15101509 se detecta y sólo
+   procede si dice «diésel» (combustóleo → Revisar). Migración `2027-01-01e`. Pendiente: probarlo con una
+   empresa pesquera o naviera real; cotejar la regla 9.1.2 cuando salga la RMF 2027.
+   Las sub-pestañas de estímulos se muestran **según el régimen** (casetas no para 622, agro sólo 622, marino
+   no para 624); «Ver todas» las enseña todas.
 7. **Corrección del 27/12:** el precio rebajado del diésel pesquero y agropecuario en la bomba **sí
    es un estímulo fiscal** (Acuerdo SHCP del 30/12/2015; Ley de Energía para el Campo). Lo aplica
    quien vende, sobre la cuota disminuida, no el contribuyente en su declaración. El Acuerdo
@@ -159,7 +163,16 @@ Lo que queda:
    16/12/2020) como «capturado, sin confirmar»: validarlas en Indicadores.
 6. La UMA no tiene vigencia por fecha dentro del motor de nómina (decisión P5).
 
-## 🔴 COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF
+## 🟢 TARIFA DEL ISR 2027: RESUELTA POR EL ART. 152 (29/12/2026)
+
+**Decidido el 29/12/2026** («Corrección del motor ISR – ejercicio 2027»): 2027 conserva las tarifas 2026 por
+el art. 152 último párrafo LISR (la inflación desde nov-2025 no excede del 10 %). Migración
+`2027-01-01f_isr_2027_art152.sql`: versión + historial + candado en la base; la marca «presunta» se apaga
+sola al desplegar (si la tarifa 2027 difiere de la 2026 o el INPC excede, la migración se DETIENE y avisa).
+Cuando salga el Anexo 8 de la RMF 2027 sólo se coteja. Detalle en `docs/ISR_2027.md` § final.
+Lo de abajo queda como historia.
+
+### (historia) COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF
 
 Las tarifas del Art. 96 para 2027 están **sembradas por probabilidad** (copia de
 2026), no publicadas. El Anexo 8 de la RMF 2027 sale a finales de diciembre.

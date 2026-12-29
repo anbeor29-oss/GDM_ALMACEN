@@ -975,14 +975,14 @@ const QUINCENAL_2023 = R([
 export const TABLAS_ISR: Record<number, TablaIsrAnio> = {
   2027: {
     fuente:
-      'PRESUNTA — copia de las tablas de 2026 (Anexo 8 de la RMF 2026, DOF 28/12/2025). ' +
-      'El Anexo 8 de la RMF 2027 todavía no se publica. Se repiten porque el Art. 152 ' +
-      'último párrafo de la LISR sólo manda actualizar las tarifas cuando la inflación ' +
-      'acumulada desde la última actualización pasa del 10%, y por eso 2023, 2024 y 2025 ' +
-      'comparten tabla. COTEJAR contra el DOF en cuanto se publique: hasta entonces, lo ' +
-      'retenido con ellas puede tener que recalcularse.',
-    capturado: '2026-12-15',
-    presunta: true,
+      'Se CONSERVAN las tablas de 2026 (Anexo 8 de la RMF 2026, DOF 28/12/2025). ' +
+      'LISR art. 152, último párrafo, en relación con el art. 96: las tarifas sólo se ' +
+      'actualizan cuando la inflación acumulada desde el último mes usado en la última ' +
+      'actualización (noviembre de 2025, INPC 142.645) excede del 10 %, y eso no ocurrió ' +
+      'en 2026. Sin factor de inflación ni incrementos. Registrado el 29/12/2026 ' +
+      '(migración 2027-01-01f).',
+    capturado: '2026-12-29',
+    presunta: false,
     /* Apunta a los MISMOS objetos de 2026, no a una copia. Dos listas de once
      * renglones mantenidas en paralelo acaban difiriendo en un centavo, y ese
      * centavo no lo encuentra nadie. Es lo mismo que ya se hace con 2025, que

@@ -17,7 +17,7 @@
  * Aqui no hay base de datos: todo se prueba con numeros a mano.
  */
 
-export type Destino = 'TRANSPORTE' | 'MAQUINARIA' | 'AGROPECUARIO' | 'NO_APLICA';
+export type Destino = 'TRANSPORTE' | 'MAQUINARIA' | 'AGROPECUARIO' | 'MARINO' | 'NO_APLICA';
 export type Estado = 'PROCEDE' | 'NO_PROCEDE' | 'REVISAR' | 'EXCLUIDO';
 
 /* ── Parametros por ejercicio (cada uno con su fuente) ─────────────────── */
@@ -191,6 +191,8 @@ export interface Entrada {
   parteRelacionada: boolean;
   regimenAplica: boolean;
   maquinariaSobreTope: boolean;     // ingresos del ejercicio >= tope de la fr. I
+  /** Sólo MARINO: el renglón ya está cargado a una embarcación registrada (regla 9.1.2-III). */
+  embarcacionAsignada?: boolean;
 }
 export interface Resultado { estado: Estado; motivo: string; monto: string; litros: string }
 
@@ -207,6 +209,16 @@ export function evaluarRenglon(e: Entrada): Resultado {
   if (!litrosOk) return { ...base, estado: 'REVISAR', motivo: `La cantidad «${e.cantidad}» no es un número de litros válido.` };
   if (e.destino === 'MAQUINARIA' && e.maquinariaSobreTope) {
     return { ...base, estado: 'REVISAR', motivo: 'Maquinaria: los ingresos del ejercicio (según los CFDI emitidos) llegan al tope de 60 millones de la fr. I.' };
+  }
+  /* Vehículos marinos: LIF 20-A fr. I, segundo párrafo. Mismo cálculo y mismo tope
+   * de ingresos que la maquinaria (es la misma fracción); la regla 9.1.2 pide además
+   * el aviso de embarcaciones y un informe trimestral POR EMBARCACIÓN, así que sin
+   * embarcación no hay a qué informe cargarlo. */
+  if (e.destino === 'MARINO' && e.maquinariaSobreTope) {
+    return { ...base, estado: 'REVISAR', motivo: 'Vehículos marinos (fr. I): los ingresos del ejercicio (según los CFDI emitidos) llegan al tope de 60 millones.' };
+  }
+  if (e.destino === 'MARINO' && !e.embarcacionAsignada) {
+    return { ...base, estado: 'REVISAR', motivo: 'Vehículos marinos: carga el renglón a una embarcación registrada; el informe trimestral es por embarcación (RMF 2026, regla 9.1.2-III).' };
   }
   if (e.destino === 'TRANSPORTE') {
     const f = evaluarFormas(e.formas);
@@ -427,4 +439,119 @@ export function evaluarDevolucion(e: EntradaDevolucion): { estado: 'OK' | 'NO' |
   if (e.ingresosAnterior === null) return r('REVISAR', 'No hay CFDI emitidos del año anterior en la bóveda para medir el tope de ingresos.', ti, tm);
   if (aEntero(e.ingresosAnterior) > aEntero(ti)) return r('NO', 'Los ingresos del año anterior (según los CFDI emitidos) pasan del tope de la fr. III.', ti, tm);
   return r('OK', '', ti, tm);
+}
+
+/* ══ QUÉ SUB-PESTAÑA LE TOCA A CADA RÉGIMEN ════════════════════════════════
+ * Sólo decide qué se ENSEÑA en Cédulas fiscales; el cálculo de cada renglón sigue
+ * pasando por aplicaRegimen y por el perfil de la empresa. «Ver todas» enseña las
+ * cuatro aunque no le toquen.
+ *  - Diésel (fr. I y IV): cualquier régimen con ISR propio del ejercicio.
+ *  - Casetas (fr. V): sólo quien se dedica EXCLUSIVAMENTE al transporte terrestre;
+ *    el 622 es por definición de actividades agropecuarias exclusivas (art. 74 LISR).
+ *  - Agropecuario (fr. II num. 2 y III): quien se dedica exclusivamente a esas
+ *    actividades tributa en el 622 (art. 74 LISR); la devolución es del 622 moral.
+ *  - Marino (fr. I, segundo párrafo): cualquiera con ISR propio salvo los
+ *    Coordinados (624), que son de autotransporte TERRESTRE (art. 72 LISR).
+ */
+export type SubEstimulo = 'diesel' | 'casetas' | 'agro' | 'marino';
+export function estimulosPorRegimen(regimen: string, rfc: string): Record<SubEstimulo, Aplicacion> {
+  const base = aplicaRegimen(regimen, rfc);
+  const r = String(regimen || '').trim();
+  const no = (razon: string): Aplicacion => ({ aplica: false, razon });
+  if (!base.aplica) return { diesel: base, casetas: base, agro: base, marino: base };
+  return {
+    diesel: base,
+    casetas: r === '622'
+      ? no('Casetas (fr. V) es sólo para quien se dedica exclusivamente al transporte terrestre; el régimen 622 es de actividades agropecuarias exclusivas.')
+      : { aplica: true, razon: r === '624' ? 'Coordinados de autotransporte: es el caso de la fr. V.' : 'Aplica si la empresa se dedica exclusivamente al transporte terrestre de carga o pasaje.' },
+    agro: r === '622'
+      ? { aplica: true, razon: 'Actividades agropecuarias o silvícolas (art. 74 LISR).' }
+      : no('El factor agropecuario es para quien se dedica exclusivamente a actividades agropecuarias o silvícolas, que tributa en el régimen 622 (art. 74 LISR).'),
+    marino: r === '624'
+      ? no('Los Coordinados (624) son de autotransporte terrestre (art. 72 LISR): no abastecen embarcaciones.')
+      : { aplica: true, razon: r === '622' ? 'Pesca y embarcaciones propias o en posesión (fr. I, segundo párrafo).' : 'Aplica si el diésel abastece exclusivamente embarcaciones propias o en posesión (fr. I, segundo párrafo).' },
+  };
+}
+
+/* ══ DIÉSEL MARINO: aviso e informe (RMF 2026, regla 9.1.2) ════════════════
+ * II. Aviso por buzón tributario «a más tardar el 31 de marzo» del ejercicio en que
+ *     se aplicará, con las embarcaciones (nombre, matrícula, eslora y tonelaje,
+ *     capacidad de carga de combustible, consumo promedio en millas náuticas por
+ *     litro). Las que se adquieran durante el año: dentro de los 30 días siguientes
+ *     a la adquisición.
+ * III. Informe TRIMESTRAL por embarcación: litros consumidos por mes, millas
+ *     náuticas recorridas en el mes y copia de los comprobantes. La regla no fija
+ *     el día: NEXO no inventa uno.
+ * Para 2027 la RMF no estaba publicada al 29/12/2026: se aplica el texto de 2026 y
+ * se marca como pendiente de cotejo.
+ */
+export const fechaMasDias = (iso: string, dias: number): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10);
+};
+export interface PlazoAviso { fecha: string; motivo: string; cotejar: boolean }
+export function plazoAvisoMarino(anio: number, fechaAdquisicion: string | null): PlazoAviso {
+  const cotejar = anio !== 2026;
+  if (fechaAdquisicion && fechaAdquisicion.slice(0, 4) === String(anio) && fechaAdquisicion > `${anio}-01-01`) {
+    return { fecha: fechaMasDias(fechaAdquisicion, 30), cotejar,
+      motivo: 'Adquirida durante el ejercicio: dentro de los 30 días siguientes a su adquisición (regla 9.1.2-II).' };
+  }
+  return { fecha: `${anio}-03-31`, cotejar, motivo: 'A más tardar el 31 de marzo del ejercicio en que se aplica (regla 9.1.2-II).' };
+}
+
+export interface DatosEmbarcacion {
+  nombre?: string | null; matricula?: string | null; esloraM?: string | null; tonelaje?: string | null;
+  capacidadCombustibleL?: string | null; consumoMnPorLitro?: string | null;
+}
+/** Lo que le falta a una embarcación para el aviso (incisos a) a e)). */
+export function faltantesEmbarcacion(e: DatosEmbarcacion): string[] {
+  const vacio = (v: any) => v === null || v === undefined || String(v).trim() === '';
+  const f: string[] = [];
+  if (vacio(e.nombre)) f.push('nombre');
+  if (vacio(e.matricula)) f.push('matrícula');
+  if (vacio(e.esloraM)) f.push('eslora');
+  if (vacio(e.tonelaje)) f.push('tonelaje');
+  if (vacio(e.capacidadCombustibleL)) f.push('capacidad de combustible');
+  if (vacio(e.consumoMnPorLitro)) f.push('consumo en millas náuticas por litro');
+  return f;
+}
+
+/** Millas náuticas ÷ litros, a 4 decimales; null si no hay litros o millas. Exacto (BigInt). */
+export function millasPorLitro(millas: string | null, litros: string | null): string | null {
+  if (millas === null || litros === null) return null;
+  let m: bigint, l: bigint;
+  try { m = aEntero(millas); l = aEntero(litros); } catch { return null; }
+  if (l <= 0n) return null;
+  // Los dos vienen escalados por F: m·F/l es el cociente escalado por F (truncado a
+  // 6 decimales, que no cruza ninguna frontera de .5 a 4 decimales); aTexto redondea.
+  return aTexto((m * F) / l, 4);
+}
+
+export const trimestreDe = (mes: number) => Math.ceil(mes / 3);
+
+/* ══ CASETAS: inventario del aviso de marzo (RMF 2026, regla 9.1.8-I) ══════
+ * a) denominación del equipo (nombre técnico y comercial) y capacidad de carga o de
+ *    pasajeros; b) modelo; c) número de control de inventario o, en su defecto, número
+ *    de serie y placa; d) fecha de incorporación o baja cuando cambió en el año.
+ */
+export interface DatosVehiculoAviso {
+  nombreTecnico?: string | null; nombreComercial?: string | null; capacidad?: string | null;
+  capacidadUnidad?: string | null; modelo?: number | null; numInventario?: string | null;
+  numSerie?: string | null; placa?: string | null;
+}
+export function faltantesVehiculoAviso(v: DatosVehiculoAviso): string[] {
+  const vacio = (x: any) => x === null || x === undefined || String(x).trim() === '';
+  const f: string[] = [];
+  if (vacio(v.nombreTecnico)) f.push('nombre técnico');
+  if (vacio(v.nombreComercial)) f.push('nombre comercial');
+  if (vacio(v.capacidad) || vacio(v.capacidadUnidad)) f.push('capacidad de carga o de pasajeros');
+  if (vacio(v.modelo)) f.push('modelo');
+  if (vacio(v.numInventario) && (vacio(v.numSerie) || vacio(v.placa))) f.push('número de inventario, o número de serie y placa');
+  return f;
+}
+/** ¿El vehículo estuvo en el inventario en algún momento del año? */
+export function enInventarioDelAnio(anio: number, alta: string | null, baja: string | null): boolean {
+  if (alta && alta > `${anio}-12-31`) return false;
+  if (baja && baja < `${anio}-01-01`) return false;
+  return true;
 }

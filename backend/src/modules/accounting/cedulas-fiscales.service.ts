@@ -24,7 +24,7 @@
 import { query } from '../../config/database';
 import { impuestosDeXml } from './diot.service';
 import { complementoDeXml } from './ventas-cuentas.service';
-import { aplicaRegimen } from './estimulo-diesel';
+import { aplicaRegimen, estimulosPorRegimen } from './estimulo-diesel';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import {
   cedulaCapituloX, coeficienteUtilidad2027, perdidaEnPagoProvisional78D,
@@ -976,6 +976,8 @@ export interface RegimenCedulas {
   porRetencionesCfdi: boolean;
   /** ¿El régimen permite el acreditamiento del IEPS del diésel? (estimulo-diesel.ts) */
   diesel: { aplica: boolean; razon: string };
+  /** Qué sub-pestaña de estímulos le toca a ese régimen (sólo qué se enseña). */
+  estimulos: Record<'diesel' | 'casetas' | 'agro' | 'marino', { aplica: boolean; razon: string }>;
 }
 
 /**
@@ -1009,5 +1011,7 @@ export async function regimenCedulas(companyId: string, anio: number): Promise<R
   const porRetencionesCfdi = r.rows[0]?.retenciones === true;
   const rfc = (await query<any>(`SELECT rfc FROM companies WHERE id=$1`, [companyId])).rows[0]?.rfc || '';
   return { regimen, retiene: porNomina || porRetencionesCfdi, porNomina, porRetencionesCfdi,
-    diesel: aplicaRegimen(regimen, rfc) };
+    diesel: aplicaRegimen(regimen, rfc),
+    /* Qué sub-pestaña de estímulos le toca (diésel, casetas, agropecuario, marino). */
+    estimulos: estimulosPorRegimen(regimen, rfc) };
 }

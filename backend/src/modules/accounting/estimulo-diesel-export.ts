@@ -11,11 +11,12 @@ import { nombreMes } from './periodos.service';
 import { cedulaDiesel, CedulaDiesel, RenglonDiesel } from './estimulo-diesel.service';
 import { cedulaCasetas, CedulaCasetas, RenglonCaseta } from './estimulo-casetas.service';
 import { cedulaAgro, CedulaAgro, RenglonAgro } from './estimulo-agro.service';
+import { cedulaMarino, comprobantesTrimestre } from './estimulo-marino.service';
 
 const ddmm = (iso: string) => iso.split('-').reverse().join('/');
 const num = (s: string | null) => (s === null || s === '' ? '' : Number(s));
 const ESTADO: Record<string, string> = { PROCEDE: 'Procede', REVISAR: 'Revisar', NO_PROCEDE: 'No procede', EXCLUIDO: 'No aplica' };
-const DESTINO: Record<string, string> = { TRANSPORTE: 'Transporte (fr. IV)', MAQUINARIA: 'Maquinaria (fr. I)', AGROPECUARIO: 'Agropecuario (fr. II-2)', NO_APLICA: 'No aplica' };
+const DESTINO: Record<string, string> = { TRANSPORTE: 'Transporte (fr. IV)', MAQUINARIA: 'Maquinaria (fr. I)', AGROPECUARIO: 'Agropecuario (fr. II-2)', MARINO: 'Vehículos marinos (fr. I)', NO_APLICA: 'No aplica' };
 
 function validarMes(mes?: number) {
   if (mes !== undefined && (!Number.isInteger(mes) || mes < 1 || mes > 12)) throw new ValidationError('Mes inválido.');
@@ -28,7 +29,7 @@ function hojaDetalle(ws: ExcelJS.Worksheet, d: CedulaDiesel, rs: RenglonDiesel[]
   fila++;
   for (const r of rs) {
     const v: any[] = [ddmm(r.fecha), r.uuid, r.rfcEmisor, r.nombreEmisor, r.clave, r.descripcion, num(r.litros),
-      num(r.importe), r.metodoPago, r.formasTexto, DESTINO[r.destino], r.unidad, r.acuerdo || '', num(r.cuota),
+      num(r.importe), r.metodoPago, r.formasTexto, DESTINO[r.destino], r.embarcacion || r.unidad, r.acuerdo || '', num(r.cuota),
       num(r.monto), ESTADO[r.estado], r.motivo];
     v.forEach((x, i) => {
       const c = celda(ws, fila, i + 1, x, { tinta: r.estado === 'NO_PROCEDE' ? 'rojo' : r.estado === 'PROCEDE' ? 'base' : 'gris' });
@@ -221,20 +222,7 @@ export async function casetasExcel(companyId: string, anio: number, mes?: number
   detalleCasetas(wd, d.renglones, 7);
 
   // Inventario para el aviso de marzo (regla 9.1.8-I, incisos a) a d)).
-  const wi = wb.addWorksheet('Inventario aviso marzo');
-  encabezadoCasetas(wi, d, `Inventario de vehículos ${anio} (aviso de marzo ${anio + 1})`);
-  encabezado(wi, 7, ['Unidad (alias)', 'Nombre técnico (configuración SAT)', 'Nombre comercial', 'Capacidad de carga o pasajeros',
-    'Peso bruto vehicular (t)', 'Modelo', 'Placa', 'Núm. de serie / control', 'Alta en NEXO', 'Baja']
-    .map((t) => ({ texto: t, color: C.identidad })));
-  f = 8;
-  for (const v of d.inventario) {
-    [v.alias, `${v.configuracion} ${v.descripcionConfig}`.trim(), '', '', Number(v.pesoBruto), v.modelo, v.placa, '',
-      ddmm(v.alta), v.baja ? ddmm(v.baja) : '']
-      .forEach((x, i) => { const c = celda(wi, f, i + 1, x, { pesos: false }); if (i === 4) c.numFmt = '#,##0.000'; });
-    f++;
-  }
-  celda(wi, f + 1, 1, 'Nombre comercial, capacidad y número de serie no están en Carta Porte: complétalos antes de presentar el aviso. La fecha de alta es la de captura en NEXO, no necesariamente la de incorporación al inventario.');
-  anchos(wi, [16, 48, 20, 22, 14, 9, 11, 22, 12, 12]);
+  hojaInventario(wb.addWorksheet('Inventario aviso marzo'), d, anio);
   return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `Casetas_${anio}.xlsx` };
 }
 
@@ -476,4 +464,189 @@ export async function agroPdf(companyId: string, anio: number, mes?: number): Pr
     nota: [...(dev ? d.devolucion.trimestres.map((t) => `Trimestre ${TRIM[t.trimestre - 1]}: devolución $${Number(t.devolucion).toLocaleString('es-MX', { minimumFractionDigits: 2 })}, se solicita en ${t.solicitar}${t.vence ? `, vence ${ddmm(t.vence)}` : ''}`) : []), nota].join(' · '),
   });
   return { buffer, nombre: `Diesel_agro_${anio}.pdf` };
+}
+
+/* ══ AVISO DE MARZO DE CASETAS (regla 9.1.8-I) ═══════════════════════════ */
+
+const CAP = (v: { capacidad: string | null; capacidadUnidad: string | null }) =>
+  v.capacidad ? `${Number(v.capacidad).toLocaleString('es-MX')} ${v.capacidadUnidad === 'PASAJEROS' ? 'pasajeros' : 't'}` : '';
+const IDENT = (v: { numInventario: string; numSerie: string; placa: string }) =>
+  v.numInventario ? `Inv. ${v.numInventario}${v.placa ? ` · placa ${v.placa}` : ''}`
+    : [v.numSerie ? `Serie ${v.numSerie}` : '', v.placa ? `placa ${v.placa}` : ''].filter(Boolean).join(' · ');
+
+function hojaInventario(wi: ExcelJS.Worksheet, d: CedulaCasetas, anio: number) {
+  encabezadoCasetas(wi, d, `Inventario de vehículos ${anio} (aviso de marzo ${anio + 1})`);
+  encabezado(wi, 7, ['Denominación técnica', 'Nombre comercial', 'Capacidad de carga o pasajeros', 'Modelo',
+    'Núm. de control de inventario', 'Núm. de serie', 'Placa', 'Alta / baja en el año', 'Origen', 'Le falta']
+    .map((t) => ({ texto: t, color: C.identidad })));
+  let f = 8;
+  for (const v of d.inventario) {
+    [v.nombreTecnico, v.nombreComercial, CAP(v), v.modelo ?? '', v.numInventario, v.numSerie, v.placa, v.movimiento,
+      v.origen === 'REGISTRO' ? 'Capturado' : 'Sólo en Carta Porte', v.faltantes.join(', ')]
+      .forEach((x, i) => celda(wi, f, i + 1, x, { tinta: i === 9 && v.faltantes.length ? 'rojo' : 'base' }));
+    f++;
+  }
+  celda(wi, f + 1, 1, 'Regla 9.1.8-I (RMF 2026): denominación técnica y comercial, capacidad, modelo, número de control de inventario o, en su defecto, número de serie y placa; fecha de alta o baja si cambió en el año. Se presenta por buzón tributario durante marzo del año siguiente.');
+  anchos(wi, [40, 22, 20, 9, 20, 22, 11, 22, 18, 40]);
+}
+
+export async function avisoCasetas(companyId: string, anio: number, formato: 'excel' | 'pdf'): Promise<{ buffer: Buffer; nombre: string }> {
+  const d = await cedulaCasetas(companyId, anio);
+  const nombre = `Aviso_casetas_${anio + 1}_inventario_${anio}`;
+  if (formato === 'excel') {
+    const wb = new ExcelJS.Workbook();
+    hojaInventario(wb.addWorksheet('Inventario aviso marzo'), d, anio);
+    return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `${nombre}.xlsx` };
+  }
+  const incompletos = d.inventario.filter((v) => v.faltantes.length).length;
+  const buffer = await reporteTablaPdf({
+    titulo: `Aviso de casetas · inventario de vehículos ${anio}`,
+    empresa: d.empresa.nombre, rfc: d.empresa.rfc, empresaId: companyId,
+    subtitulos: [
+      `Se presenta por buzón tributario durante marzo de ${anio + 1} (RMF 2026, regla 9.1.8-I).`,
+      incompletos ? `${incompletos} vehículo(s) con datos incompletos (columna «Le falta»).` : 'Todos los vehículos traen los datos del aviso.',
+    ],
+    columnas: [
+      { titulo: 'DENOMINACIÓN TÉCNICA', clave: 'tec', ancho: 2.4 },
+      { titulo: 'NOMBRE COMERCIAL', clave: 'com', ancho: 1.5 },
+      { titulo: 'CAPACIDAD', clave: 'cap', ancho: 1.1 },
+      { titulo: 'MODELO', clave: 'mod', ancho: 0.7, align: 'center' },
+      { titulo: 'INVENTARIO / SERIE Y PLACA', clave: 'id', ancho: 2 },
+      { titulo: 'ALTA / BAJA', clave: 'mov', ancho: 1.3 },
+      { titulo: 'LE FALTA', clave: 'falta', ancho: 1.8 },
+    ],
+    filas: d.inventario.map((v) => ({ tec: v.nombreTecnico, com: v.nombreComercial || '—', cap: CAP(v) || '—',
+      mod: v.modelo ?? '—', id: IDENT(v) || '—', mov: v.movimiento || '—', falta: v.faltantes.join(', ') || '—' })),
+    orientacion: 'landscape',
+    nota: 'Papel de trabajo para preparar el aviso: NEXO no lo presenta. Los vehículos «sólo en Carta Porte» se listan para que ninguno se quede fuera; complétalos en Cédulas fiscales → Casetas → Vehículos del aviso.',
+  });
+  return { buffer, nombre: `${nombre}.pdf` };
+}
+
+/* ══ DIÉSEL MARINO (regla 9.1.2) ══════════════════════════════════════════ */
+
+const n4 = (s: string | null) => (s === null ? '—' : Number(s).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
+const lts = (s: string) => Number(s).toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+export async function avisoMarino(companyId: string, anio: number, formato: 'excel' | 'pdf'): Promise<{ buffer: Buffer; nombre: string }> {
+  const c = await cedulaMarino(companyId, anio);
+  const nombre = `Aviso_embarcaciones_${anio}`;
+  const filas = c.embarcaciones.map((e) => ({
+    nom: e.nombre, mat: e.matricula, esl: e.esloraM ? `${n4(e.esloraM)} m` : '—', ton: e.tonelaje ? n4(e.tonelaje) : '—',
+    cap: e.capacidadCombustibleL ? `${n4(e.capacidadCombustibleL)} L` : '—', con: e.consumoMnPorLitro ? `${n4(e.consumoMnPorLitro)} mn/L` : '—',
+    plazo: ddmm(e.plazoAviso.fecha), falta: e.faltantes.join(', ') || '—',
+  }));
+  if (formato === 'excel') {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Aviso embarcaciones');
+    titulo(ws, `Aviso de embarcaciones · ejercicio ${anio}`, 8);
+    dato(ws, 3, 1, `Empresa:   ${c.empresa.nombre}`, true); dato(ws, 3, 6, `RFC:   ${c.empresa.rfc}`);
+    dato(ws, 4, 1, 'RMF 2026, regla 9.1.2-II: por buzón tributario a más tardar el 31 de marzo; las adquiridas en el año, dentro de los 30 días siguientes.');
+    dato(ws, 5, 6, `Generado:   ${fechaHoraMx()}`);
+    encabezado(ws, 7, ['a) Nombre', 'b) Matrícula', 'c) Eslora (m)', 'c) Tonelaje', 'd) Capacidad de combustible (L)',
+      'e) Consumo promedio (millas náuticas por litro)', 'Vence el aviso', 'Le falta'].map((t) => ({ texto: t, color: C.identidad })));
+    let f = 8;
+    for (const e of c.embarcaciones) {
+      [e.nombre, e.matricula, num(e.esloraM), num(e.tonelaje), num(e.capacidadCombustibleL), num(e.consumoMnPorLitro),
+        ddmm(e.plazoAviso.fecha), e.faltantes.join(', ')]
+        .forEach((x, i) => celda(ws, f, i + 1, x, { tinta: i === 7 && e.faltantes.length ? 'rojo' : 'base' }));
+      f++;
+    }
+    f++;
+    for (const a of c.avisos) celda(ws, f++, 1, `⚠ ${a}`);
+    anchos(ws, [26, 18, 12, 12, 18, 22, 14, 40]);
+    return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `${nombre}.xlsx` };
+  }
+  const buffer = await reporteTablaPdf({
+    titulo: `Aviso de embarcaciones · ejercicio ${anio}`,
+    empresa: c.empresa.nombre, rfc: c.empresa.rfc, empresaId: companyId,
+    subtitulos: [
+      'Diésel para vehículos marinos (LIF art. 20-A fr. I, segundo párrafo; RMF 2026, regla 9.1.2-II).',
+      `A más tardar el 31/03/${anio} por buzón tributario; las embarcaciones adquiridas en el año, dentro de los 30 días siguientes.`,
+    ],
+    columnas: [
+      { titulo: 'NOMBRE', clave: 'nom', ancho: 1.8 },
+      { titulo: 'MATRÍCULA', clave: 'mat', ancho: 1.3 },
+      { titulo: 'ESLORA', clave: 'esl', ancho: 0.9, align: 'right' },
+      { titulo: 'TONELAJE', clave: 'ton', ancho: 0.9, align: 'right' },
+      { titulo: 'CAP. COMBUSTIBLE', clave: 'cap', ancho: 1.2, align: 'right' },
+      { titulo: 'CONSUMO PROMEDIO', clave: 'con', ancho: 1.2, align: 'right' },
+      { titulo: 'VENCE', clave: 'plazo', ancho: 0.9, align: 'center' },
+      { titulo: 'LE FALTA', clave: 'falta', ancho: 1.8 },
+    ],
+    filas, orientacion: 'landscape',
+    nota: [...c.avisos, 'Papel de trabajo para preparar el aviso: NEXO no lo presenta.'].join(' · '),
+  });
+  return { buffer, nombre: `${nombre}.pdf` };
+}
+
+const TRIM_MESES = (t: number) => [3 * t - 2, 3 * t - 1, 3 * t];
+
+export async function informeTrimestralMarino(companyId: string, anio: number, t: number, formato: 'excel' | 'pdf'): Promise<{ buffer: Buffer; nombre: string }> {
+  if (!Number.isInteger(t) || t < 1 || t > 4) throw new ValidationError('Trimestre inválido (1 a 4).');
+  const c = await cedulaMarino(companyId, anio);
+  const meses = TRIM_MESES(t);
+  const nombre = `Informe_embarcaciones_${anio}_T${t}`;
+  if (formato === 'excel') {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(`T${t} ${anio}`);
+    titulo(ws, `Informe trimestral de embarcaciones · ${TRIM[t - 1]} de ${anio}`, 8);
+    dato(ws, 3, 1, `Empresa:   ${c.empresa.nombre}`, true); dato(ws, 3, 6, `RFC:   ${c.empresa.rfc}`);
+    dato(ws, 4, 1, 'RMF 2026, regla 9.1.2-III: por embarcación, litros consumidos por mes, millas náuticas recorridas en el mes y copia de los comprobantes.');
+    dato(ws, 5, 6, `Generado:   ${fechaHoraMx()}`);
+    encabezado(ws, 7, ['Embarcación', 'Matrícula', 'Mes', 'Litros (a)', 'Millas náuticas (b)', 'Millas por litro', 'Comprobantes', 'Acreditable']
+      .map((x) => ({ texto: x, color: C.identidad })));
+    let f = 8;
+    for (const e of c.embarcaciones) {
+      for (const m of meses) {
+        const x = e.meses[m - 1];
+        [e.nombre, e.matricula, nombreMes(m), Number(x.litros), x.millas === null ? '' : Number(x.millas),
+          x.millasPorLitro === null ? '' : Number(x.millasPorLitro), x.comprobantes, Number(x.monto)]
+          .forEach((v, i) => { const cc = celda(ws, f, i + 1, v, { pesos: i === 7 }); if (i === 3) cc.numFmt = '#,##0.000'; });
+        f++;
+      }
+    }
+    const wc = wb.addWorksheet('Comprobantes (c)');
+    titulo(wc, `Comprobantes de la adquisición · ${TRIM[t - 1]} de ${anio}`, 8);
+    encabezado(wc, 3, ['Embarcación', 'Fecha', 'UUID', 'RFC emisor', 'Emisor', 'Clave', 'Litros', 'Importe', 'Estado']
+      .map((x) => ({ texto: x, color: C.identidad })));
+    let g = 4;
+    for (const e of c.embarcaciones) {
+      for (const r of comprobantesTrimestre(c, e.id, t)) {
+        [e.nombre, ddmm(r.fecha), r.uuid, r.rfcEmisor, r.nombreEmisor, r.clave, Number(r.litros), Number(r.importe), ESTADO[r.estado]]
+          .forEach((v, i) => { const cc = celda(wc, g, i + 1, v, { pesos: i === 7 }); if (i === 6) cc.numFmt = '#,##0.000'; });
+        g++;
+      }
+    }
+    anchos(ws, [26, 16, 12, 13, 16, 14, 13, 14]);
+    anchos(wc, [24, 11, 38, 15, 30, 10, 12, 13, 11]);
+    return { buffer: await aBuffer(wb, { empresaId: companyId }), nombre: `${nombre}.xlsx` };
+  }
+  const filas: any[] = [];
+  for (const e of c.embarcaciones) {
+    for (const m of meses) {
+      const x = e.meses[m - 1];
+      filas.push({ emb: `${e.nombre} (${e.matricula})`, mes: nombreMes(m), lit: lts(x.litros), mi: x.millas === null ? '—' : n4(x.millas),
+        mpl: n4(x.millasPorLitro), comp: x.comprobantes, monto: x.monto });
+    }
+  }
+  const uuids = c.embarcaciones.flatMap((e) => comprobantesTrimestre(c, e.id, t).map((r) => `${e.nombre}: ${ddmm(r.fecha)} ${r.uuid} (${lts(r.litros)} L)`));
+  const buffer = await reporteTablaPdf({
+    titulo: `Informe trimestral de embarcaciones · ${TRIM[t - 1]} de ${anio}`,
+    empresa: c.empresa.nombre, rfc: c.empresa.rfc, empresaId: companyId,
+    subtitulos: ['RMF 2026, regla 9.1.2-III: por embarcación, litros del mes, millas náuticas del mes y los comprobantes de la compra.'],
+    columnas: [
+      { titulo: 'EMBARCACIÓN', clave: 'emb', ancho: 2.2 },
+      { titulo: 'MES', clave: 'mes', ancho: 1 },
+      { titulo: 'LITROS', clave: 'lit', ancho: 1.1, align: 'right' },
+      { titulo: 'MILLAS NÁUTICAS', clave: 'mi', ancho: 1.1, align: 'right' },
+      { titulo: 'MILLAS / LITRO', clave: 'mpl', ancho: 1, align: 'right' },
+      { titulo: 'COMPROBANTES', clave: 'comp', ancho: 0.9, align: 'right' },
+      { titulo: 'ACREDITABLE', clave: 'monto', ancho: 1.2, pesos: true },
+    ],
+    filas, orientacion: 'landscape',
+    nota: [`Comprobantes (inciso c): ${uuids.length ? uuids.join('; ') : 'ninguno en el trimestre'}`, ...c.avisos,
+      'Papel de trabajo para preparar el informe: NEXO no lo presenta.'].join(' · '),
+  });
+  return { buffer, nombre: `${nombre}.pdf` };
 }

@@ -8648,3 +8648,31 @@ renglón de interés o de retención es corto. Además se arregló la causa (#21
 
 **Lección:** antes de dar por buena una regla que asienta pólizas solas, pasarla por TODOS los estados reales que
 haya en el equipo y revisar cada renglón que marque.
+
+## 221. La prueba de aislamiento del inventario de casetas no veía el registro
+
+**29/12/2026.** Sabotaje de la regla #131: se quitó el filtro `company_id` de la consulta del registro de
+vehículos (`inventarioAviso`, `fiscal_vehiculos_casetas`) y el ensayo `scripts/ensayo/marino-casetas.ts`
+siguió en **42 OK, 0 MAL**.
+
+**Causa.** La única comprobación «el de B no aparece en A» corría cuando B sólo tenía el vehículo en Carta
+Porte (`cp_vehiculos`), antes de importarlo al registro. Probaba el filtro de la otra consulta, no el de esta.
+
+**Solución.** Se agregó «el registro de B tampoco aparece en A» después de importar. Con el sabotaje: 42 OK,
+**1 MAL**; restaurado: 43 OK, 0 MAL.
+
+**Lección.** Una prueba de aislamiento vale sólo si la otra empresa YA tiene datos en la tabla que se filtra.
+Ponerla después de sembrar, no antes.
+
+## 222. El ensayo del ISR 2027 seguía esperando el subsidio presunto
+
+**29/12/2026.** Al quitar la marca «presunta» de la tarifa 2027 (art. 152), `scripts/ensayo/isr-2027.ts` dio
+3 MAL que no eran de la tarifa: `subsidioPresunto` esperaba `true`, el aviso del subsidio presunto y «se
+retiene lo mismo»: 93.52 en 2027 contra 193.37 en 2026.
+
+**Causa.** El ensayo estaba atrasado desde el decreto del subsidio (DOF 28/12/2026): el subsidio 2027 ya es
+oficial, y en enero es de 635.50 contra 535.65. 193.37 − 93.52 = **99.85** = 635.50 − 535.65 exacto.
+
+**Solución.** El ensayo compara ahora el ISR **de tarifa** (neto + subsidio aplicado), que sí debe ser igual;
+el neto cambia y debe cambiar. El subsidio 2027 se espera no presunto.
+

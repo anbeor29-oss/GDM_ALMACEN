@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import api from '@/services/api';
 import { avisar } from '@/utils/avisos';
+import { VehiculosAvisoCasetas } from './VehiculosAvisoCasetas';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const ddmm = (iso: string) => iso.split('-').reverse().join('/');
@@ -223,27 +224,7 @@ export function PanelCasetas({ anio, mesVigente }: { anio: number; mesVigente: n
         </div>
       )}
 
-      {d.inventario.length > 0 && (
-        <details className="border rounded-lg px-3 py-2 text-xs">
-          <summary className="cursor-pointer font-semibold text-gray-700">Inventario de vehículos para el aviso de marzo {anio + 1} ({d.inventario.length}) — regla 9.1.8-I</summary>
-          <table className="min-w-full mt-2">
-            <thead className="text-gray-600"><tr>{['Unidad', 'Configuración (nombre técnico)', 'Modelo', 'Placa', 'Alta en NEXO', 'Baja'].map((h) => <th key={h} className="text-left px-2 py-1">{h}</th>)}</tr></thead>
-            <tbody>
-              {d.inventario.map((v: any) => (
-                <tr key={v.alias + v.placa} className="border-t">
-                  <td className="px-2 py-1">{v.alias}</td>
-                  <td className="px-2 py-1">{v.configuracion} {v.descripcionConfig}</td>
-                  <td className="px-2 py-1">{v.modelo}</td>
-                  <td className="px-2 py-1 font-mono">{v.placa}</td>
-                  <td className="px-2 py-1">{ddmm(v.alta)}</td>
-                  <td className="px-2 py-1">{v.baja ? ddmm(v.baja) : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="text-gray-500 mt-1">Sale de Carta Porte → Vehículos. El nombre comercial, la capacidad de carga o pasajeros y el número de serie se completan en el Excel antes de presentar el aviso.</p>
-        </details>
-      )}
+      <VehiculosAvisoCasetas anio={anio} inventario={d.inventario} onCambio={() => q.refetch()} />
 
       {d.avisos.length > 0 && (
         <ul className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-3 py-2 list-disc pl-6 space-y-0.5">

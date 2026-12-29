@@ -39,6 +39,7 @@ import * as opinionCumpl from './opinion-cumplimiento.service';
 import * as cedulas from './cedulas-fiscales.service';
 import * as estimuloDiesel from './estimulo-diesel.service';
 import * as dieselExport from './estimulo-diesel-export';
+import * as estimuloMarino from './estimulo-marino.service';
 import * as estimuloCasetas from './estimulo-casetas.service';
 import * as estimuloAgro from './estimulo-agro.service';
 import { cedulaRetenciones } from './retenciones.service';
@@ -1198,6 +1199,79 @@ router.get('/cedulas/casetas/:anio/:formato(excel|pdf)', asyncHandler(async (req
   res.setHeader('Content-Type', esPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
   res.send(buffer);
+}));
+
+/* Aviso de marzo de casetas (regla 9.1.8-I): inventario de vehículos. */
+const enviarArchivo = (res: Response, formato: string, a: { buffer: Buffer; nombre: string }) => {
+  res.setHeader('Content-Type', formato === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${a.nombre}"`);
+  res.send(a.buffer);
+};
+const usuario = (req: Request) => (req.user?.userId ? String(req.user.userId) : null);
+router.get('/cedulas/casetas-vehiculos/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: { inventario: await estimuloCasetas.inventarioAviso(companyId(req), anio) } });
+}));
+router.post('/cedulas/casetas-vehiculos', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloCasetas.crearVehiculoAviso(companyId(req), usuario(req), req.body || {}) });
+  }));
+router.post('/cedulas/casetas-vehiculos/importar-carta-porte', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloCasetas.importarDeCartaPorte(companyId(req), usuario(req)) });
+  }));
+router.put('/cedulas/casetas-vehiculos/:id', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloCasetas.editarVehiculoAviso(companyId(req), req.params.id, req.body || {}) });
+  }));
+router.delete('/cedulas/casetas-vehiculos/:id', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloCasetas.archivarVehiculoAviso(companyId(req), req.params.id) });
+  }));
+router.get('/cedulas/casetas-aviso/:anio/:formato(excel|pdf)', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  enviarArchivo(res, req.params.formato, await dieselExport.avisoCasetas(companyId(req), anio, req.params.formato as 'excel' | 'pdf'));
+}));
+
+/* ── Diésel marino (LIF art. 20-A fr. I, 2o párrafo; RMF 2026 regla 9.1.2). Antes de la genérica. */
+router.get('/cedulas/marino/embarcaciones', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: { embarcaciones: await estimuloMarino.listarEmbarcaciones(companyId(req)) } });
+}));
+router.post('/cedulas/marino/embarcaciones', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloMarino.crearEmbarcacion(companyId(req), usuario(req), req.body || {}) });
+  }));
+router.put('/cedulas/marino/embarcaciones/:id', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloMarino.editarEmbarcacion(companyId(req), req.params.id, req.body || {}) });
+  }));
+router.delete('/cedulas/marino/embarcaciones/:id', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await estimuloMarino.archivarEmbarcacion(companyId(req), req.params.id) });
+  }));
+router.put('/cedulas/marino/millas', requireCapability('contabilidad:capturar'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const b = req.body || {};
+    res.json({ success: true, data: await estimuloMarino.guardarMillas(companyId(req), usuario(req),
+      { embarcacionId: b.embarcacionId, anio: Number(b.anio), mes: Number(b.mes), millas: b.millas }) });
+  }));
+router.get('/cedulas/marino/:anio', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  res.json({ success: true, data: await estimuloMarino.cedulaMarino(companyId(req), anio) });
+}));
+router.get('/cedulas/marino/:anio/aviso/:formato(excel|pdf)', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  enviarArchivo(res, req.params.formato, await dieselExport.avisoMarino(companyId(req), anio, req.params.formato as 'excel' | 'pdf'));
+}));
+router.get('/cedulas/marino/:anio/trimestre/:t/:formato(excel|pdf)', asyncHandler(async (req: Request, res: Response) => {
+  const anio = Number(req.params.anio);
+  if (!anio) throw new ValidationError('Año inválido.');
+  enviarArchivo(res, req.params.formato,
+    await dieselExport.informeTrimestralMarino(companyId(req), anio, Number(req.params.t), req.params.formato as 'excel' | 'pdf'));
 }));
 
 /* ── Diésel agropecuario (LIF art. 20-A fr. II num. 2 y fr. III). Antes de la genérica. */

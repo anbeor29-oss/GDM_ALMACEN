@@ -24,6 +24,7 @@ import { PoolClient } from 'pg';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import { Ejercicio, RenglonTarifa, RenglonSubsidio } from './motor';
+import { mismaTarifa, reemplazarTarifaMensual, infoTarifa, CambioTarifa } from './tarifa-isr-version.service';
 
 /**
  * Carga un ejercicio completo, listo para el motor.
@@ -120,7 +121,8 @@ export async function detalle(anio: number) {
       WHERE e.anio = $1`,
     [anio]
   );
-  return { ...ej, ...meta.rows[0], avisos: revisar(ej) };
+  /* Versión de la tarifa del ISR, sus cambios y la cuenta del art. 152 LISR. */
+  return { ...ej, ...meta.rows[0], avisos: revisar(ej), tarifaIsrInfo: await infoTarifa(anio) };
 }
 
 export async function listar() {
@@ -262,6 +264,8 @@ export interface DatosEjercicio {
   smg_frontera: number;
   fuente?: string;
   tarifa?: Array<{ limite_inferior: number; limite_superior: number | null; cuota_fija: number; porcentaje: number }>;
+  /** Obligatorio si la tarifa cambia: por qué (art. 152 / Anexo 8 / corrección). */
+  cambioTarifa?: CambioTarifa;
   subsidio?: Array<{ limite_inferior: number; limite_superior: number | null; subsidio: number }>;
 }
 
@@ -327,24 +331,24 @@ export async function guardar(d: DatosEjercicio, userId?: string) {
       [anio, uma_diaria, uma_mensual, umi_diaria, smg_general, smg_frontera, d.fuente || null]
     );
 
+    /* LA TARIFA SÓLO SE TOCA SI CAMBIA, Y SÓLO CON MOTIVO.
+     * Guardar la UMA o el salario mínimo con la tarifa de siempre no la reescribe
+     * (antes la borraba y la volvía a meter, y con eso se perdían la marca y la
+     * fuente). Si de verdad cambia, tarifa-isr-version exige el motivo, comprueba
+     * el art. 152 LISR cuando el motivo es la inflación y deja versión e historial. */
     if (d.tarifa) {
       if (d.tarifa.length === 0) throw new ValidationError('La tarifa no puede quedar vacía');
-      await transactionQuery(client, `DELETE FROM nomina_tarifa_isr WHERE anio = $1 AND periodicidad = 'MENSUAL'`, [anio]);
-      let n = 0;
-      for (const t of d.tarifa) {
-        n++;
+      d.tarifa.forEach((t, i) => {
         const pct = Number(t.porcentaje);
         if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-          throw new ValidationError(`El porcentaje del renglón ${n} de la tarifa no es válido`);
+          throw new ValidationError(`El porcentaje del renglón ${i + 1} de la tarifa no es válido`);
         }
-        await transactionQuery(
-          client,
-          `INSERT INTO nomina_tarifa_isr
-             (anio, periodicidad, renglon, limite_inferior, limite_superior, cuota_fija, porcentaje)
-           VALUES ($1,'MENSUAL',$2,$3,$4,$5,$6)`,
-          [anio, n, Number(t.limite_inferior), t.limite_superior === null ? null : Number(t.limite_superior),
-           Number(t.cuota_fija), pct]
-        );
+      });
+      const actual = await transactionQuery(client,
+        `SELECT limite_inferior, limite_superior, cuota_fija, porcentaje FROM nomina_tarifa_isr
+          WHERE anio = $1 AND periodicidad = 'MENSUAL' ORDER BY renglon`, [anio]);
+      if (!mismaTarifa(actual.rows, d.tarifa)) {
+        await reemplazarTarifaMensual(client, anio, d.tarifa, d.cambioTarifa, userId);
       }
     }
 

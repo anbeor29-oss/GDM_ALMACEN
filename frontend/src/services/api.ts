@@ -1627,7 +1627,7 @@ class APIClient {
     const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/perfil', datos);
     return r.data;
   }
-  async asignarDiesel(filas: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null }>) {
+  async asignarDiesel(filas: Array<{ uuid: string; concepto: number; destino: string; unidad?: string | null; embarcacionId?: string | null }>) {
     const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/asignacion', { filas });
     return r.data;
   }
@@ -1658,6 +1658,60 @@ class APIClient {
       { responseType: 'blob' });
     const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
     await this.downloadFile(r.data as Blob, `Diesel_IEPS_${anio}${mes ? '_' + String(mes).padStart(2, '0') : ''}.${ext}`);
+  }
+  /* Aviso de marzo de casetas (regla 9.1.8-I): inventario de vehículos. */
+  async getVehiculosCasetas(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/casetas-vehiculos/${anio}`);
+    return r.data;
+  }
+  async crearVehiculoCasetas(datos: any) {
+    const r = await this.client.post<APIResponse<any>>('/accounting/cedulas/casetas-vehiculos', datos);
+    return r.data;
+  }
+  async editarVehiculoCasetas(id: string, datos: any) {
+    const r = await this.client.put<APIResponse<any>>(`/accounting/cedulas/casetas-vehiculos/${id}`, datos);
+    return r.data;
+  }
+  async archivarVehiculoCasetas(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/accounting/cedulas/casetas-vehiculos/${id}`);
+    return r.data;
+  }
+  async importarVehiculosCartaPorte() {
+    const r = await this.client.post<APIResponse<any>>('/accounting/cedulas/casetas-vehiculos/importar-carta-porte', {});
+    return r.data;
+  }
+  async descargarAvisoCasetas(anio: number, formato: 'excel' | 'pdf') {
+    const r = await this.client.get(`/accounting/cedulas/casetas-aviso/${anio}/${formato}`, { responseType: 'blob' });
+    await this.downloadFile(r.data as Blob, `Aviso_casetas_${anio + 1}_inventario_${anio}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`);
+  }
+  /* Diésel marino (LIF art. 20-A fr. I, 2o párrafo; RMF 2026 regla 9.1.2). */
+  async getCedulaMarino(anio: number) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/marino/${anio}`);
+    return r.data;
+  }
+  async crearEmbarcacion(datos: any) {
+    const r = await this.client.post<APIResponse<any>>('/accounting/cedulas/marino/embarcaciones', datos);
+    return r.data;
+  }
+  async editarEmbarcacion(id: string, datos: any) {
+    const r = await this.client.put<APIResponse<any>>(`/accounting/cedulas/marino/embarcaciones/${id}`, datos);
+    return r.data;
+  }
+  async archivarEmbarcacion(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/accounting/cedulas/marino/embarcaciones/${id}`);
+    return r.data;
+  }
+  async guardarMillasEmbarcacion(datos: { embarcacionId: string; anio: number; mes: number; millas: string | null }) {
+    const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/marino/millas', datos);
+    return r.data;
+  }
+  async descargarAvisoMarino(anio: number, formato: 'excel' | 'pdf') {
+    const r = await this.client.get(`/accounting/cedulas/marino/${anio}/aviso/${formato}`, { responseType: 'blob' });
+    await this.downloadFile(r.data as Blob, `Aviso_embarcaciones_${anio}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`);
+  }
+  async descargarInformeMarino(anio: number, trimestre: number, formato: 'excel' | 'pdf') {
+    const r = await this.client.get(`/accounting/cedulas/marino/${anio}/trimestre/${trimestre}/${formato}`, { responseType: 'blob' });
+    await this.downloadFile(r.data as Blob, `Informe_embarcaciones_${anio}_T${trimestre}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`);
   }
   async getCedulaRetenciones(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/retenciones/${anio}`);

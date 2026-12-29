@@ -374,6 +374,7 @@ function PanelFiscal() {
           <p className="text-xs text-gray-500 mt-1">
             Con esta el motor calcula el ISR mensual de <strong>sueldos y salarios</strong> (retención de nómina).
           </p>
+          <VersionTarifa info={e.tarifaIsrInfo} />
 
           {verTarifa && (
             <div className="overflow-x-auto mt-3">
@@ -598,6 +599,72 @@ function TablasPorPeriodo({ anio }: { anio: number }) {
 
           {d.fuente && <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">{d.fuente}</p>}
         </>
+      )}
+    </div>
+  );
+}
+
+/** fecha ISO (AAAA-MM-DD…) → DD/MM/AAAA, sin pasar por Date (no cambia de día por zona). */
+const ddmmaaaa = (iso?: string | null) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(String(iso || ''));
+  return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]}` : '';
+};
+const ORIGEN_TARIFA: Record<string, string> = {
+  PUBLICACION_OFICIAL: 'Publicación oficial (Anexo 8 de la RMF)',
+  SIN_ACTUALIZAR_ART152: 'Se conservan las del año anterior (art. 152 LISR)',
+  ACTUALIZACION_INFLACION: 'Actualizada por inflación (art. 152 LISR)',
+  CORRECCION_CAPTURA: 'Corrección de captura',
+};
+
+/** De dónde sale la tarifa de este año: versión, fundamento, la cuenta del 10 % y quién la cambió. */
+function VersionTarifa({ info }: { info: any }) {
+  const [verHist, setVerHist] = useState(false);
+  if (!info) return null;
+  const v = info.versiones?.[0];
+  const a = info.art152;
+  return (
+    <div className="mt-3 rounded border border-sky-200 bg-sky-50 p-3 text-xs text-slate-700 space-y-1.5">
+      {v ? (
+        <>
+          <p>
+            <strong>Versión {v.version}:</strong> {ORIGEN_TARIFA[v.origen] || v.origen}
+            {v.anio_base && v.origen === 'SIN_ACTUALIZAR_ART152' ? ` — cifras de ${v.anio_base}` : ''}
+            {v.fecha_publicacion ? ` — DOF ${ddmmaaaa(v.fecha_publicacion)}` : ''}
+            {v.factor ? ` — factor ${v.factor}` : ''}
+          </p>
+          <p className="text-gray-600 leading-relaxed">{v.fundamento}</p>
+          <p className="text-gray-500">
+            Registrada el {ddmmaaaa(v.registrada)}{v.autorizado_nombre ? ` por ${v.autorizado_nombre}` : ''}.
+          </p>
+        </>
+      ) : (
+        <p className="text-gray-600">Sin versión registrada para este año.</p>
+      )}
+      {a && (
+        <p className={a.procede ? 'text-red-800 font-medium' : 'text-gray-600'}>
+          <strong>Art. 152 LISR (inflación acumulada &gt; 10 %):</strong> {a.explicacion}
+        </p>
+      )}
+      <p className="text-gray-500">
+        La tarifa no se cambia sin motivo: la base de datos rechaza cualquier cambio que no registre por qué,
+        y una actualización por inflación sólo pasa si el INPC demuestra que se excedió el 10 %.
+        El subsidio, la UMA y el salario mínimo tienen su propia vigencia y no la mueven.
+      </p>
+      {info.historial?.length > 0 && (
+        <div>
+          <button onClick={() => setVerHist(!verHist)} className="text-primary hover:underline">
+            {verHist ? 'ocultar el historial' : `historial de cambios (${info.historial.length})`}
+          </button>
+          {verHist && (
+            <ul className="mt-1 space-y-0.5">
+              {info.historial.map((h: any, i: number) => (
+                <li key={i} className="text-gray-600">
+                  {ddmmaaaa(h.cuando)} — {h.renglones} renglón(es) {h.acciones} — {h.motivo}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );

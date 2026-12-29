@@ -19,7 +19,7 @@ import {
   parametrosAgroDe, sumar, aEntero, aTexto, umaAnual, devolucionDelMes, solicitudTrimestre, traeLeyendaTarjeta,
   Destino, Estado, NOMBRE_FORMA, ParametrosAgro,
 } from './estimulo-diesel';
-import { CLAVES_DIESEL, perfilDe, Perfil } from './estimulo-diesel.service';
+import { CLAVES_DIESEL, CLAVE_MARITIMO, esDieselMaritimo, perfilDe, Perfil } from './estimulo-diesel.service';
 
 export interface RenglonAgro {
   uuid: string; concepto: number; fecha: string; mes: number;
@@ -128,6 +128,8 @@ export async function cedulaAgro(companyId: string, anio: number): Promise<Cedul
     for (const k of conceptosDiesel(xml)) {
       const def = CLAVES_DIESEL[k.clave];
       if (!def) continue;
+      // «Combustible marítimo» que no dice diésel puede ser combustóleo: ni factor ni registro de consumo.
+      if (k.clave === CLAVE_MARITIMO && !esDieselMaritimo(k.descripcion)) continue;
       const a = asigDe.get(`${c.uuid}#${k.indice}`);
       const destino = (a?.destino || perfil.destinoOmision) as Destino;
       if (destino !== 'AGROPECUARIO') {

@@ -19,6 +19,7 @@ import { PapelCapituloX } from './PapelCapituloX';
 import { PanelDiesel } from './PanelDiesel';
 import { PanelCasetas } from './PanelCasetas';
 import { PanelAgro } from './PanelAgro';
+import { PanelMarino } from './PanelMarino';
 
 const money = (n: any) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(Number(n) || 0);
 const pct = (n: any) => `${((Number(n) || 0) * 100).toFixed(2)}%`;
@@ -492,8 +493,9 @@ export function CedulasFiscalesPage() {
     isr: 'isr-pf', iva: 'iva', resico: 'resico', pm: 'pm-601', plat: 'plataformas',
     ret: 'retenciones', capx: 'capitulo-x',
   };
-  /* Dentro de la pestaña de estímulos: diésel (fr. I y IV), casetas (fr. V) o agropecuario (fr. II-2 y III). */
-  const [subEstimulo, setSubEstimulo] = useState<'diesel' | 'casetas' | 'agro'>('diesel');
+  /* Dentro de la pestaña de estímulos: diésel (fr. I y IV), casetas (fr. V), agropecuario (fr. II-2 y III)
+   * o marino (fr. I, segundo párrafo). */
+  const [subEstimulo, setSubEstimulo] = useState<'diesel' | 'casetas' | 'agro' | 'marino'>('diesel');
   const [bajando, setBajando] = useState<'excel' | 'pdf' | null>(null);
   const [errorBaja, setErrorBaja] = useState('');
 
@@ -508,6 +510,7 @@ export function CedulasFiscalesPage() {
       if (tab === 'diesel') {
         if (subEstimulo === 'casetas') await api.descargarCasetas(anio, formato);
         else if (subEstimulo === 'agro') await api.descargarAgro(anio, formato);
+        else if (subEstimulo === 'marino') await api.descargarAvisoMarino(anio, formato);
         else await api.descargarDiesel(anio, formato);
       }
       else await api.descargarCedula(CEDULA_DE[tab as keyof typeof CEDULA_DE], anio, formato, origenEfectivo);
@@ -526,6 +529,9 @@ export function CedulasFiscalesPage() {
   const porNomina: boolean = !!regQ.data?.data?.porNomina;
   const porRetencionesCfdi: boolean = !!regQ.data?.data?.porRetencionesCfdi;
   const dieselAplica: boolean = !!regQ.data?.data?.diesel?.aplica;
+  /* Cuál de las cuatro sub-pestañas de estímulos le toca al régimen (estimulo-diesel.ts →
+   * estimulosPorRegimen). Sólo decide qué se ENSEÑA; el cálculo lo decide cada cédula. */
+  const estimulosRegimen: Record<string, { aplica: boolean; razon: string }> = regQ.data?.data?.estimulos || {};
   /* Escotilla: la pantalla esconde lo que no le toca a la empresa, pero nada
    * queda inalcanzable. Un contador que revisa otro régimen, o una empresa que
    * va a empezar a retener y todavía no tiene un CFDI que lo pruebe, prenden
@@ -627,6 +633,18 @@ export function CedulasFiscalesPage() {
     if (!visibles.some((t) => t.k === tab)) setTab('iva');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regimen, retiene, verTodas, regQ.isFetching]);
+
+  /* Sub-pestañas de estímulos por régimen. Sin régimen capturado se ven todas (no hay
+   * con qué filtrar); con «Ver todas» también, las ajenas atenuadas. */
+  const SUBS = [['diesel', 'Diésel (fr. I y IV)'], ['casetas', 'Casetas (fr. V)'],
+    ['agro', 'Agropecuario (fr. II-2 y III)'], ['marino', 'Marino (fr. I, 2º párr.)']] as const;
+  const subLeToca = (k: string) => !regimenConocido || !estimulosRegimen[k] || estimulosRegimen[k].aplica;
+  const subVisibles = verTodas ? SUBS : SUBS.filter(([k]) => subLeToca(k));
+  const subOcultas = SUBS.length - subVisibles.length;
+  useEffect(() => {
+    if (subVisibles.length && !subVisibles.some(([k]) => k === subEstimulo)) setSubEstimulo(subVisibles[0][0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regimen, verTodas, regQ.isFetching]);
 
   // Mes vigente (hora de México) sólo si se ve el AÑO en curso; para resaltar su columna.
   const mesVigente = (() => {
@@ -772,14 +790,25 @@ export function CedulasFiscalesPage() {
       {tab === 'ret' && <PanelRetenciones anio={anio} mesVigente={mesVigente} />}
       {tab === 'diesel' && (
         <div className="space-y-3">
-          <div className="flex gap-1.5">
-            {([['diesel', 'Diésel (fr. I y IV)'], ['casetas', 'Casetas (fr. V)'], ['agro', 'Agropecuario (fr. II-2 y III)']] as const).map(([k, t], i) => (
-              <button key={k} onClick={() => setSubEstimulo(k)} className={claseOpcion(i, subEstimulo === k)}>{t}</button>
-            ))}
+          <div className="flex gap-1.5 flex-wrap items-center">
+            {subVisibles.map(([k, t], i) => {
+              const ajena = !subLeToca(k);       // sólo aparece con «Ver todas» prendido
+              return (
+                <button key={k} onClick={() => setSubEstimulo(k)}
+                  title={estimulosRegimen[k]?.razon}
+                  className={`${claseOpcion(i, subEstimulo === k)} ${ajena ? 'opacity-50' : ''}`}>{t}</button>
+              );
+            })}
+            {subOcultas > 0 && (
+              <span className="text-xs text-gray-500 ml-1">
+                {subOcultas} no {subOcultas === 1 ? 'le toca' : 'le tocan'} al régimen {regimen}; «Ver todas» {subOcultas === 1 ? 'la enseña' : 'las enseña'}.
+              </span>
+            )}
           </div>
           {subEstimulo === 'diesel' && <PanelDiesel anio={anio} mesVigente={mesVigente} />}
           {subEstimulo === 'casetas' && <PanelCasetas anio={anio} mesVigente={mesVigente} />}
           {subEstimulo === 'agro' && <PanelAgro anio={anio} mesVigente={mesVigente} />}
+          {subEstimulo === 'marino' && <PanelMarino anio={anio} />}
         </div>
       )}
       {tab === 'iva' && (
