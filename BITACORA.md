@@ -11,6 +11,24 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (2) — Subsidio para el empleo 2027 y días inhábiles 2027
+
+**Pedido del usuario:** archivar en el raw de Obsidian los dos documentos del DOF del 28/12/2026, aplicarlos al
+cálculo de nómina y quitarlos de los pendientes.
+
+- **Raw:** `E:\Obsidian\ANBEOR\raw\leyes\DOF_281226_subsidio_empleo_2027.pdf` y
+  `DOF_281226_dias_inhabiles_casa_moneda_2027.pdf`, cada uno con su nota `.md`; inventario y log de la wiki.
+- **Subsidio 2027** (migración `2027-01-01c`): tope $12,699.39; enero 17.82% de la UMA 2026 = $635.50
+  (cotejado); desde febrero 17.13% de la UMA mensual: $635.38 del considerando, presunto. `guardar` del
+  ejercicio lo recalcula solo cuando se captura la UMA 2027 (no con la UMA vieja de enero).
+- **Días inhábiles:** el acuerdo es de la Casa de Moneda (LFTSE/LFPA), no del art. 74 LFT; no cambia el
+  cálculo. La nota del raw trae el cotejo contra el art. 74 (1/mayo cae en sábado y la LFT no lo recorre).
+- **Verificado:** base local: enero 635.50, quincena de salario mínimo con 313.57 de subsidio
+  (635.50 / 30.4 × 15), un centavo arriba del tope sin subsidio, recálculo con UMA de ensayo 635.37 y sin
+  recálculo con la UMA vieja. 2 pruebas nuevas, 4 sabotajes detectados.
+
+---
+
 ## 29/12/2026 — Las empresas en pausa ya no salen en «Empresas que administras»
 
 **Pedido del usuario:** una empresa pausada en Super Admin no debe aparecer entre las vigentes del tablero.

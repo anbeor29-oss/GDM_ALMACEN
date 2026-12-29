@@ -158,6 +158,7 @@ describe('lo presunto se dice en voz alta', () => {
     expect(a).toBeDefined();
     expect(a).toMatch(/decreto/i);
     expect(a).toMatch(/tope/i);
+    expect(a).toMatch(/UMA/);
   });
 
   it('un ejercicio COTEJADO no se llena de avisos falsos', () => {
@@ -229,5 +230,32 @@ describe('lo que no se sabe no se siembra', () => {
   it('los salarios minimos no se tocan: ya estaban cotejados', () => {
     expect(sql).not.toMatch(/SET[\s\S]{0,80}smg_general\s*=\s*\d/i);
     expect(sql).toMatch(/COTEJADOS el 15\/12\/2026 contra el documento de la CONASAMI/i);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SUBSIDIO 2027: DECRETO DOF 28/12/2026 (vespertina).
+ * Tope $12,699.39; 17.13% de la UMA mensual; en enero 17.82% de la UMA 2026.
+ * ══════════════════════════════════════════════════════════════════════════ */
+describe('subsidio para el empleo 2027 (decreto DOF 28/12/2026)', () => {
+  const sql2027 = fs.readFileSync(
+    path.join(__dirname, '../../database/migrations/2027-01-01c_subsidio_empleo_2027.sql'), 'utf8');
+  const renglon = (n: number) => {
+    const m = new RegExp(`\\(2027, 'MENSUAL', ${n}, ([^,]+), ([^,]+), ([^,]+),\\s*DATE '([^']+)', (NULL|DATE '[^']+'), ([^,]+), (true|false)`).exec(sql2027);
+    if (!m) throw new Error(`no encontré el renglón ${n}`);
+    return { li: Number(m[1]), ls: Number(m[2]), subsidio: Number(m[3]), desde: m[4], hasta: m[5], pct: Number(m[6]), presunta: m[7] === 'true' };
+  };
+
+  it('enero: 17.82% de la UMA mensual 2026, cotejado', () => {
+    const r = renglon(1);
+    expect(r).toMatchObject({ li: 0.01, ls: 12699.39, pct: 17.82, desde: '2027-01-01', presunta: false });
+    expect(r.hasta).toBe("DATE '2027-01-31'");
+    expect(r.subsidio).toBe(Math.round(3566.22 * 0.1782 * 100) / 100);
+  });
+
+  it('desde febrero: 17.13% y el mismo tope; el importe espera la UMA 2027', () => {
+    const r = renglon(2);
+    expect(r).toMatchObject({ li: 0.01, ls: 12699.39, pct: 17.13, desde: '2027-02-01', hasta: 'NULL', presunta: true });
+    expect(r.subsidio).toBe(635.38);
   });
 });

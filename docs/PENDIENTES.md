@@ -168,8 +168,8 @@ de la lista. **Cuando salga:**
    `UPDATE nomina_tarifa_isr SET presunta = false, fuente = '…' WHERE anio = 2027;`
 3. Si NO coincide: corregir **y revisar qué nóminas se calcularon ya** con la
    tarifa vieja. Eso es lo que el aviso venía anunciando.
-4. Capturar la UMA 2027 (INEGI, enero, vigente desde el 01/02) y el subsidio
-   desde febrero.
+4. Capturar la UMA 2027 (INEGI, enero, vigente desde el 01/02). El subsidio de
+   febrero se recalcula solo al guardarla (decreto DOF 28/12/2026, ya aplicado).
 5. Confirmar el ejercicio sólo cuando las cuatro cosas estén cotejadas.
 
 Los **salarios mínimos 2027 sí son oficiales** y están cotejados contra el
@@ -340,7 +340,6 @@ en cuanto salgan:
   2026 con el método oficial, en Contabilidad → Indicadores, en cuanto el INEGI publique
   ese INPC (hacia el 9 de enero). Sigue siendo propuesta: hay que cotejarla y firmarla.
 - **Tarifa del Art. 96 (Anexo 8 de la RMF 2027)** — DOF de fin de diciembre.
-- **Subsidio al empleo 2027** — decreto anual, y depende de la UMA de febrero.
 - **Cuotas IMSS 2027** — ✅ sembradas el 28/12/2026 de 2023 a 2030 (migración
   `2026-12-31b`, transitorio Segundo del DOF 16/12/2020). Entran **sin confirmar**: cotejarlas
   y validarlas en Contabilidad → Indicadores (ERRORES #212).

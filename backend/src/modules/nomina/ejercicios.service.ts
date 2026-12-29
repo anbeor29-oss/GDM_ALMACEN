@@ -238,8 +238,9 @@ export function revisar(e: Ejercicio): string[] {
   }
   if (e.subsidioPresunto) {
     avisos.push(
-      `El subsidio al empleo de ${e.anio} también está sembrado por probabilidad: ` +
-      'pendiente del decreto, que puede mover el porcentaje de la UMA y el tope de ingresos.'
+      `El subsidio al empleo de ${e.anio} tiene un importe sembrado por probabilidad. ` +
+      'Falta el decreto (fija el porcentaje de la UMA y el tope de ingresos) o la UMA del año, ' +
+      'de la que sale el importe desde febrero: al capturar la UMA nueva se recalcula solo.'
     );
   }
 
@@ -363,8 +364,44 @@ export async function guardar(d: DatosEjercicio, userId?: string) {
       }
     }
 
+    await recalcularSubsidioConUma(client, anio, uma_diaria, uma_mensual);
+
     return { anio, userId: userId || null };
   });
+}
+
+/**
+ * EL SUBSIDIO SE MUEVE CON LA UMA.
+ *
+ * Desde el decreto de 2024 el subsidio es «el valor mensual de la UMA por X%».
+ * La UMA de un año entra el 1 de febrero, así que el renglón que rige DESDE
+ * FEBRERO no se puede calcular hasta que se captura: se siembra presunto y se
+ * recalcula aquí, al guardar la UMA nueva.
+ *
+ * Sólo se toca ese renglón (vigente desde el 1/feb, con porcentaje) y sólo si la
+ * UMA guardada ya no es la del año anterior: en enero el ejercicio lleva la UMA
+ * vieja a propósito, y recalcular con ella daría un subsidio de menos.
+ */
+async function recalcularSubsidioConUma(
+  client: PoolClient, anio: number, umaDiaria: number, umaMensual: number,
+) {
+  const previa = await transactionQuery(client,
+    `SELECT uma_diaria FROM nomina_ejercicios WHERE anio = $1`, [anio - 1]);
+  const umaPrevia = previa.rows[0] ? Number(previa.rows[0].uma_diaria) : null;
+  if (umaPrevia === null || Math.abs(umaPrevia - umaDiaria) < 0.005) return;
+
+  await transactionQuery(client,
+    `UPDATE nomina_subsidio
+        SET subsidio = ROUND($2::numeric * porcentaje_uma / 100, 2),
+            fuente = CASE WHEN presunta
+                          THEN COALESCE(fuente, '') || ' Recalculado con la UMA mensual ' || $2::text || '.'
+                          ELSE fuente END,
+            presunta = false
+      WHERE anio = $1 AND periodicidad = 'MENSUAL'
+        AND porcentaje_uma IS NOT NULL
+        AND vigente_desde >= make_date($1, 2, 1)
+        AND (presunta OR subsidio <> ROUND($2::numeric * porcentaje_uma / 100, 2))`,
+    [anio, umaMensual]);
 }
 
 /**
