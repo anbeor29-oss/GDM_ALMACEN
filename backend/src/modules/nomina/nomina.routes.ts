@@ -51,6 +51,7 @@ import * as plantillaEmp from './plantilla-empleados.service';
 import * as nominaRecuperados from './nomina-recuperados.service';
 import { miConsumoDeTimbres } from '../billing/facturacion-usuarios.service';
 import * as revisionNomina from './revision-nomina.service';
+import { diasDescansoObligatorio, diasDescansoEnRango, diaDeLaSemana } from './dias-descanso';
 import { generarExcelRevision, generarPdfRevision } from './revision-excel.service';
 import * as tiempoExtra from './tiempo-extra.service';
 import { generarExcelTe, generarPdfTe } from './tiempo-extra-excel.service';
@@ -983,7 +984,23 @@ router.get(
       desde: req.query.desde ? Number(req.query.desde) : undefined,
       hasta: req.query.hasta ? Number(req.query.hasta) : undefined,
     });
-    res.json({ success: true, data: { periodos: lista, maximos: periodos.MAXIMO_POR_TIPO } });
+    /* Cada periodo trae los días de descanso obligatorio (LFT art. 74) que caen
+     * en él, para que la prenómina avise de la percepción 055. Sólo avisa. */
+    const conDescanso = lista.map((p: any) => ({
+      ...p,
+      dias_descanso: diasDescansoEnRango(p.fecha_inicio, p.fecha_fin),
+    }));
+    res.json({ success: true, data: { periodos: conDescanso, maximos: periodos.MAXIMO_POR_TIPO } });
+  })
+);
+
+/** GET /nomina/dias-descanso?anio=2027 — los días de descanso obligatorio del año (LFT art. 74). */
+router.get(
+  '/dias-descanso',
+  asyncHandler(async (req: Request, res: Response) => {
+    const anio = Number(req.query.anio) || new Date().getFullYear();
+    const dias = diasDescansoObligatorio(anio).map((d) => ({ ...d, dia: diaDeLaSemana(d.fecha) }));
+    res.json({ success: true, data: { anio, dias } });
   })
 );
 

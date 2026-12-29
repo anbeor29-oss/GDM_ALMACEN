@@ -5,6 +5,15 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟡 FALTANTES REDISEÑADO Y SUMINISTROS DE OFICINA — hechos (29/12/2026), falta verlos en pantalla
+
+- **Abrir y revisar a ojo** Compras → Faltantes: las cuatro pestañas (Resumen, Ordenar compras, Mínimos y
+  máximos, Suministros de oficina). No se abrieron en el navegador al entregarlas.
+- Migración `2027-01-01d_suministros.sql`: corre sola al desplegar.
+- Mínimos y máximos lee hasta 500 renglones de existencias; con más, avisa y hay que filtrar.
+- Días de descanso: la jornada electoral se agrega a mano en `JORNADAS_ELECTORALES` (`nomina/dias-descanso.ts`)
+  cuando la publique el INE; las elecciones LOCALES de cada estado no están (decidir si se capturan por empresa).
+
 ## 🟡 INVERSIONES: PÓLIZAS AUTOMÁTICAS HECHAS (28/12/2026) — faltan muestras de otros bancos
 
 1. **Al desplegar:** las migraciones `2027-01-01a` (tipo de cuenta Inversión) y `2027-01-01b` (cuentas de las
@@ -522,7 +531,8 @@ el semáforo, ni Faltantes, ni la sugerencia de compra — ésos salen de `wareh
 
 Con un catálogo de cien productos eso es inviable. Dos salidas posibles, a elegir:
 - Que las dos columnas del Excel escriban **al almacén que elijas** al cargar la plantilla.
-- Captura rápida en la misma lista de Existencias (escribir el número en la celda y listo).
+- ~~Captura rápida (escribir el número en la celda y listo).~~ **Hecho 29/12/2026:** Compras → Faltantes →
+  pestaña «Mínimos y máximos», tabla editable que guarda en bloque. La carga por Excel sigue abierta.
 
 **2. Un producto sin movimiento no aparece en Existencias, así que no se le puede poner
 mínimo.** El renglón de `warehouse_stock` **no nace con el alta del producto**: nace con el

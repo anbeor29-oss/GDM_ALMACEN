@@ -79,6 +79,7 @@ import produccionManoObraRoutes from './modules/produccion/conversion.routes';
 import produccionContabilidadRoutes from './modules/produccion/contabilidad.routes';
 import { ocultarCostosSinPermiso } from './modules/produccion/costos-visibles';
 import purchasingRoutes      from './modules/purchasing/purchasing.routes';
+import suministrosRoutes     from './modules/purchasing/suministros.routes';
 import treasuryRoutes        from './modules/treasury/treasury.routes';
 import auditoriaRoutes       from './modules/auditoria/auditoria.routes';
 import presenciaRoutes       from './modules/presencia/presencia.routes';
@@ -291,6 +292,7 @@ export function createApp(): Express {
   app.use(`/api/${config.apiVersion}/produccion/mano-obra`, ...gated('produccion'), costosVisibles, produccionManoObraRoutes);
   app.use(`/api/${config.apiVersion}/produccion/contabilidad`, ...gated('produccion'), costosVisibles, produccionContabilidadRoutes);
   app.use(`/api/${config.apiVersion}/purchase-orders`, purchasingRoutes);
+  app.use(`/api/${config.apiVersion}/suministros`,     ...gated('purchasing'), suministrosRoutes);
   app.use(`/api/${config.apiVersion}/treasury`,        treasuryRoutes);
   app.use(`/api/${config.apiVersion}/auditoria`,       ...gated('auditoria'), auditoriaRoutes);
   app.use(`/api/${config.apiVersion}/presencia`,       presenciaRoutes);

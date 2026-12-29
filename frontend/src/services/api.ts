@@ -548,6 +548,42 @@ class APIClient {
     return r.data;
   }
 
+  /* ── Suministros del centro de trabajo (no pasan por almacén) ── */
+  async getSuministros() {
+    const r = await this.client.get<APIResponse<any>>('/suministros');
+    return r.data;
+  }
+  async crearSuministro(data: any) {
+    const r = await this.client.post<APIResponse<any>>('/suministros', data);
+    return r.data;
+  }
+  async editarSuministro(id: string, data: any) {
+    const r = await this.client.put<APIResponse<any>>(`/suministros/${id}`, data);
+    return r.data;
+  }
+  async archivarSuministro(id: string) {
+    const r = await this.client.delete<APIResponse<any>>(`/suministros/${id}`);
+    return r.data;
+  }
+  async getPedidosSuministros(incluirCerrados = false) {
+    const r = await this.client.get<APIResponse<any>>('/suministros/pedidos', { params: { incluirCerrados } });
+    return r.data;
+  }
+  async crearPedidosSuministros(items: Array<{ suministroId: string; cantidad: number }>, notas?: string) {
+    const r = await this.client.post<APIResponse<any>>('/suministros/pedidos', { items, notas });
+    return r.data;
+  }
+  async estadoPedidoSuministros(id: string, estado: string) {
+    const r = await this.client.put<APIResponse<any>>(`/suministros/pedidos/${id}/estado`, { estado });
+    return r.data;
+  }
+
+  /** Días de descanso obligatorio del año (LFT art. 74). */
+  async getDiasDescanso(anio: number) {
+    const r = await this.client.get<APIResponse<any>>('/nomina/dias-descanso', { params: { anio } });
+    return r.data;
+  }
+
   async createPurchaseOrder(data: {
     warehouseId: string;
     supplierId?: string;

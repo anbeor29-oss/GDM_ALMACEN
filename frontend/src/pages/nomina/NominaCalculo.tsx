@@ -22,7 +22,7 @@ import { confirmar } from '@/utils/avisos';
 import { useQuery } from '@tanstack/react-query';
 import {
   CalendarPlus, Users, AlertTriangle, RefreshCw, Plus, X, Info, FileSpreadsheet, Lock,
-  CalendarClock, CheckCircle2, FileDown, Download, Eye, Mail, Stamp, Check,
+  CalendarClock, CheckCircle2, FileDown, Download, Eye, Mail, Stamp, Check, CalendarDays,
 } from 'lucide-react';
 import api from '@/services/api';
 import { CeldaDeConceptos } from './CeldaDeConceptos';
@@ -512,6 +512,8 @@ export function NominaCalculoPage() {
           />
         )}
 
+        <DiasDescansoDelAnio anio={anio} />
+
         {periodosQ.isLoading && <p className="text-sm text-gray-500">Cargando…</p>}
 
         {!periodosQ.isLoading && periodos.length === 0 && !creandoEspecial && (
@@ -531,9 +533,32 @@ export function NominaCalculoPage() {
                 #{p.numero} · {p.concepto ? `${p.concepto} · ` : ''}
                 {aTextoMx(p.fecha_inicio)} al {aTextoMx(p.fecha_fin)} ({p.dias} días)
                 {p.estatus !== 'ABIERTO' ? ` · ${p.estatus.toLowerCase()}` : ''}
+                {p.dias_descanso?.length ? ` · ${p.dias_descanso.length} día(s) de descanso obligatorio` : ''}
               </option>
             ))}
           </select>
+        )}
+
+        {/* Días de descanso obligatorio (LFT art. 74) dentro del periodo. Sólo
+            AVISA: quien lo trabajó cobra salario doble además del día (art. 75),
+            y eso se captura con la percepción 055. NEXO no sabe quién trabajó. */}
+        {periodoSel?.dias_descanso?.length > 0 && !esPtu && (
+          <div className="mt-3 flex gap-2 bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 rounded-lg text-sm">
+            <CalendarDays size={16} className="shrink-0 mt-0.5 text-amber-700" />
+            <div>
+              <p>
+                Este periodo incluye {periodoSel.dias_descanso.length === 1 ? 'un día' : `${periodoSel.dias_descanso.length} días`} de
+                descanso obligatorio (LFT art. 74):{' '}
+                {periodoSel.dias_descanso.map((d: any, i: number) => (
+                  <span key={d.fecha}>{i > 0 ? '; ' : ''}<b>{d.dia} {aTextoMx(d.fecha)}</b> — {d.nombre}</span>
+                ))}.
+              </p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Ya va pagado en el sueldo del periodo. Si alguien lo trabajó, captúrale la percepción
+                <b> 055 «Días de descanso obligatorios laborados»</b>: el art. 75 manda pagarle un salario doble además del de ese día.
+              </p>
+            </div>
+          </div>
         )}
       </div>
 
@@ -1577,6 +1602,53 @@ function FilaPTU({ f, onGuardar, bloqueado }: { f: any; onGuardar: (id: string, 
       <td className="px-2 py-1.5 text-right tabular-nums text-rose-700">{mxn(f.isr)}</td>
       <td className="px-2 py-1.5 text-right tabular-nums font-semibold text-emerald-700">{mxn(f.neto)}</td>
     </tr>
+  );
+}
+
+
+/**
+ * Los días de descanso obligatorio del año (LFT art. 74), a la mano junto al
+ * calendario de periodos. Plegado: es consulta, no trabajo de todos los días.
+ */
+function DiasDescansoDelAnio({ anio }: { anio: number }) {
+  const [abierto, setAbierto] = useState(false);
+  const q = useQuery({
+    queryKey: ['dias-descanso', anio],
+    queryFn: () => api.getDiasDescanso(anio),
+    enabled: abierto,
+  });
+  const dias: any[] = (q.data as any)?.data?.dias ?? [];
+  return (
+    <div className="mb-3">
+      <button onClick={() => setAbierto(!abierto)}
+        className="text-xs text-amber-800 hover:underline inline-flex items-center gap-1">
+        <CalendarDays size={13} /> {abierto ? 'Ocultar' : 'Ver'} los días de descanso obligatorio de {anio}
+      </button>
+      {abierto && (
+        <div className="mt-2 border border-amber-200 bg-amber-50/50 rounded-lg p-3">
+          {q.isLoading && <p className="text-xs text-gray-500">Cargando…</p>}
+          {!q.isLoading && dias.length === 0 && (
+            <p className="text-xs text-gray-500">Para {anio} no se calculan (las reglas actuales del art. 74 rigen desde 2006).</p>
+          )}
+          {dias.length > 0 && (
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+              {dias.map((d) => (
+                <li key={d.fecha} className="flex gap-2" title={d.fuente}>
+                  <span className="font-mono text-gray-700 w-24 shrink-0">{aTextoMx(d.fecha)}</span>
+                  <span className="text-gray-500 w-20 shrink-0">{d.dia}</span>
+                  <span className="text-gray-800">{d.nombre} <span className="text-[10px] text-gray-400">fr. {d.fraccion}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[11px] text-gray-500 mt-2">
+            LFT art. 74. Quien trabaje uno de estos días cobra, además del salario del día, un salario doble (art. 75):
+            se captura con la percepción 055. Las jornadas electorales locales de cada estado no están en la lista.
+            Los «días inhábiles» de dependencias (SEP, Casa de Moneda, Jueves y Viernes Santo) no son descanso obligatorio.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -11,6 +11,42 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (3) — Días de descanso obligatorio en nómina; Faltantes rediseñado; suministros de oficina
+
+**Pedido del usuario:** (1) agregar los días festivos a la nómina 2027; (2) rediseñar Compras → Faltantes, más
+gráfica y entendible, con una parte para revisar mínimos y máximos y ordenar las compras; (3) compras que no
+están en los almacenes: cafetería, papelería, limpieza, todo lo complementario de un centro de trabajo.
+
+**1. Días de descanso obligatorio (LFT art. 74).** `nomina/dias-descanso.ts` los CALCULA por año desde la
+regla de la ley (primer lunes de febrero, tercer lunes de marzo y noviembre, 1o. de octubre cada seis años
+desde la reforma DOF 30-09-2024; antes 1o. de diciembre). La jornada electoral (fr. IX) NO se calcula: va en
+una lista con fuente — 2027: domingo 06/06/2027 según el INE (Proceso Electoral Federal 2026-2027). Las
+elecciones locales no están. 2027: 01/01 vie, 01/02 lun, 15/03 lun, 01/05 sáb, 06/06 dom, 16/09 jue, 15/11 lun,
+25/12 sáb. `GET /nomina/periodos` trae `dias_descanso` por periodo y la prenómina AVISA (no paga): quien lo
+trabajó lleva la 055 (art. 75, salario doble). En Nómina → Cálculo hay un desplegable con los días del año.
+`GET /nomina/dias-descanso?anio=`.
+
+**2. Faltantes en cuatro pestañas** (`?vista=`): Resumen (tarjetas por situación, compra sugerida en pesos,
+barra de salud del inventario, por almacén, lo más urgente y los cuatro pasos), Ordenar compras (filtro por
+situación, barra de nivel por renglón, importe y estimado), Mínimos y máximos (todos los límites en una tabla
+editable, filtros «sin mínimo» / «bajo» / «sin máximo», guarda en bloque con `PUT /inventory/stock-limits`) y
+Suministros. Componente `pages/compras/BarraNivel.tsx`: existencia contra raya roja (mínimo) y verde (máximo).
+
+**3. Suministros del centro de trabajo.** Migración `2027-01-01d_suministros.sql` (tablas `suministros`,
+`suministro_pedidos`, `suministro_pedido_items`), servicio y rutas `/suministros` (módulo compras; escribir
+pide `purchasing:capture`). Categorías Cafetería, Papelería, Limpieza, Higiene, Botiquín, Otros. NO son
+inventario: sin kardex ni valuación; la existencia se CUENTA a mano y sube sola al recibir un pedido. Un pedido
+por proveedor, PENDIENTE → PEDIDO → RECIBIDO o CANCELADO. **No genera póliza**: el gasto entra por la factura.
+Botón opcional «lista de los más comunes» (sólo nombres, sin cantidades).
+
+**Verificado:** 29 pruebas nuevas, 3,174 en total; tsc y `vite build` limpios; ensayo en base local (alta,
+duplicado rechazado, pedidos por proveedor, en camino, recibir suma, recibido no se cancela, otra empresa no
+ve nada; limpiado). Sabotajes detectados: tercer lunes → segundo; fr. VII cada 3 años; listado sin
+`company_id`; «bajo» con `<`. **No se abrieron las pantallas en el navegador** (el modo automático bloqueó
+la sesión de prueba): queda revisarlas a ojo.
+
+---
+
 ## 29/12/2026 (2) — Subsidio para el empleo 2027 y días inhábiles 2027
 
 **Pedido del usuario:** archivar en el raw de Obsidian los dos documentos del DOF del 28/12/2026, aplicarlos al
