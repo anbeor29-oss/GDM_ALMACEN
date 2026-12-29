@@ -199,9 +199,12 @@ documento de la CONASAMI: $348.12 general (+10.5%) y $462.91 frontera (+5.0%).
 
 Detalle completo en `docs/ISR_2027.md`.
 
-**En producción falta aplicar** `2026-12-15_tarifas_2027_presuntas.sql`. Sin
-ella, el 1 de enero ninguna nómina de 2027 se puede calcular: el motor se niega
-a usar la tarifa del año anterior a propósito.
+**(29/12/2026) La migración presunta se ELIMINÓ.** `2026-12-15_tarifas_2027_presuntas.sql`
+ya no existe; la reemplaza `2026-12-15_ejercicio_2027_art152.sql` (idempotente): siembra la
+tarifa 2027 = 2026 por el **art. 152 LISR**, `presunta = false`, y limpia la leyenda
+«PRESUNTA» de `nomina_ejercicios.fuente`. Si en producción ya había corrido la vieja, la
+nueva no duplica nada (WHERE NOT EXISTS) y sólo corrige la marca. Sin tarifa 2027 ninguna
+nómina de enero se calcula: el motor se niega a usar la del año anterior a propósito.
 
 ---
 
@@ -541,6 +544,13 @@ uno**, producto por producto y almacén por almacén. El Excel de Productos → 
 plantilla* trae columnas «Mínimo» y «Máximo», pero escriben `products.stock_minimum`, que es
 **otro campo**: sólo pinta de ámbar la columna Existencia en la lista de Productos. No mueve
 el semáforo, ni Faltantes, ni la sugerencia de compra — ésos salen de `warehouse_stock`.
+
+**(HECHO 29/12/2026) Carga masiva por Excel.** Compras → Faltantes → «Mínimos y máximos» →
+*Descargar plantilla* (cada producto en cada almacén con lo que tiene hoy) → corregir →
+*Subir Excel* → vista previa con cambios y errores por fila → *Aplicar* (todo o nada: con un
+solo error no se guarda nada). Escribe en `warehouse_stock`, que es lo que mueve el semáforo,
+Faltantes y la sugerencia de compra. Tope 20,000 renglones. Endpoints
+`GET /inventory/stock-limits/plantilla` y `POST /inventory/stock-limits/importar?aplicar=0|1`.
 
 Con un catálogo de cien productos eso es inviable. Dos salidas posibles, a elegir:
 - Que las dos columnas del Excel escriban **al almacén que elijas** al cargar la plantilla.
@@ -1839,7 +1849,12 @@ Antes: PLD v1, IVA→SatGo (motor), vigencias, onboarding/facturación, etc.
 
 ## Tesorería: estados de cuenta (2026-12-07)
 
-- **Poner el lado a mano cuando el saldo no decide.** El lector de BBVA OPER/LIQ
+- **(HECHO 29/12/2026)** columna `bancos_movimientos.duda` (+ `duda_volteado`, quién y
+  cuándo), se guarda al subir el estado; Contabilidad → Conciliación enseña arriba el
+  recuadro ámbar «N movimiento(s) con el lado en duda» con *Está bien* / *Voltear*. Voltear
+  recalcula el saldo del estado y dice si sigue cuadrando; no deja voltear lo ya
+  contabilizado. Cada decisión queda en `bancos_conciliacion_historial`.
+- ~~**Poner el lado a mano cuando el saldo no decide.**~~ El lector de BBVA OPER/LIQ
   marca `duda: true` en los movimientos cuyo lado (cargo o abono) el PDF no
   imprime y el saldo del grupo no alcanza a deducir. Ese `duda` **se pierde al
   guardar**: `bancos_movimientos` no tiene la columna y no hay pantalla para

@@ -12,6 +12,10 @@ import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { query } from '../../config/database';
 import { applyMovement, transferStock, MovementType } from './inventory.service';
 import { enMexicoSinZona, inicioEnMexico } from '../../utils/fecha-mx';
+import multer from 'multer';
+import { plantillaMinMax, cargarMinMax } from './minmax-excel.service';
+
+const subirMinMax = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 const router = Router();
 router.use(authenticateToken);
@@ -287,6 +291,32 @@ router.put(
     if (r.rowCount === 0) throw new ValidationError('Producto o almacén no encontrado en esta empresa');
 
     res.json({ success: true, data: { stockMinimum, stockMaximum } });
+  })
+);
+
+/**
+ * Carga masiva de mínimos y máximos por Excel. La plantilla sale llena con lo
+ * actual; al subir, `aplicar=0` enseña los cambios y errores, `aplicar=1` guarda
+ * (todo o nada). Mismas llaves que PUT /stock-limits.
+ */
+router.get(
+  '/stock-limits/plantilla',
+  requireAnyCapability(['inventory:adjust', 'producto:manage']),
+  asyncHandler(async (req: Request, res: Response) => {
+    const p = await plantillaMinMax(companyId(req));
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${p.nombre}"`);
+    res.send(p.buffer);
+  })
+);
+router.post(
+  '/stock-limits/importar',
+  requireAnyCapability(['inventory:adjust', 'producto:manage']),
+  subirMinMax.single('archivo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) throw new ValidationError('Sube el Excel (campo «archivo»).');
+    const aplicar = String(req.query.aplicar || req.body?.aplicar || '') === '1';
+    res.json({ success: true, data: await cargarMinMax(companyId(req), req.file.buffer, aplicar) });
   })
 );
 

@@ -20,7 +20,14 @@ const vacio = {
   fechaAlta: '', fechaBaja: '',
 };
 
-export function VehiculosAvisoCasetas({ anio, inventario, onCambio }: { anio: number; inventario: any[]; onCambio: () => void }) {
+export function VehiculosAvisoCasetas({ anio, inventario: crudo, onCambio }: { anio: number; inventario: any[]; onCambio: () => void }) {
+  /* Si el backend aún no trae esta versión, el inventario llega con la forma vieja
+   * (sin `faltantes` ni `origen`): se normaliza en vez de tronar la pantalla. */
+  const inventario = (Array.isArray(crudo) ? crudo : []).map((v: any) => ({
+    ...v, faltantes: Array.isArray(v?.faltantes) ? v.faltantes : [],
+    nombreTecnico: v?.nombreTecnico ?? v?.alias ?? '', origen: v?.origen ?? 'CARTA_PORTE',
+  }));
+  const servidorViejo = (Array.isArray(crudo) ? crudo : []).some((v: any) => !Array.isArray(v?.faltantes));
   const [form, setForm] = useState<typeof vacio | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [bajando, setBajando] = useState('');
@@ -95,6 +102,12 @@ export function VehiculosAvisoCasetas({ anio, inventario, onCambio }: { anio: nu
         </div>
       </div>
 
+      {servidorViejo && (
+        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-2">
+          El servidor todavía no tiene la versión de este inventario (falta desplegar el backend): se muestran los
+          vehículos de Carta Porte sin revisar lo que le falta a cada uno.
+        </p>
+      )}
       {inventario.length === 0 ? (
         <p className="text-sm text-gray-500 px-3 py-4 text-center">
           No hay vehículos para {anio}. Agrégalos aquí (o en Carta Porte → Vehículos y luego «Traer de Carta Porte»).

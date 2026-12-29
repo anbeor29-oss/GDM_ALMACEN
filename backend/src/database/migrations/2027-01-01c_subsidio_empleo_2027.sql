@@ -22,7 +22,7 @@
  *   recalcula solo con la UMA en cuanto se captura la de 2027
  *   (`ejercicios.service.ts → guardar`).
  *
- * Reemplaza el renglón presunto de enero que sembró 2026-12-15_tarifas_2027_presuntas.sql.
+ * Reemplaza el renglón presunto de enero que sembraba la migración (ya eliminada) 2026-12-15_tarifas_2027_presuntas.sql.
  */
 
 DELETE FROM nomina_subsidio WHERE anio = 2027 AND periodicidad = 'MENSUAL';

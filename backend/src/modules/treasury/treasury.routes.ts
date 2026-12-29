@@ -15,6 +15,8 @@ import { generarPdfRemesa } from './pdf-remesa.service';
 import multer from 'multer';
 import * as bancos from './bancos.service';
 import * as concil from './conciliacion-contable.service';
+import * as v12 from './conciliacion-v12.service';
+import { historialDeMovimiento } from './conciliacion-historial';
 import * as polizasInv from './polizas-inversion.service';
 import * as rfcConcepto from './rfc-en-concepto';
 import { BANKS_MX } from '../suppliers/banks-mx';
@@ -521,7 +523,7 @@ router.post(
   '/bancos/estados/:id/cotejar',
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json({ success: true, data: await concil.cotejarConLibro(companyId(req), req.params.id) });
+    res.json({ success: true, data: await concil.cotejarConLibro(companyId(req), req.params.id, req.user?.userId) });
   })
 );
 
@@ -675,7 +677,7 @@ router.post(
       res.status(400).json({ success: false, message: 'Falta seleccionar movimientos y las líneas de la contabilidad.' });
       return;
     }
-    res.json({ success: true, data: await concil.cotejarManual(companyId(req), movIds, lineIds) });
+    res.json({ success: true, data: await concil.cotejarManual(companyId(req), movIds, lineIds, req.user?.userId) });
   })
 );
 
@@ -684,7 +686,7 @@ router.post(
   '/bancos/cotejar-manual/:grupoId/deshacer',
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json({ success: true, data: await concil.deshacerGrupo(companyId(req), req.params.grupoId) });
+    res.json({ success: true, data: await concil.deshacerGrupo(companyId(req), req.params.grupoId, req.user?.userId) });
   })
 );
 
@@ -693,7 +695,7 @@ router.post(
   '/bancos/estados/:id/conciliacion/eliminar',
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json({ success: true, data: await concil.eliminarConciliacion(companyId(req), req.params.id) });
+    res.json({ success: true, data: await concil.eliminarConciliacion(companyId(req), req.params.id, req.user?.userId) });
   })
 );
 
@@ -759,8 +761,56 @@ router.post(
   '/bancos/movimientos/:id/descontabilizar',
   requireCapability('treasury:pay'),
   asyncHandler(async (req: Request, res: Response) => {
-    res.json({ success: true, data: await concil.descontabilizar(companyId(req), req.params.id) });
+    res.json({ success: true, data: await concil.descontabilizar(companyId(req), req.params.id, req.user?.userId) });
   })
 );
+
+/* ═══ Conciliación bancaria V1.2 (§5 comisiones, §6 alta de cuenta, §8 historial) y duda BBVA ═══ */
+
+router.get('/bancos/comisiones/patrones', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.getPatrones(companyId(req)) });
+  }));
+router.put('/bancos/comisiones/patrones', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    const p = req.body?.patrones;
+    res.json({ success: true, data: await v12.setPatrones(companyId(req), Array.isArray(p) ? p : null) });
+  }));
+router.get('/bancos/movimientos/:id/comision', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.datosComision(companyId(req), req.params.id) });
+  }));
+router.post('/bancos/movimientos/:id/comision/previa', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.previaComision(companyId(req), req.params.id, req.body || {}) });
+  }));
+router.post('/bancos/movimientos/:id/comision/registrar', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.registrarComision(companyId(req), req.params.id, req.body || {}, req.user?.userId) });
+  }));
+router.get('/bancos/movimientos/:id/historial', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await historialDeMovimiento(companyId(req), req.params.id) });
+  }));
+router.get('/bancos/alta-cuenta/apoyo', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.apoyoAltaCuenta(companyId(req)) });
+  }));
+router.get('/bancos/alta-cuenta/agrupador/:parentId', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.sugerenciaAgrupador(companyId(req), req.params.parentId) });
+  }));
+router.post('/bancos/alta-cuenta', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.altaCuentaBancaria(companyId(req), req.body || {}) });
+  }));
+router.get('/bancos/estados/:id/duda', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.enDuda(companyId(req), req.params.id) });
+  }));
+router.post('/bancos/movimientos/:id/duda', requireCapability('treasury:pay'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await v12.resolverDuda(companyId(req), req.params.id, !!req.body?.voltear, req.user?.userId) });
+  }));
 
 export default router;

@@ -36,7 +36,17 @@ export function PanelMarino({ anio }: { anio: number }) {
   const [abierta, setAbierta] = useState<string | null>(null);
 
   if (q.isLoading) return <p className="text-sm text-gray-500">Leyendo el diésel marino…</p>;
-  if (q.error) return <p className="text-sm text-rose-700">{(q.error as any)?.response?.data?.message || 'No se pudo calcular.'}</p>;
+  if (q.error) {
+    const st = (q.error as any)?.response?.status;
+    /* 404 = el backend desplegado no tiene todavía la ruta (se subió el ZIP antes
+     * que el servidor). Se dice así, no «Not Found». */
+    if (st === 404) return (
+      <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded p-3">
+        El servidor todavía no tiene el módulo de diésel marino: falta desplegar el backend con esta versión.
+        La pantalla ya está lista; en cuanto el servidor se actualice, aparece aquí.
+      </p>);
+    return <p className="text-sm text-rose-700">{(q.error as any)?.response?.data?.message || 'No se pudo calcular.'}</p>;
+  }
   const d = q.data?.data;
   if (!d) return null;
 

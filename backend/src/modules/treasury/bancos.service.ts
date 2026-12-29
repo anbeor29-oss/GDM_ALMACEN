@@ -622,11 +622,13 @@ export async function cargarEstadoDeCuenta(
         `INSERT INTO bancos_movimientos
            (company_id, cuenta_id, estado_id, fecha, concepto, referencia,
             retiro, deposito, saldo, saldo_calculado, advertencia, inferido,
-            orden, linea_origen, rfc_contraparte)
-         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+            orden, linea_origen, rfc_contraparte, duda)
+         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        /* `duda`: el lector no supo si es cargo o abono (BBVA OPER/LIQ). Antes se
+         * perdía aquí; ahora se guarda para que alguien lo confirme o lo voltee. */
         [companyId, d.cuentaId, estadoId, m.fecha, m.concepto, m.referencia,
          m.retiro, m.deposito, m.saldo, m.saldoCalculado,
-         m.advertencia || null, m.inferido, m.orden, m.lineaOrigen || null, rfc]
+         m.advertencia || null, m.inferido, m.orden, m.lineaOrigen || null, rfc, !!(m as any).duda]
       );
     }
 

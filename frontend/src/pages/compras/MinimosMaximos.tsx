@@ -16,6 +16,7 @@ import { Loader2, Save, Search, AlertTriangle, CheckCircle2 } from 'lucide-react
 import api from '@/services/api';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { BarraNivel, COLOR_SITUACION, situacionLocal } from './BarraNivel';
+import { CargaMasivaMinMax } from './CargaMasivaMinMax';
 
 const cant = (n: any) => Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 3 });
 
@@ -129,6 +130,8 @@ export function MinimosMaximos() {
           <p className="text-[11px] text-slate-500">Ya deberían estar en una orden.</p>
         </button>
       </div>
+
+      <CargaMasivaMinMax onAplicado={() => { qc.invalidateQueries({ queryKey: ['stock-minmax'] }); qc.invalidateQueries({ queryKey: ['faltantes'] }); }} />
 
       <div className="flex flex-wrap items-center gap-2">
         {FILTROS.map((f, i) => (

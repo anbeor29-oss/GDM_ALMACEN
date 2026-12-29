@@ -1,22 +1,15 @@
 /**
- * EJERCICIO 2027: tarifas del ISR sembradas por probabilidad.
+ * EJERCICIO 2027: la tarifa del ISR es la de 2026 por el art. 152 LISR.
  *
- * QUÉ SE DECIDIÓ Y POR QUÉ HAY QUE VIGILARLO
+ * Hasta el 29/12/2026 la tarifa 2027 estaba «sembrada por probabilidad» y marcada
+ * presunta (migración 2026-12-15_tarifas_2027_presuntas.sql, ya ELIMINADA). Ese día
+ * se decidió por ley: el art. 152, último párrafo, sólo manda actualizar cuando la
+ * inflación acumulada desde noviembre de 2025 excede del 10 %, y no ocurrió. La
+ * reemplaza 2026-12-15_ejercicio_2027_art152.sql (y 2027-01-01f hace la cuenta).
  *
- * El Anexo 8 de la RMF 2027 sale a finales de diciembre. Hasta entonces hay dos
- * opciones malas: no sembrar nada —y el 1 de enero no se puede calcular una
- * sola nómina— o sembrar lo más probable, que es repetir 2026 (el Art. 152
- * último párrafo de la LISR sólo manda actualizar cuando la inflación acumulada
- * pasa del 10%, y por eso 2023, 2024 y 2025 comparten tabla).
- *
- * Se eligió sembrar. **Y entonces el sistema tiene que decirlo en voz alta**:
- * una tarifa presunta que no se distingue de una cotejada retiene de más o de
- * menos a toda la plantilla durante un año, en silencio, porque nadie vuelve a
- * mirar una tabla que «ya estaba».
- *
- * Esta suite vigila las dos mitades: que los números sembrados sean EXACTAMENTE
- * los de 2026 —no unos parecidos— y que la marca de presunto no se pueda
- * perder por el camino.
+ * Esta suite vigila: que los números de 2027 sean EXACTAMENTE los de 2026, que ya
+ * no se siembren como presuntos, y que el aviso genérico de «tarifa presunta» siga
+ * funcionando para cualquier tabla futura que se siembre antes de publicarse.
  */
 import fs from 'fs';
 import path from 'path';
@@ -25,7 +18,7 @@ import { revisar } from './ejercicios.service';
 import { TABLAS_ISR } from './tablas-isr.data';
 
 const MIGRACION = path.join(
-  __dirname, '..', '..', 'database', 'migrations', '2026-12-15_tarifas_2027_presuntas.sql',
+  __dirname, '..', '..', 'database', 'migrations', '2026-12-15_ejercicio_2027_art152.sql',
 );
 const sql = fs.readFileSync(MIGRACION, 'utf8');
 
@@ -59,14 +52,14 @@ describe('las tarifas de 2027 son las de 2026, al centavo', () => {
      * distinto, y ese centavo no lo encuentra nadie. Copiando con un SELECT,
      * o son idénticas o no hay nada. */
     expect(sql).toMatch(/INSERT INTO nomina_tarifa_isr[\s\S]*?SELECT\s+2027/i);
-    expect(sql).toMatch(/FROM nomina_tarifa_isr\s*\n?\s*WHERE anio = 2026/i);
+    expect(sql).toMatch(/FROM nomina_tarifa_isr t\s*\n?\s*WHERE t\.anio = 2026/i);
   });
 
   it('copia las TRES periodicidades, no solo la mensual', () => {
     /* El motor usa la MENSUAL, pero la pantalla de parámetros enseña las tres y
      * la quincenal es la que más se usa en la práctica. Copiar sólo una dejaba
      * dos vacías sin que nada lo dijera. */
-    expect(sql).toMatch(/SELECT 2027, periodicidad, renglon/i);
+    expect(sql).toMatch(/SELECT 2027, t\.periodicidad, t\.renglon/i);
     expect(sql).not.toMatch(/WHERE anio = 2026 AND periodicidad = 'MENSUAL'[\s\S]*?INSERT/i);
   });
 
@@ -96,23 +89,29 @@ describe('las tarifas de 2027 son las de 2026, al centavo', () => {
 /* ══════════════════════════════════════════════════════════════════════════
  * QUE SE NOTE QUE ES PRESUNTA — LA MITAD QUE IMPORTA
  * ════════════════════════════════════════════════════════════════════════ */
-describe('lo presunto se dice en voz alta', () => {
-  it('la migracion marca presunta=true y deja escrito de donde salio', () => {
+describe('2027 ya no es presunta; el aviso genérico sigue vivo', () => {
+  it('la migracion siembra 2027 con presunta=false y el fundamento del art. 152', () => {
     expect(sql).toMatch(/presunta\b[\s\S]*?BOOLEAN NOT NULL DEFAULT false/i);
-    expect(sql).toMatch(/PRESUNTA: copia de la tarifa 2026/i);
-    expect(sql).toMatch(/Anexo 8 de\s*\n?\s*'?\s*la RMF 2027/i);
+    expect(sql).toMatch(/t\.porcentaje, false,/);
+    expect(sql).toMatch(/art\. 152/);
+    expect(sql).not.toMatch(/'PRESUNTA: copia/i);
   });
 
-  it('NO toca lo que ya estaba cotejado', () => {
-    /* El default de la columna nueva es false, pero hay que marcar 2026 de
-     * forma explícita con su fuente: si no, un ejercicio cotejado se quedaría
-     * «sin fuente» y parecería tan dudoso como el sembrado. */
-    expect(sql).toMatch(/UPDATE nomina_tarifa_isr SET presunta = false[\s\S]*?WHERE anio = 2026/i);
+  it('borra la leyenda vieja de «tarifa presunta» del ejercicio', () => {
+    expect(sql).toMatch(/UPDATE nomina_ejercicios[\s\S]*?ILIKE '%PRESUNTA%'/i);
   });
 
-  it('el ejercicio 2027 NO se confirma: confirmarlo diria que todo esta cotejado', () => {
+  it('NO toca lo que ya estaba bien (un UPDATE vacío dispararía el candado)', () => {
+    expect(sql).toMatch(/WHERE anio = 2026 AND \(presunta OR fuente IS NULL\)/i);
+    expect(sql).toMatch(/set_config\('nexo\.tarifa_isr_motivo'/);
+  });
+
+  it('el ejercicio 2027 NO se confirma: la firma es del usuario', () => {
     expect(sql).not.toMatch(/SET\s+confirmado\s*=\s*true/i);
-    expect(sql).toMatch(/NO ESTA CONFIRMADO/i);
+  });
+
+  it('el subsidio NO se siembra aquí (lo pone el decreto, 2027-01-01c)', () => {
+    expect(sql).not.toMatch(/INSERT INTO nomina_subsidio/i);
   });
 
   it('«revisar» lo avisa', () => {
@@ -220,15 +219,8 @@ describe('lo que no se sabe no se siembra', () => {
     expect(sql).not.toMatch(/uma_mensual\s*=\s*\d/i);
   });
 
-  it('el subsidio se siembra SOLO para enero, no para el año', () => {
-    /* A partir de febrero hace falta el decreto Y la UMA nueva. Un subsidio
-     * con tope inventado se lo aplica a quien no le toca. */
-    expect(sql).toMatch(/DATE '2027-01-01', DATE '2027-01-31'/);
-  });
-
-  it('no se inventa el tope del subsidio: se copia el vigente', () => {
-    expect(sql).toMatch(/SELECT 2027, 'MENSUAL', 1, limite_inferior, limite_superior, subsidio/i);
-  });
+  /* El subsidio ya no se siembra en esta migración: lo pone el decreto (DOF
+   * 28/12/2026, migración 2027-01-01c), y lo vigila la suite de abajo. */
 
   it('los salarios minimos no se tocan: ya estaban cotejados', () => {
     expect(sql).not.toMatch(/SET[\s\S]{0,80}smg_general\s*=\s*\d/i);

@@ -435,6 +435,22 @@ class APIClient {
     return r.data;
   }
 
+  /** Plantilla de mínimos y máximos (llena con lo actual). */
+  async descargarPlantillaMinMax() {
+    const r = await this.client.get('/inventory/stock-limits/plantilla', { responseType: 'blob' });
+    const blob = new Blob([r.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await this.downloadFile(blob, 'Plantilla_minimos_maximos.xlsx');
+  }
+  /** Sube el Excel: `aplicar=false` enseña cambios y errores; `true` guarda (todo o nada). */
+  async importarMinMax(archivo: File, aplicar: boolean) {
+    const fd = new FormData();
+    fd.append('archivo', archivo);
+    const r = await this.client.post<APIResponse<any>>(`/inventory/stock-limits/importar?aplicar=${aplicar ? 1 : 0}`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000,
+    });
+    return r.data;
+  }
+
   async setStockLimits(data: {
     productId: string;
     warehouseId: string;
@@ -1210,6 +1226,52 @@ class APIClient {
    * Va como multipart aunque sólo se mande texto, para tener UN camino: dos
    * rutas para lo mismo garantizan que una se quede atrás.
    */
+  /* ── Conciliación bancaria V1.2: comisiones asistidas, alta de cuenta, historial, duda BBVA ── */
+  async getPatronesComision() {
+    const r = await this.client.get<APIResponse<any>>('/treasury/bancos/comisiones/patrones');
+    return r.data;
+  }
+  async setPatronesComision(patrones: string[] | null) {
+    const r = await this.client.put<APIResponse<any>>('/treasury/bancos/comisiones/patrones', { patrones });
+    return r.data;
+  }
+  async getComisionAsistida(movId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/treasury/bancos/movimientos/${movId}/comision`);
+    return r.data;
+  }
+  async previaComision(movId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${movId}/comision/previa`, body);
+    return r.data;
+  }
+  async registrarComision(movId: string, body: any) {
+    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${movId}/comision/registrar`, body);
+    return r.data;
+  }
+  async getHistorialMovimiento(movId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/treasury/bancos/movimientos/${movId}/historial`);
+    return r.data;
+  }
+  async getApoyoAltaCuenta() {
+    const r = await this.client.get<APIResponse<any>>('/treasury/bancos/alta-cuenta/apoyo');
+    return r.data;
+  }
+  async getAgrupadorSugerido(parentId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/treasury/bancos/alta-cuenta/agrupador/${parentId}`);
+    return r.data;
+  }
+  async altaCuentaBancaria(body: any) {
+    const r = await this.client.post<APIResponse<any>>('/treasury/bancos/alta-cuenta', body);
+    return r.data;
+  }
+  async getMovimientosEnDuda(estadoId: string) {
+    const r = await this.client.get<APIResponse<any>>(`/treasury/bancos/estados/${estadoId}/duda`);
+    return r.data;
+  }
+  async resolverDudaMovimiento(movId: string, voltear: boolean) {
+    const r = await this.client.post<APIResponse<any>>(`/treasury/bancos/movimientos/${movId}/duda`, { voltear });
+    return r.data;
+  }
+
   async cargarEstadoDeCuenta(d: {
     cuentaId: string; anio: number; mes: number; texto?: string; archivo?: File;
     /** Reconocer con OCR un PDF escaneado. Tarda segundos por página. */

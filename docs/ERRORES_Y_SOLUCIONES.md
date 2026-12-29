@@ -8676,3 +8676,38 @@ oficial, y en enero es de 635.50 contra 535.65. 193.37 − 93.52 = **99.85** = 6
 **Solución.** El ensayo compara ahora el ISR **de tarifa** (neto + subsidio aplicado), que sí debe ser igual;
 el neto cambia y debe cambiar. El subsidio 2027 se espera no presunto.
 
+
+## 223. Casetas truena («reading 'length'») y marino da «Not Found»: frontend nuevo contra backend viejo
+
+**29/12/2026.** Tras subir el ZIP del 29/12 (4), la pestaña de casetas mostró «Algo falló en la pantalla…
+Cannot read properties of undefined (reading 'length')» y la de marino «Not Found -
+/api/v1/accounting/cedulas/marino/2026».
+
+**Causa.** El comando de empuje que se le dio al usuario estaba mal: `git push gdmalmacen erp-unificado`
+sube a la rama remota `erp-unificado`, y Render despliega desde `main` (dev) o `produccion`. El commit
+quedó en `gdmalmacen/erp-unificado` y `main` siguió en el commit anterior. El frontend nuevo (en
+hcgm.com.mx) le pedía al backend viejo una ruta que no existía (marino → 404) y un inventario de casetas
+sin el campo `faltantes` (→ `undefined.length`). El orden de rutas estaba bien; no era un bug de rutas.
+
+**Solución.** (1) El comando correcto es `git push gdmalmacen erp-unificado:main` (dev) o
+`erp-unificado:produccion`. (2) La pantalla de casetas normaliza lo que llega (`faltantes` = [] si no
+viene) y avisa «falta desplegar el backend»; marino traduce el 404 al mismo aviso en vez de «Not Found».
+
+**Regla.** Siempre dar el empuje con el destino explícito `rama-local:rama-remota`. Una pantalla nunca
+debe tronar por un campo que el servidor no mandó: se normaliza al recibir.
+
+## 224. El historial de conciliación guardaba «Wed Dec 09» como fecha (y tumbaba el cotejo)
+
+**29/12/2026.** El ensayo `scripts/ensayo/conciliacion-v12.ts` dio EXCEPCIÓN en «Cotejar con el libro»:
+`la sintaxis de entrada no es válida para tipo date: «Wed Dec 09»`.
+
+**Causa.** pg entrega una columna DATE como `Date` de JS; `String(m.fecha).slice(0, 10)` da «Wed Dec 09».
+Es la misma trampa que ya documenta el comentario de `conciliacion-contable.service.ts` (~línea 437), pero el
+código nuevo del historial la repitió. Las pruebas unitarias no la veían porque los mocks mandan texto.
+
+**Solución.** `aFechaYmd()` en `conciliacion-historial.ts` convierte Date (partes locales, como lo creó pg) o
+texto a `AAAA-MM-DD`; todas las llamadas pasan la fecha tal cual y el historial la normaliza. Prueba en
+`conciliacion-v12.test.ts`.
+
+**Regla.** Una fecha que viene de pg se lee con `TO_CHAR(...,'YYYY-MM-DD')` en el SELECT o se normaliza en
+un solo lugar; nunca `String(fecha).slice(0,10)`.

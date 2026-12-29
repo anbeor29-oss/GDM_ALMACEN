@@ -32,7 +32,7 @@ Cosas que ya hay en la pantalla y que **no siguen las convenciones**. Las anoto 
 | Tabla / pieza | Esquema real (verificado con `\d` en `gdmnexo_dev`) | Estado de 2026 y 2027 en la base local |
 |---|---|---|
 | `nomina_ejercicios`: un renglón por año. La crea `2026-08-17b_nomina_motor.sql:83`; la UMI viene de `2026-08-18a_umi_infonavit.sql`. | `anio` PK, `uma_diaria`, `uma_mensual`, `smg_general`, `smg_frontera`, `umi_diaria` NUMERIC(10,2), `fuente` TEXT, `confirmado`, `confirmado_por`, `confirmado_at`. **No tiene `uma_anual`** (se deriva). Cuatro de las columnas son NOT NULL y tienen CHECK de positivo. | 2026: confirmado. 2027: **sin confirmar**. |
-| `nomina_tarifa_isr` | `(anio, periodicidad, renglon)` UNIQUE; periodicidades MENSUAL, QUINCENAL y SEMANAL; columnas `presunta` y `fuente` (desde `2026-12-15_tarifas_2027_presuntas.sql`). | 2026: 3×11 renglones, cotejados. 2027: 3×11 renglones **presuntos**. |
+| `nomina_tarifa_isr` | `(anio, periodicidad, renglon)` UNIQUE; periodicidades MENSUAL, QUINCENAL y SEMANAL; columnas `presunta` y `fuente` (desde `2026-12-15_ejercicio_2027_art152.sql`, que el 29/12/2026 reemplazó a la presunta). | 2026: 3×11 renglones, cotejados. 2027: 3×11 renglones, iguales a 2026 por el art. 152 LISR (ya no presuntos). |
 | `nomina_subsidio` | Igual que la tarifa, más `vigente_desde`, `vigente_hasta` y `porcentaje_uma`. | 2026: 2 renglones, con vigencias. 2027: **1 renglón presunto** (enero). |
 | `nomina_cuotas_imss` / `nomina_cuotas_cv_patron` (`2026-08-18g_cuotas_patronales.sql:31,71`) | Un renglón por año más la escalera de CV patronal por rangos de UMA. | 2026: confirmado, 8 rangos. **2027: no existe ningún renglón.** |
 | `fiscal_inpc` (`2026-09-17_fiscal_inpc.sql`) | `(anio, mes)` PK, `valor` NUMERIC(14,6), `base`, `fuente`, `updated_at`. | 140 meses, de 01/2015 a 08/2026 en la base local. |
@@ -44,7 +44,7 @@ Cosas que ya hay en la pantalla y que **no siguen las convenciones**. Las anoto 
 **Qué decía la memoria sobre 2027 y qué hay en realidad** (`2026-12-08b_salario_minimo_2027.sql`):
 - **Sí cuadra:** salario mínimo general $348.12 y frontera $462.91. Fuente: CONASAMI, boletín 09/2026 del 07/12/2026. El ejercicio está `confirmado = false`.
 - **No cuadra «sin UMA».** Por los NOT NULL, la migración siembra la UMA de 2026 en el renglón de 2027 y lo dice en el comentario y en `fuente`: es la UMA que rige en enero de 2027. La UMI se sembró con el valor congelado desde 2024.
-- **No cuadra «sin tarifa ni subsidio».** La migración posterior `2026-12-15_tarifas_2027_presuntas.sql` siembra la tarifa del Art. 96 de 2027 igual a la de 2026 y el renglón de enero del subsidio, los dos **marcados `presunta = true`**. Lo que sí falta en 2027 son las **cuotas IMSS**.
+- **No cuadra «sin tarifa ni subsidio».** La migración `2026-12-15_ejercicio_2027_art152.sql` (reemplazó el 29/12/2026 a la presunta, ya eliminada) siembra la tarifa del Art. 96 de 2027 igual a la de 2026 por el art. 152 LISR, **sin** marca de presunta; el subsidio 2027 lo siembra `2027-01-01c` desde el decreto del DOF. Lo que sí falta en 2027 son las **cuotas IMSS**.
 - **Conclusión:** la intención (2027 no se da por bueno hasta cotejarlo) se cumple con banderas (`confirmado` y `presunta`), no dejando campos vacíos. El plan respeta ese mecanismo.
 
 ### 1.3 Crons

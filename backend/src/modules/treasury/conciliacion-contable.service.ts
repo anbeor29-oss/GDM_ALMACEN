@@ -18,6 +18,7 @@ import { crearPoliza } from '../accounting/polizas.service';
 import { conceptosConCuenta } from '../nomina/conceptos-cuenta.service';
 import { resolverOCrearSubcuentaTercero } from '../accounting/catalogo-terceros.service';
 import { reporteTablaPdf } from '../../utils/reporte-pdf';
+import { ALGORITMO_COTEJO, CRITERIOS_COTEJO, metodoPorDiferencia, registrarHistorial } from './conciliacion-historial';
 
 const round2 = (n: any) => Math.round((Number(n) || 0) * 100) / 100;
 const TOL = 0.10;             // ±10 centavos: dentro de esto se pregunta
@@ -171,6 +172,7 @@ export async function listarMovimientos(companyId: string, estadoId: string) {
     `SELECT bm.id, bm.fecha, bm.concepto, bm.retiro, bm.deposito, bm.saldo,
             bm.clasificacion, bm.cfdi_uuid, bm.concil_estado, bm.concil_diff,
             bm.poliza_id, bm.contra_cuenta_id, bm.rfc_contraparte,
+            bm.duda, bm.doc_pendiente, bm.concil_metodo, bm.concil_algoritmo,
             cf.rfc_emisor, cf.nombre_emisor, cf.rfc_receptor, cf.nombre_receptor,
             cf.total AS cfdi_total, cf.fecha_emision::date AS cfdi_fecha,
             je.folio AS poliza_folio, ca.codigo AS contra_codigo, ca.nombre AS contra_nombre
@@ -1267,20 +1269,22 @@ export async function contabilizarLote(companyId: string, estadoId: string, user
 }
 
 /* ── Deshacer: borra la póliza CREADA (o desliga el cotejo) ─────────────────── */
-export async function descontabilizar(companyId: string, movId: string) {
+export async function descontabilizar(companyId: string, movId: string, userId?: string) {
   const m = (await query<any>(
-    `SELECT poliza_id, concil_estado, conciliado_line_id, conciliado_grupo_id
+    `SELECT poliza_id, concil_estado, conciliado_line_id, conciliado_grupo_id, cuenta_id
        FROM bancos_movimientos WHERE id=$1 AND company_id=$2`,
     [movId, companyId])).rows[0];
   if (!m) return { error: 'no se encontró el movimiento' };
   /* Si venía de un cotejo N↔M, se suelta el GRUPO entero: dejar sueltos los
    * demás movimientos y amarradas sus líneas sería media conciliación viva, y
    * nadie sabría de dónde salió el descuadre. */
-  if (m.conciliado_grupo_id) return deshacerGrupo(companyId, m.conciliado_grupo_id);
+  if (m.conciliado_grupo_id) return deshacerGrupo(companyId, m.conciliado_grupo_id, userId);
   // Si era un COTEJO con el libro (la póliza ya existía), sólo se desliga; NO se
   // borra la póliza —es de la contabilidad, no la creó la conciliación—.
   if (m.concil_estado === 'conciliado') {
     await query(`UPDATE bancos_movimientos SET poliza_id=NULL, conciliado_line_id=NULL, concil_estado='confirmado' WHERE id=$1`, [movId]);
+    await registrarHistorial({ companyId, cuentaId: m.cuenta_id, movimientoId: movId, accion: 'DESHACER',
+      algoritmo: ALGORITMO_COTEJO, usuarioId: userId });
     return { ok: true };
   }
   /* ── EL GRUPO: todos los movimientos que comparten la póliza ──
@@ -1304,6 +1308,12 @@ export async function descontabilizar(companyId: string, movId: string) {
   await query(`UPDATE nomina_recibos SET pagado_mov_id=NULL, pagado_at=NULL WHERE pagado_mov_id = ANY($1::uuid[]) AND company_id=$2`, [grupo, companyId]);
   await query(`UPDATE cfdi_recibidos SET pagado_mov_id=NULL, pagado_at=NULL WHERE pagado_mov_id = ANY($1::uuid[]) AND company_id=$2`, [grupo, companyId]);
   await query(`UPDATE bancos_movimientos SET poliza_id=NULL, conciliado_line_id=NULL, concil_estado='confirmado' WHERE id = ANY($1::uuid[]) AND company_id=$2`, [grupo, companyId]);
+  /* doc_pendiente se limpia aparte: si la migración 2027-01-01g no ha corrido, la
+   * columna no existe y no debe tumbar el «deshacer». */
+  await query(`UPDATE bancos_movimientos SET doc_pendiente=false WHERE id = ANY($1::uuid[]) AND company_id=$2 AND doc_pendiente`, [grupo, companyId]).catch(() => undefined);
+  for (const id of grupo) {
+    await registrarHistorial({ companyId, cuentaId: m.cuenta_id, movimientoId: id, accion: 'DESREGISTRAR', usuarioId: userId });
+  }
   return { ok: true, movimientos: grupo.length };
 }
 
@@ -1325,9 +1335,9 @@ async function rangoDelEstado(companyId: string, estadoId: string): Promise<{ de
  * de crear una póliza nueva. Depósito ↔ cargo a la 102; retiro ↔ abono. Lo empatado
  * queda 'conciliado' (apunta a la póliza existente, sin duplicar).
  */
-export async function cotejarConLibro(companyId: string, estadoId: string) {
+export async function cotejarConLibro(companyId: string, estadoId: string, userId?: string) {
   const est = (await query<any>(
-    `SELECT bc.cuenta_contable_id AS banco_cuenta_id, bc.tipo, e.anio, e.mes,
+    `SELECT bc.cuenta_contable_id AS banco_cuenta_id, bc.tipo, e.anio, e.mes, e.cuenta_id,
             TO_CHAR(e.periodo_inicio,'YYYY-MM-DD') AS periodo_inicio,
             TO_CHAR(e.periodo_fin,'YYYY-MM-DD')    AS periodo_fin
        FROM bancos_estados_cuenta e JOIN bancos_cuentas bc ON bc.id = e.cuenta_id
@@ -1377,7 +1387,7 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
   const usados = new Set<string>();
   // Ventana de fecha amplia (los candidatos ya están acotados al mes): el importe
   // manda (±10¢) y, entre los que empatan, se prefiere el de fecha más cercana.
-  const VENTANA_DIAS = 45;
+  const VENTANA_DIAS = CRITERIOS_COTEJO.ventanaDias;
   /** RFC comparable: mayúsculas y sin espacios. Vacío = no hay dato. */
   const normaRfc = (r?: string | null) => String(r || '').trim().toUpperCase();
 
@@ -1422,9 +1432,25 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
     else if (ret > 0) ln = buscar(ret, fecha, esTarjeta ? 'cargo' : 'abono', m.rfc_contraparte);
     if (ln) {
       usados.add(ln.id);
+      const montoBanco = dep > 0 ? dep : ret;
+      const montoLibro = round2(Number(ln.cargo) > 0 ? ln.cargo : ln.abono);
+      const metodo = metodoPorDiferencia(montoBanco - montoLibro);
+      /* §8: método y versión del algoritmo en el movimiento, y el renglón completo
+       * en el historial (parámetros $4/$5 al final: las pruebas leen $1 y $3). */
       await query(
-        `UPDATE bancos_movimientos SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3 WHERE id=$1`,
-        [m.id, ln.entry_id, ln.id]);
+        `UPDATE bancos_movimientos SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3,
+                concil_metodo=$4, concil_algoritmo=$5 WHERE id=$1`,
+        [m.id, ln.entry_id, ln.id, metodo, ALGORITMO_COTEJO]);
+      await registrarHistorial({
+        companyId, cuentaId: est.cuenta_id, movimientoId: m.id, accion: 'CONCILIAR', metodo,
+        algoritmo: ALGORITMO_COTEJO,
+        criterios: { ...CRITERIOS_COTEJO, diferencia: round2(montoBanco - montoLibro),
+          dias: Math.round(Math.abs(fecha.getTime() - new Date(ln.fecha + 'T00:00:00Z').getTime()) / DIA) },
+        lineId: ln.id, entryId: ln.entry_id,
+        bancoFecha: m.fecha, bancoImporte: montoBanco,
+        libroFecha: ln.fecha, libroImporte: montoLibro,
+        rfcBanco: m.rfc_contraparte, rfcLibro: ln.party_rfc, usuarioId: userId,
+      });
       conciliados++;
     }
   }
@@ -1453,12 +1479,13 @@ export async function cotejarConLibro(companyId: string, estadoId: string) {
  * porque los del auxiliar se acabaron. Se DEVUELVE la diferencia para que la
  * pantalla la enseñe antes de aceptar; quien concilia decide.
  */
-export async function cotejarManual(companyId: string, movIds: string[], lineIds: string[]) {
+export async function cotejarManual(companyId: string, movIds: string[], lineIds: string[], userId?: string) {
   if (!movIds.length) return { error: 'no hay movimientos del banco seleccionados' };
   if (!lineIds.length) return { error: 'no hay líneas de la contabilidad seleccionadas' };
 
   const lns = (await query<any>(
-    `SELECT l.id, l.entry_id, l.cargo::float AS cargo, l.abono::float AS abono
+    `SELECT l.id, l.entry_id, l.cargo::float AS cargo, l.abono::float AS abono,
+            TO_CHAR(e.fecha,'YYYY-MM-DD') AS fecha, l.party_rfc
        FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
       WHERE l.id = ANY($1::uuid[]) AND e.company_id=$2`, [lineIds, companyId])).rows;
   if (!lns.length) return { error: 'no se encontraron las líneas de la contabilidad' };
@@ -1473,7 +1500,8 @@ export async function cotejarManual(companyId: string, movIds: string[], lineIds
   }
 
   const movs = (await query<any>(
-    `SELECT id, deposito::float AS deposito, retiro::float AS retiro, poliza_id
+    `SELECT id, deposito::float AS deposito, retiro::float AS retiro, poliza_id,
+            cuenta_id, TO_CHAR(fecha,'YYYY-MM-DD') AS fecha, rfc_contraparte
        FROM bancos_movimientos WHERE id = ANY($1::uuid[]) AND company_id=$2`,
     [movIds, companyId])).rows;
 
@@ -1486,9 +1514,19 @@ export async function cotejarManual(companyId: string, movIds: string[], lineIds
     if (m.poliza_id) { omitidos.push('un movimiento ya estaba contabilizado/conciliado'); continue; }
     await query(
       `UPDATE bancos_movimientos
-          SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3, conciliado_grupo_id=$4
+          SET concil_estado='conciliado', poliza_id=$2, conciliado_line_id=$3, conciliado_grupo_id=$4,
+              concil_metodo='MANUAL', concil_algoritmo=$5
         WHERE id=$1`,
-      [m.id, primera.entry_id, primera.id, grupo]);
+      [m.id, primera.entry_id, primera.id, grupo, ALGORITMO_COTEJO]);
+    await registrarHistorial({
+      companyId, cuentaId: m.cuenta_id, movimientoId: m.id, accion: 'CONCILIAR', metodo: 'MANUAL',
+      algoritmo: ALGORITMO_COTEJO,
+      criterios: { manual: true, movimientos: movs.length, lineas: lns.length },
+      grupoId: grupo, lineId: primera.id, entryId: primera.entry_id,
+      bancoFecha: m.fecha, bancoImporte: round2(Number(m.deposito) > 0 ? m.deposito : m.retiro),
+      libroFecha: primera.fecha, libroImporte: round2(lns.reduce((a: number, l: any) => a + (Number(l.cargo) > 0 ? Number(l.cargo) : Number(l.abono)), 0)),
+      rfcBanco: m.rfc_contraparte, rfcLibro: primera.party_rfc, usuarioId: userId,
+    });
     ok++;
   }
   if (!ok) return { error: 'ninguno de los movimientos seleccionados se pudo conciliar', omitidos };
@@ -1612,7 +1650,14 @@ export async function reclasificarLineas(
 }
 
 /** Suelta un grupo de cotejo completo: los movimientos del banco y sus líneas. */
-export async function deshacerGrupo(companyId: string, grupoId: string) {
+export async function deshacerGrupo(companyId: string, grupoId: string, userId?: string) {
+  const delGrupo = (await query<any>(
+    `SELECT id, cuenta_id FROM bancos_movimientos WHERE company_id=$1 AND conciliado_grupo_id=$2`,
+    [companyId, grupoId])).rows || [];
+  for (const g of delGrupo) {
+    await registrarHistorial({ companyId, cuentaId: g.cuenta_id, movimientoId: g.id, accion: 'DESHACER',
+      grupoId, algoritmo: ALGORITMO_COTEJO, usuarioId: userId });
+  }
   const r = await query(
     `UPDATE bancos_movimientos
         SET poliza_id=NULL, conciliado_line_id=NULL, conciliado_grupo_id=NULL, concil_estado='confirmado'
@@ -1644,7 +1689,7 @@ export async function deshacerGrupo(companyId: string, grupoId: string) {
  * nació de este estado de cuenta y si no quedaría huérfano. Las facturas y los
  * recibos de nómina que se habían marcado pagados vuelven a quedar por pagar.
  */
-export async function eliminarConciliacion(companyId: string, estadoId: string) {
+export async function eliminarConciliacion(companyId: string, estadoId: string, userId?: string) {
   const movs = (await query<any>(
     `SELECT id, poliza_id, concil_estado FROM bancos_movimientos
       WHERE company_id=$1 AND estado_id=$2 AND (poliza_id IS NOT NULL OR concil_estado <> 'pendiente')`,
@@ -1653,7 +1698,7 @@ export async function eliminarConciliacion(companyId: string, estadoId: string) 
   let deshechos = 0, polizasBorradas = 0;
   for (const m of movs) {
     const borraPoliza = m.concil_estado !== 'conciliado' && !!m.poliza_id;
-    const r: any = await descontabilizar(companyId, m.id);
+    const r: any = await descontabilizar(companyId, m.id, userId);
     if (!r?.error) { deshechos++; if (borraPoliza) polizasBorradas++; }
   }
   /* Y los que quedaron 'omitido' o 'confirmado' a mano vuelven a pendiente: la

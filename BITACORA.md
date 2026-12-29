@@ -11,6 +11,37 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (5) — Errores de casetas/marino; fuera la tabla presunta 2027; conciliación V1.2; duda BBVA; mínimos y máximos por Excel
+
+**Pedido del usuario:** corregir los errores de casetas y diésel marino; eliminar «tarifas_2027_presuntas.sql»;
+conciliación bancaria V1.2 (comisiones con ventana asistida, alta de cuenta desde la pantalla, versión del
+algoritmo); BBVA: guardar el «lado dudoso» con su pantalla; plantilla de carga masiva de mínimos y máximos.
+
+**Hecho.**
+- **Casetas/marino:** no era código: el empuje se dio a la rama equivocada (ERRORES #223). Las dos pantallas
+  ya no truenan si el backend va atrás; avisan que falta desplegar.
+- **Tabla presunta:** `git rm` de `2026-12-15_tarifas_2027_presuntas.sql`; la reemplaza
+  `2026-12-15_ejercicio_2027_art152.sql` (idempotente; corre otra vez en producción con nombre nuevo y no
+  duplica). 2027 = 2026 por art. 152, `presunta = false`. El aviso genérico de «presunta» sigue vivo para
+  lo que sí lo sea.
+- **Conciliación V1.2** (migración `2027-01-01g`): §5 filtro «Comisiones bancarias» con patrones por empresa
+  y ventana asistida (IVA del CFDI, «según documento» con nota, o «sin desglose» con documentación
+  pendiente; vista previa antes de confirmar; nunca calcula IVA por su cuenta); §6 «Agregar cuenta
+  bancaria» con cuenta contable existente o subcuenta nueva, agrupador sugerido desde el propio catálogo,
+  valida naturaleza, acumulativas, CLABE y cuenta ya ligada; §8 `concil_metodo` + `concil_algoritmo`
+  («cotejo-libro 1.2», «comisión-asistida 1.0») y tabla `bancos_conciliacion_historial` (deshacer agrega,
+  no borra).
+- **BBVA duda:** columna `duda` + recuadro en Conciliación con «Está bien» / «Voltear» (recalcula y dice si
+  cuadra).
+- **Mínimos y máximos:** plantilla Excel llena con lo actual + vista previa + aplicar todo o nada.
+
+**Verificado:** tsc back/front limpios; jest 153 suites / 3,240 pruebas; ensayo Postgres
+`scripts/ensayo/conciliacion-v12.ts` 37 OK; sabotaje de dos candados detectado; EXPLAIN con índice. El
+ensayo encontró un error real (ERRORES #224), corregido. **No verificado:** las pantallas no se vieron en el
+navegador.
+
+---
+
 ## 29/12/2026 (4) — Diésel marino y aviso de casetas; estímulos por régimen; ISR 2027 por el art. 152
 
 **Pedido del usuario:** (1) arrancar el diésel marino y las casetas y mostrarlas según el régimen fiscal

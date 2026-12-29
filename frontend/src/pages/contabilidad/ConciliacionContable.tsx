@@ -13,7 +13,7 @@ import { SelectorCuenta } from '@/components/SelectorCuenta';
 import { CampoFecha, aTextoMx } from '@/components/CampoFecha';
 import {
   Landmark, RefreshCw, Wand2, PlayCircle, Check, X, Upload, Settings2, Undo2, FileText, Link2, BookOpen,
-  Sparkles, Coins, Trash2, Search, BookPlus, CheckCircle2, Scale, AlertTriangle,
+  Sparkles, Coins, Trash2, Search, BookPlus, CheckCircle2, Scale, AlertTriangle, Plus,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { confirmar } from '@/utils/avisos';
@@ -22,6 +22,7 @@ import { aniosContables } from '@/utils/anios';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
 import { ComboBuscable } from '@/components/ComboBuscable';
 import { useCuentasFijas, AGRUPADOR, CuentaFija } from '@/hooks/useCuentasFijas';
+import { ModalComisionAsistida, ModalPatronesComision, ModalAltaCuentaBanco, PanelDudaBbva, HistorialMovimiento } from './ConciliacionV12';
 
 const money = (n: any) =>
   Number(n || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -316,6 +317,11 @@ export function ConciliacionContablePage() {
   const [modalComis, setModalComis] = useState(false);
   const [modalSubir, setModalSubir] = useState(false);
   const [ocultarConcil, setOcultarConcil] = useState(false);   // ocultar lo ya conciliado
+  /* V1.2: filtro «Comisiones bancarias» (§5), ventana asistida, patrones y alta de cuenta (§6). */
+  const [soloComisiones, setSoloComisiones] = useState(false);
+  const [comisionMov, setComisionMov] = useState('');
+  const [modalPatrones, setModalPatrones] = useState(false);
+  const [modalAltaCuenta, setModalAltaCuenta] = useState(false);
   /* Buscar por texto en cada lado.
    *
    * ── PARA QUÉ ──
@@ -382,7 +388,16 @@ export function ConciliacionContablePage() {
       return v.includes(t) || (!!plano && v.replace(/[$,\s]/g, '').includes(plano));
     });
   };
+  /* Comisión = ya clasificada como tal, o su concepto trae uno de los patrones de
+   * la empresa. Sólo SUGIERE: registrarla es siempre un clic del usuario. */
+  const patronesQ = useQuery({ queryKey: ['patrones-comision'], queryFn: () => api.getPatronesComision(), retry: false });
+  const patrones: string[] = patronesQ.data?.data?.patrones || [];
+  const sinAcento = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const esComision = (m: any) => m.clasificacion === 'comision' || m.clasificacion === 'iva_comision'
+    || patrones.some((p) => p && sinAcento(m.concepto).includes(sinAcento(p)));
+  const comisionesPend = movs.filter((m) => esComision(m) && !conciliado(m) && m.concil_estado !== 'omitido').length;
   const movsVis = (ocultarConcil ? movs.filter((m) => !conciliado(m)) : movs)
+    .filter((m: any) => !soloComisiones || esComision(m))
     .filter((m: any) => coincide(buscaBanco, m.concepto, m.referencia, m.deposito, m.retiro));
   const libroVis = (ocultarConcil ? libro.filter((l) => !l.empatado_con) : libro)
     .filter((l: any) => coincide(buscaLibro, l.concepto, l.poliza_concepto, l.folio, l.cargo, l.abono));
@@ -738,6 +753,10 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           {cuentas.length === 0 && <option value="">— no hay cuentas —</option>}
           {cuentas.map((c) => <option key={c.id} value={c.id}>{c.alias} · {c.banco_nombre}</option>)}
         </select>
+        <button onClick={() => setModalAltaCuenta(true)} title="Agregar una cuenta bancaria con su cuenta contable, sin salir de aquí"
+          className="flex items-center gap-1 text-sm border rounded px-2 py-1.5 hover:bg-gray-50">
+          <Plus size={14} /> Agregar cuenta bancaria
+        </button>
         <select value={eid} onChange={(e) => { setEstadoSel(e.target.value); setSelMov(''); setSeleccion(new Set()); setSelLineas(new Set()); }}
           className="border border-gray-300 rounded px-2 py-1.5 text-sm" disabled={!estados.length}>
           {estados.length === 0 && <option value="">— sin estados —</option>}
@@ -809,7 +828,13 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
             className="flex items-center gap-1 border border-emerald-300 text-emerald-700 rounded px-2 py-1 hover:bg-emerald-50 disabled:opacity-50">
             <PlayCircle size={12} /> Contabilizar
           </button>
-          <label className="ml-auto flex items-center gap-1.5 text-gray-600 cursor-pointer">
+          <label className="ml-auto flex items-center gap-1.5 text-gray-600 cursor-pointer"
+            title="Enseña sólo las comisiones del banco (las clasificadas y las que traen un texto de comisión)">
+            <input type="checkbox" checked={soloComisiones} onChange={(e) => setSoloComisiones(e.target.checked)} />
+            Comisiones bancarias{comisionesPend > 0 && <span className="ml-1 px-1.5 rounded bg-amber-100 text-amber-800">{comisionesPend} por registrar</span>}
+          </label>
+          <button onClick={() => setModalPatrones(true)} className="text-gray-500 underline" title="Qué textos sugieren que un cargo es comisión">textos</button>
+          <label className="flex items-center gap-1.5 text-gray-600 cursor-pointer">
             <input type="checkbox" checked={ocultarConcil} onChange={(e) => setOcultarConcil(e.target.checked)} />
             Ocultar lo ya conciliado (dejar sólo lo pendiente)
           </label>
@@ -818,10 +843,12 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
 
       {cuentas.length === 0 && (
         <p className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded px-3 py-2">
-          No hay cuentas de banco. Créalas en <b>Tesorería → Bancos</b> (con su cuenta contable 102-xx),
-          sube ahí o aquí el estado de cuenta, y regresa a contabilizar.
+          No hay cuentas de banco. Créala con <button onClick={() => setModalAltaCuenta(true)} className="underline font-medium">Agregar cuenta bancaria</button> (con
+          su cuenta contable), sube el estado de cuenta y regresa a contabilizar.
         </p>
       )}
+
+      {eid && <PanelDudaBbva estadoId={eid} onCambio={refetch} />}
 
       {/* Cuenta contable del banco (102-xx) + LO QUE SE HACE CON LA SELECCIÓN.
        *
@@ -1026,6 +1053,15 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
                 onTraspaso={(cuentaDestinoId: string) => traspasar(sel, cuentaDestinoId)}
                 onDeshacer={() => deshacer(sel.id)}
                 onAbrirComis={() => setModalComis(true)} />
+              {!sel.poliza_id && esComision(sel) && (
+                <button onClick={() => setComisionMov(sel.id)}
+                  className="mt-3 w-full text-sm border border-amber-300 bg-amber-50 text-amber-900 rounded px-3 py-1.5 hover:bg-amber-100">
+                  Registrar comisión con ventana asistida (CFDI, IVA y vista previa)
+                </button>
+              )}
+              <div className="mt-3 border-t pt-2">
+                <HistorialMovimiento movId={sel.id} metodo={sel.concil_metodo} algoritmo={sel.concil_algoritmo} docPendiente={sel.doc_pendiente} />
+              </div>
             </div>
           )}
 
@@ -1244,6 +1280,10 @@ El estado de cuenta y sus movimientos se conservan. ¿Continuar?`)) return;
           onContabilizar={contabilizarFacturasLote} onQuitarMov={(id: string) => toggleSel(id)} />
       )}
 
+      {comisionMov && <ModalComisionAsistida movId={comisionMov} onClose={() => setComisionMov('')} onListo={refetch} />}
+      {modalPatrones && <ModalPatronesComision onClose={() => setModalPatrones(false)} onGuardado={() => qc.invalidateQueries({ queryKey: ['patrones-comision'] })} />}
+      {modalAltaCuenta && <ModalAltaCuentaBanco onClose={() => setModalAltaCuenta(false)}
+        onListo={(id) => { qc.invalidateQueries({ queryKey: ['bancos-cuentas'] }); setCuentaSel(id); setEstadoSel(''); }} />}
       {modalComis && <ModalComisiones ctas={ctas} cfg={cfg} onClose={() => setModalComis(false)}
         onSave={async (com: string | null, iva: string | null, inte: string | null, inv: any) => {
           await correr(async () => {
