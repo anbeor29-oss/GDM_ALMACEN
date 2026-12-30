@@ -11,6 +11,24 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (11) — Guía PDF para fabricar otro lote y el frasco de 500 ml + asistencia de práctica
+
+**Pedido del usuario:** el ejemplo del frasco ya corrió en Render y funciona; quiere un PDF con paso 1, paso 2…
+para hacer otros 100,000 frascos o 50,000 de otra medida.
+**Hecho.**
+- `docs/GUIA_FRASCOS_PASO_A_PASO.md/.pdf`: camino A (otros 100,000 de 250 ml) y camino B (50,000 de 500 ml:
+  compra de práctica, producto y receta nuevos, etapas, simular, autorizar, orden). Cada lote en Día 1 / Día 2
+  porque el reparto no admite el día en curso. Con los nombres reales de botones y los resultados esperados.
+- Modo `node scripts/demo-produccion.js checadas [AAAA-MM-DD]` (`checadasDemo`): asistencia 07–15 de los 8
+  trabajadores de la demo (no tienen rostro para el kiosco). Sólo empresa demo, no a futuro, no duplica.
+- `md_a_pdf.py` acepta el texto del pie como tercer argumento (antes decía siempre «ABC…»).
+**Verificado:** ensayo local de los dos caminos con los mismos pasos — A: $1.743204 por frasco (igual al ejemplo);
+B: $2.361113, aviso de 64 h contra 49.75 h estándar (esperado). El ensayo encontró que las cajas no alcanzaban
+para B: la guía ya incluye comprarlas. demo-frasco 21 OK; jest 154 / 3,252; tsc limpio.
+**No verificado:** los pasos no se recorrieron en el navegador (sólo por servicios); no corrió en Render.
+
+---
+
 ## 29/12/2026 (10) — Ejemplo completo del frasco en la demo (100,000 frascos) + Excel de pasos
 
 **Pedido del usuario:** vaciar la demo de Producción y cargar el ejemplo del frasco con almacenes de nombre

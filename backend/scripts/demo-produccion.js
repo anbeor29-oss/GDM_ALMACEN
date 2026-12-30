@@ -30,6 +30,11 @@
  *       2027 y cuotas IMSS 2027, receta autorizada y la orden de 100,000 frascos
  *       fabricada y cerrada con su póliza. Pasos: docs/PASOS_FRASCO_100MIL.xlsx
  *
+ *   node scripts/demo-produccion.js checadas [AAAA-MM-DD]
+ *       Pone las checadas (07:00 a 15:00) de los 8 trabajadores del ejemplo en ese día
+ *       (hoy si no se da fecha). Sólo en la empresa demo; no duplica ni checa a futuro.
+ *       El reparto de esas horas se hace en Producción → Mano de obra al DÍA SIGUIENTE.
+ *
  * LA CONTRASEÑA se genera sola y se imprime UNA VEZ aquí. No se guarda en ningún
  * archivo. Si la pierdes, corre «crear» otra vez.
  *
@@ -49,8 +54,8 @@ function claveProvisional() {
 
 async function main() {
   const modo = (process.argv[2] || '').toLowerCase();
-  if (!['crear', 'plantilla', 'borrar', 'frasco'].includes(modo)) {
-    console.log('Uso: node scripts/demo-produccion.js crear | plantilla | borrar | frasco   (ver el encabezado del archivo)');
+  if (!['crear', 'plantilla', 'borrar', 'frasco', 'checadas'].includes(modo)) {
+    console.log('Uso: node scripts/demo-produccion.js crear | plantilla | borrar | frasco | checadas [AAAA-MM-DD]   (ver el encabezado del archivo)');
     process.exitCode = 1;
     return;
   }
@@ -97,6 +102,19 @@ async function main() {
       console.log('──────────────────────────────────────────────');
       console.log('  Sal y vuelve a entrar al sistema (la empresa se volvió a crear).');
       console.log('  Pasos uno a uno: docs/PASOS_FRASCO_100MIL.xlsx');
+    } else if (modo === 'checadas') {
+      const e = await demo.empresaDemo(rfc);
+      if (!e) throw new Error(`No hay empresa demo con RFC ${rfc}.`);
+      if (!String(e.business_name || '').toUpperCase().startsWith('DEMO PRODUCCI')) {
+        throw new Error(`${rfc} no es la empresa demo (${e.business_name}): no se le ponen checadas de práctica.`);
+      }
+      const fr = require(`${base}/modules/produccion/demo-frasco.service`);
+      const r = await fr.checadasDemo(e.id, process.argv[3]);
+      if (r.puestas.length) console.log(` · Checadas del ${r.dia} (07:00 a 15:00): ${r.puestas.join(', ')}.`);
+      if (r.saltadas.length) console.log(` · Ya tenían checadas ese día (no se tocaron): ${r.saltadas.join(', ')}.`);
+      console.log(r.esHoy
+        ? `  El reparto de estas horas se hace MAÑANA en Producción → Mano de obra (desde y hasta ${r.dia}).`
+        : `  Ya puedes repartirlas en Producción → Mano de obra (desde y hasta ${r.dia}).`);
     } else if (modo === 'plantilla') {
       const e = await demo.empresaDemo(rfc);
       if (!e) throw new Error(`No hay empresa demo con RFC ${rfc}.`);

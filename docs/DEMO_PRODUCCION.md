@@ -49,6 +49,10 @@ consumo, 8 trabajadores de Nómina con **salario mínimo 2027** y su costo por h
 **IMSS 2027**, la receta autorizada y la orden fabricada, con checadas, reparto, entregas, devolución,
 cierre y póliza. El día de la fabricación es **ayer** (el reparto no admite días que no han pasado).
 
+Para fabricar tú otro lote (otros 100,000 de 250 ml, o 50,000 de 500 ml con receta nueva): **`docs/GUIA_FRASCOS_PASO_A_PASO.pdf`**.
+Como los trabajadores de la demo no tienen rostro enrolado, su asistencia de práctica se pone con
+`node scripts/demo-produccion.js checadas [AAAA-MM-DD]` (hoy si no se da fecha); el reparto, al día siguiente.
+
 Los pasos para recorrerlo, sin tecnicismos: **`docs/PASOS_FRASCO_100MIL.xlsx`** (hojas Pasos, Datos, Mano
 de obra 2027, Costo del lote, Póliza, Para practicar). Ensayo: `scripts/ensayo/demo-frasco.ts`.
 

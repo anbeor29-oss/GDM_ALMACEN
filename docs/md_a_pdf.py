@@ -1,6 +1,6 @@
 """Convierte un .md sencillo de docs/ a PDF (titulos, parrafos, listas, tablas, bloques de codigo).
 
-Uso:  python docs/md_a_pdf.py docs/ABC_PRODUCCION.md docs/ABC_PRODUCCION.pdf
+Uso:  python docs/md_a_pdf.py docs/ABC_PRODUCCION.md docs/ABC_PRODUCCION.pdf ["texto del pie"]
 """
 import re
 import sys
@@ -80,10 +80,10 @@ def tabla(filas, ancho):
     return t
 
 
-def convertir(md, pdf):
+def convertir(md, pdf, texto_pie='ABC del módulo de Producción'):
     lineas = open(md, encoding='utf-8').read().splitlines()
     doc = SimpleDocTemplate(pdf, pagesize=letter, leftMargin=1.8 * cm, rightMargin=1.8 * cm,
-                            topMargin=1.6 * cm, bottomMargin=1.6 * cm, title='ABC del modulo de Produccion')
+                            topMargin=1.6 * cm, bottomMargin=1.6 * cm, title=texto_pie)
     ancho = letter[0] - 3.6 * cm
     h = []
     i = 0
@@ -149,7 +149,7 @@ def convertir(md, pdf):
         c.saveState()
         c.setFont('Arial', 7.5)
         c.setFillColor(colors.grey)
-        c.drawString(1.8 * cm, 1 * cm, 'GDM NEXO — ABC del módulo de Producción')
+        c.drawString(1.8 * cm, 1 * cm, 'GDM NEXO — ' + texto_pie)
         c.drawRightString(letter[0] - 1.8 * cm, 1 * cm, f'Página {d.page}')
         c.restoreState()
 
@@ -157,4 +157,4 @@ def convertir(md, pdf):
 
 
 if __name__ == '__main__':
-    convertir(sys.argv[1], sys.argv[2])
+    convertir(*sys.argv[1:4])

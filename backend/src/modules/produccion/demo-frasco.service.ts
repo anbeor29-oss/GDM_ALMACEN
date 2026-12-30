@@ -320,3 +320,44 @@ export async function cargarFrasco(companyId: string, userId: string, email: str
 
   return { lineas, ordenId: o.id, folio, dia: DIA, manoObra: mo, cierre };
 }
+
+/**
+ * Checadas de práctica para los 8 trabajadores del ejemplo, un día (07:00 a 15:00).
+ *
+ * Los trabajadores de la demo no tienen rostro enrolado, así que nadie puede checarlos en el
+ * kiosco; sin checadas, el reparto de mano de obra sale en cero. Esto las pone, SÓLO en la
+ * empresa demo (lo valida quien llama). No pone checadas en días futuros ni duplica: si una
+ * persona ya tiene checadas ese día, la salta.
+ */
+export async function checadasDemo(companyId: string, fecha?: string) {
+  const hoy = (await query<any>(
+    `SELECT TO_CHAR((NOW() AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS hoy`)).rows[0].hoy as string;
+  const dia = fecha || hoy;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || Number.isNaN(Date.parse(dia))) {
+    throw new ValidationError(`La fecha va como AAAA-MM-DD (por ejemplo ${hoy}).`);
+  }
+  if (dia > hoy) throw new ValidationError(`${dia} todavía no llega: no se checa a futuro.`);
+  const emp = (await query<any>(
+    `SELECT id, num_empleado, nombre, apellido_pat FROM nomina_empleados
+      WHERE company_id = $1 AND num_empleado = ANY($2::text[]) ORDER BY num_empleado`,
+    [companyId, PERSONAS.map((p) => p.codigo)])).rows;
+  if (!emp.length) throw new ValidationError('Esta empresa no tiene los trabajadores del ejemplo: corre primero el modo frasco.');
+  const puestas: string[] = [];
+  const saltadas: string[] = [];
+  for (const e of emp) {
+    const ya = (await query<any>(
+      `SELECT 1 FROM checador_evento
+        WHERE company_id = $1 AND empleado_id = $2
+          AND (ts AT TIME ZONE 'America/Mexico_City')::date = $3::date LIMIT 1`, [companyId, e.id, dia])).rows.length;
+    if (ya) { saltadas.push(`${e.nombre} ${e.apellido_pat}`); continue; }
+    for (const [tipo, hora] of [['ENTRADA', '07:00'], ['SALIDA', '15:00']]) {
+      await query(
+        `INSERT INTO checador_evento (company_id, empleado_id, tipo, ts)
+         VALUES ($1,$2,$3,($4::date + $5::time)::timestamp AT TIME ZONE 'America/Mexico_City')`,
+        [companyId, e.id, tipo, dia, hora]);
+    }
+    puestas.push(`${e.nombre} ${e.apellido_pat}`);
+  }
+  const [a, m, d] = dia.split('-');
+  return { dia: `${d}/${m}/${a}`, esHoy: dia === hoy, puestas, saltadas };
+}

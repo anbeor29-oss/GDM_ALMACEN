@@ -116,7 +116,8 @@ ERRORES #216 y #217. Lo que falta:
    explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
 6. **Ejemplo del frasco (29/12/2026):** `CONFIRMAR=VACIAR node scripts/demo-produccion.js frasco` en el Web
    Shell de DESARROLLO deja un lote de 100,000 frascos fabricado de punta a punta; pasos en
-   `docs/PASOS_FRASCO_100MIL.xlsx`. **Falta de tu lado:** correrlo y recorrer los 24 pasos en pantalla.
+   `docs/PASOS_FRASCO_100MIL.xlsx`. Ya corrió en Render (29/12/2026). Para fabricar otro lote o el de 500 ml:
+   `docs/GUIA_FRASCOS_PASO_A_PASO.pdf` (modo `checadas` para la asistencia de práctica).
 7. **Consumo de energía en kWh (ERRORES #226):** si alguien capturó gas o diésel en m³/litros antes del
    29/12/2026, volver a capturarlo en kWh. La prima de riesgo del ejemplo (0.54355, clase I) es de práctica.
 

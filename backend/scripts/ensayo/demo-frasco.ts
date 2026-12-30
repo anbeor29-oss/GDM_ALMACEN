@@ -78,6 +78,15 @@ async function main() {
     check('arena: 25,000 − 10,000 = 15,000', st['ARENA-SIL'] === 15000, st['ARENA-SIL']);
     check('cajas: 10,000 − 4,167 + 167 = 6,000', st['CAJA-24'] === 6000, st['CAJA-24']);
 
+    /* Checadas de práctica (modo checadas): no a futuro, no duplica */
+    let futuro = '';
+    try { await fr.checadasDemo(c, '2099-01-01'); } catch (e: any) { futuro = e.message; }
+    check('checadas: no se checa a futuro', /todavía no llega/.test(futuro), futuro);
+    const ch1 = await fr.checadasDemo(c);
+    const ch2 = await fr.checadasDemo(c);
+    check('checadas: pone a los 8 y la segunda vez no duplica',
+      ch1.puestas.length === 8 && ch2.puestas.length === 0 && ch2.saltadas.length === 8, JSON.stringify([ch1, ch2]));
+
     /* Otra vez: vacía y carga, sin duplicar, conservando la contraseña */
     const hash = await demo.hashDelUsuarioDemo(RFC, EMAIL);
     check('el hash de la contraseña se puede leer para conservarlo', hash === 'HASH-ENSAYO-1', hash);
