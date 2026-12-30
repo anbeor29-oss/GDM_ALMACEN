@@ -28,6 +28,7 @@ import * as suaExport from './sua-export.service';
 import { validarArchivoSua } from './sua-export';
 import { armarLotePrueba } from './sua-lote-prueba.service';
 import * as parametros from './parametros.service';
+import * as registrosPatronales from './registros-patronales.service';
 import * as isn from './isn.service';
 import * as ejercicios from './ejercicios.service';
 import { tablasIsr, aniosConTablasIsr } from './tablas-isr.data';
@@ -1142,6 +1143,45 @@ router.put(
   soloAdmin,
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ success: true, data: await parametros.actualizar(companyId(req), req.body || {}) });
+  })
+);
+
+/* ── Registros patronales: uno o varios, cada uno con su clase y su prima ── */
+
+router.get(
+  '/registros-patronales',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await registrosPatronales.listar(companyId(req)) });
+  })
+);
+
+router.post(
+  '/registros-patronales',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await registrosPatronales.crear(companyId(req), req.body || {}) });
+  })
+);
+
+router.put(
+  '/registros-patronales/:id',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: await registrosPatronales.actualizar(companyId(req), String(req.params.id), req.body || {}),
+    });
+  })
+);
+
+router.post(
+  '/registros-patronales/:id/principal',
+  soloAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      data: await registrosPatronales.hacerPrincipal(companyId(req), String(req.params.id)),
+    });
   })
 );
 

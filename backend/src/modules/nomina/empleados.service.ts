@@ -26,6 +26,7 @@ import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError, ConflictError } from '../../middleware/errorHandler';
 import { tomarEdicion } from '../../utils/edicion';
 import * as nacimiento from './fecha-de-nacimiento';
+import * as registrosPatronales from './registros-patronales.service';
 
 /* ═══════════════════ CATÁLOGOS CERRADOS DEL ANEXO 20 ═══════════════════
  *
@@ -166,6 +167,8 @@ export interface DatosEmpleado {
   regimen_fiscal?: string;
   uso_cfdi?: string;
   puesto_id?: string;
+  /** En qué registro patronal cotiza. Con uno solo en la empresa, se pone solo. */
+  registro_patronal_id?: string | null;
   puesto?: string;
   departamento?: string;
   fecha_ingreso?: string;
@@ -310,6 +313,7 @@ function normalizar(d: DatosEmpleado, parcial: boolean): Record<string, any> {
 
   /* ── Relación laboral ── */
   if (d.puesto_id !== undefined) r.puesto_id = texto(d.puesto_id, 36);
+  if (d.registro_patronal_id !== undefined) r.registro_patronal_id = texto(d.registro_patronal_id, 36);
   if (d.puesto !== undefined) r.puesto = texto(d.puesto, 100);
   if (d.departamento !== undefined) r.departamento = texto(d.departamento, 100);
 
@@ -512,6 +516,12 @@ export function faltantesParaTimbrar(e: any): string[] {
   if (!e.tipo_jornada) f.push('tipo de jornada');
   if (Number(e.salario_diario) <= 0) f.push('salario diario');
   if (Number(e.salario_diario_integrado) <= 0) f.push('salario diario integrado');
+  /* Lo del registro patronal sólo a quien tiene patrón (NOM43). La clase de riesgo
+   * (NOM44) sale del puesto y, si el puesto no la tiene, del registro. */
+  if (registrosPatronales.conPatron(e.tipo_contrato)) {
+    if (!e.registro_patronal_id) f.push('registro patronal (se capturan en Nómina → Parámetros)');
+    if (!e.riesgo_puesto && !e.clase_riesgo_registro) f.push('clase de riesgo (del puesto o del registro patronal)');
+  }
   return f;
 }
 
@@ -548,7 +558,11 @@ const CAMPOS = `
   TO_CHAR(e.pension_desde, 'YYYY-MM-DD') AS pension_desde,
   e.pension_beneficiario, e.pension_num_oficio,
   e.activo, e.edicion, e.created_at, e.updated_at,
-  p.nombre AS puesto_catalogo, p.riesgo_puesto
+  p.nombre AS puesto_catalogo, p.riesgo_puesto,
+  /* El registro patronal en que cotiza, con SU prima: la prima es del registro
+   * (art. 74 LSS), no del trabajador. */
+  e.registro_patronal_id, rp.registro AS registro_patronal, rp.descripcion AS registro_patronal_descripcion,
+  rp.prima_riesgo, rp.clase_riesgo AS clase_riesgo_registro
 `;
 
 export interface FiltrosEmpleados {
@@ -584,6 +598,7 @@ export async function listar(companyId: string, f: FiltrosEmpleados = {}) {
     `SELECT ${CAMPOS}
        FROM nomina_empleados e
        LEFT JOIN nomina_puestos p ON p.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rp ON rp.id = e.registro_patronal_id
       WHERE ${cond.join(' AND ')}
       ORDER BY e.apellido_pat, e.apellido_mat NULLS FIRST, e.nombre`,
     args
@@ -596,6 +611,7 @@ export async function obtener(companyId: string, id: string) {
     `SELECT ${CAMPOS}, e.foto
        FROM nomina_empleados e
        LEFT JOIN nomina_puestos p ON p.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rp ON rp.id = e.registro_patronal_id
       WHERE e.id = $1 AND e.company_id = $2 AND e.deleted_at IS NULL`,
     [id, companyId]
   );
@@ -714,6 +730,7 @@ export async function buscarPorIdentidad(
     `SELECT ${CAMPOS}
        FROM nomina_empleados e
        LEFT JOIN nomina_puestos p ON p.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rp ON rp.id = e.registro_patronal_id
       WHERE e.company_id = $1 AND e.deleted_at IS NULL
         AND (($2::varchar IS NOT NULL AND e.rfc = $2::varchar)
           OR ($3::varchar IS NOT NULL AND e.curp = $3::varchar))
@@ -744,6 +761,10 @@ export async function crear(companyId: string, datos: DatosEmpleado) {
 
   return transaction(async (client: PoolClient) => {
     await verificarNoDuplicado(client, companyId, d.num_empleado, d.rfc, null);
+    /* Con un solo registro no hay nada que elegir; con varios, el elegido o el
+     * principal. (El trigger de la base hace lo mismo para las demás altas.) */
+    d.registro_patronal_id = await registrosPatronales.resolverParaEmpleado(
+      companyId, d.tipo_contrato, d.registro_patronal_id, client);
 
     const cols = Object.keys(d);
     const vals = cols.map((c) => d[c]);
@@ -770,6 +791,23 @@ export async function actualizar(companyId: string, id: string, datos: DatosEmpl
     await tomarEdicion(client, 'nomina_empleados', id, datos.edicion);
 
     await verificarNoDuplicado(client, companyId, d.num_empleado, d.rfc, id);
+
+    /* Cambiarlo de registro: el nuevo tiene que ser de la empresa y estar activo.
+     * Si viene el mismo que ya tenía, se respeta aunque esté de baja (para poder
+     * editar el expediente de alguien que ya no trabaja ahí). */
+    if (d.registro_patronal_id) {
+      const act = await transactionQuery<any>(
+        client, 'SELECT registro_patronal_id, tipo_contrato FROM nomina_empleados WHERE id = $1 AND company_id = $2',
+        [id, companyId]);
+      if (act.rows[0] && act.rows[0].registro_patronal_id !== d.registro_patronal_id) {
+        d.registro_patronal_id = await registrosPatronales.resolverParaEmpleado(
+          companyId, d.tipo_contrato ?? act.rows[0].tipo_contrato, d.registro_patronal_id, client);
+      }
+    } else if (d.registro_patronal_id === null) {
+      /* «Ninguno» no es una opción para quien tiene patrón: lo decide el trigger
+       * (el único o el principal). */
+      delete d.registro_patronal_id;
+    }
 
     const cols = Object.keys(d);
     const sets = cols.map((c, i) => `${c} = $${i + 3}`);
@@ -960,6 +998,7 @@ async function obtenerEnTransaccion(client: PoolClient, companyId: string, id: s
     `SELECT ${CAMPOS}
        FROM nomina_empleados e
        LEFT JOIN nomina_puestos p ON p.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rp ON rp.id = e.registro_patronal_id
       WHERE e.id = $1 AND e.company_id = $2`,
     [id, companyId]
   );

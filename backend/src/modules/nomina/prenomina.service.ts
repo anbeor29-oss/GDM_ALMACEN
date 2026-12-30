@@ -300,9 +300,10 @@ export async function calcular(
             TO_CHAR(e.pension_desde,   'YYYY-MM-DD') AS pension_desde,
             e.infonavit_seguro_danos,
             e.tiene_pension_alimenticia, e.pension_tipo, e.pension_monto,
-            e.tipo_regimen, pu.riesgo_puesto
+            e.tipo_regimen, COALESCE(pu.riesgo_puesto, rpe.clase_riesgo) AS riesgo_puesto
        FROM nomina_empleados e
        LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rpe ON rpe.id = e.registro_patronal_id
       WHERE ${cond.join(' AND ')}
       ORDER BY e.apellido_pat, e.apellido_mat NULLS FIRST, e.nombre`,
     args
@@ -587,7 +588,7 @@ export async function calcular(
       salarioDiario: sd,
     }).problemas;
     if (emp.registro_patronal && !e.riesgo_puesto) {
-      delCfdi.push('Falta la clase de riesgo del puesto: se captura en el catálogo de puestos (NOM44).');
+      delCfdi.push('Falta la clase de riesgo (NOM44): se captura en el catálogo de puestos o en su registro patronal (Nómina → Parámetros).');
     }
     if (delCfdi.length) {
       faltantes.push('datos del CFDI (ver avisos)');

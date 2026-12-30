@@ -57,6 +57,7 @@ const VACIO: Record<string, any> = {
   regimen_fiscal: '605', uso_cfdi: 'CN01',
   puesto: '', departamento: '', fecha_ingreso: '',
   tipo_contrato: '01', tipo_regimen: '02', tipo_jornada: '',
+  registro_patronal_id: '',
   periodicidad_pago: '04', tipo_nomina: 'O',
   entidad_federativa: '', zona_geografica: 'general',
   salario_diario: '', salario_diario_integrado: '',
@@ -546,6 +547,12 @@ export function EmpleadoModal({ empleado, inicial, origen, soloDevolver, onClose
   const puestosQ = useQuery({ queryKey: ['nomina-puestos'], queryFn: () => api.getNominaPuestos() });
   const deptosQ = useQuery({ queryKey: ['nomina-departamentos'], queryFn: () => api.getNominaDepartamentos() });
   const puestos: any[] = puestosQ.data?.data?.puestos || [];
+  /* Los registros patronales de la empresa. Con uno, se muestra y ya; con
+   * varios, se elige (si no, va al principal). Uno dado de baja sólo aparece si
+   * es el que ya tenía el trabajador. */
+  const registrosQ = useQuery({ queryKey: ['nomina-registros-patronales'], queryFn: () => api.getRegistrosPatronales() });
+  const registros: any[] = (registrosQ.data?.data || [])
+    .filter((r: any) => r.activo || r.id === empleado?.registro_patronal_id);
   const departamentos: any[] = deptosQ.data?.data?.departamentos || [];
 
   const agregarPuesto = async (nombre: string) => {
@@ -1081,6 +1088,7 @@ export function EmpleadoModal({ empleado, inicial, origen, soloDevolver, onClose
                 icono={<FileSignature size={14} />}>
                 <div className="space-y-3">
                   <Selector {...cc} k="tipo_contrato" label="Tipo de contrato" opciones={c?.tiposContrato} />
+                  <RegistroPatronalDelTrabajador f={f} set={set} registros={registros} />
                   <Selector {...cc} k="tipo_regimen" label="Tipo de régimen" opciones={c?.tiposRegimen} />
                   <Selector {...cc} k="tipo_jornada" label="Tipo de jornada" opciones={c?.tiposJornada} incluirVacio />
                 </div>
@@ -1292,3 +1300,61 @@ export function EmpleadoModal({ empleado, inicial, origen, soloDevolver, onClose
 }
 
 export default EmpleadoModal;
+
+/* Contratos sin relación de trabajo: su CFDI no lleva registro patronal (NOM43). */
+const CONTRATOS_SIN_REGISTRO = ['09', '10', '99'];
+const ROMANO: Record<string, string> = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV', '5': 'V' };
+
+const textoRegistro = (r: any) =>
+  [r.registro, r.descripcion, r.clase_riesgo ? `clase ${ROMANO[r.clase_riesgo]}` : null,
+   r.prima_riesgo != null ? `prima ${r.prima_riesgo} %` : 'prima sin capturar']
+    .filter(Boolean).join(' · ');
+
+/** En qué registro patronal cotiza: con uno solo no hay nada que elegir. */
+function RegistroPatronalDelTrabajador({ f, set, registros }: { f: any; set: (k: string, v: any) => void; registros: any[] }) {
+  if (CONTRATOS_SIN_REGISTRO.includes(String(f.tipo_contrato || ''))) {
+    return (
+      <div>
+        <label className={ETIQUETA}>Registro patronal (IMSS)</label>
+        <p className="text-[11px] text-gray-500">
+          Este tipo de contrato no tiene relación de trabajo: el recibo no lleva registro patronal (NOM43).
+        </p>
+      </div>
+    );
+  }
+  if (registros.length === 0) {
+    return (
+      <div>
+        <label className={ETIQUETA}>Registro patronal (IMSS)</label>
+        <p className="text-[11px] text-amber-700">
+          La empresa todavía no tiene registro patronal: se captura en Nómina → Parámetros. Al capturarlo,
+          este trabajador queda en él solo.
+        </p>
+      </div>
+    );
+  }
+  if (registros.length === 1) {
+    return (
+      <div>
+        <label className={ETIQUETA}>Registro patronal (IMSS)</label>
+        <p className={`${CAMPO} bg-gray-50 text-gray-700`}>{textoRegistro(registros[0])}</p>
+        <p className="text-[11px] text-gray-500 mt-1">La empresa tiene un solo registro: se toma solo, con su prima.</p>
+      </div>
+    );
+  }
+  const principal = registros.find((r) => r.es_principal) || registros[0];
+  return (
+    <div>
+      <label className={ETIQUETA}>Registro patronal (IMSS)</label>
+      <select className={CAMPO} value={f.registro_patronal_id || principal.id}
+        onChange={(e) => set('registro_patronal_id', e.target.value)}>
+        {registros.map((r) => (
+          <option key={r.id} value={r.id}>{textoRegistro(r)}{r.es_principal ? ' (principal)' : ''}</option>
+        ))}
+      </select>
+      <p className="text-[11px] text-gray-500 mt-1">
+        La cuota de riesgos de trabajo sale con la prima del registro que elijas.
+      </p>
+    </div>
+  );
+}

@@ -26,6 +26,7 @@
  */
 
 import { query } from '../../config/database';
+import * as registros from './registros-patronales.service';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 
 /** Mínimos de ley — se proponen en la pantalla, no se guardan por su cuenta. */
@@ -70,6 +71,9 @@ export async function obtener(companyId: string) {
       fi_prima_vac_pct: c.fi_prima_vac_pct === null ? null : Number(c.fi_prima_vac_pct),
     } as ParametrosPatronales,
     sugeridos: MINIMOS_DE_LEY,
+    /* Todos los registros patronales de la empresa; el principal es el de arriba. */
+    registros: await registros.listar(companyId),
+    primaMediaPorClase: registros.PRIMA_MEDIA_POR_CLASE,
     /* Qué impide todavía correr una nómina. La pantalla lo enseña completo en
      * vez de fallar campo por campo al primer intento de cálculo. */
     faltantes: faltantes(c),
@@ -163,6 +167,12 @@ export async function actualizar(companyId: string, d: Partial<ParametrosPatrona
     args
   );
   if (r.rowCount === 0) throw new NotFoundError('La empresa no existe');
+
+  /* El registro y la prima de aquí son los del PRINCIPAL: se reflejan en la
+   * tabla de registros para que no haya dos versiones. */
+  if (d.registro_patronal !== undefined || d.prima_riesgo !== undefined) {
+    await registros.sincronizarDesdeEmpresa(companyId);
+  }
 
   return obtener(companyId);
 }

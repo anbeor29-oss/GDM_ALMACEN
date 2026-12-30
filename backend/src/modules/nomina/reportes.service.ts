@@ -348,12 +348,14 @@ export async function imss(companyId: string, f: Filtro) {
   } else {
     /* El SBC y los días salen de los recibos: son los que se pagaron. */
     const detalle = await query<any>(
-      `SELECT r.num_empleado, e.salario_diario_integrado AS sbc, SUM(r.dias) AS dias
+      `SELECT r.num_empleado, e.salario_diario_integrado AS sbc, SUM(r.dias) AS dias,
+              rpe.prima_riesgo AS prima_registro
          FROM nomina_recibos r
          JOIN nomina_periodos p ON p.id = r.periodo_id
          LEFT JOIN nomina_empleados e ON e.id = r.empleado_id
+         LEFT JOIN nomina_registros_patronales rpe ON rpe.id = e.registro_patronal_id
         WHERE ${cond}
-        GROUP BY r.num_empleado, e.salario_diario_integrado`,
+        GROUP BY r.num_empleado, e.salario_diario_integrado, rpe.prima_riesgo`,
       args
     );
 
@@ -361,7 +363,9 @@ export async function imss(companyId: string, f: Filtro) {
     const emp = await query<any>(
       `SELECT prima_riesgo FROM companies WHERE id = $1`, [companyId]
     );
-    const prima = emp.rows[0]?.prima_riesgo ?? null;
+    /* La prima es la del registro patronal en que cotiza cada quien; si el
+     * expediente no tiene registro (anterior a esta versión), la de la empresa. */
+    const primaEmpresa = emp.rows[0]?.prima_riesgo ?? null;
 
     if (ej) {
       for (const x of detalle.rows) {
@@ -370,7 +374,7 @@ export async function imss(companyId: string, f: Filtro) {
           dias: Number(x.dias) || 0,
           umaDiaria: ej.umaDiaria,
           salarioMinimo: ej.smgGeneral,
-          primaRiesgo: prima === null ? null : Number(prima),
+          primaRiesgo: (x.prima_registro ?? primaEmpresa) === null ? null : Number(x.prima_registro ?? primaEmpresa),
           tasas: cuota,
         });
         porTrabajador.set(x.num_empleado, c);

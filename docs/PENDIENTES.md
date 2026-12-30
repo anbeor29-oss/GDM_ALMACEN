@@ -5,6 +5,23 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟡 REGISTROS PATRONALES Y PRIMA POR TRABAJADOR — hechos (30/12/2026), falta verlos en pantalla
+
+Migración `2027-01-01j_registros_patronales.sql` (BITACORA 30/12 (13)). Con un registro, cada trabajador toma su
+prima solo; con varios, se elige en el alta. Lo que falta:
+1. 👤 **Desplegar:** correr la migración en Render (`node -r dotenv/config scripts/migrate-up.js` en el Web Shell)
+   y subir el ZIP. Después, en Nómina → Parámetros, capturar la **clase de riesgo** de cada registro (nace vacía:
+   NEXO no la deduce de la prima).
+2. 👤 Abrir Parámetros y el alta de un trabajador con uno y con dos registros (no se vieron en el navegador).
+3. **Cotejar:** `RiesgoPuesto` toma la clase del registro cuando el puesto no la tiene. La guía de llenado describe
+   la clave como la clase en que se inscribe el patrón; confirmarlo con el contador.
+4. **Al juntar `nomina-enero`:** choca en `faltantesParaTimbrar` (allá usa `CONTRATOS_SIN_PATRON`; aquí
+   `registros-patronales.service.CONTRATOS_SIN_REGISTRO`, la misma lista: dejar una sola) y en las consultas de
+   `cierre.service.ts`. En `importar-xml`, la propuesta de allá llama a `faltantesParaTimbrar` sin
+   `registro_patronal_id`: pasarle el que se resolvió.
+5. Los encabezados de los reportes (lista de raya, Excel) siguen mostrando el registro principal, no el de cada
+   trabajador.
+
 ## 🟢 RMF 2027 (DOF 29/12/2026) — revisada y aplicada (29/12/2026)
 
 Detalle en `docs/RMF_2027.md`. Hecho: Anexo 8 cotejado (19 tablas, 0 diferencias; migración `2027-01-01i`);
@@ -89,8 +106,8 @@ ERRORES #216 y #217. Lo que falta:
 **Al desplegar (tuyo):**
 1. Correr la migración `2026-12-31c_uma_2016_2026.sql` en Render y firmar la UMA de cada año en
    Contabilidad → Indicadores (nace sin confirmar).
-2. Cada puesto con trabajadores del IMSS necesita su **clase de riesgo** en el catálogo de puestos:
-   sin ella el recibo no se timbra (NOM44) y la prenómina lo avisa.
+2. Cada trabajador del IMSS necesita su **clase de riesgo** (NOM44): la del puesto o, si el puesto no la trae,
+   la de su registro patronal (Nómina → Parámetros, desde el 30/12/2026). Sin ninguna, la prenómina lo avisa.
 
 **Interpretaciones que espera el contador (no se cambian sin su palabra):**
 3. Separación y jubilación: `IngresoAcumulable` = lo gravado e `IngresoNoAcumulable` = 0. La guía dice
@@ -103,7 +120,7 @@ ERRORES #216 y #217. Lo que falta:
 
 **Huecos conocidos:**
 7. Un recibo cerrado antes de hoy toma el `RiesgoPuesto` del puesto **actual** del trabajador.
-8. `empleados.faltantesParaTimbrar` todavía no menciona la clase de riesgo.
+8. ~~`empleados.faltantesParaTimbrar` todavía no menciona la clase de riesgo.~~ Hecho el 30/12/2026: pide registro y clase.
 9. Salarios mínimos y UMI 2019–2025 sin cotejar; la UMI 2016–2018 quedó vacía.
 10. La fecha de más de 72 h y la CURP del patrón persona física: arriba, en «Timbrar nómina con SW».
 

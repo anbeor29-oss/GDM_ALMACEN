@@ -11,6 +11,39 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 30/12/2026 (13) — Registros patronales: la prima de riesgo de cada trabajador
+
+**Pedido del usuario:** «Paso 1, si solo existe un registro patronal, toma el valor de la prima para cada
+trabajador. Segundo amplía para que la empresa tenga otro registro patronal con otro riesgo, y cuando des de alta
+un trabajador podamos elegir entre los distintos registros patronales.» (Pedido explícito aunque la nómina se
+retomaba después del 04/01/2027.)
+**Hecho:**
+- Migración `2027-01-01j_registros_patronales.sql`: tabla `nomina_registros_patronales` (registro, descripción,
+  clase I–V, prima 0.5–15 %, principal, activo) y `nomina_empleados.registro_patronal_id`. El registro que ya tenía
+  cada empresa pasa a ser su PRINCIPAL y sus trabajadores con patrón quedan ligados. El principal se sigue copiando
+  a `companies.registro_patronal/prima_riesgo`, así que lo que ya los leía no cambia.
+- **Paso 1 en la base:** trigger `trg_nomina_empleado_registro_patronal`. Toda alta (pantalla, CONTPAQ, XML,
+  scripts) sin registro elegido queda en el único de la empresa o en el principal; los contratos 09, 10 y 99 quedan
+  sin registro (NOM43); uno de otra empresa se rechaza. Al capturar el primer registro, los trabajadores que no
+  tenían quedan en él.
+- **Paso 2:** Nómina → Parámetros muestra la tabla de registros (agregar, editar, hacer principal, dar de baja,
+  cuántos trabajadores tiene cada uno; botón opcional con la prima media de la clase, art. 73 LSS). En el
+  expediente: con un registro sólo se muestra; con varios, un selector (por omisión el principal).
+- **Quién lo usa:** el CFDI del recibo lleva el registro del trabajador (`Emisor/@RegistroPatronal`). La cuota
+  patronal del reporte IMSS usa la prima de su registro. IDSE y SUA arman un archivo por registro y se niegan a
+  mezclar (dicen quién va en cuál). El importador de XML acepta cualquier registro de la empresa y liga al
+  trabajador al del recibo. `RiesgoPuesto`: si el puesto no trae la clase, se toma la del registro.
+  `faltantesParaTimbrar` ya pide registro y clase de riesgo (PENDIENTES § nodos, punto 8).
+**Verificado:** 18 pruebas nuevas (sabotaje: quitar «con uno solo, ése» y el registro del trabajador en el CFDI →
+2 fallan). Trigger en la base local dentro de una transacción deshecha: un registro → se asigna solo; asimilado →
+sin registro; con dos → el elegido o el principal; dos principales → no; registro de otra empresa → no. Segunda
+corrida de la migración no duplica. EXPLAIN de las consultas nuevas. jest 155 / 3,273; tsc back y front limpios; ZIP
+regenerado (9,070 KB) con los textos nuevos.
+**No verificado:** las dos pantallas en el navegador; no corrió en Render. Choque esperado con la rama
+`nomina-enero` en `empleados.service.ts` (`faltantesParaTimbrar`), `cierre.service.ts` y `importar-xml.service.ts`.
+
+---
+
 ## 29/12/2026 (12) — Miscelánea Fiscal 2027: cotejo y actualización
 
 **Pedido del usuario:** «aquí está la miscelánea fiscal 2027, actualiza todo lo de NEXO que tengas que actualizar»

@@ -12,6 +12,7 @@
  */
 
 import { query, transaction } from '../../config/database';
+import * as registrosPatronales from './registros-patronales.service';
 import { ValidationError } from '../../middleware/errorHandler';
 import { enMexicoSinZona } from '../../utils/fecha-mx';
 import {
@@ -74,19 +75,10 @@ export async function generar(
     throw new ValidationError('Selecciona al menos un trabajador.');
   }
 
-  const emp = await query<{ registro_patronal: string | null }>(
-    'SELECT registro_patronal FROM companies WHERE id = $1',
-    [companyId],
-  );
-  const registroPatronal = emp.rows[0]?.registro_patronal;
-  if (!registroPatronal) {
-    throw new ValidationError(
-      'La empresa no tiene registro patronal ante el IMSS. Captúralo en ' +
-      'Nómina → Parámetros antes de generar movimientos afiliatorios.',
-    );
-  }
-
   const ids = entradas.map((e) => e.empleadoId);
+  /* El del registro en que cotizan; si son de dos registros, no se mezcla. */
+  const registroPatronal = await registrosPatronales.registroUnicoDe(
+    companyId, ids, 'los movimientos afiliatorios');
   const r = await query<FilaEmpleado>(
     `SELECT e.id, e.num_empleado, e.nombre, e.apellido_pat, e.apellido_mat,
             TRIM(e.nombre || ' ' || e.apellido_pat || ' ' || COALESCE(e.apellido_mat,'')) AS nombre_completo,
@@ -165,15 +157,8 @@ export async function generarMixto(
     throw new ValidationError('Marca al menos un movimiento para el archivo.');
   }
 
-  const emp = await query<{ registro_patronal: string | null }>(
-    'SELECT registro_patronal FROM companies WHERE id = $1', [companyId],
-  );
-  const registroPatronal = emp.rows[0]?.registro_patronal;
-  if (!registroPatronal) {
-    throw new ValidationError(
-      'La empresa no tiene registro patronal ante el IMSS. Captúralo en Nómina → Parámetros.',
-    );
-  }
+  const registroPatronal = await registrosPatronales.registroUnicoDe(
+    companyId, entradas.map((e) => e.empleadoId), 'los movimientos afiliatorios');
 
   const ids = entradas.map((e) => e.empleadoId);
   const r = await query<FilaEmpleado>(
@@ -337,15 +322,12 @@ export async function generarDesdePendientes(
     throw new ValidationError('Selecciona al menos un movimiento.');
   }
 
-  const emp = await query<{ registro_patronal: string | null }>(
-    'SELECT registro_patronal FROM companies WHERE id = $1', [companyId],
+  const deQuien = await query<{ empleado_id: string }>(
+    'SELECT empleado_id FROM nomina_idse_pendientes WHERE company_id = $1 AND id::text = ANY($2::text[])',
+    [companyId, ids],
   );
-  const registroPatronal = emp.rows[0]?.registro_patronal;
-  if (!registroPatronal) {
-    throw new ValidationError(
-      'La empresa no tiene registro patronal ante el IMSS. Captúralo en Nómina → Parámetros.',
-    );
-  }
+  const registroPatronal = await registrosPatronales.registroUnicoDe(
+    companyId, deQuien.rows.map((x) => x.empleado_id), 'los movimientos afiliatorios');
 
   const r = await query<any>(
     `SELECT p.id, p.empleado_id, p.tipo, TO_CHAR(p.fecha, 'YYYY-MM-DD') AS fecha, p.causa_baja, p.sbc AS sbc_pend,

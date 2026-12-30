@@ -19,6 +19,7 @@
  */
 
 import { query, transaction } from '../../config/database';
+import * as registrosPatronales from './registros-patronales.service';
 import { ValidationError } from '../../middleware/errorHandler';
 import { enMexicoSinZona } from '../../utils/fecha-mx';
 import {
@@ -98,18 +99,10 @@ const CAMPOS = `
 
 /* ─────────────────────────  Datos de la empresa  ──────────────────────────── */
 
-async function registroPatronal(companyId: string): Promise<string> {
-  const r = await query<{ registro_patronal: string | null }>(
-    'SELECT registro_patronal FROM companies WHERE id = $1', [companyId],
-  );
-  const rp = (r.rows[0]?.registro_patronal || '').trim();
-  if (!rp) {
-    throw new ValidationError(
-      'La empresa no tiene registro patronal ante el IMSS. Captúralo en ' +
-      'Nómina → Parámetros antes de generar archivos para el SUA.',
-    );
-  }
-  return rp;
+/** El registro de los trabajadores del lote: el SUA trabaja por registro, así
+ * que un lote con gente de dos registros no se arma. */
+async function registroPatronal(companyId: string, empleadoIds: string[]): Promise<string> {
+  return registrosPatronales.registroUnicoDe(companyId, empleadoIds, 'los archivos para el SUA');
 }
 
 async function empleados(companyId: string, ids: string[]): Promise<Map<string, FilaEmpleado>> {
@@ -284,7 +277,7 @@ export async function altas(
   if (!Array.isArray(entradas) || entradas.length === 0) {
     throw new ValidationError('Selecciona al menos un trabajador.');
   }
-  const rp = await registroPatronal(companyId);
+  const rp = await registroPatronal(companyId, entradas.map((e) => e.empleadoId));
   const porId = await empleados(companyId, entradas.map((e) => e.empleadoId));
 
   const trabajadores: TrabajadorSua[] = [];
@@ -376,7 +369,7 @@ export async function movimientos(
   if (!Array.isArray(entradas) || entradas.length === 0) {
     throw new ValidationError('Selecciona al menos un movimiento.');
   }
-  const rp = await registroPatronal(companyId);
+  const rp = await registroPatronal(companyId, entradas.map((e) => e.empleadoId));
   const porId = await empleados(companyId, entradas.map((e) => e.empleadoId));
 
   const movtos: MovimientoSua[] = [];
@@ -479,7 +472,7 @@ export async function creditos(
   if (!Array.isArray(entradas) || entradas.length === 0) {
     throw new ValidationError('Selecciona al menos un crédito.');
   }
-  const rp = await registroPatronal(companyId);
+  const rp = await registroPatronal(companyId, entradas.map((e) => e.empleadoId));
   const porId = await empleados(companyId, entradas.map((e) => e.empleadoId));
 
   const movtos: CreditoSua[] = [];

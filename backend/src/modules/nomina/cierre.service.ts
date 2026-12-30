@@ -227,7 +227,7 @@ export function construirXmlPretimbre(datos: {
                      FechaInicialPago="${x(periodo.fecha_inicio)}"
                      FechaFinalPago="${x(periodo.fecha_fin)}"
                      NumDiasPagados="${recibo.dias}">
-      <nomina12:Emisor RegistroPatronal="${x(empresa.registro_patronal || '')}"/>
+      <nomina12:Emisor RegistroPatronal="${x(empleado.registro_patronal_emp || empresa.registro_patronal || '')}"/>
       <nomina12:Receptor Curp="${x(recibo.curp || '')}"
                          NumSeguridadSocial="${x(recibo.nss || '')}"
                          FechaInicioRelLaboral="${x(empleado.fecha_ingreso || '')}"
@@ -348,10 +348,12 @@ export async function cerrarPeriodo(
   const detalles = await query<any>(
     `SELECT e.id, e.curp, e.nss, e.codigo_postal, e.regimen_fiscal, e.tipo_contrato, e.tipo_regimen,
             e.tipo_jornada, e.entidad_federativa, e.departamento, e.puesto, e.email,
-            e.salario_diario, e.salario_diario_integrado, e.rfc, pu.riesgo_puesto,
+            e.salario_diario, e.salario_diario_integrado, e.rfc, COALESCE(pu.riesgo_puesto, rpe.clase_riesgo) AS riesgo_puesto,
+            rpe.registro AS registro_patronal_emp,
             TO_CHAR(e.fecha_ingreso, 'YYYY-MM-DD') AS fecha_ingreso
        FROM nomina_empleados e
        LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rpe ON rpe.id = e.registro_patronal_id
       WHERE e.company_id = $1 AND e.id = ANY($2::uuid[])`,
     [companyId, pre.renglones.map((r) => r.empleado_id)]
   );
@@ -551,11 +553,12 @@ export async function xmlDelRecibo(companyId: string, id: string) {
   const r = await query<any>(
     `SELECT r.num_empleado, r.nombre, r.estatus, r.xml_pretimbre, r.xml_timbrado,
             r.origen, r.percepciones, r.deducciones, r.subsidio_aplicado, p.es_asimilados,
-            pu.riesgo_puesto
+            COALESCE(pu.riesgo_puesto, rpe.clase_riesgo) AS riesgo_puesto
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
        LEFT JOIN nomina_empleados e ON e.id = r.empleado_id AND e.company_id = r.company_id
        LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rpe ON rpe.id = e.registro_patronal_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [id, companyId]
   );
@@ -615,11 +618,12 @@ export async function timbrarRecibo(companyId: string, reciboId: string) {
   const r = await query<any>(
     `SELECT r.id, r.num_empleado, r.nombre, r.estatus, r.uuid, r.xml_pretimbre, r.origen,
             r.percepciones, r.deducciones, r.total_otros_pagos, r.subsidio_aplicado, r.neto,
-            p.es_asimilados, pu.riesgo_puesto
+            p.es_asimilados, COALESCE(pu.riesgo_puesto, rpe.clase_riesgo) AS riesgo_puesto
        FROM nomina_recibos r
        JOIN nomina_periodos p ON p.id = r.periodo_id
        LEFT JOIN nomina_empleados e ON e.id = r.empleado_id AND e.company_id = r.company_id
        LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rpe ON rpe.id = e.registro_patronal_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [reciboId, companyId]
   );

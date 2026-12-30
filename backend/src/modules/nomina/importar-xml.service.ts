@@ -117,6 +117,13 @@ export async function proponerDesdeXml(
   const normalizarRp = (v: any) => String(v || '').toUpperCase().replace(/[\s-]/g, '').trim();
   const rpDelRecibo = normalizarRp(det.nomina.registroPatronal);
   const rpDeLaEmpresa = normalizarRp(empresa.registro_patronal);
+  /* La empresa puede tener varios registros: el recibo vale si trae CUALQUIERA de
+   * los suyos, y el trabajador queda en ése. */
+  const susRegistros = (await query<{ id: string; registro: string }>(
+    'SELECT id, registro FROM nomina_registros_patronales WHERE company_id = $1',
+    [companyId]
+  )).rows;
+  const registroDelRecibo = susRegistros.find((x) => x.registro === rpDelRecibo) || null;
 
   /* SÓLO SE DETIENE CUANDO DE VERDAD NO COINCIDEN.
    *
@@ -130,10 +137,11 @@ export async function proponerDesdeXml(
    * No tener con qué comparar no es lo mismo que no coincidir. Cuando falta, se
    * avisa fuerte y se ofrece el del recibo para capturarlo; cuando hay dos y son
    * distintos, ahí sí no pasa. */
-  if (rpDeLaEmpresa && rpDelRecibo && rpDelRecibo !== rpDeLaEmpresa) {
+  if (rpDeLaEmpresa && rpDelRecibo && rpDelRecibo !== rpDeLaEmpresa && !registroDelRecibo) {
+    const cuales = [...new Set([rpDeLaEmpresa, ...susRegistros.map((x) => x.registro)])].join(', ');
     throw new ValidationError(
       `El recibo viene del registro patronal ${rpDelRecibo} y esta empresa opera con ` +
-      `el ${rpDeLaEmpresa}. Ese trabajador cotiza en otro registro: importarlo aquí lo ` +
+      `${cuales}. Ese trabajador cotiza en otro registro: importarlo aquí lo ` +
       'pondría en una nómina que no le corresponde.'
     );
   }
@@ -348,6 +356,8 @@ export async function proponerDesdeXml(
     datos.num_empleado = await empleados.siguienteNumero(companyId);
     origen.num_empleado = 'deducido';
   }
+
+  if (registroDelRecibo) (datos as any).registro_patronal_id = registroDelRecibo.id;
 
   return {
     yaExiste: null,

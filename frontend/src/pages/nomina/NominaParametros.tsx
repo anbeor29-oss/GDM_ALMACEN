@@ -24,6 +24,7 @@ import { useCapacidades, CAP } from '@/utils/capacidades';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import { aTextoMx } from '@/components/CampoFecha';
 import { ImpuestoSobreNomina } from './ImpuestoSobreNomina';
+import { RegistrosPatronales } from './RegistrosPatronales';
 
 export function NominaParametrosPage() {
   const qc = useQueryClient();
@@ -37,7 +38,7 @@ export function NominaParametrosPage() {
   const d: any = q.data?.data;
 
   const [form, setForm] = useState<any>({
-    registro_patronal: '', prima_riesgo: '', fi_aguinaldo_dias: '', fi_prima_vac_pct: '',
+    fi_aguinaldo_dias: '', fi_prima_vac_pct: '',
   });
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
@@ -45,8 +46,6 @@ export function NominaParametrosPage() {
   useEffect(() => {
     if (!d?.parametros) return;
     setForm({
-      registro_patronal: d.parametros.registro_patronal ?? '',
-      prima_riesgo:      d.parametros.prima_riesgo ?? '',
       fi_aguinaldo_dias: d.parametros.fi_aguinaldo_dias ?? '',
       fi_prima_vac_pct:  d.parametros.fi_prima_vac_pct ?? '',
     });
@@ -67,8 +66,6 @@ export function NominaParametrosPage() {
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     guardar.mutate({
-      registro_patronal: form.registro_patronal || null,
-      prima_riesgo:      form.prima_riesgo === '' ? null : Number(form.prima_riesgo),
       fi_aguinaldo_dias: form.fi_aguinaldo_dias === '' ? undefined : Number(form.fi_aguinaldo_dias),
       fi_prima_vac_pct:  form.fi_prima_vac_pct === '' ? undefined : Number(form.fi_prima_vac_pct),
     });
@@ -133,40 +130,14 @@ export function NominaParametrosPage() {
       )}
 
       <form onSubmit={onSubmit} className="bg-white rounded-lg shadow border p-5 space-y-5">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Registro patronal ante el IMSS
-          </label>
-          <input
-            className={`${campo} font-mono uppercase`}
-            value={form.registro_patronal}
-            maxLength={11}
-            disabled={!esAdmin}
-            onChange={(e) => setForm({ ...form, registro_patronal: e.target.value.toUpperCase() })}
-            placeholder="Y5512345108"
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            11 posiciones, como aparece en la tarjeta de identificación patronal. Va en cada recibo.
-          </p>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Prima de riesgo de trabajo (%)
-          </label>
-          <input
-            type="number" step="0.00001" min="0.5" max="15"
-            className={campo}
-            value={form.prima_riesgo}
-            disabled={!esAdmin}
-            onChange={(e) => setForm({ ...form, prima_riesgo: e.target.value })}
-            placeholder="0.54355"
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            La que el IMSS determinó para esta empresa, como porcentaje (0.54355, no 0.0054355).
-            Se revisa cada febrero y cambia la cuota patronal.
-          </p>
-        </div>
+        {/* El registro y la prima ya no son un solo campo: la empresa puede tener
+            varios registros, cada uno con su clase y su prima. Se guardan solos,
+            sin el botón de abajo (que es para el factor de integración). */}
+        <RegistrosPatronales
+          esAdmin={esAdmin}
+          registros={d?.registros || []}
+          primaMedia={d?.primaMediaPorClase}
+        />
 
         <div className="border-t pt-5">
           <p className="text-sm font-medium text-gray-700">Factor de integración del SDI</p>

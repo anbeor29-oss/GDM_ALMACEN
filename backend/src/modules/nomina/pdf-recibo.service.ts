@@ -153,11 +153,12 @@ export async function generarReciboPDF(
              * imprimirlo. Todo lo demás sale del XML. */
             e.salario_diario, e.puesto, e.departamento,
             /* Sólo si el XML no la trae: es lo mismo que usa el timbrado. */
-            pu.riesgo_puesto
+            COALESCE(pu.riesgo_puesto, rpe.clase_riesgo) AS riesgo_puesto
        FROM nomina_recibos r
        JOIN nomina_periodos p  ON p.id = r.periodo_id
        LEFT JOIN nomina_empleados e ON e.id = r.empleado_id
        LEFT JOIN nomina_puestos pu ON pu.id = e.puesto_id
+       LEFT JOIN nomina_registros_patronales rpe ON rpe.id = e.registro_patronal_id
       WHERE r.id = $1 AND r.company_id = $2`,
     [reciboId, companyId]
   );

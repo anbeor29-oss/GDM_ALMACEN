@@ -3276,6 +3276,23 @@ class APIClient {
     const r = await this.client.put<APIResponse<any>>('/nomina/parametros', datos);
     return r.data;
   }
+  /* Registros patronales: uno o varios, cada uno con su clase y su prima. */
+  async getRegistrosPatronales() {
+    const r = await this.client.get<APIResponse<any[]>>('/nomina/registros-patronales');
+    return r.data;
+  }
+  async crearRegistroPatronal(datos: any) {
+    const r = await this.client.post<APIResponse<any[]>>('/nomina/registros-patronales', datos);
+    return r.data;
+  }
+  async actualizarRegistroPatronal(id: string, datos: any) {
+    const r = await this.client.put<APIResponse<any[]>>(`/nomina/registros-patronales/${id}`, datos);
+    return r.data;
+  }
+  async hacerPrincipalRegistroPatronal(id: string) {
+    const r = await this.client.post<APIResponse<any[]>>(`/nomina/registros-patronales/${id}/principal`);
+    return r.data;
+  }
   /* Impuesto sobre nómina: la tasa de cada estado, y lo que falta para usarla. */
   async getIsn() {
     const r = await this.client.get<APIResponse<IsnConfig>>('/nomina/isn');
