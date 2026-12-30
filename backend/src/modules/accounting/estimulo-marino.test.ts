@@ -1,6 +1,7 @@
 import {
   evaluarRenglon, Entrada, estimulosPorRegimen, plazoAvisoMarino, fechaMasDias, faltantesEmbarcacion,
   millasPorLitro, trimestreDe, faltantesVehiculoAviso, enInventarioDelAnio,
+  avisoRmfPendiente, rmfPublicada, PARAMETROS_CASETAS,
 } from './estimulo-diesel';
 import { esDieselMaritimo } from './estimulo-diesel.service';
 
@@ -42,8 +43,19 @@ describe('plazo del aviso de embarcaciones (regla 9.1.2-II)', () => {
     expect(plazoAvisoMarino(2026, '2026-07-15').fecha).toBe('2026-08-14');
     expect(plazoAvisoMarino(2026, '2026-12-15').fecha).toBe('2027-01-14');   // cruza el año
   });
-  it('2027 se marca para cotejar contra la RMF 2027', () => {
-    expect(plazoAvisoMarino(2027, null)).toMatchObject({ fecha: '2027-03-31', cotejar: true });
+  it('2027 ya está cotejado contra la RMF 2027 (DOF 29/12/2026): mismo plazo, sin marca', () => {
+    expect(plazoAvisoMarino(2027, null)).toMatchObject({ fecha: '2027-03-31', cotejar: false });
+    expect(plazoAvisoMarino(2027, '2027-05-10')).toMatchObject({ fecha: '2027-06-09', cotejar: false });
+  });
+  it('un año sin RMF registrada (2028) se marca y avisa de dónde salió la regla', () => {
+    expect(plazoAvisoMarino(2028, null)).toMatchObject({ fecha: '2028-03-31', cotejar: true });
+    expect(rmfPublicada(2028)).toBe(false);
+    expect(avisoRmfPendiente(2028, 'la regla 9.1.2')).toMatch(/RMF 2028 no está registrada.*RMF 2027 \(DOF 29\/12\/2026\)/);
+  });
+  it('2026 y 2027 no generan aviso de RMF pendiente', () => {
+    expect(avisoRmfPendiente(2026, 'x')).toBeNull();
+    expect(avisoRmfPendiente(2027, 'x')).toBeNull();
+    expect(PARAMETROS_CASETAS[2027].fuenteFactor).toMatch(/RMF 2027, regla 9\.1\.8/);
   });
   it('suma de días en UTC (febrero bisiesto)', () => {
     expect(fechaMasDias('2028-02-15', 30)).toBe('2028-03-16');

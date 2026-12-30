@@ -1,5 +1,5 @@
 /**
- * DIÉSEL MARINO (LIF 2026/2027 art. 20-A fr. I, segundo párrafo; RMF 2026 regla 9.1.2).
+ * DIÉSEL MARINO (LIF 2026/2027 art. 20-A fr. I, segundo párrafo; RMF 2026 y 2027, regla 9.1.2).
  *
  * El monto sale de la cédula del diésel: los renglones con destino «Vehículos
  * marinos» se calculan como la maquinaria (litros × cuota disminuida). Aquí está lo
@@ -197,7 +197,7 @@ export function PanelMarino({ anio }: { anio: number }) {
             );
           })}
           {d.embarcaciones.some((e: any) => e.plazoAviso.cotejar) && (
-            <p className="text-xs text-gray-500">* Plazo tomado de la RMF 2026; cotejar con la RMF {anio} cuando se publique.</p>
+            <p className="text-xs text-gray-500">* La RMF {anio} no está registrada en NEXO: plazo tomado de la última publicada; cotejar cuando salga.</p>
           )}
         </div>
       )}
@@ -242,7 +242,7 @@ export function PanelMarino({ anio }: { anio: number }) {
               </label>
             </div>
             <p className="text-xs text-gray-500">
-              Regla 9.1.2-II (RMF 2026). Si la adquiriste en el año, el aviso de esta embarcación vence 30 días después de la adquisición.
+              Regla 9.1.2-II (RMF 2026 y 2027). Si la adquiriste en el año, el aviso de esta embarcación vence 30 días después de la adquisición.
             </p>
             <div className="flex justify-end gap-2">
               <button onClick={() => setForm(null)} className="px-4 py-1.5 rounded-lg border text-sm">Cancelar</button>

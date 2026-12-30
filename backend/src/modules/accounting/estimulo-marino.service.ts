@@ -1,5 +1,5 @@
 /**
- * DIÉSEL MARINO (LIF 2026/2027 art. 20-A fr. I, segundo párrafo; RMF 2026 regla 9.1.2).
+ * DIÉSEL MARINO (LIF 2026/2027 art. 20-A fr. I, segundo párrafo; RMF 2026 y 2027, regla 9.1.2).
  *
  * El MONTO sale de la cédula del diésel (destino MARINO = litros × cuota disminuida,
  * igual que la maquinaria). Aquí vive lo que la regla 9.1.2 pide de más:
@@ -14,7 +14,7 @@ import { query } from '../../config/database';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import {
   aEntero, aTexto, faltantesEmbarcacion, millasPorLitro, plazoAvisoMarino, sumar, trimestreDe,
-  estimulosPorRegimen, PlazoAviso,
+  estimulosPorRegimen, PlazoAviso, avisoRmfPendiente,
 } from './estimulo-diesel';
 import { cedulaDiesel, RenglonDiesel } from './estimulo-diesel.service';
 
@@ -207,7 +207,8 @@ export async function cedulaMarino(companyId: string, anio: number, incluirPrueb
 
   const avisos: string[] = [];
   if (!sub.aplica) avisos.push(`No aplica: ${sub.razon}`);
-  if (anio !== 2026) avisos.push(`La RMF ${anio} aún no estaba publicada al 29/12/2026: los requisitos y el plazo del 31 de marzo se tomaron de la regla 9.1.2 de la RMF 2026. Cotejar cuando salga.`);
+  const avisoRmf = avisoRmfPendiente(anio, 'los requisitos y el plazo del 31 de marzo de la regla 9.1.2');
+  if (avisoRmf) avisos.push(avisoRmf);
   avisos.push('Requisito previo: opinión de cumplimiento POSITIVA (CFF art. 32-D, quinto párrafo; regla 9.1.2-I). Revísala en el Panel fiscal.');
   if (!vigentes.length) avisos.push('No hay embarcaciones registradas para este ejercicio: el aviso de la fr. II no se puede armar.');
   for (const e of embarcaciones) {

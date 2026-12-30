@@ -8735,3 +8735,24 @@ piloto real de Producción.
 
 **Regla.** Una cifra que el motor lee en una unidad se rotula en ESA unidad en la pantalla; si el usuario piensa
 en otra, se le enseña la conversión, no se le cambia el rótulo.
+
+## 227. La ventana «Cancelar factura» enseñaba una regla de cancelación que no existe
+
+**29/12/2026.** Al revisar la RMF 2027 contra NEXO apareció que la nota de la ventana de cancelación decía:
+«en el mismo mes la cancelación no requiere aceptación del receptor; en meses posteriores, el receptor tiene 24 h».
+Ninguna de las dos cosas está en la regla.
+
+**Causa.** El texto se escribió de memoria, sin citar la regla. Lo que dicen las reglas 2.7.1.33 y 2.7.1.34 de la
+RMF 2027: el receptor tiene **3 días** para aceptar o rechazar y, si
+no contesta, se da por aceptada; **no** se requiere aceptación hasta $1,000 (salvo CFDI con complemento de pagos y
+combustibles), en nómina, egresos, traslados, retenciones, público en general, extranjeros, o si se cancela **a más
+tardar el día hábil siguiente** a la emisión. Lo que no existe es el criterio de «el mismo mes».
+
+**Daño.** Sólo de orientación: NEXO no decide si hace falta la aceptación, la pide al SAT
+(`sat-status.service.ts`: «Cancelable sin/con aceptación») y la muestra tal cual. Pero alguien pudo esperar que una
+factura de semanas atrás se cancelara sola «porque es el mismo mes».
+
+**Solución.** La nota de `Invoices.tsx` cita las dos reglas y enumera los casos sin aceptación.
+
+**Regla.** Un texto de pantalla que explica una regla fiscal cita el número de la regla y el año de la RMF; si no
+se puede citar, no se escribe.

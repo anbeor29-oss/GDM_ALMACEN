@@ -1,5 +1,5 @@
 /**
- * Inventario de vehículos del AVISO DE MARZO de casetas (RMF 2026, regla 9.1.8-I):
+ * Inventario de vehículos del AVISO DE MARZO de casetas (RMF 2026 y 2027, regla 9.1.8-I):
  *  a) denominación técnica y comercial, capacidad de carga o de pasajeros;
  *  b) modelo; c) número de control de inventario o, en su defecto, número de serie
  *  y placa; d) fecha de alta o de baja si cambió en el año.

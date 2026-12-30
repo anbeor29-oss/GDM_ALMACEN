@@ -17,7 +17,7 @@ import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import {
   aplicaRegimen, comprobanteDe, conceptosDiesel, formasDeComplemento, evaluarAgro, evaluarDevolucion,
   parametrosAgroDe, sumar, aEntero, aTexto, umaAnual, devolucionDelMes, solicitudTrimestre, traeLeyendaTarjeta,
-  Destino, Estado, NOMBRE_FORMA, ParametrosAgro,
+  Destino, Estado, NOMBRE_FORMA, ParametrosAgro, avisoRmfPendiente,
 } from './estimulo-diesel';
 import { CLAVES_DIESEL, CLAVE_MARITIMO, esDieselMaritimo, perfilDe, Perfil } from './estimulo-diesel.service';
 
@@ -204,7 +204,8 @@ export async function cedulaAgro(companyId: string, anio: number): Promise<Cedul
   const avisos: string[] = [];
   if (!aplica.aplica) avisos.push(`No aplica: ${aplica.razon}`);
   if (!parametros) avisos.push(`No hay parámetros verificados para ${anio}: sólo 2026 y 2027.`);
-  if (anio >= 2027) avisos.push('La RMF 2027 aún no estaba publicada al 27/12/2026: los requisitos se tomaron de las reglas 9.1.3 a 9.1.5 de la RMF 2026. Cotejar cuando salga.');
+  const avisoRmf = avisoRmfPendiente(anio, 'los requisitos de las reglas 9.1.3 a 9.1.5');
+  if (avisoRmf) avisos.push(avisoRmf);
   if (perfil.agroExclusivo === null) avisos.push('Indica si la empresa se dedica EXCLUSIVAMENTE a actividades agropecuarias o silvícolas (ingresos por esas actividades de al menos 90 % de los totales, art. 74 LISR párrafo sexto): sin eso nada procede.');
   if (!renglones.length) avisos.push('Ningún diésel está marcado como «Agropecuario». Márcalo en la sub-pestaña «Diésel (fr. I y IV)», renglón por renglón o como destino por omisión.');
   if (renglones.length) {
@@ -216,7 +217,7 @@ export async function cedulaAgro(companyId: string, anio: number): Promise<Cedul
     avisos.push(`Devolución por FED en el Portal del SAT, trimestral (abril, julio y octubre de ${anio} y enero de ${anio + 1}), con el registro de control de consumo y la documentación de la regla 9.1.5; el derecho vence al año de cada compra.`);
     if (umaA && !umaConfirmada) avisos.push(`La UMA de ${parametros?.umaAnio} no está marcada como confirmada en Indicadores fiscales: confírmala antes de usar el tope de ingresos.`);
   } else if (pro.length) {
-    avisos.push('Se acredita sólo contra el ISR causado del MISMO ejercicio, en la declaración anual, con el concepto «Crédito IEPS Diésel para actividades agropecuarias o silvícolas por aplicación de factor» (RMF 2026, regla 9.1.4); lo que no se acredite se pierde.');
+    avisos.push('Se acredita sólo contra el ISR causado del MISMO ejercicio, en la declaración anual, con el concepto «Crédito IEPS Diésel para actividades agropecuarias o silvícolas por aplicación de factor» (RMF 2026 y 2027, regla 9.1.4); lo que no se acredite se pierde.');
   }
   if (pro.length) avisos.push('El estímulo es ingreso acumulable para ISR en el momento en que se acredita (LIF art. 20-A, párrafo final).');
 

@@ -1,5 +1,5 @@
 /**
- * Cedula del ACREDITAMIENTO DE CASETAS (LIF 2026/2027 art. 20-A fr. V; RMF 2026 regla 9.1.8).
+ * Cedula del ACREDITAMIENTO DE CASETAS (LIF 2026/2027 art. 20-A fr. V; RMF 2026 y 2027, regla 9.1.8).
  *
  * 1. Busca en cfdi_recibidos (recibidos, tipo I, no cancelados, del ejercicio) los
  *    conceptos con ClaveProdServ de peaje: 95111602 (carreteras y autopistas
@@ -17,7 +17,7 @@ import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import {
   aplicaRegimen, comprobanteDe, conceptosDiesel, formasDeComplemento, evaluarCaseta,
   parametrosCasetasDe, sumar, aEntero, Destino, Estado, NOMBRE_FORMA, ParametrosCasetas,
-  faltantesVehiculoAviso, enInventarioDelAnio,
+  faltantesVehiculoAviso, enInventarioDelAnio, avisoRmfPendiente,
 } from './estimulo-diesel';
 import { perfilDe } from './estimulo-diesel.service';
 
@@ -159,7 +159,8 @@ export async function cedulaCasetas(companyId: string, anio: number): Promise<Ce
   const avisos: string[] = [];
   if (!aplica.aplica) avisos.push(`No aplica: ${aplica.razon}`);
   if (!parametros) avisos.push(`No hay parámetros verificados para ${anio}: sólo 2026 y 2027.`);
-  if (anio >= 2027) avisos.push('La RMF 2027 aún no estaba publicada al 27/12/2026: el factor 0.5 y los requisitos se tomaron de la regla 9.1.8 de la RMF 2026. Cotejar cuando salga.');
+  const avisoRmf = avisoRmfPendiente(anio, 'el factor 0.5 y los requisitos de la regla 9.1.8');
+  if (avisoRmf) avisos.push(avisoRmf);
   if (perfil.transporteExclusivo === null) avisos.push('Indica si la empresa se dedica EXCLUSIVAMENTE al transporte terrestre: sin eso ninguna caseta procede.');
   if (renglones.length) {
     avisos.push(`Aviso por buzón tributario en MARZO de ${anio + 1}, con el inventario de vehículos usados en la red de cuota (regla 9.1.8-I). Captúralo en «Vehículos del aviso» (o tráelos de Carta Porte y complétalos).`);

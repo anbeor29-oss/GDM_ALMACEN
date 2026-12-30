@@ -5,6 +5,21 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟢 RMF 2027 (DOF 29/12/2026) — revisada y aplicada (29/12/2026)
+
+Detalle en `docs/RMF_2027.md`. Hecho: Anexo 8 cotejado (19 tablas, 0 diferencias; migración `2027-01-01i`);
+Título 9 sin cambios (aviso «RMF no publicada» quitado de las cédulas 2027); texto de la cancelación corregido
+(ERRORES #227); aviso de periodicidad en la factura global. Queda:
+
+1. **Nómina, desde el 05/01/2027:** regla 2.7.5.1 (plazo para timbrar: 3/5/7/9/11 días hábiles según el número de
+   trabajadores) junto con la rama `nomina-enero`; regla 2.7.5.6 (re-emitir nómina 2026 con errores **hasta el
+   28/02/2027**, con fecha de pago 2026).
+2. **Deducción inmediata del Plan México** (cap. 11.14; CFDI del 1/01/2027 al 30/09/2030): función nueva en activo
+   fijo; los porcentajes están en el transitorio Tercero de la reforma LISR (DOF 13/11/2026), no en la RMF.
+3. **Factura global quincenal:** el catálogo del SAT la tiene y la regla 2.7.1.21 no la menciona. Hoy sólo se avisa.
+   ¿Bloquearla? Decisión del usuario.
+4. Ver en pantalla: ventana «Cancelar factura», Nueva factura (global) y paneles de casetas y marino 2027.
+
 ## 🟡 FALTANTES REDISEÑADO Y SUMINISTROS DE OFICINA — hechos (29/12/2026), falta verlos en pantalla
 
 - **Abrir y revisar a ojo** Compras → Faltantes: las cuatro pestañas (Resumen, Ordenar compras, Mínimos y
@@ -128,7 +143,7 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
 1. **Al desplegar:** la migración `2026-12-30a_estimulo_diesel.sql` corre sola. Sin acuerdos de diésel
    **APROBADOS** en Super Admin, todo sale en «Revisar»: aprobar el año completo primero.
 2. **Cotejar con un transportista real** un mes completo (litros, cuota, formas de pago) contra su papel.
-3. **RMF 2027:** cuando se publique, revisar el Título 9 (avisos, casetas) y quitar el aviso de la cédula 2027.
+3. ~~**RMF 2027:** revisar el Título 9 y quitar el aviso de la cédula 2027.~~ **Hecho 29/12/2026:** reglas 9.1.2–9.1.8 iguales; aviso quitado (`docs/RMF_2027.md` §2).
 4. **Casetas (fr. V) hechas** (27/12/2026, plan §7). **Inventario del aviso de marzo HECHO (29/12/2026):**
    registro propio de vehículos (regla 9.1.8-I: denominación técnica y comercial, capacidad en toneladas o
    pasajeros, modelo, inventario o serie+placa, alta/baja), «Traer de Carta Porte», Excel y PDF del aviso.
@@ -142,7 +157,7 @@ Cédulas fiscales → «Acreditamiento IEPS diésel» (ver `docs/PLAN_ACREDITAMI
    propio «Vehículos marinos», registro de embarcaciones, millas por mes, aviso del 31 de marzo (o 30 días tras la
    adquisición) y el informe trimestral por embarcación en Excel y PDF; la clave 15101509 se detecta y sólo
    procede si dice «diésel» (combustóleo → Revisar). Migración `2027-01-01e`. Pendiente: probarlo con una
-   empresa pesquera o naviera real; cotejar la regla 9.1.2 cuando salga la RMF 2027.
+   empresa pesquera o naviera real. (Regla 9.1.2 cotejada con la RMF 2027 el 29/12/2026: igual, aviso al 31/03/2027.)
    Las sub-pestañas de estímulos se muestran **según el régimen** (casetas no para 622, agro sólo 622, marino
    no para 624); «Ver todas» las enseña todas.
 7. **Corrección del 27/12:** el precio rebajado del diésel pesquero y agropecuario en la bomba **sí
@@ -179,6 +194,8 @@ el art. 152 último párrafo LISR (la inflación desde nov-2025 no excede del 10
 `2027-01-01f_isr_2027_art152.sql`: versión + historial + candado en la base; la marca «presunta» se apaga
 sola al desplegar (si la tarifa 2027 difiere de la 2026 o el INPC excede, la migración se DETIENE y avisa).
 Cuando salga el Anexo 8 de la RMF 2027 sólo se coteja. Detalle en `docs/ISR_2027.md` § final.
+**29/12/2026: el Anexo 8 salió (DOF 29/12/2026) y coincide al centavo** (19 tablas). Migración `2027-01-01i`
+lo registra como publicación oficial sin cambiar cifras (`docs/RMF_2027.md` §1).
 Lo de abajo queda como historia.
 
 ### (historia) COTEJAR LA TARIFA DEL ISR 2027 CUANDO SALGA EL DOF

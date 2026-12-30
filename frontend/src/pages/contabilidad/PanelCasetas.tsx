@@ -1,5 +1,5 @@
 /**
- * Cédula del ACREDITAMIENTO DE CASETAS (LIF 2026/2027 art. 20-A fr. V; RMF 2026 regla 9.1.8).
+ * Cédula del ACREDITAMIENTO DE CASETAS (LIF 2026/2027 art. 20-A fr. V; RMF 2026 y 2027, regla 9.1.8).
  *
  * Sale de los XML recibidos con clave de peaje (95111602 federal, 95111603
  * concesionada). Monto = importe sin IVA × 0.5. Sólo para quien se dedica

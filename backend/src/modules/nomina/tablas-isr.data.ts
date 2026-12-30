@@ -975,12 +975,11 @@ const QUINCENAL_2023 = R([
 export const TABLAS_ISR: Record<number, TablaIsrAnio> = {
   2027: {
     fuente:
-      'Se CONSERVAN las tablas de 2026 (Anexo 8 de la RMF 2026, DOF 28/12/2025). ' +
-      'LISR art. 152, último párrafo, en relación con el art. 96: las tarifas sólo se ' +
-      'actualizan cuando la inflación acumulada desde el último mes usado en la última ' +
-      'actualización (noviembre de 2025, INPC 142.645) excede del 10 %, y eso no ocurrió ' +
-      'en 2026. Sin factor de inflación ni incrementos. Registrado el 29/12/2026 ' +
-      '(migración 2027-01-01f).',
+      'Anexo 8 de la RMF 2027 (DOF 29/12/2026): las mismas tablas de 2026. Cotejado el ' +
+      '29/12/2026 renglón por renglón: diaria, 7, 10 y 15 días, mensual, las doce ' +
+      'acumuladas y la anual, 0 diferencias (migración 2027-01-01i). Lo anticipaba el ' +
+      'LISR art. 152, último párrafo: la inflación acumulada desde noviembre de 2025 ' +
+      '(INPC 142.645) no excedió del 10 % (migración 2027-01-01f).',
     capturado: '2026-12-29',
     presunta: false,
     /* Apunta a los MISMOS objetos de 2026, no a una copia. Dos listas de once

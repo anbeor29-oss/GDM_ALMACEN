@@ -160,7 +160,7 @@ export async function dieselPdf(companyId: string, anio: number, mes?: number): 
   return { buffer, nombre: `Diesel_IEPS_${anio}.pdf` };
 }
 
-/* ══ CASETAS (fr. V; RMF 2026 regla 9.1.8) ═══════════════════════════════ */
+/* ══ CASETAS (fr. V; RMF 2026 y 2027, regla 9.1.8) ═══════════════════════════════ */
 
 function encabezadoCasetas(ws: ExcelJS.Worksheet, d: CedulaCasetas, sub: string) {
   titulo(ws, `Acreditamiento de casetas (LIF art. 20-A fr. V) · ${sub}`, 8);
@@ -486,7 +486,7 @@ function hojaInventario(wi: ExcelJS.Worksheet, d: CedulaCasetas, anio: number) {
       .forEach((x, i) => celda(wi, f, i + 1, x, { tinta: i === 9 && v.faltantes.length ? 'rojo' : 'base' }));
     f++;
   }
-  celda(wi, f + 1, 1, 'Regla 9.1.8-I (RMF 2026): denominación técnica y comercial, capacidad, modelo, número de control de inventario o, en su defecto, número de serie y placa; fecha de alta o baja si cambió en el año. Se presenta por buzón tributario durante marzo del año siguiente.');
+  celda(wi, f + 1, 1, 'Regla 9.1.8-I (RMF 2026 y 2027): denominación técnica y comercial, capacidad, modelo, número de control de inventario o, en su defecto, número de serie y placa; fecha de alta o baja si cambió en el año. Se presenta por buzón tributario durante marzo del año siguiente.');
   anchos(wi, [40, 22, 20, 9, 20, 22, 11, 22, 18, 40]);
 }
 
@@ -503,7 +503,7 @@ export async function avisoCasetas(companyId: string, anio: number, formato: 'ex
     titulo: `Aviso de casetas · inventario de vehículos ${anio}`,
     empresa: d.empresa.nombre, rfc: d.empresa.rfc, empresaId: companyId,
     subtitulos: [
-      `Se presenta por buzón tributario durante marzo de ${anio + 1} (RMF 2026, regla 9.1.8-I).`,
+      `Se presenta por buzón tributario durante marzo de ${anio + 1} (RMF 2026 y 2027, regla 9.1.8-I).`,
       incompletos ? `${incompletos} vehículo(s) con datos incompletos (columna «Le falta»).` : 'Todos los vehículos traen los datos del aviso.',
     ],
     columnas: [
@@ -541,7 +541,7 @@ export async function avisoMarino(companyId: string, anio: number, formato: 'exc
     const ws = wb.addWorksheet('Aviso embarcaciones');
     titulo(ws, `Aviso de embarcaciones · ejercicio ${anio}`, 8);
     dato(ws, 3, 1, `Empresa:   ${c.empresa.nombre}`, true); dato(ws, 3, 6, `RFC:   ${c.empresa.rfc}`);
-    dato(ws, 4, 1, 'RMF 2026, regla 9.1.2-II: por buzón tributario a más tardar el 31 de marzo; las adquiridas en el año, dentro de los 30 días siguientes.');
+    dato(ws, 4, 1, 'RMF 2026 y 2027, regla 9.1.2-II: por buzón tributario a más tardar el 31 de marzo; las adquiridas en el año, dentro de los 30 días siguientes.');
     dato(ws, 5, 6, `Generado:   ${fechaHoraMx()}`);
     encabezado(ws, 7, ['a) Nombre', 'b) Matrícula', 'c) Eslora (m)', 'c) Tonelaje', 'd) Capacidad de combustible (L)',
       'e) Consumo promedio (millas náuticas por litro)', 'Vence el aviso', 'Le falta'].map((t) => ({ texto: t, color: C.identidad })));
@@ -561,7 +561,7 @@ export async function avisoMarino(companyId: string, anio: number, formato: 'exc
     titulo: `Aviso de embarcaciones · ejercicio ${anio}`,
     empresa: c.empresa.nombre, rfc: c.empresa.rfc, empresaId: companyId,
     subtitulos: [
-      'Diésel para vehículos marinos (LIF art. 20-A fr. I, segundo párrafo; RMF 2026, regla 9.1.2-II).',
+      'Diésel para vehículos marinos (LIF art. 20-A fr. I, segundo párrafo; RMF 2026 y 2027, regla 9.1.2-II).',
       `A más tardar el 31/03/${anio} por buzón tributario; las embarcaciones adquiridas en el año, dentro de los 30 días siguientes.`,
     ],
     columnas: [
@@ -592,7 +592,7 @@ export async function informeTrimestralMarino(companyId: string, anio: number, t
     const ws = wb.addWorksheet(`T${t} ${anio}`);
     titulo(ws, `Informe trimestral de embarcaciones · ${TRIM[t - 1]} de ${anio}`, 8);
     dato(ws, 3, 1, `Empresa:   ${c.empresa.nombre}`, true); dato(ws, 3, 6, `RFC:   ${c.empresa.rfc}`);
-    dato(ws, 4, 1, 'RMF 2026, regla 9.1.2-III: por embarcación, litros consumidos por mes, millas náuticas recorridas en el mes y copia de los comprobantes.');
+    dato(ws, 4, 1, 'RMF 2026 y 2027, regla 9.1.2-III: por embarcación, litros consumidos por mes, millas náuticas recorridas en el mes y copia de los comprobantes.');
     dato(ws, 5, 6, `Generado:   ${fechaHoraMx()}`);
     encabezado(ws, 7, ['Embarcación', 'Matrícula', 'Mes', 'Litros (a)', 'Millas náuticas (b)', 'Millas por litro', 'Comprobantes', 'Acreditable']
       .map((x) => ({ texto: x, color: C.identidad })));
@@ -634,7 +634,7 @@ export async function informeTrimestralMarino(companyId: string, anio: number, t
   const buffer = await reporteTablaPdf({
     titulo: `Informe trimestral de embarcaciones · ${TRIM[t - 1]} de ${anio}`,
     empresa: c.empresa.nombre, rfc: c.empresa.rfc, empresaId: companyId,
-    subtitulos: ['RMF 2026, regla 9.1.2-III: por embarcación, litros del mes, millas náuticas del mes y los comprobantes de la compra.'],
+    subtitulos: ['RMF 2026 y 2027, regla 9.1.2-III: por embarcación, litros del mes, millas náuticas del mes y los comprobantes de la compra.'],
     columnas: [
       { titulo: 'EMBARCACIÓN', clave: 'emb', ancho: 2.2 },
       { titulo: 'MES', clave: 'mes', ancho: 1 },

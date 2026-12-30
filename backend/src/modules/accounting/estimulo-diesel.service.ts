@@ -15,7 +15,7 @@ import { query } from '../../config/database';
 import { NotFoundError, ValidationError } from '../../middleware/errorHandler';
 import {
   aplicaRegimen, comprobanteDe, conceptosDiesel, formasDeComplemento, evaluarRenglon,
-  parametrosDe, sumar, aEntero, aTexto, Destino, Estado, NOMBRE_FORMA,
+  parametrosDe, sumar, aEntero, aTexto, Destino, Estado, NOMBRE_FORMA, avisoRmfPendiente,
 } from './estimulo-diesel';
 
 /** c_ClaveProdServ (catalogo del SAT, verificado en sat_cp_clave_prod_serv). */
@@ -298,7 +298,8 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
   const avisos: string[] = [];
   if (!aplica.aplica) avisos.push(`No aplica: ${aplica.razon}`);
   if (!parametros) avisos.push(`No hay parámetros verificados para ${anio}: sólo 2026 y 2027 (LIF de cada año).`);
-  if (anio >= 2027) avisos.push('La RMF 2027 aún no estaba publicada al 27/12/2026: los requisitos de comprobación se tomaron de la RMF 2026 (Título 9). Cotejar cuando salga.');
+  const avisoRmf = avisoRmfPendiente(anio, 'los requisitos de comprobación del Título 9');
+  if (avisoRmf) avisos.push(avisoRmf);
   if (!cuotas.length) avisos.push('No hay acuerdos semanales de diésel APROBADOS para este ejercicio: apruébalos en Super Admin → Estímulos a combustibles.');
   const nc = await query<any>(
     `SELECT count(*)::int AS n FROM cfdi_recibidos
@@ -310,7 +311,7 @@ export async function cedulaDiesel(companyId: string, anio: number, incluirPrueb
   if (pro.length) {
     avisos.push('Se acredita sólo contra el ISR causado del MISMO ejercicio, en la forma oficial del SAT; lo que no se acredite se pierde (LIF art. 20-A, fr. I y IV).');
     avisos.push('El estímulo es ingreso acumulable para ISR en el momento en que se acredita (LIF art. 20-A, párrafo final).');
-    avisos.push('Aviso al SAT dentro de los 15 días siguientes a la primera declaración en que se aplique: ficha 2/LIF (transporte) o 3/LIF (maquinaria) (RMF 2026, regla 9.1.6).');
+    avisos.push('Aviso al SAT dentro de los 15 días siguientes a la primera declaración en que se aplique: ficha 2/LIF (transporte) o 3/LIF (maquinaria) (RMF 2026 y 2027, regla 9.1.6).');
   }
   if (renglones.some((x) => x.destino === 'MARINO')) {
     avisos.push(`Vehículos marinos (regla 9.1.2): opinión de cumplimiento positiva (CFF 32-D), aviso de embarcaciones a más tardar el 31/03/${anio} y un informe trimestral por embarcación. Se arman en la sub-pestaña «Marino».`);

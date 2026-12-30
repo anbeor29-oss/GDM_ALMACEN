@@ -1878,9 +1878,12 @@ function CancelModal({
           )}
 
           <p className="text-xs text-gray-500">
-            <b>Regla del SAT:</b> en el mismo mes la cancelación no requiere aceptación del receptor.
-            En meses posteriores, el receptor tiene 24 h para aceptar o rechazar. El motivo 03
-            ("no se llevó a cabo la operación") se usa cuando no hubo intercambio comercial real.
+            <b>Regla del SAT (RMF 2027, reglas 2.7.1.33 y 2.7.1.34):</b> el receptor tiene <b>3 días</b>
+            para aceptar o rechazar; si no contesta, el SAT la da por aceptada. <b>No</b> hace falta su
+            aceptación si la factura es de hasta <b>$1,000</b> (salvo complemento de pagos o combustibles),
+            de egreso, de traslado, al público en general, a un extranjero, o si se cancela a más tardar
+            el <b>día hábil siguiente</b> a su emisión. Si tiene comprobantes relacionados, esos se cancelan
+            primero. El motivo 03 ("no se llevó a cabo la operación") se usa cuando no hubo intercambio comercial real.
           </p>
         </div>
 

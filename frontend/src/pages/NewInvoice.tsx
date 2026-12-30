@@ -691,7 +691,17 @@ export function NewInvoicePage() {
               <p className="text-[11px] text-amber-700 mt-2">
                 Ampara las ventas sin requerimiento de factura del periodo. El SAT lo exige
                 cuando el receptor es «PÚBLICO EN GENERAL» (XAXX010101000) y el comprobante es de ingreso.
+                Se emite dentro de las <b>24 horas</b> siguientes al cierre del periodo y separa el IVA y el IEPS
+                (RMF 2027, regla 2.7.1.21).
               </p>
+              {(globalPeriodicidad === '03' || globalPeriodicidad === '05') && (
+                <p className="text-[11px] text-red-700 mt-1">
+                  Ojo: la regla 2.7.1.21 de la RMF 2027 permite la factura global <b>diaria, semanal o mensual</b>.
+                  {globalPeriodicidad === '05'
+                    ? ' La bimestral es sólo para quien sigue en el RIF; en RESICO persona física va mensual.'
+                    : ' La quincenal está en el catálogo del SAT, pero la regla no la menciona: confírmala con tu contador.'}
+                </p>
+              )}
             </div>
           )}
         </div>

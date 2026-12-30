@@ -9,7 +9,7 @@
  *    directa sobre las cuotas que correspondan, a efecto de disminuir estas ultimas».
  *    Por eso la cuota «con los ajustes que correspondan, vigente en el momento» de la
  *    LIF es la CUOTA DISMINUIDA del acuerdo semanal de la SHCP vigente en la fecha.
- *  - RMF 2026, regla 9.1.6: aviso 2/LIF (transporte) o 3/LIF (maquinaria) dentro de
+ *  - RMF 2026 y 2027, regla 9.1.6: aviso 2/LIF (transporte) o 3/LIF (maquinaria) dentro de
  *    los 15 dias siguientes a la primera declaracion en que se aplique.
  *  - LISR art. 113-I, ultimo parrafo (RESICO persona fisica): «no podran aplicar
  *    conjuntamente otros tratamientos fiscales que otorguen beneficios o estimulos».
@@ -32,6 +32,30 @@ export const PARAMETROS: Record<number, ParametrosDiesel> = {
   2027: { topeIngresosMaquinaria: '60000000', fuente: 'LIF 2027, art. 20, apartado A (DOF 13/11/2026)' },
 };
 export const parametrosDe = (anio: number): ParametrosDiesel | null => PARAMETROS[anio] || null;
+
+/**
+ * Resoluciones Misceláneas ya cotejadas para el Título 9 (estímulos de la LIF).
+ * La RMF 2027 (DOF 29/12/2026) conserva el número y el texto de las reglas que
+ * usa NEXO: 9.1.2 (marino: aviso al 31 de marzo de 2027 o 30 días tras la
+ * adquisición, informe trimestral), 9.1.3 (leyenda de la tarjeta inteligente,
+ * ahora citando el art. 20, apartado A, fr. I y III de la LIF), 9.1.4 (concepto
+ * de la anual), 9.1.5 (devolución por FED; Anexo 5, apartado C: 20 y 200 UMA
+ * anuales de 2026 = 855,892.80 y 8,558,928.00), 9.1.6 (avisos 2/LIF y 3/LIF) y
+ * 9.1.8 (casetas: aviso en marzo, bitácora, pago electrónico, factor 0.5).
+ * Un año que no esté aquí sigue con las reglas del último publicado y se avisa.
+ */
+export const RMF_TITULO9: Record<number, string> = {
+  2026: 'RMF 2026 (DOF 28/12/2025)',
+  2027: 'RMF 2027 (DOF 29/12/2026)',
+};
+export const rmfPublicada = (anio: number): boolean => !!RMF_TITULO9[anio];
+/** Aviso para un ejercicio cuya RMF aún no se registra en NEXO; null si ya está. */
+export function avisoRmfPendiente(anio: number, reglas: string): string | null {
+  if (rmfPublicada(anio)) return null;
+  const ultimo = Math.max(...Object.keys(RMF_TITULO9).map(Number).filter((a) => a < anio));
+  if (!Number.isFinite(ultimo)) return `No hay RMF registrada para ${anio}: revisa ${reglas} en la publicación oficial.`;
+  return `La RMF ${anio} no está registrada en NEXO: ${reglas} se tomaron de la ${RMF_TITULO9[ultimo]}. Cotejar cuando se publique.`;
+}
 
 /* ── Regimen fiscal ────────────────────────────────────────────────────── */
 
@@ -218,7 +242,7 @@ export function evaluarRenglon(e: Entrada): Resultado {
     return { ...base, estado: 'REVISAR', motivo: 'Vehículos marinos (fr. I): los ingresos del ejercicio (según los CFDI emitidos) llegan al tope de 60 millones.' };
   }
   if (e.destino === 'MARINO' && !e.embarcacionAsignada) {
-    return { ...base, estado: 'REVISAR', motivo: 'Vehículos marinos: carga el renglón a una embarcación registrada; el informe trimestral es por embarcación (RMF 2026, regla 9.1.2-III).' };
+    return { ...base, estado: 'REVISAR', motivo: 'Vehículos marinos: carga el renglón a una embarcación registrada; el informe trimestral es por embarcación (RMF 2026 y 2027, regla 9.1.2-III).' };
   }
   if (e.destino === 'TRANSPORTE') {
     const f = evaluarFormas(e.formas);
@@ -236,7 +260,7 @@ export function evaluarRenglon(e: Entrada): Resultado {
  * acredita hasta el 50 % de lo pagado en la Red Nacional de Autopistas de Cuota,
  * contra el ISR causado del mismo ejercicio. No aplica a personas morales partes
  * relacionadas (art. 179 LISR).
- * RMF 2026, regla 9.1.8: pago con TAG u otro sistema electronico de pago (III);
+ * RMF 2026 y 2027, regla 9.1.8: pago con TAG u otro sistema electronico de pago (III);
  * monto = importe pagado SIN IVA x 0.5, para toda la red (IV); aviso en marzo del
  * año siguiente con el inventario de vehiculos (I); bitacora de viaje que cuadre
  * con el estado de cuenta del TAG (II).
@@ -244,7 +268,7 @@ export function evaluarRenglon(e: Entrada): Resultado {
 export interface ParametrosCasetas { topeIngresos: string; factor: string; fuenteTope: string; fuenteFactor: string }
 export const PARAMETROS_CASETAS: Record<number, ParametrosCasetas> = {
   2026: { topeIngresos: '300000000', factor: '0.5', fuenteTope: 'LIF 2026, art. 20, apartado A, fr. V (DOF 07/11/2025)', fuenteFactor: 'RMF 2026, regla 9.1.8, fr. IV' },
-  2027: { topeIngresos: '250000000', factor: '0.5', fuenteTope: 'LIF 2027, art. 20, apartado A, fr. V (DOF 13/11/2026)', fuenteFactor: 'RMF 2026, regla 9.1.8, fr. IV (la RMF 2027 aún no se publicaba)' },
+  2027: { topeIngresos: '250000000', factor: '0.5', fuenteTope: 'LIF 2027, art. 20, apartado A, fr. V (DOF 13/11/2026)', fuenteFactor: 'RMF 2027, regla 9.1.8, fr. IV (DOF 29/12/2026)' },
 };
 export const parametrosCasetasDe = (anio: number): ParametrosCasetas | null => PARAMETROS_CASETAS[anio] || null;
 
@@ -307,7 +331,7 @@ export function evaluarCaseta(e: EntradaCaseta): ResultadoCaseta {
  *    200), hasta 1,495.39 mensuales por socio (maximo 14,947.81), solicitud
  *    trimestral, vigencia de un año desde la compra, registro de consumo mensual.
  *  - fr. III, ultimo parrafo: no aplica al diesel usado en autotransporte.
- * RMF 2026: regla 9.1.3 (leyenda de la tarjeta inteligente: ese monto no cuenta),
+ * RMF 2026 y 2027: regla 9.1.3 (leyenda de la tarjeta inteligente: ese monto no cuenta),
  * 9.1.4 (concepto en la declaracion anual), 9.1.5 (devolucion por FED).
  */
 export interface ParametrosAgro {
@@ -328,12 +352,12 @@ export const PARAMETROS_AGRO: Record<number, ParametrosAgro> = {
     devolucionPorSocio: '1495.39', devolucionMaxima: '14947.81', umaAnio: 2026,
     fuenteFactor: 'LIF 2027, art. 20, apartado A, fr. II, num. 2 (DOF 13/11/2026)',
     fuenteCuota2A: 'Acuerdo de cuotas del IEPS para 2027, art. Quinto (DOF 22/12/2026): diésel 50.9811 centavos por litro (LIEPS art. 2o.-A)',
-    fuenteDevolucion: 'LIF 2027, art. 20, apartado A, fr. III (UMA de 2026)',
+    fuenteDevolucion: 'LIF 2027, art. 20, apartado A, fr. III (UMA de 2026); RMF 2027, Anexo 5, apartado C: 20 UMA anuales = 855,892.80 y 200 = 8,558,928.00',
   },
 };
 export const parametrosAgroDe = (anio: number): ParametrosAgro | null => PARAMETROS_AGRO[anio] || null;
 
-/** RMF 2026, regla 9.1.3-II: leyenda del CFDI pagado con tarjeta inteligente. */
+/** RMF 2026 y 2027, regla 9.1.3-II: leyenda del CFDI pagado con tarjeta inteligente. */
 export function traeLeyendaTarjeta(xml: string): boolean {
   const t = String(xml || '')
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => { const n = parseInt(h, 16); return n <= 0x10ffff ? String.fromCodePoint(n) : ''; })
@@ -473,7 +497,7 @@ export function estimulosPorRegimen(regimen: string, rfc: string): Record<SubEst
   };
 }
 
-/* ══ DIÉSEL MARINO: aviso e informe (RMF 2026, regla 9.1.2) ════════════════
+/* ══ DIÉSEL MARINO: aviso e informe (RMF 2026 y 2027, regla 9.1.2) ════════════════
  * II. Aviso por buzón tributario «a más tardar el 31 de marzo» del ejercicio en que
  *     se aplicará, con las embarcaciones (nombre, matrícula, eslora y tonelaje,
  *     capacidad de carga de combustible, consumo promedio en millas náuticas por
@@ -482,8 +506,8 @@ export function estimulosPorRegimen(regimen: string, rfc: string): Record<SubEst
  * III. Informe TRIMESTRAL por embarcación: litros consumidos por mes, millas
  *     náuticas recorridas en el mes y copia de los comprobantes. La regla no fija
  *     el día: NEXO no inventa uno.
- * Para 2027 la RMF no estaba publicada al 29/12/2026: se aplica el texto de 2026 y
- * se marca como pendiente de cotejo.
+ * La RMF 2027 (DOF 29/12/2026) repite la regla 9.1.2 con el plazo al 31 de marzo
+ * de 2027. Un año cuya RMF no esté en RMF_TITULO9 se marca como pendiente de cotejo.
  */
 export const fechaMasDias = (iso: string, dias: number): string => {
   const [y, m, d] = iso.split('-').map(Number);
@@ -491,7 +515,7 @@ export const fechaMasDias = (iso: string, dias: number): string => {
 };
 export interface PlazoAviso { fecha: string; motivo: string; cotejar: boolean }
 export function plazoAvisoMarino(anio: number, fechaAdquisicion: string | null): PlazoAviso {
-  const cotejar = anio !== 2026;
+  const cotejar = !rmfPublicada(anio);
   if (fechaAdquisicion && fechaAdquisicion.slice(0, 4) === String(anio) && fechaAdquisicion > `${anio}-01-01`) {
     return { fecha: fechaMasDias(fechaAdquisicion, 30), cotejar,
       motivo: 'Adquirida durante el ejercicio: dentro de los 30 días siguientes a su adquisición (regla 9.1.2-II).' };
@@ -529,7 +553,7 @@ export function millasPorLitro(millas: string | null, litros: string | null): st
 
 export const trimestreDe = (mes: number) => Math.ceil(mes / 3);
 
-/* ══ CASETAS: inventario del aviso de marzo (RMF 2026, regla 9.1.8-I) ══════
+/* ══ CASETAS: inventario del aviso de marzo (RMF 2026 y 2027, regla 9.1.8-I) ══════
  * a) denominación del equipo (nombre técnico y comercial) y capacidad de carga o de
  *    pasajeros; b) modelo; c) número de control de inventario o, en su defecto, número
  *    de serie y placa; d) fecha de incorporación o baja cuando cambió en el año.

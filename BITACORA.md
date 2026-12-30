@@ -11,6 +11,30 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (12) — Miscelánea Fiscal 2027: cotejo y actualización
+
+**Pedido del usuario:** «aquí está la miscelánea fiscal 2027, actualiza todo lo de NEXO que tengas que actualizar»
+(DOF 29/12/2026, 811 páginas, anexos 3, 4, 5, 6, 7, 8, 15 y 25).
+**Hecho** (detalle en `docs/RMF_2027.md`):
+- **Anexo 8:** las 19 tablas que usa NEXO (diaria, 7/10/15 días, mensual, 12 acumuladas, anual 2026 y 2027) son
+  idénticas a las de 2026, al centavo. Migración `2027-01-01i_isr_2027_anexo8_rmf.sql`: compara contra los 33
+  renglones del Anexo 8 escritos en ella (se detiene si uno difiere), versión `PUBLICACION_OFICIAL`, fuente y
+  evidencia (DOF 5809324). Sin cambio de cifras; el ejercicio sigue sin firmar.
+- **Título 9:** reglas 9.1.2, 9.1.3, 9.1.4, 9.1.5, 9.1.6 y 9.1.8 iguales a 2026. `RMF_TITULO9` +
+  `avisoRmfPendiente`: se quitó el aviso «RMF 2027 no publicada» de las cuatro cédulas; sólo avisa para 2028 en
+  adelante. Anexo 5 C (20 y 200 UMA anuales: $855,892.80 / $8,558,928.00) = lo que ya calculaba NEXO.
+- **Cancelación de CFDI:** el texto de la ventana decía una regla que no existe; ahora cita las 2.7.1.33 y 2.7.1.34
+  (ERRORES #227).
+- **Factura global:** nota de la regla 2.7.1.21 (24 h, IVA e IEPS separados) y aviso si se elige quincenal o bimestral.
+- Nómina (2.7.5.1 plazo por número de trabajadores; 2.7.5.6 corrección de 2026 hasta el 28/02/2027) y Plan México
+  quedan en PENDIENTES. PDF y resumen en el vault (`raw/leyes/RMF_2027_DOF_291226.pdf`, `rmf-2027-referencia.md`).
+**Verificado:** migración local (aplica; sabotaje de un centavo → se detiene; segunda corrida no duplica); prueba
+nueva de las RMF registradas (sabotaje: quitar 2027 → 3 fallan); jest 154 / 3,255; tsc back y front limpios; ZIP
+regenerado (9,063 KB) con los textos nuevos.
+**No verificado:** pantallas en el navegador; no corrió en Render.
+
+---
+
 ## 29/12/2026 (11) — Guía PDF para fabricar otro lote y el frasco de 500 ml + asistencia de práctica
 
 **Pedido del usuario:** el ejemplo del frasco ya corrió en Render y funciona; quiere un PDF con paso 1, paso 2…

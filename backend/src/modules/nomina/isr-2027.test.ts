@@ -171,8 +171,20 @@ describe('2027 ya no es presunta; el aviso genérico sigue vivo', () => {
      * conserva 2026 por ley, no por probabilidad (migración 2027-01-01f). */
     expect(TABLAS_ISR[2027].presunta).toBe(false);
     expect(TABLAS_ISR[2027].fuente).toMatch(/art\. 152/);
-    expect(TABLAS_ISR[2027].fuente).toMatch(/CONSERVAN las tablas de 2026/);
+    expect(TABLAS_ISR[2027].fuente).toMatch(/mismas tablas de 2026/);
     expect(TABLAS_ISR[2026].presunta).toBeFalsy();
+  });
+
+  it('el Anexo 8 de la RMF 2027 (DOF 29/12/2026) lo confirma: mismos objetos que 2026', () => {
+    /* Cotejo del 29/12/2026 (migración 2027-01-01i): 19 tablas, 0 diferencias.
+     * Apuntar a los MISMOS objetos garantiza que no se separen por un centavo. */
+    expect(TABLAS_ISR[2027].fuente).toMatch(/Anexo 8 de la RMF 2027 \(DOF 29\/12\/2026\)/);
+    expect(TABLAS_ISR[2027].anual).toBe(TABLAS_ISR[2026].anual);
+    expect(TABLAS_ISR[2027].periodicas.QUINCENAL).toBe(TABLAS_ISR[2026].periodicas.QUINCENAL);
+    // Tres renglones leídos del Anexo 8 de 2027 (B.V mensual, B.II 7 días, C.II anual):
+    expect(TABLAS_ISR[2027].periodicas.MENSUAL[10]).toMatchObject({ limite_inferior: 425642.00, cuota_fija: 133488.54, porcentaje: 35 });
+    expect(TABLAS_ISR[2027].periodicas.SEMANAL[5]).toMatchObject({ limite_inferior: 4037.33, limite_superior: 8142.75, cuota_fija: 427.56 });
+    expect(TABLAS_ISR[2027].anual[10]).toMatchObject({ limite_inferior: 5107703.93, cuota_fija: 1601862.46 });
   });
 });
 

@@ -1693,7 +1693,7 @@ class APIClient {
     const r = await this.client.put<APIResponse<any>>('/accounting/cedulas/diesel/asignacion', { filas });
     return r.data;
   }
-  /* Casetas (LIF art. 20-A fr. V; RMF 2026 regla 9.1.8). */
+  /* Casetas (LIF art. 20-A fr. V; RMF 2026 y 2027, regla 9.1.8). */
   async getCedulaCasetas(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/casetas/${anio}`);
     return r.data;
@@ -1746,7 +1746,7 @@ class APIClient {
     const r = await this.client.get(`/accounting/cedulas/casetas-aviso/${anio}/${formato}`, { responseType: 'blob' });
     await this.downloadFile(r.data as Blob, `Aviso_casetas_${anio + 1}_inventario_${anio}.${formato === 'pdf' ? 'pdf' : 'xlsx'}`);
   }
-  /* Diésel marino (LIF art. 20-A fr. I, 2o párrafo; RMF 2026 regla 9.1.2). */
+  /* Diésel marino (LIF art. 20-A fr. I, 2o párrafo; RMF 2026 y 2027, regla 9.1.2). */
   async getCedulaMarino(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cedulas/marino/${anio}`);
     return r.data;
