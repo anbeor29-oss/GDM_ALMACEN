@@ -27,6 +27,7 @@ import { ConceptosCuentasNomina } from '../nomina/NominaReportes';
 import { BandejaCompras, MemoriaRfc } from './CodificacionRfc';
 import { aniosContables } from '@/utils/anios';
 import { usePeriodoTrabajo } from '@/utils/periodoActivo';
+import { BarraPlantillaProduccion } from './PlantillaCuentas';
 
 const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -222,6 +223,7 @@ function ProduccionCuentas({ cuentas, roles }: { cuentas: any[]; roles: any[] })
           ? <span className="text-rose-700">Faltan {faltan}: mientras falte una que la póliza use, la póliza espera.</span>
           : <span className="text-emerald-700">Están todas.</span>}
       </p>
+      <BarraPlantillaProduccion faltan={faltan} />
       {grupos.map(([nat, titulo]) => (
         <div key={nat}>
           <h3 className="text-sm font-semibold text-gray-700 mb-1">{titulo}</h3>

@@ -51,6 +51,7 @@ import * as indicadores from './indicadores.service';
 import * as ejerciciosNomina from '../nomina/ejercicios.service';
 import * as fuentes from '../nomina/fuentes-oficiales.service';
 import * as contpaqiTxt from './contpaqi-txt.service';
+import * as plantillas from './plantillas-cuentas.service';
 import * as contalink from './contalink-import.service';
 import { crearImportJob, getImportJob, correrImportEnFondo } from './import-jobs';
 import * as cierre from './cierre-ejercicio.service';
@@ -3165,6 +3166,37 @@ router.get(
   '/contabilidad-electronica/balanza/:anio/:mes/preview',
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ success: true, data: await contabElec.balanzaPreview(companyId(req), Number(req.params.anio), Number(req.params.mes)) });
+  })
+);
+
+/* ── Plantillas de cuentas (2027-01-01h): la configuración que «se queda para todos».
+ * Viaja por NOMBRE y agrupador, nunca por número; aplicarla pide confirmar cada renglón. */
+router.get(
+  '/plantillas-cuentas/:clave',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await plantillas.obtenerPlantilla(String(req.params.clave)) });
+  })
+);
+router.get(
+  '/plantillas-cuentas/:clave/propuesta',
+  requireCapability('contabilidad:catalogo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await plantillas.propuestaPlantilla(companyId(req), String(req.params.clave)) });
+  })
+);
+router.post(
+  '/plantillas-cuentas/:clave/aplicar',
+  requireCapability('contabilidad:catalogo'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await plantillas.aplicarPlantilla(companyId(req), String(req.params.clave), req.body?.decisiones) });
+  })
+);
+/** Guardarla es de plataforma: la ven TODAS las empresas. Sólo el súper admin. */
+router.post(
+  '/plantillas-cuentas/:clave/guardar',
+  authorize('SUPER_ADMIN'),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await plantillas.guardarPlantilla(companyId(req), String(req.params.clave), req.user?.userId) });
   })
 );
 

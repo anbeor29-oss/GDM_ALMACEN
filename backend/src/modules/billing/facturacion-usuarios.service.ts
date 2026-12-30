@@ -44,6 +44,9 @@ export const RFCS_SIN_COBRO = [
    * dos RFC del grupo, y esta lista es justamente la de «ambientes de prueba /
    * dueño / demo». */
   'XAXX010101000',  // DEMOSTRACIÓN GDM NEXO — cuenta de presentación
+  /* Demo para APRENDER Producción (scripts/demo-produccion.js, 29/12/2026). RFC inventado;
+   * la empresa se borra al terminar la prueba. */
+  'DPR261229AB1',   // DEMO PRODUCCIÓN GDM NEXO
 ];
 
 const iso = (d: Date) => { const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };

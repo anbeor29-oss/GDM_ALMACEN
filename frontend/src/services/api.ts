@@ -6078,6 +6078,24 @@ class APIClient {
     return r.data;
   }
 
+  // --- Plantillas de cuentas (viajan por nombre y agrupador) -----------------
+  async getPlantillaCuentas(clave: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/plantillas-cuentas/${clave}`);
+    return r.data;
+  }
+  async getPropuestaPlantilla(clave: string) {
+    const r = await this.client.get<APIResponse<any>>(`/accounting/plantillas-cuentas/${clave}/propuesta`);
+    return r.data;
+  }
+  async aplicarPlantillaCuentas(clave: string, decisiones: any[]) {
+    const r = await this.client.post<APIResponse<any>>(`/accounting/plantillas-cuentas/${clave}/aplicar`, { decisiones });
+    return r.data;
+  }
+  async guardarPlantillaCuentas(clave: string) {
+    const r = await this.client.post<APIResponse<any>>(`/accounting/plantillas-cuentas/${clave}/guardar`, {});
+    return r.data;
+  }
+
   // --- Produccion: contabilizacion (fase 7) ----------------------------------
   /** Los papeles PROD_* y la cuenta que la empresa eligio para cada uno. */
   async cuentasProduccion() {

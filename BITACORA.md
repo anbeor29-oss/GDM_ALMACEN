@@ -11,6 +11,37 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (6) — Demo de Producción con su usuario, y plantilla de cuentas para todas las empresas
+
+**Pedido del usuario:** un usuario para probar Producción, con sus permisos y las cuentas contables que
+hacen falta, para que al terminar se borre el ejemplo y «se queden las configuraciones para todos»;
+revisar que los commits estén arriba y el ZIP completo. **Decidió:** empresa demo nueva, servicio de
+desarrollo, usuario con todo Producción + costos, y la configuración como PLANTILLA aplicable a
+cualquier empresa.
+
+**Hecho.**
+- `scripts/demo-produccion.js crear | plantilla | borrar` (Web Shell de Render, usa `dist/`): empresa
+  «DEMO PRODUCCIÓN GDM NEXO» (RFC inventado DPR261229AB1, PRUEBAS, en `RFCS_SIN_COBRO`), catálogo SAT +
+  ejercicio (y el siguiente si es diciembre), usuario `demoprod@demo.com` ADMIN de la demo, las 11
+  cuentas de Producción, almacén, harina/azúcar con existencia y la galleta. Lógica en
+  `produccion/demo-produccion.service.ts`.
+- `borrar` guarda la plantilla y borra la empresa con TODO: cuando una llave sin cascada la detiene
+  (journal_lines → cuentas, orden_consumos / pos_sale_items → productos…), borra primero esos renglones de
+  la empresa y reintenta, en una sola transacción. Se niega si no es la demo, si hay otros usuarios o CFDI
+  timbrados, y sin `CONFIRMAR=BORRAR`.
+- **Plantillas de cuentas** (migración `2027-01-01h`, `accounting/plantillas-cuentas.service.ts`): viaja por
+  nombre, padre y agrupador, nunca por número. Asignación de cuentas → Producción: «Aplicar plantilla» (propone
+  usar / crear / elegir; nada sin «Aplicar») y, para el súper admin, «Guardar como plantilla».
+- Guía `docs/DEMO_PRODUCCION.md`.
+
+**Revisado:** `main` y `produccion` ya tenían `6c713da`; el ZIP anterior estaba al día.
+
+**Verificado:** tsc limpios; jest 154 suites / 3,249; ensayo `scripts/ensayo/demo-produccion.ts` 25 OK
+(con receta, orden, consumo, venta POS y póliza); el script de punta a punta contra `dist/`; sabotaje de
+dos candados detectado. **No verificado:** las pantallas no se vieron en el navegador; no corrió en Render.
+
+---
+
 ## 29/12/2026 (5) — Errores de casetas/marino; fuera la tabla presunta 2027; conciliación V1.2; duda BBVA; mínimos y máximos por Excel
 
 **Pedido del usuario:** corregir los errores de casetas y diésel marino; eliminar «tarifas_2027_presuntas.sql»;
