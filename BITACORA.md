@@ -11,6 +11,16 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (7) — Cotización: acciones y totales arriba
+
+**Pedido del usuario:** en la cotización que llega por WhatsApp, subir «Convertir en factura», PDF,
+Cancelar, Borrar, Cerrar, Guardar y los totales a la parte superior, para no recorrer hasta el final.
+**Hecho:** `pages/Cotizaciones.tsx` — la barra de acciones pasa al encabezado fijo, con Subtotal, IVA y
+TOTAL a la derecha; la barra de abajo se quitó (los totales del pie de la tabla siguen). Sin cambios de
+lógica. **No verificado:** no se vio en el navegador.
+
+---
+
 ## 29/12/2026 (6) — Demo de Producción con su usuario, y plantilla de cuentas para todas las empresas
 
 **Pedido del usuario:** un usuario para probar Producción, con sus permisos y las cuentas contables que

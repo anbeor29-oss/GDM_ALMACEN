@@ -533,7 +533,10 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
   return (
     <div className="fixed inset-0 bg-black/40 flex items-start justify-center z-50 p-4 overflow-y-auto">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-[1200px] my-4">
-        <div className="flex items-center gap-2 px-4 py-3 border-b sticky top-0 bg-white rounded-t-xl z-10">
+        {/* Título, acciones y totales ARRIBA y fijos (29/12/2026): la cotización que llega
+            por WhatsApp se revisa y se convierte en factura sin bajar al final de los renglones. */}
+        <div className="sticky top-0 z-10 bg-white rounded-t-xl shadow-sm">
+        <div className="flex items-center gap-2 px-4 py-3 border-b">
           <FileText size={18} className="text-primary" />
           <b className="text-gray-800">
             {cot ? `Cotización ${cot.serie}-${cot.folio}` : 'Nueva cotización'}
@@ -544,6 +547,52 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
             </span>
           )}
           <button onClick={onCerrar} className="ml-auto text-gray-400 hover:text-gray-700"><X size={18} /></button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b bg-gray-50">
+          {cot?.id && cot?.estado === 'ABIERTA' && (
+            <button onClick={() => setFacturar(true)}
+              title="Crea la factura en BORRADOR con los renglones que elijas, para revisarla antes de timbrar"
+              className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-emerald-700 flex items-center gap-1.5">
+              <Receipt size={15} /> Convertir en factura
+            </button>
+          )}
+          {cot?.id && (
+            <button onClick={() => api.abrirPdfCotizacion(cot.id, `COTIZACION-${cot.serie}-${cot.folio}`)}
+              className="border px-3 py-1.5 rounded-lg text-sm hover:bg-white flex items-center gap-1.5">
+              <FileText size={15} /> PDF
+            </button>
+          )}
+          {cot?.id && cot?.estado === 'ABIERTA' && (
+            <>
+              <button onClick={async () => {
+                if (!confirm('¿Cancelar esta cotización? Deja de contar para el tope y ya no se podrá facturar.')) return;
+                await api.cancelarCotizacion(cot.id); onCerrar();
+              }} className="border border-amber-300 text-amber-700 px-3 py-1.5 rounded-lg text-sm hover:bg-amber-50 flex items-center gap-1.5">
+                <Ban size={15} /> Cancelar
+              </button>
+              <button onClick={async () => {
+                if (!confirm('¿Borrar esta cotización? No se puede deshacer.')) return;
+                await api.borrarCotizacion(cot.id); onCerrar();
+              }} className="border border-rose-300 text-rose-700 px-3 py-1.5 rounded-lg text-sm hover:bg-rose-50 flex items-center gap-1.5">
+                <Trash2 size={15} /> Borrar
+              </button>
+            </>
+          )}
+          <div className="ml-auto flex items-baseline gap-4 text-sm tabular-nums">
+            <span className="text-gray-500">Subtotal <b className="text-gray-800">{mx(totales.subtotal)}</b></span>
+            <span className="text-gray-500">IVA <b className="text-gray-800">{mx(totales.iva)}</b></span>
+            <span className="text-gray-700">TOTAL <b className="text-lg text-gray-900">{mx(totales.total)}</b></span>
+          </div>
+          <button onClick={onCerrar} className="border px-3 py-1.5 rounded-lg text-sm hover:bg-white">
+            Cerrar
+          </button>
+          {!bloqueado && (
+            <button onClick={guardar} disabled={guardando}
+              className="btn-primary text-sm flex items-center gap-1.5 disabled:opacity-50">
+              <Save size={15} /> {guardando ? 'Guardando…' : 'Guardar'}
+            </button>
+          )}
+        </div>
         </div>
 
         <div className="p-4 space-y-4">
@@ -710,46 +759,6 @@ function EditorCotizacion({ id, onCerrar }: { id: string | null; onCerrar: () =>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-t bg-gray-50 rounded-b-xl sticky bottom-0">
-          {cot?.id && cot?.estado === 'ABIERTA' && (
-            <button onClick={() => setFacturar(true)}
-              title="Crea la factura en BORRADOR con los renglones que elijas, para revisarla antes de timbrar"
-              className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-emerald-700 flex items-center gap-1.5">
-              <Receipt size={15} /> Convertir en factura
-            </button>
-          )}
-          {cot?.id && (
-            <button onClick={() => api.abrirPdfCotizacion(cot.id, `COTIZACION-${cot.serie}-${cot.folio}`)}
-              className="border px-3 py-1.5 rounded-lg text-sm hover:bg-white flex items-center gap-1.5">
-              <FileText size={15} /> PDF
-            </button>
-          )}
-          {cot?.id && cot?.estado === 'ABIERTA' && (
-            <>
-              <button onClick={async () => {
-                if (!confirm('¿Cancelar esta cotización? Deja de contar para el tope y ya no se podrá facturar.')) return;
-                await api.cancelarCotizacion(cot.id); onCerrar();
-              }} className="border border-amber-300 text-amber-700 px-3 py-1.5 rounded-lg text-sm hover:bg-amber-50 flex items-center gap-1.5">
-                <Ban size={15} /> Cancelar
-              </button>
-              <button onClick={async () => {
-                if (!confirm('¿Borrar esta cotización? No se puede deshacer.')) return;
-                await api.borrarCotizacion(cot.id); onCerrar();
-              }} className="border border-rose-300 text-rose-700 px-3 py-1.5 rounded-lg text-sm hover:bg-rose-50 flex items-center gap-1.5">
-                <Trash2 size={15} /> Borrar
-              </button>
-            </>
-          )}
-          <button onClick={onCerrar} className="ml-auto border px-3 py-1.5 rounded-lg text-sm hover:bg-white">
-            Cerrar
-          </button>
-          {!bloqueado && (
-            <button onClick={guardar} disabled={guardando}
-              className="btn-primary text-sm flex items-center gap-1.5 disabled:opacity-50">
-              <Save size={15} /> {guardando ? 'Guardando…' : 'Guardar'}
-            </button>
-          )}
-        </div>
       </div>
 
       {facturar && cot?.id && (
