@@ -23,6 +23,13 @@
  *       no es la demo, si tiene otros usuarios o si timbró algo.
  *       SIN_PLANTILLA=1 borra sin guardar la plantilla.
  *
+ *   CONFIRMAR=VACIAR node scripts/demo-produccion.js frasco
+ *       VACÍA la demo (guarda la plantilla, la quita y la vuelve a crear limpia, con el
+ *       MISMO usuario y la MISMA contraseña) y carga el EJEMPLO COMPLETO del frasco:
+ *       almacenes, materias primas, energía, máquinas, trabajadores con salario mínimo
+ *       2027 y cuotas IMSS 2027, receta autorizada y la orden de 100,000 frascos
+ *       fabricada y cerrada con su póliza. Pasos: docs/PASOS_FRASCO_100MIL.xlsx
+ *
  * LA CONTRASEÑA se genera sola y se imprime UNA VEZ aquí. No se guarda en ningún
  * archivo. Si la pierdes, corre «crear» otra vez.
  *
@@ -42,8 +49,8 @@ function claveProvisional() {
 
 async function main() {
   const modo = (process.argv[2] || '').toLowerCase();
-  if (!['crear', 'plantilla', 'borrar'].includes(modo)) {
-    console.log('Uso: node scripts/demo-produccion.js crear | plantilla | borrar   (ver el encabezado del archivo)');
+  if (!['crear', 'plantilla', 'borrar', 'frasco'].includes(modo)) {
+    console.log('Uso: node scripts/demo-produccion.js crear | plantilla | borrar | frasco   (ver el encabezado del archivo)');
     process.exitCode = 1;
     return;
   }
@@ -67,6 +74,29 @@ async function main() {
       console.log('──────────────────────────────────────────────');
       console.log('  Cópiala AHORA: no se guarda en ningún lado.');
       console.log('  Siguiente: docs/DEMO_PRODUCCION.md (recetas, órdenes, cierre y póliza).');
+    } else if (modo === 'frasco') {
+      if (process.env.CONFIRMAR !== 'VACIAR') {
+        throw new Error('Esto VACÍA la demo antes de cargar el frasco. Escribe: CONFIRMAR=VACIAR node scripts/demo-produccion.js frasco');
+      }
+      let pass = null;
+      let hash = process.env.DEMO_PASSWORD ? null : await demo.hashDelUsuarioDemo(rfc, email);
+      if (!hash) {
+        pass = process.env.DEMO_PASSWORD || claveProvisional();
+        if (pass.length < 10) throw new Error('DEMO_PASSWORD debe tener al menos 10 caracteres.');
+        hash = await bcrypt.hash(pass, 10);
+      }
+      const r = await demo.vaciarYCargarFrasco({ rfc, email, passwordHash: hash });
+      r.lineas.forEach((l) => console.log(' · ' + l));
+      r.avisos.forEach((a) => console.log(' ! ' + a));
+      const mo = r.frasco.manoObra;
+      console.log('');
+      console.log(`  Mano de obra: salario mínimo 2027 $${mo.salarioMinimo}/día -> $${mo.costoHora} por hora trabajada (con prestaciones y cuotas).`);
+      console.log('──────────────────────────────────────────────');
+      console.log(`  usuario     : ${r.email}`);
+      console.log(pass ? `  contraseña  : ${pass}   (nueva: cópiala AHORA)` : '  contraseña  : la MISMA que ya tenías');
+      console.log('──────────────────────────────────────────────');
+      console.log('  Sal y vuelve a entrar al sistema (la empresa se volvió a crear).');
+      console.log('  Pasos uno a uno: docs/PASOS_FRASCO_100MIL.xlsx');
     } else if (modo === 'plantilla') {
       const e = await demo.empresaDemo(rfc);
       if (!e) throw new Error(`No hay empresa demo con RFC ${rfc}.`);

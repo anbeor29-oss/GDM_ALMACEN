@@ -635,6 +635,11 @@ function ConsumoEnergia({ recurso, cerrar }: any) {
   const renglones: any[] = data?.data || [];
   const fuentes: any[] = fue?.data || [];
   const elegida = fuentes.find((x) => x.id === f.fuenteId);
+  /* El motor cobra el consumo como kWh (conversion.ts: kWh × costo del kWh). Una fuente con
+   * kWh por unidad (gas, diésel, luz) se captura en kWh; una sin conversión (agua) en su unidad
+   * de compra. Antes la pantalla decía «m³» para el gas y el motor lo tomaba como kWh: 762 m³
+   * de gas costaban como 762 kWh (ERRORES #226). */
+  const unidadDe = (fu: any) => (fu?.kwhPorUnidad ? 'kWh' : (fu?.unidadCompra || ''));
 
   async function guardar() {
     if (!f.fuenteId || !f.consumo.trim()) { avisar('Elige la fuente y escribe el consumo.'); return; }
@@ -695,7 +700,7 @@ function ConsumoEnergia({ recurso, cerrar }: any) {
             {renglones.map((x) => (
               <tr key={x.id} className="border-t">
                 <td className="px-2 py-1.5">{x.codigo} — {x.nombre}</td>
-                <td className="px-2 py-1.5 text-right font-mono">{Number(x.consumo)} {x.unidadCompra}</td>
+                <td className="px-2 py-1.5 text-right font-mono">{Number(x.consumo)} {unidadDe(fuentes.find((y) => y.id === x.fuenteId)) || x.unidadCompra}</td>
                 <td className="px-2 py-1.5">{x.base === 'HORA' ? 'hora de máquina' : 'unidad producida'}</td>
                 <td className="px-2 py-1.5 text-right">
                   <button onClick={() => quitar(x)} className="text-red-600"><Trash2 className="w-4 h-4" /></button>
@@ -716,11 +721,17 @@ function ConsumoEnergia({ recurso, cerrar }: any) {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">
-              Consumo{elegida ? ` (${elegida.unidadCompra})` : ''}
+              Consumo{elegida ? ` (${unidadDe(elegida)})` : ''}
             </label>
             <input value={f.consumo} onChange={(e) => setF({ ...f, consumo: e.target.value })}
                    inputMode="decimal" placeholder="10"
                    className="w-full border rounded px-2 py-1.5 text-sm font-mono" />
+            {elegida?.kwhPorUnidad && elegida.unidadCompra !== 'KWH' && Number(f.consumo) > 0 && (
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                = {(Number(f.consumo) / Number(elegida.kwhPorUnidad)).toLocaleString('es-MX', { maximumFractionDigits: 2 })} {elegida.unidadCompra}
+                {' '}(a {Number(elegida.kwhPorUnidad)} kWh por {elegida.unidadCompra})
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Por</label>

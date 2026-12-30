@@ -32,7 +32,10 @@ describe('LAS HORAS DE PRODUCCION', () => {
 
   /* La tabla trae `DEFAULT CURRENT_DATE`: callarse es usar el dia de la base. */
   it('y toda vigencia nueva dice desde que dia, no lo deja al valor de la tabla', () => {
-    const altas = servicios.map(lee).join('\n')
+    /* Los servicios de DEMOSTRACIÓN (demo-*.service.ts) fechan sus tarifas ANTES del día de
+     * la fabricación de ejemplo, a propósito: el ejemplo del frasco fabrica «ayer» y una tarifa
+     * vigente desde hoy no le aplicaría. También dicen su vigente_desde; sólo no es HOY_MX. */
+    const altas = servicios.filter((f) => !f.startsWith('demo-')).map(lee).join('\n')
       .match(/INSERT INTO (?:tarifas_recurso|energia_tarifas|producto_equivalencias)[\s\S]*?RETURNING/g)!;
     expect(altas).toHaveLength(3);
     for (const a of altas) {

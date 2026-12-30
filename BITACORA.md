@@ -11,6 +11,28 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (10) — Ejemplo completo del frasco en la demo (100,000 frascos) + Excel de pasos
+
+**Pedido del usuario:** vaciar la demo de Producción y cargar el ejemplo del frasco con almacenes de nombre
+lógico, máquinas con luz, gas y lo necesario, materia prima, mano de obra con salario mínimo 2027 y cuotas
+obrero-patronales, un lote de 100,000 frascos de 250 ml, y los pasos uno a uno en un Excel nuevo.
+**Hecho.**
+- `produccion/demo-frasco.service.ts` + modo `CONFIRMAR=VACIAR node scripts/demo-produccion.js frasco`: vacía la
+  demo (plantilla → borrar → crear con el mismo usuario y contraseña) y carga todo; la orden OP-000001 queda
+  CERRADA con su póliza (96,000 buenos, 4,000 de merma, 800 kg de calcín; $1.7432 por frasco).
+- Mano de obra: SM 2027 $348.12 y tasas IMSS 2027 leídas de la base; SDI con prestaciones mínimas LFT; cuota
+  obrera que absorbe el patrón (art. 36 LSS); prima de riesgo de PRÁCTICA 0.54355 (clase I, art. 73); 294 días
+  trabajados en 2027 → **$72.6593 por hora**.
+- `docs/PASOS_FRASCO_100MIL.xlsx`: 24 pasos con el menú exacto, datos, cálculo de la hora con fórmulas, costo
+  del lote con fórmulas (cuadra con NEXO), póliza y práctica.
+- **Error encontrado (ERRORES #226):** la ventana de consumo de energía rotulaba el gas en m³ y el motor lo cobra
+  en kWh; ahora rotula kWh y enseña la equivalencia.
+- Borrar la empresa demo chocaba con el kardex inmutable (SET NULL de user_id): se borran antes sus movimientos.
+**Verificado:** ensayo demo-frasco 19 OK (sabotaje del art. 36 detectado); demo-produccion 25 OK; jest 154 / 3,252;
+tsc limpios; ZIP regenerado. **No verificado:** las pantallas no se vieron en el navegador; no corrió en Render.
+
+---
+
 ## 29/12/2026 (9) — El ABC de Producción con un frasco de vidrio y una lata de aluminio
 
 **Pedido del usuario:** del paso 1 al final, fabricar un frasco de vidrio y una lata de aluminio,

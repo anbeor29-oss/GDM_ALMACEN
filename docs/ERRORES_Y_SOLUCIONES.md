@@ -8711,3 +8711,27 @@ texto a `AAAA-MM-DD`; todas las llamadas pasan la fecha tal cual y el historial 
 
 **Regla.** Una fecha que viene de pg se lee con `TO_CHAR(...,'YYYY-MM-DD')` en el SELECT o se normaliza en
 un solo lugar; nunca `String(fecha).slice(0,10)`.
+
+## 226. Producción: el consumo de gas se capturaba en m³ y el motor lo cobraba como kWh (10 veces menos)
+
+**29/12/2026.** Al cargar el ejemplo del frasco (`demo-frasco.service.ts`), la fusión de 100,000 frascos costó
+$2,825 de gas cuando debía costar ≈ $29,700: el horno consume 762 m³ de gas por hora y salió cobrado como si
+fueran 762 kWh. (El número #225 lo tomó otra sesión en la rama `nomina-enero`, sin juntar todavía.)
+
+**Causa.** `recurso_consumo_energia.consumo` es **kWh** por hora (o por unidad) para el motor: `conversion.ts`
+hace `kWh = consumo × horas` y `importe = kWh × costo del kWh`, y el costo del kWh sale de dividir el precio de
+la fuente entre sus kWh por unidad. Pero la ventana «Consumo de energía» de Centros de costo y recursos rotulaba
+el campo con la **unidad de compra** de la fuente («Consumo (MTQ)») y la lista lo mostraba como «762 MTQ». Quien
+capturara el gas en m³ —lo natural con ese rótulo— se quedaba corto por el factor de 10.5 kWh/m³.
+
+**Solución.** La pantalla rotula en **kWh** toda fuente que tiene kWh por unidad (luz, gas, diésel) y en su
+unidad de compra la que no (agua); debajo del campo enseña la equivalencia («= 761.9 m³ a 10.5 kWh por m³»).
+El motor no cambió. El ejemplo del frasco captura 8,000 kWh/h de gas en el horno. Ensayo:
+`scripts/ensayo/demo-frasco.ts` («el gas del horno se cobra como kWh»).
+
+**Ojo con lo ya capturado.** Si alguna empresa capturó consumos de gas o diésel en m³ o litros, sus órdenes
+quedaron cortas de energía: hay que volver a capturar ese consumo en kWh (m³ × kWh por m³). A la fecha no hay
+piloto real de Producción.
+
+**Regla.** Una cifra que el motor lee en una unidad se rotula en ESA unidad en la pantalla; si el usuario piensa
+en otra, se le enseña la conversión, no se le cambia el rótulo.

@@ -36,6 +36,22 @@ Lo que deja hecho:
 
 Si ya había una **plantilla** guardada, las cuentas salen de ella en vez de la propuesta de §4.
 
+## 1 bis. O cargar el EJEMPLO COMPLETO del frasco (todo ya capturado)
+
+```
+CONFIRMAR=VACIAR node scripts/demo-produccion.js frasco
+```
+
+Vacía la demo (guarda la plantilla, la borra y la vuelve a crear con el **mismo usuario y la misma
+contraseña**) y deja capturado un lote de **100,000 frascos de vidrio de 250 ml** de punta a punta:
+dos almacenes, 9 productos con existencia, energía (luz, gas, diésel, agua), 5 centros, 6 máquinas con su
+consumo, 8 trabajadores de Nómina con **salario mínimo 2027** y su costo por hora con prestaciones y cuotas
+**IMSS 2027**, la receta autorizada y la orden fabricada, con checadas, reparto, entregas, devolución,
+cierre y póliza. El día de la fabricación es **ayer** (el reparto no admite días que no han pasado).
+
+Los pasos para recorrerlo, sin tecnicismos: **`docs/PASOS_FRASCO_100MIL.xlsx`** (hojas Pasos, Datos, Mano
+de obra 2027, Costo del lote, Póliza, Para practicar). Ensayo: `scripts/ensayo/demo-frasco.ts`.
+
 ## 2. Lo que capturas tú (es lo que vienes a aprender)
 
 El orden es el de `docs/MAPA_PRODUCCION.pdf` («El orden para la primera vez»):

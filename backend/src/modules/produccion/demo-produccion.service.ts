@@ -78,7 +78,7 @@ function exigirQueSeaDemo(e: any) {
   }
 }
 
-export async function crearDemo(o: { rfc?: string; email?: string; passwordHash: string }): Promise<Informe & { companyId: string; email: string }> {
+export async function crearDemo(o: { rfc?: string; email?: string; passwordHash: string; sinEjemplo?: boolean }): Promise<Informe & { companyId: string; email: string }> {
   const rfc = (o.rfc || DEMO_RFC).toUpperCase();
   const email = (o.email || DEMO_EMAIL).toLowerCase();
   const inf: Informe = { lineas: [], avisos: [] };
@@ -140,8 +140,9 @@ export async function crearDemo(o: { rfc?: string; email?: string; passwordHash:
   /* 4. Las 11 cuentas de Producción */
   inf.lineas.push(...(await cuentasDemo(companyId, inf.avisos)));
 
-  /* 5. Almacén, productos y existencias de las materias primas */
-  inf.lineas.push(...(await inventarioDemo(companyId)));
+  /* 5. Almacén, productos y existencias de las materias primas (el ejemplo de la galleta;
+   *    el del frasco trae los suyos). */
+  if (!o.sinEjemplo) inf.lineas.push(...(await inventarioDemo(companyId)));
   return { ...inf, companyId, email };
 }
 
@@ -262,6 +263,9 @@ export async function borrarEmpresaCompleta(companyId: string, email?: string): 
   const pasos: string[] = [];
   await transaction(async (c) => {
     await transactionQuery(c, `UPDATE journal_entries SET reversa_de_id = NULL WHERE company_id=$1`, [companyId]);
+    /* El kardex no admite UPDATE (trigger de inmutabilidad), y borrar al usuario haría
+     * SET NULL en inventory_movements.user_id. Se borran antes: el DELETE sí se permite. */
+    await borrarResolviendo(c, `DELETE FROM inventory_movements WHERE company_id=$1`, companyId, pasos, 0);
     await borrarResolviendo(c, `DELETE FROM users WHERE company_id=$1`, companyId, pasos, 0);
     await borrarResolviendo(c, `DELETE FROM companies WHERE id=$1`, companyId, pasos, 0);
     if (email) await transactionQuery(c, `DELETE FROM users WHERE LOWER(email)=$1 AND company_id IS NULL`, [email]);
@@ -301,4 +305,37 @@ export async function borrarDemo(o: { rfc?: string; email?: string; sinPlantilla
   if (pasos.length) inf.lineas.push(`Antes de la empresa se borró lo que la detenía: ${pasos.join(', ')}.`);
   inf.lineas.push(`Empresa demo ${rfc} y el usuario ${email} borrados.`);
   return inf;
+}
+
+/** El hash de la contraseña actual del usuario demo (para vaciar sin cambiarle la contraseña). */
+export async function hashDelUsuarioDemo(rfc = DEMO_RFC, email = DEMO_EMAIL): Promise<string | null> {
+  const e = await empresaDemo(rfc.toUpperCase());
+  if (!e) return null;
+  const u = (await query<any>(`SELECT password_hash FROM users WHERE company_id=$1 AND LOWER(email)=$2`, [e.id, email.toLowerCase()])).rows[0];
+  return u?.password_hash || null;
+}
+
+/**
+ * VACÍA la demo y carga el ejemplo completo del frasco (100,000 frascos de 250 ml).
+ * Vaciar = guardar la plantilla de cuentas, quitar la empresa demo con todo y volver a
+ * crearla limpia (mismo RFC, mismo usuario y MISMA contraseña). Después, el ejemplo.
+ */
+export async function vaciarYCargarFrasco(o: { rfc?: string; email?: string; passwordHash: string }) {
+  const rfc = (o.rfc || DEMO_RFC).toUpperCase();
+  const email = (o.email || DEMO_EMAIL).toLowerCase();
+  const lineas: string[] = [];
+  const avisos: string[] = [];
+  if (await empresaDemo(rfc)) {
+    const b = await borrarDemo({ rfc, email });
+    lineas.push(...b.lineas.map((l) => `Vaciar: ${l}`));
+    avisos.push(...b.avisos);
+  }
+  const c = await crearDemo({ rfc, email, passwordHash: o.passwordHash, sinEjemplo: true });
+  lineas.push(...c.lineas);
+  avisos.push(...c.avisos);
+  const userId = (await query<any>(`SELECT id FROM users WHERE company_id=$1 AND LOWER(email)=$2`, [c.companyId, email])).rows[0].id;
+  const { cargarFrasco } = await import('./demo-frasco.service');
+  const f = await cargarFrasco(c.companyId, userId, email);
+  lineas.push(...f.lineas);
+  return { lineas, avisos, companyId: c.companyId, email, frasco: f };
 }

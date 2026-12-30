@@ -31,6 +31,9 @@
 6. **Revpoints con CFDI a la empresa:** el camino «deducible» (comisión + IVA acreditable) está probado sólo con
    datos inventados: el CFDI real del cliente salió a público en general.
 
+> **Nómina: todo se retoma DESPUÉS DEL 4 DE ENERO DE 2027** (decisión del usuario, 29/12/2026). Lo ya
+> hecho para SW está apartado en la rama `nomina-enero`, sin juntar.
+
 ## 🟠 TIMBRAR NÓMINA CON SW — la ruta ya es la correcta, SW no la ha visto (28/12/2026)
 
 La nómina va por `/cfdi33/issue/v4`, donde SW sella el XML (ERRORES #218). Aquí no hay token y no se ha
@@ -111,6 +114,11 @@ ERRORES #216 y #217. Lo que falta:
    costo de ventas asentada antes de esa fecha no se recalcula sola.
 5. A4 y A5 son aritmética, sin modelo de lenguaje; si algún día se quiere la
    explicación redactada por un modelo, va encima de estos números, nunca en su lugar.
+6. **Ejemplo del frasco (29/12/2026):** `CONFIRMAR=VACIAR node scripts/demo-produccion.js frasco` en el Web
+   Shell de DESARROLLO deja un lote de 100,000 frascos fabricado de punta a punta; pasos en
+   `docs/PASOS_FRASCO_100MIL.xlsx`. **Falta de tu lado:** correrlo y recorrer los 24 pasos en pantalla.
+7. **Consumo de energía en kWh (ERRORES #226):** si alguien capturó gas o diésel en m³/litros antes del
+   29/12/2026, volver a capturarlo en kWh. La prima de riesgo del ejemplo (0.54355, clase I) es de práctica.
 
 ## 🟡 ACREDITAMIENTO DEL IEPS DEL DIÉSEL, CASETAS Y AGROPECUARIO — v1 hecha (27/12/2026)
 
