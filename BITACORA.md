@@ -11,6 +11,18 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (8) — Nueva receta: dar de alta el producto ahí mismo
+
+**Pedido del usuario:** no podía crear una receta (panadería, clavos, bolsas…): «Qué se fabrica» sólo
+ofrece productos que ya existen en el catálogo, y lo que se va a fabricar muchas veces todavía no está.
+**Hecho:** `pages/productos/Recetas.tsx` — el combo trae al final «＋ Dar de alta "lo escrito"» y un enlace
+«¿Todavía no está en el catálogo?»; abre un alta mínima (nombre, código opcional, clave SAT y unidad con el
+buscador del SAT, que es lo que exige `POST /products`), crea el producto con precio 0, lo deja elegido y
+propone el nombre y la unidad de la receta. Aviso si la empresa no tiene ningún producto.
+**No verificado:** no se vio en el navegador.
+
+---
+
 ## 29/12/2026 (7) — Cotización: acciones y totales arriba
 
 **Pedido del usuario:** en la cotización que llega por WhatsApp, subir «Convertir en factura», PDF,

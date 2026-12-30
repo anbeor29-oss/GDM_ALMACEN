@@ -23,7 +23,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChefHat, Plus, Trash2, Loader2, Calculator, AlertTriangle,
   Info, ShieldCheck, Copy, Clock,
@@ -32,6 +32,7 @@ import api from '@/services/api';
 import { avisar, confirmar } from '@/utils/avisos';
 import { claseOpcion } from '@/utils/coloresOpciones';
 import ComboBuscable from '@/components/ComboBuscable';
+import SATPicker from '@/components/SATPicker';
 import { useProductos } from '@/components/ComboCatalogo';
 import { EnlacesRelacionados } from '@/components/EnlacesRelacionados';
 import { SoloConsulta } from '@/components/SoloConsulta';
@@ -362,8 +363,64 @@ function ToleranciaMerma({ v, puedeCambiar, recargar }: any) {
   );
 }
 
-function NuevaReceta({ opciones, unidades, cerrar, creada }: any) {
+/** Alta mínima de un producto desde la receta: nombre, clave SAT y unidad (lo que el
+ *  CFDI exige). El precio y lo demás se completan después en Productos. */
+function AltaProductoRapida({ nombreInicial, cancelar, creado }: any) {
+  const qc = useQueryClient();
+  const [nombre, setNombre] = useState(nombreInicial || '');
+  const [sku, setSku] = useState('');
+  const [clave, setClave] = useState(''); const [claveTxt, setClaveTxt] = useState('');
+  const [unidad, setUnidad] = useState('H87'); const [unidadTxt, setUnidadTxt] = useState('Pieza');
+  const [guardando, setGuardando] = useState(false);
+  async function guardar() {
+    if (!nombre.trim()) { avisar('Escribe el nombre del producto.'); return; }
+    if (!clave) { avisar('Elige la clave de producto del SAT (búscala por palabra: pan, clavo, bolsa…).'); return; }
+    if (!unidad) { avisar('Elige la unidad.'); return; }
+    setGuardando(true);
+    try {
+      const r: any = await api.createProduct({
+        name: nombre.trim(), sku: sku.trim() || undefined, claveSat: clave, unitCode: unidad, basePrice: 0,
+      });
+      const p = r.data?.product || r.data;
+      qc.invalidateQueries({ queryKey: ['catalogo-productos'] });
+      creado({ id: p.id, sku: p.sku, name: p.name, unit_code: p.unit_code || unidad });
+    } catch (e: any) {
+      avisar(e?.response?.data?.message || 'No se pudo dar de alta el producto.');
+    } finally { setGuardando(false); }
+  }
+  return (
+    <div className="mt-2 border border-blue-200 bg-blue-50/50 rounded p-3 space-y-2">
+      <p className="text-xs font-medium text-blue-900">Producto nuevo (lo que se va a fabricar)</p>
+      <div className="grid grid-cols-3 gap-2">
+        <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre: Pan blanco, Clavo 2½, Bolsa 60×90…"
+               className="col-span-2 border rounded px-2 py-1.5 text-sm" />
+        <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="Código (opcional)"
+               className="border rounded px-2 py-1.5 text-sm" />
+      </div>
+      <SATPicker label="Clave del SAT *" type="prodserv" placeholder="Busca por palabra: pan, clavo, bolsa…"
+                 value={clave} valueLabel={claveTxt} onChange={(k, l) => { setClave(k); setClaveTxt(l); }} />
+      <SATPicker label="Unidad *" type="unidad" placeholder="H87 pieza, KGM kilo, XBX caja…"
+                 value={unidad} valueLabel={unidadTxt} onChange={(k, l) => { setUnidad(k); setUnidadTxt(l); }} />
+      <p className="text-[11px] text-gray-500">El precio de venta, impuestos y lo demás se completan después en Productos.</p>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={cancelar} className="px-2.5 py-1 border rounded text-xs">Cancelar</button>
+        <button type="button" onClick={guardar} disabled={guardando}
+                className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs disabled:opacity-50">
+          {guardando ? 'Creando…' : 'Crear producto y usarlo'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function NuevaReceta({ opciones: opcionesCatalogo, unidades, cerrar, creada }: any) {
   const [productId, setProductId] = useState('');
+  /* Lo que se fabrica muchas veces todavía NO está en el catálogo (el pan, el clavo,
+   * la bolsa que se va a empezar a hacer). Sin esto la receta no se podía crear:
+   * el combo sólo ofrece productos existentes. Se da de alta aquí mismo. */
+  const [nuevoProd, setNuevoProd] = useState<null | { nombre: string }>(null);
+  const [creados, setCreados] = useState<any[]>([]);
+  const opciones = useMemo(() => [...creados, ...opcionesCatalogo], [creados, opcionesCatalogo]);
   const [nombre, setNombre] = useState('');
   const [cantidadBase, setCantidadBase] = useState('');
   const [unidadBase, setUnidadBase] = useState('H87');
@@ -397,7 +454,31 @@ function NuevaReceta({ opciones, unidades, cerrar, creada }: any) {
           <div>
             <label className="block text-sm font-medium mb-1">Qué se fabrica</label>
             <ComboBuscable opciones={opciones} value={productId} onChange={setProductId}
-                           placeholder="Código o nombre del producto…" />
+                           placeholder="Código o nombre del producto…"
+                           pie={{
+                             render: (t: string) => <span className="text-blue-700">＋ Dar de alta {t.trim() ? `«${t.trim()}»` : 'un producto nuevo'}</span>,
+                             onElegir: (t: string) => setNuevoProd({ nombre: t.trim() }),
+                           }} />
+            {!nuevoProd && (
+              <button type="button" onClick={() => setNuevoProd({ nombre: '' })}
+                      className="mt-1 text-xs text-blue-700 hover:underline">
+                ¿Todavía no está en el catálogo? Darlo de alta aquí
+              </button>
+            )}
+            {opcionesCatalogo.length === 0 && !nuevoProd && (
+              <p className="mt-1 text-xs text-amber-700">Esta empresa todavía no tiene productos: da de alta lo que vas a fabricar.</p>
+            )}
+            {nuevoProd && (
+              <AltaProductoRapida nombreInicial={nuevoProd.nombre} unidades={unidades}
+                cancelar={() => setNuevoProd(null)}
+                creado={(p: any) => {
+                  setCreados((xs) => [{ valor: p.id, etiqueta: `${p.sku} — ${p.name}`, dato: p }, ...xs]);
+                  setProductId(p.id);
+                  if (!nombre.trim()) setNombre(p.name);
+                  if (unidades.some((u: any) => u.codigo === p.unit_code)) setUnidadBase(p.unit_code);
+                  setNuevoProd(null);
+                }} />
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Nombre de la receta</label>
