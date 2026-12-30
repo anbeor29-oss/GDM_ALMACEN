@@ -11,6 +11,23 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 29/12/2026 (9) — El ABC de Producción con un frasco de vidrio y una lata de aluminio
+
+**Pedido del usuario:** del paso 1 al final, fabricar un frasco de vidrio y una lata de aluminio,
+investigando en la web; los pasos para probar el módulo y «el ABC» por escrito. Además decidió que
+**todos los cambios de nómina se retoman después del 4 de enero de 2027**.
+**Hecho:** `docs/ABC_PRODUCCION.md` y `.pdf` (8 páginas, generado con `docs/md_a_pdf.py`): el ABC
+(piezas, camino de la orden con los nombres reales de los botones, cómo se arma el costo, las 11
+cuentas, permisos, orden para la primera vez); el frasco (mezcla, fusión, IS, archa, calcín interno
+recuperable; energía del horno con 7 GJ/t del IPCC) y la lata (cupper, bodymaker, trimmer, lavado,
+decorado, barniz interior, necker; tapa 5182 aparte; retazo recuperable; juego opcional para ver un
+semiterminado); guion de 20 pruebas con el resultado esperado. **Las cifras de los ejemplos son de
+práctica**, lo dice el documento; las etapas citan sus fuentes.
+**No verificado:** el guion no se corrió en la demo; las columnas «qué debe pasar» salen del diseño
+(garantías G1–G14) y de las pantallas, no de una corrida.
+
+---
+
 ## 29/12/2026 (8) — Nueva receta: dar de alta el producto ahí mismo
 
 **Pedido del usuario:** no podía crear una receta (panadería, clavos, bolsas…): «Qué se fabrica» sólo
