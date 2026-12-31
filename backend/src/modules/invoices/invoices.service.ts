@@ -65,6 +65,9 @@ interface InvoiceLineItem {
    * para poder reimprimir el renglón tal como se capturó. Sin descuento = 0. */
   discountPct?: number;            // 0 a 100
   discountNivel?: number | null;   // 1..5, o nada si se escribió a mano
+  /* Número de cuenta predial del inmueble que cubre el renglón (renta de casa
+   * o local). Va al CFDI en Concepto/CuentaPredial/@Numero (Anexo 20). */
+  cuentaPredial?: string | null;
 }
 
 /**
@@ -94,6 +97,13 @@ const TAX_PRESETS: Record<string, TaxPreset> = {
   hon_pf_pm:    { id: 'hon_pf_pm',    rateIva: 0.16, retIva: 0.106667, retIsr: 0.10,   iepsRate: 0, isExempt: false },
   resico_pf_pm: { id: 'resico_pf_pm', rateIva: 0.16, retIva: 0.106667, retIsr: 0.0125, iepsRate: 0, isExempt: false },
   arr_pf_pm:    { id: 'arr_pf_pm',    rateIva: 0.16, retIva: 0.106667, retIsr: 0.10,   iepsRate: 0, isExempt: false },
+  /* Renta de CASA HABITACIÓN: no paga IVA (LIVA art. 20-II; no aplica si se
+   * renta amueblada) y, por eso, tampoco hay IVA que retener. Sólo queda la
+   * retención de ISR que hace la persona moral que paga la renta:
+   *   10 % al arrendador del Capítulo III (LISR art. 116, quinto párrafo)
+   *   1.25 % al RESICO persona física (LISR art. 113-J)                     */
+  arr_casa_pf_pm:    { id: 'arr_casa_pf_pm',    rateIva: 0, retIva: 0, retIsr: 0.10,   iepsRate: 0, isExempt: true },
+  resico_casa_pf_pm: { id: 'resico_casa_pf_pm', rateIva: 0, retIva: 0, retIsr: 0.0125, iepsRate: 0, isExempt: true },
   auto_carga:   { id: 'auto_carga',   rateIva: 0.16, retIva: 0.04,     retIsr: 0,      iepsRate: 0, isExempt: false },
   desperdicios: { id: 'desperdicios', rateIva: 0.16, retIva: 0.16,     retIsr: 0,      iepsRate: 0, isExempt: false },
 };
@@ -110,6 +120,28 @@ function resolveTaxPreset(presetId: string | undefined, product: any): TaxPreset
 
 function r2(n: number): number {
   return redondea(n, 2);
+}
+
+/**
+ * Cuenta predial tal como la pide el Anexo 20: sólo letras y números, de 1 a
+ * 150 (patrón [0-9a-zA-Z]{1,150} del cfdv40.xsd). La boleta del predial suele
+ * traerla con guiones, puntos o espacios («01-012-034-5»): ésos se quitan,
+ * porque son separadores de lectura y no parte del número. Cualquier otra
+ * cosa (una diagonal, una letra acentuada) NO se adivina: se rechaza para que
+ * quien factura la revise contra la boleta.
+ *
+ * Vacía → null (el nodo es opcional).
+ */
+export function normalizarCuentaPredial(valor: unknown): string | null {
+  const limpio = String(valor ?? '').replace(/[\s.\-]/g, '').toUpperCase();
+  if (!limpio) return null;
+  if (!/^[0-9A-Z]{1,150}$/.test(limpio)) {
+    throw new ValidationError(
+      `La cuenta predial «${String(valor).trim().substring(0, 40)}» no es válida: el SAT sólo admite ` +
+      'letras y números (sin acentos, diagonales ni otros signos), hasta 150. Cópiala de la boleta del predial.'
+    );
+  }
+  return limpio;
 }
 
 /**
@@ -180,6 +212,7 @@ async function resolverLineaFactura(companyId: string, item: InvoiceLineItem) {
     discount: lineDiscount,
     discountPct: pct,
     discountNivel,
+    cuentaPredial: normalizarCuentaPredial(item.cuentaPredial),
   };
 
   return { line, lineSubtotal, lineDiscount, lineIvaTrasl, lineRetIva, lineRetIsr, lineIeps };
@@ -327,10 +360,10 @@ export async function createInvoice(
           clave_sat, unit_code, tax_rate,
           tax_preset_id, ret_iva_rate, ret_isr_rate, ieps_rate,
           ret_iva_amount, ret_isr_amount, ieps_amount, is_exempt,
-          discount, discount_pct, discount_nivel)
+          discount, discount_pct, discount_nivel, cuenta_predial)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
                  $13, $14, $15, $16, $17, $18, $19, $20,
-                 $21, $22, $23)`,
+                 $21, $22, $23, $24)`,
         [
           invoice.id,
           item.productId,
@@ -355,6 +388,7 @@ export async function createInvoice(
           item.discount,
           item.discountPct,
           item.discountNivel,
+          item.cuentaPredial,
         ]
       );
     }
@@ -685,10 +719,10 @@ export async function updateInvoice(
           clave_sat, unit_code, tax_rate,
           tax_preset_id, ret_iva_rate, ret_isr_rate, ieps_rate,
           ret_iva_amount, ret_isr_amount, ieps_amount, is_exempt,
-          discount, discount_pct, discount_nivel)
+          discount, discount_pct, discount_nivel, cuenta_predial)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
                  $13, $14, $15, $16, $17, $18, $19, $20,
-                 $21, $22, $23)`,
+                 $21, $22, $23, $24)`,
         [
           invoiceId,
           it.productId,
@@ -713,6 +747,7 @@ export async function updateInvoice(
           it.discount,
           it.discountPct,
           it.discountNivel,
+          it.cuentaPredial,
         ]
       );
     }

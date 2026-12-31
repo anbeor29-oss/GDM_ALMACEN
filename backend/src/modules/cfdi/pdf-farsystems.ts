@@ -17,7 +17,7 @@ import {
   FORMA_PAGO, METODO_PAGO,
 } from './pdf-helpers';
 import { marcaNexo, lineaAlPie, LEYENDA_COMPROBANTE } from '../../utils/pie-nexo';
-import { resumenTraslados, resumenRetenciones, etiquetaImpuesto } from './pdf-impuestos';
+import { resumenTraslados, resumenRetenciones, etiquetaImpuesto, textoCuentaPredial } from './pdf-impuestos';
 
 const AZUL = '#1d4ed8';     // azul FarSystems (cabeceras)
 const AZUL_SUAVE = '#dbeafe';
@@ -171,7 +171,7 @@ export function renderFacturaFarsystems(doc: PDFDoc, ctx: CtxFarsystems): void {
      * dos lineas. Abajo, en los totales, va la suma. */
     const dto = Math.max(0, Number(it.discount) || 0);
     const pctDto = Number(it.discount_pct) || 0;
-    const desc = String(it.description || '')
+    const desc = String(it.description || '') + textoCuentaPredial(it)
       + (dto > 0 ? `
 Descuento${pctDto > 0 ? ` ${pctDto}%` : ''}: -$${fmtMoney(dto)}` : '');
     const descH = doc.heightOfString(desc, { width: cols[1].w - 6, lineGap: 0 });

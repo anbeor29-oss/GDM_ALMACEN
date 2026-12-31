@@ -111,3 +111,15 @@ describe('pdfParaDescarga', () => {
     expect(r.motivo).toMatch(/sólo hay metadatos/);
   });
 });
+
+describe('renta de inmueble: cuenta predial', () => {
+  it('cada CuentaPredial del concepto queda bajo su descripción; sin nodo, la descripción no cambia', async () => {
+    const xml = factura(2).replace(
+      /(Descripcion="Servicio de prueba 1"[\s\S]*?<\/cfdi:Impuestos>)/,
+      '$1<cfdi:CuentaPredial Numero="010120345"/><cfdi:CuentaPredial Numero="LOC77"/>',
+    );
+    const c: any = await leerCfdi(xml);
+    expect(c.conceptos[0].descripcion).toBe('Servicio de prueba 1\nCuenta predial: 010120345\nCuenta predial: LOC77');
+    expect(c.conceptos[1].descripcion).toBe('Servicio de prueba 2');
+  });
+});

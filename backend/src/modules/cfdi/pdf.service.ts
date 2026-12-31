@@ -43,6 +43,7 @@ import {
   drawTimbreFiscal, drawPageNumbers, extractNoCertificado, montoEnLetra,
   extractTimbreData, buildQrSatPng, drawCancelledWatermark, fmtPrecio,
 } from './pdf-helpers';
+import { textoCuentaPredial } from './pdf-impuestos';
 
 type PDFDoc = InstanceType<typeof PDFDocument>;
 
@@ -593,7 +594,7 @@ function generateItems(doc: PDFDoc, items: any[]) {
      * importa es que el cliente vea CUANTO se le desconto en ESE concepto. */
     const dto = Math.max(0, Number(it.discount) || 0);
     const pctDto = Number(it.discount_pct) || 0;
-    const descTxt = String(it.description || '')
+    const descTxt = String(it.description || '') + textoCuentaPredial(it)
       + (dto > 0 ? `\nDescuento${pctDto > 0 ? ` ${pctDto}%` : ''}: -$ ${fmtMoney(dto)}` : '');
     const descHeight = doc.heightOfString(descTxt, { width: cols.desc.w });
     const rowH = Math.max(20, descHeight + 6);

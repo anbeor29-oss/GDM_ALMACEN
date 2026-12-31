@@ -11,6 +11,41 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 31/12/2026 (15) — Factura de renta (casa o local) con número de cuenta predial
+
+**Pedido del usuario:** emitir factura de renta de casa habitación o local comercial, de persona física o moral
+del RESICO, con el número del predial, «te ayudas del anexo 20».
+**Hecho:**
+- Migración `2027-01-01k_cuenta_predial_concepto.sql`: `invoice_items.cuenta_predial` (VARCHAR 150, vacía en todo
+  lo anterior) con restricción `[0-9a-zA-Z]{1,150}`, el patrón del atributo `Numero` en `cfdv40.xsd`.
+- `invoices.service.ts`: `normalizarCuentaPredial` quita guiones, puntos y espacios de la boleta y pasa a
+  mayúsculas; cualquier otro signo (diagonal, acento) se rechaza con mensaje, no se adivina. Se guarda en el alta y
+  en la edición.
+- `build-cfdi-json.service.ts`: el concepto lleva `CuentaPredial: { Numero }` después de `Impuestos` (orden del
+  XSD). Va como objeto porque así lo modela SW en su clase del CFDI 4.0 (`sw-tools-dotnet`); un nodo por renglón
+  es válido aunque el XSD admita varios.
+- **Corrección en el mismo archivo:** el IVA **exento** no se resumía en el comprobante. En CFDI 4.0 el Traslado del
+  comprobante lleva `Base` obligatoria y deja `TasaOCuota`/`Importe` como condicionales; ahora el exento sale ahí
+  con su Base y sin tasa ni importe, y `TotalImpuestosTrasladados` sólo se escribe si hay algo trasladado con tasa.
+  Antes, una renta de casa (exenta) con retención de ISR salía con Retenciones y sin Traslados en el comprobante.
+- Dos impuestos nuevos para la línea y el producto: **Renta casa PF→PM** (IVA exento, LIVA 20-II + ret. ISR 10 %,
+  LISR 116) y **Renta casa RESICO PF→PM** (IVA exento + ret. ISR 1.25 %, LISR 113-J). Los que ya existían no
+  cambian (local comercial: `arr_pf_pm` y `resico_pf_pm`, con IVA 16 % y 2/3 de IVA retenido).
+- Nueva factura: bajo la descripción de cada renglón, «+ Cuenta predial» (se abre solo si la clave SAT empieza en
+  8013 o el renglón ya trae una).
+- PDF: «Cuenta predial: …» bajo la descripción en los 4 formatos de factura y en el PDF armado desde el XML de la
+  bóveda (lee todos los nodos `CuentaPredial` del concepto).
+**Fuentes:** `cfdv40.xsd` (SAT); LISR 2026 arts. 113-J y 116 y LIVA art. 20-II, del vault (`raw/leyes`).
+**Verificado:** 15 pruebas nuevas (normalización, presets, armado del CFDI con exento + retención, mezcla exento y
+16 %, local con retenciones, orden del nodo, PDF de la bóveda, los dos INSERT). Sabotajes: quitar el nodo y el
+resumen del exento → 5 fallan; no leer el predial del XML / no imprimirlo → 2 fallan. La restricción de la base
+rechaza «01-012» y acepta «010120345». PDF de práctica revisado a ojo. jest 158 / 3,299; tsc back y front;
+ZIP regenerado (9,073 KB).
+**No verificado:** ninguna factura de renta timbrada con SW (ni en pruebas): la forma JSON de `CuentaPredial` y el
+resumen del exento se confirman al timbrar la primera en el ambiente de pruebas. No se vio la pantalla en el
+navegador. Los 4 formatos de PDF de factura no se imprimieron con un renglón real (la función que agrega el texto
+sí está probada).
+
 ## 31/12/2026 (14) — CFDI (XML del SAT): descarga del PDF junto al XML
 
 **Pedido del usuario:** en Contabilidad → CFDI (XML del SAT), además del XML, bajar el PDF (la representación que

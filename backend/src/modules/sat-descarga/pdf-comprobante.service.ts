@@ -82,7 +82,11 @@ export async function leerCfdi(xml: string): Promise<CfdiLeido> {
     },
     conceptos: todos(uno(c, 'Conceptos'), 'Concepto').map((x) => ({
       clave: at(x, 'ClaveProdServ'), cantidad: at(x, 'Cantidad'),
-      unidad: at(x, 'ClaveUnidad') || at(x, 'Unidad'), descripcion: at(x, 'Descripcion'),
+      unidad: at(x, 'ClaveUnidad') || at(x, 'Unidad'),
+      // Renta de inmuebles: la cuenta predial (puede haber varias) se imprime
+      // bajo la descripción, tal como viene en Concepto/CuentaPredial.
+      descripcion: at(x, 'Descripcion') + todos(x, 'CuentaPredial')
+        .map((p) => at(p, 'Numero')).filter(Boolean).map((n) => `\nCuenta predial: ${n}`).join(''),
       valorUnitario: at(x, 'ValorUnitario'), importe: at(x, 'Importe'), descuento: at(x, 'Descuento'),
       iva: tasaIva(x),
     })),

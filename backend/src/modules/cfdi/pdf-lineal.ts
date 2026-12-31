@@ -21,7 +21,7 @@ import {
 } from './pdf-helpers';
 import { getTema } from './pdf-temas';
 import { marcaNexo, LEYENDA_COMPROBANTE } from '../../utils/pie-nexo';
-import { objetoImpuesto, trasladosDeLinea, retencionesDeLinea, resumenTraslados, resumenRetenciones, etiquetaTasa } from './pdf-impuestos';
+import { objetoImpuesto, trasladosDeLinea, retencionesDeLinea, resumenTraslados, resumenRetenciones, etiquetaTasa, textoCuentaPredial } from './pdf-impuestos';
 
 const TXT = '#1f2937';
 const GRIS = '#6b7280';
@@ -150,7 +150,7 @@ export function renderFacturaLineal(doc: PDFDoc, ctx: CtxLineal): void {
 
   const yTope = doc.page.height - 300;   // deja sitio al bloque inferior
   for (const it of items) {
-    const desc = String(it.description || '');
+    const desc = String(it.description || '') + textoCuentaPredial(it);
     const trs = trasladosDeLinea(it);
     const rets = retencionesDeLinea(it);
     const descW = cols[5].w - 4;

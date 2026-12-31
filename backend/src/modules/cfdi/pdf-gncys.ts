@@ -19,7 +19,7 @@ import {
   FORMA_PAGO, METODO_PAGO,
 } from './pdf-helpers';
 import { marcaNexo, lineaAlPie, LEYENDA_COMPROBANTE } from '../../utils/pie-nexo';
-import { resumenTraslados, resumenRetenciones, etiquetaImpuesto, porcentaje } from './pdf-impuestos';
+import { resumenTraslados, resumenRetenciones, etiquetaImpuesto, porcentaje, textoCuentaPredial } from './pdf-impuestos';
 
 const TINTA = '#1e3a8a';   // azul marino sobrio (encabezados/etiquetas)
 const TXT = '#1f2937';
@@ -147,7 +147,7 @@ export function renderFacturaGncys(doc: PDFDoc, ctx: CtxGncys): void {
      * dos lineas. La suma de todos aparece abajo, en el bloque de totales. */
     const dto = Math.max(0, Number(it.discount) || 0);
     const pctDto = Number(it.discount_pct) || 0;
-    const desc = String(it.description || '')
+    const desc = String(it.description || '') + textoCuentaPredial(it)
       + (dto > 0 ? `\nDescuento${pctDto > 0 ? ` ${pctDto}%` : ''}: -$${fmtMoney(dto)}` : '');
     const descH = doc.heightOfString(desc, { width: cols[5].w - 6 });
     const rowH = Math.max(16, descH + 8);

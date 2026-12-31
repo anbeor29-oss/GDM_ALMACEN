@@ -32,6 +32,17 @@ export interface Retencion {
 }
 
 /** El IMPORTE de la línea: cantidad × precio, SIN descontar nada. */
+/**
+ * Renglón extra que se imprime bajo la descripción cuando el concepto es la
+ * renta de un inmueble: el número de cuenta predial que va en el XML
+ * (Concepto/CuentaPredial). Vacío si el renglón no lo trae. Los cuatro
+ * formatos de factura lo usan, para que el papel diga lo mismo que el XML.
+ */
+export function textoCuentaPredial(it: any): string {
+  const n = String(it?.cuenta_predial || '').trim();
+  return n ? `\nCuenta predial: ${n}` : '';
+}
+
 export function importeDeLinea(it: any): number {
   if (it?.subtotal !== null && it?.subtotal !== undefined && it.subtotal !== '') return Number(it.subtotal) || 0;
   return redondea(Number(it?.quantity || 0) * Number(it?.unit_price || 0), 2);

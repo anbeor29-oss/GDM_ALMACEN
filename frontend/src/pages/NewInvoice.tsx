@@ -77,6 +77,8 @@ const TAX_PRESETS: TaxPreset[] = [
   { id: 'hon_pf_pm',    short: 'Honorarios PF→PM',         long: 'PF (612) → PM. IVA 16% trasladado + Ret. IVA 10.6667% + Ret. ISR 10%',                rateIva: 0.16, retIva: 0.106667, retIsr: 0.10 },
   { id: 'resico_pf_pm', short: 'RESICO PF→PM',             long: 'PF RESICO (626) → PM. IVA 16% + Ret. IVA 10.6667% + Ret. ISR 1.25%',                  rateIva: 0.16, retIva: 0.106667, retIsr: 0.0125 },
   { id: 'arr_pf_pm',    short: 'Arrendamiento PF→PM',      long: 'Arrendamiento PF (606) → PM. IVA 16% + Ret. IVA 10.6667% + Ret. ISR 10%',             rateIva: 0.16, retIva: 0.106667, retIsr: 0.10 },
+  { id: 'arr_casa_pf_pm',    short: 'Renta casa PF→PM',        long: 'Renta de casa habitación, PF (606) → PM. IVA exento (LIVA 20-II) + Ret. ISR 10% (LISR 116)',          rateIva: 0,    retIva: 0,        retIsr: 0.10 },
+  { id: 'resico_casa_pf_pm', short: 'Renta casa RESICO PF→PM', long: 'Renta de casa habitación, PF RESICO (626) → PM. IVA exento (LIVA 20-II) + Ret. ISR 1.25% (LISR 113-J)', rateIva: 0,    retIva: 0,        retIsr: 0.0125 },
   { id: 'auto_carga',   short: 'Autotransporte (Ret. 4%)', long: 'Servicio de autotransporte de carga — Ret. IVA 4%',                                  rateIva: 0.16, retIva: 0.04,     retIsr: 0 },
   { id: 'desperdicios', short: 'Desperdicios (Ret. 16%)',  long: 'Compra de desperdicios — Ret. IVA 100%',                                             rateIva: 0.16, retIva: 0.16,     retIsr: 0 },
 ];
@@ -145,6 +147,9 @@ interface InvoiceLine {
    * por ciento se escribio a mano (doble clic en la celda). */
   descPct: number;
   descNivel: number | null;
+  /* Cuenta predial del inmueble (renta de casa o local): va al CFDI en
+   * Concepto/CuentaPredial. Vacía en todo lo que no sea un inmueble. */
+  cuentaPredial: string;
 }
 
 const emptyLine = (): InvoiceLine => ({
@@ -160,6 +165,7 @@ const emptyLine = (): InvoiceLine => ({
   taxPresetId: 'iva16',
   descPct: 0,
   descNivel: null,
+  cuentaPredial: '',
 });
 
 /* ─────────────── página ─────────────── */
@@ -323,6 +329,7 @@ export function NewInvoicePage() {
           taxPresetId: it.tax_preset_id || 'iva16',
           descPct: Number(it.discount_pct) || 0,
           descNivel: it.discount_nivel == null ? null : Number(it.discount_nivel),
+          cuentaPredial: it.cuenta_predial || '',
         }))
       );
     }
@@ -360,6 +367,7 @@ export function NewInvoicePage() {
           taxPresetId: it.tax_preset_id || 'iva16',
           descPct: Number(it.discount_pct) || 0,
           descNivel: it.discount_nivel == null ? null : Number(it.discount_nivel),
+          cuentaPredial: it.cuenta_predial || '',
         }))
       );
     }
@@ -540,6 +548,8 @@ export function NewInvoicePage() {
             // Descuento del renglon: el por ciento manda, el nivel es memoria.
             discountPct: l.descPct > 0 ? l.descPct : 0,
             discountNivel: l.descNivel,
+            // Sin guiones ni espacios lo deja el servidor; aquí sólo se recorta.
+            cuentaPredial: (l.cuentaPredial || '').trim() || undefined,
           })),
       };
       return isEditing
@@ -928,6 +938,11 @@ function LineRow({
   onRemove: () => void;
 }) {
   const [showPicker, setShowPicker] = useState(false);
+  /* El campo de la cuenta predial sólo estorba en lo que no es renta: se
+   * muestra solo si el renglón ya trae una, si la clave SAT es de la familia
+   * 8013 (arrendamiento de inmuebles) o si se pide con «+ Cuenta predial». */
+  const [verPredial, setVerPredial] = useState(false);
+  const muestraPredial = verPredial || !!line.cuentaPredial || /^8013/.test(line.claveSat || '');
   const subtotal = (line.cantidad || 0) * (line.precioUnit || 0);
   /* Doble clic en la celda del descuento: en vez del combo sale una caja para
    * teclear el por ciento que sea. Hay descuentos negociados que no caen en
@@ -1037,6 +1052,26 @@ function LineRow({
             }}
             onClose={() => setShowPicker(false)}
           />
+        )}
+        {muestraPredial ? (
+          <div className="flex items-center gap-2 mt-1">
+            <label className="text-[11px] text-gray-500 whitespace-nowrap">Cuenta predial</label>
+            <input
+              type="text"
+              value={line.cuentaPredial}
+              onChange={(e) => onChange({ cuentaPredial: e.target.value.toUpperCase() })}
+              placeholder="Como viene en la boleta del predial"
+              maxLength={180}
+              title="Número de cuenta predial del inmueble que se renta (Anexo 20, Concepto/CuentaPredial). El SAT sólo admite letras y números: los guiones, puntos y espacios se quitan al guardar."
+              className="flex-1 px-2 py-0.5 border border-gray-300 rounded font-mono text-xs uppercase"
+            />
+          </div>
+        ) : (
+          <button type="button" onClick={() => setVerPredial(true)}
+            className="mt-1 text-[11px] text-blue-600 hover:underline"
+            title="Para renta de casa o local: el número de cuenta predial del inmueble va en la factura">
+            + Cuenta predial
+          </button>
         )}
       </td>
 

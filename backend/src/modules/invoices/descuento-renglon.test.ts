@@ -125,7 +125,7 @@ describe('lo que el servidor tiene escrito', () => {
   });
 
   it('las tres columnas del descuento se guardan en invoice_items', () => {
-    const inserts = SERVICIO.match(/discount, discount_pct, discount_nivel\)/g) || [];
+    const inserts = SERVICIO.match(/discount, discount_pct, discount_nivel[,)]/g) || [];
     expect(inserts).toHaveLength(2);
   });
 

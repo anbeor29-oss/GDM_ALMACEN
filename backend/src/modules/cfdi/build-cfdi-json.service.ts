@@ -142,6 +142,12 @@ interface Concepto {
     Traslados?: Array<TrasladoConcepto>;
     Retenciones?: Array<RetencionConcepto>;
   };
+  /* Cuenta predial del inmueble (renta de casa o local). En el XML va DESPUÉS
+   * de Impuestos y antes de ComplementoConcepto/Parte (orden del cfdv40.xsd).
+   * Se manda como OBJETO, que es como lo modela SW en su clase del CFDI 4.0
+   * (ComprobanteConceptoCuentaPredial, repositorio swsapiendev/sw-tools-dotnet);
+   * un solo nodo por renglón es válido aunque el XSD admita varios. */
+  CuentaPredial?: { Numero: string };
 }
 interface TrasladoConcepto {
   Base: string;
@@ -342,6 +348,15 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
             Impuesto: '002',
             TipoFactor: 'Exento',
           });
+          /* El exento TAMBIÉN se resume en el comprobante: en CFDI 4.0 el
+           * Traslado del comprobante lleva Base («la suma de los atributos Base
+           * de los conceptos del impuesto trasladado») y deja TasaOCuota e
+           * Importe como condicionales justo para este caso (cfdv40.xsd). Sin
+           * este renglón, una renta de casa habitación —exenta— con retención
+           * de ISR salía con Retenciones y sin Traslados en el comprobante. */
+          const cur = trasladosResumen.get('002-Exento') || { Base: 0, Impuesto: '002', TipoFactor: 'Exento', TasaOCuota: '', Importe: 0 };
+          cur.Base += redondea(base, dec);
+          trasladosResumen.set('002-Exento', cur);
         } else {
           /* El impuesto se REDONDEA AQUI, por renglon, y lo redondeado es lo
            * que se acumula. Ver "redondear por renglon" arriba. */
@@ -415,6 +430,10 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
       };
     }
 
+    // Se asigna al final para que quede DESPUÉS de Impuestos, como en el XSD.
+    const predial = String(it.cuenta_predial || '').trim();
+    if (predial) concepto.CuentaPredial = { Numero: predial };
+
     conceptos.push(concepto);
   }
 
@@ -426,14 +445,22 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
    * los traslados de los conceptos con el mismo impuesto, factor y tasa. */
   const impuestosGlobal: CFDIJson['Impuestos'] = {};
   if (trasladosResumen.size > 0) {
-    impuestosGlobal.Traslados = Array.from(trasladosResumen.values()).map((t) => ({
-      Base: money(t.Base, dec),
-      Impuesto: t.Impuesto,
-      TipoFactor: t.TipoFactor as any,
-      TasaOCuota: t.TasaOCuota,
-      Importe: money(t.Importe, dec),
-    }));
-    impuestosGlobal.TotalImpuestosTrasladados = money(totalTraslado + totalIeps, dec);
+    impuestosGlobal.Traslados = Array.from(trasladosResumen.values()).map((t) =>
+      t.TipoFactor === 'Exento'
+        // Exento: sólo Base, Impuesto y TipoFactor; sin tasa ni importe.
+        ? { Base: money(t.Base, dec), Impuesto: t.Impuesto, TipoFactor: 'Exento' as const }
+        : {
+            Base: money(t.Base, dec),
+            Impuesto: t.Impuesto,
+            TipoFactor: t.TipoFactor as any,
+            TasaOCuota: t.TasaOCuota,
+            Importe: money(t.Importe, dec),
+          });
+    /* TotalImpuestosTrasladados «es requerido cuando en los conceptos se
+     * registren impuestos trasladados» (cfdv40.xsd): un exento no traslada
+     * impuesto, así que si TODO es exento el total no se escribe. */
+    const hayTasa = Array.from(trasladosResumen.values()).some((t) => t.TipoFactor !== 'Exento');
+    if (hayTasa) impuestosGlobal.TotalImpuestosTrasladados = money(totalTraslado + totalIeps, dec);
   }
   if (retencionesResumen.size > 0) {
     impuestosGlobal.Retenciones = Array.from(retencionesResumen.values()).map((r) => ({

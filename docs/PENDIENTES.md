@@ -5,6 +5,18 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟡 FACTURA DE RENTA CON CUENTA PREDIAL — hecha (31/12/2026), falta timbrarla en pruebas
+
+Campo «Cuenta predial» por renglón + resumen del IVA exento en el comprobante + dos impuestos de casa habitación
+(BITACORA 31/12 (15)). Migración `2027-01-01k_cuenta_predial_concepto.sql`.
+1. 👤 Desplegar y correr la migración en Render.
+2. 👤 Timbrar en PRUEBAS una renta de casa (exenta + ret. ISR 1.25 %) y una de local (16 % + retenciones) con
+   predial. Si SW rechaza `CuentaPredial` como objeto, probar arreglo `[{ Numero }]` (el XSD admite varios).
+3. Decisión abierta 👤: la sugerencia automática de impuesto mira el régimen del **cliente** (`inferPresetFromCustomer`
+   en `NewInvoice.tsx`): si el cliente es 626 pone «RESICO PF→PM». La retención depende del régimen del **emisor**
+   (PF que renta/cobra) y de que el cliente sea persona moral. No se cambió.
+4. Opcional: guardar la cuenta predial en el producto (un producto por inmueble) para que se llene sola.
+
 ## 🟡 PDF DE LOS CFDI DE LA BÓVEDA — hecho (31/12/2026), falta verlo en pantalla
 
 Contabilidad → CFDI (XML del SAT): botones **XML** y **PDF** por renglón (BITACORA 31/12 (14)).
