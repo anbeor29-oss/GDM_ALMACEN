@@ -5,6 +5,15 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🔴 FACTURAS «PAGADAS» CON COMPLEMENTO CANCELADO — arreglado (31/12/2026), falta reparar Render
+
+ERRORES_Y_SOLUCIONES #228. Lo que falta:
+1. 👤 Desplegar y correr en el Web Shell `node scripts/estatus-por-pagos.js RAHJ9010072V9` (lista) y, si cuadra,
+   con `--aplicar`. Si avisa que el P-000012 sigue vigente en NEXO, cancelarlo con «Cancelar sólo en el sistema».
+2. Pasar a `sqlPagadoDeFactura` los reportes (`reports.service.ts` ×4, `historial-facturas.service.ts`) y
+   `billing/facturacion-usuarios.service.ts:802`.
+3. Revisar si la póliza de cobro del complemento cancelado se revierte (no se revisó en este arreglo).
+
 ## 🟡 FACTURA DE RENTA CON CUENTA PREDIAL — hecha (31/12/2026), falta timbrarla en pruebas
 
 Campo «Cuenta predial» por renglón + resumen del IVA exento en el comprobante + dos impuestos de casa habitación

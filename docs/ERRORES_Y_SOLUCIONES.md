@@ -8756,3 +8756,33 @@ factura de semanas atrás se cancelara sola «porque es el mismo mes».
 
 **Regla.** Un texto de pantalla que explica una regla fiscal cita el número de la regla y el año de la RMF; si no
 se puede citar, no se escribe.
+
+## 228. Se canceló el complemento de pago y la factura siguió «pagada»
+
+**31/12/2026.** Reporte del usuario (RFC RAHJ9010072V9): la factura F-000321 tenía el complemento P-000012; el
+complemento se canceló y la factura seguía apareciendo como pagada.
+
+**Causa.** Desde que un pago puede liquidar varias facturas (migración 2026-08-04b), el desglose vive en
+`payment_invoices` y `payments.invoice_id` apunta sólo a la PRIMERA factura «por compatibilidad». El módulo de pagos
+nunca adoptó esa regla:
+- `cancelPayment` recalculaba sólo `payments.invoice_id`: las demás facturas del pago se quedaban en PAID.
+- `sumPaidForInvoice` / `contarPagosPrevios` sumaban por `payments.invoice_id`: la primera factura se llevaba el
+  importe COMPLETO del pago y las demás no lo veían (saldo, NumParcialidad y validación de «excede su saldo»).
+- Lo mismo en las notas de crédito (alta y cancelación), en la lista de facturas (pagado/saldo) y en la ventana de
+  saldo de la factura.
+El saldo del cliente (`customers.service`, SALDO_SQL) y el cobro de servicios ya usaban la regla buena; los pagos no.
+
+**Intento descartado.** La primera versión de la consulta usaba `pi.id IS NOT NULL OR p.invoice_id = …`: el EXPLAIN
+mostró un recorrido completo de `payments` por cada factura de la lista. Se reescribió como dos sumas, cada una con
+su índice.
+
+**Solución.** `payments/pagado-de-factura.ts` (`sqlPagadoDeFactura`, `sqlPagosDeFactura`): una sola definición de
+«lo pagado a una factura», usada por pagos, notas de crédito, lista de facturas y la ventana de saldo. La cancelación
+recalcula TODAS las facturas del pago (`facturasDelPago` + `estatusSegunPagos`) y pone al día el saldo del cliente.
+Para lo ya dañado: `scripts/estatus-por-pagos.js <RFC> [--aplicar]` (también avisa de complementos cancelados en el
+SAT que en NEXO siguen vigentes, o sea cancelados fuera de NEXO).
+
+**Pendiente.** Reportes (`reports.service.ts`, `historial-facturas.service.ts`) y `facturacion-usuarios.service.ts:802`
+siguen sumando por `payments.invoice_id`: en pagos de varias facturas muestran lo pagado en la primera.
+
+**Regla.** «Lo pagado a una factura» se pide a `sqlPagadoDeFactura`; no se vuelve a escribir a mano.

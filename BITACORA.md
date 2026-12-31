@@ -11,6 +11,24 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 31/12/2026 (16) — Cancelar un complemento de pago dejaba facturas «pagadas»
+
+**Reporte del usuario:** RFC RAHJ9010072V9, factura F-000321 con complemento P-000012; se canceló el complemento y
+la factura seguía pagada.
+**Causa y arreglo:** ERRORES_Y_SOLUCIONES #228. La cancelación sólo recalculaba la primera factura del pago y lo
+pagado se sumaba por `payments.invoice_id`. Ahora hay una sola regla (`payments/pagado-de-factura.ts`, desglose de
+`payment_invoices`), usada por pagos, notas de crédito, lista de facturas y ventana de saldo; la cancelación
+recalcula todas las facturas del pago y el saldo del cliente. Script `scripts/estatus-por-pagos.js` para reparar.
+**Verificado:** 4 pruebas nuevas (cancelar pago de dos facturas → las dos a timbrada; con otro pago vigente → pago
+parcial; la regla del SQL). Sabotajes: volver a recalcular sólo la primera → 2 fallan; sumar el pago completo → 1
+falla. En la base local, dentro de una transacción deshecha: pago de dos facturas → regla vieja daba el total a la
+primera y 0 a la segunda; la nueva da a cada una su parte y al cancelar las dos quedan timbradas. Script probado con
+un caso armado en la base local (lista → --aplicar → vuelve a correr limpio) y el caso se borró. EXPLAIN: todo por
+índice. jest 159 / 3,303; tsc.
+**No verificado:** la F-000321 real (está en Render; no tengo acceso a esa base). Si el P-000012 se canceló fuera de
+NEXO (portal del SAT o panel de SW), en NEXO sigue vigente y el script lo avisa: se cancela con «Cancelar sólo en el
+sistema». Reportes con la regla vieja, pendientes (#228).
+
 ## 31/12/2026 (15) — Factura de renta (casa o local) con número de cuenta predial
 
 **Pedido del usuario:** emitir factura de renta de casa habitación o local comercial, de persona física o moral

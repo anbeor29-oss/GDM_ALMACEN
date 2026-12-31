@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { Request, Response } from 'express';
 import * as invoicesController from './invoices.controller';
 import { getInvoiceBalance } from '../credit-notes/credit-notes.service';
+import { sqlPagadoDeFactura } from '../payments/pagado-de-factura';
 import { authenticateToken } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 
@@ -69,9 +70,7 @@ router.get(
     const r = await query<any>(
       `WITH inv AS (
          SELECT i.id, i.total, i.status, i.date_issued, i.cfdi_type,
-           COALESCE((SELECT SUM(payment_amount) FROM payments
-                      WHERE invoice_id = i.id AND deleted_at IS NULL
-                        AND document_status != 'CANCELLED'), 0) AS paid,
+           ${sqlPagadoDeFactura('i.id')} AS paid,
            COALESCE((SELECT SUM(total) FROM credit_notes
                       WHERE invoice_id = i.id AND deleted_at IS NULL AND status != 'CANCELLED'), 0) AS credited
          FROM invoices i

@@ -22,6 +22,8 @@ import * as pacService from '../pac/pac.service';
 /* Sólo la base y la bitácora: facturación ya importa a pagos para timbrar
  * complementos, así que el módulo grande no se puede importar de vuelta. */
 import { conciliarCobroDeServicios } from '../billing/conciliar-cobro.service';
+import * as customersService from '../customers/customers.service';
+import { sqlPagadoDeFactura, sqlPagosDeFactura } from './pagado-de-factura';
 
 /**
  * Tipo de cambio del día en que entró el dinero.
@@ -88,13 +90,12 @@ async function getNextPaymentFolio(client: any, companyId: string): Promise<numb
   return r.rows[0]?.folio || 1;
 }
 
-async function sumPaidForInvoice(client: any, invoiceId: string): Promise<number> {
+/* Lo pagado y la cuenta de pagos salen de ./pagado-de-factura (una sola regla
+ * para todo NEXO: el desglose de payment_invoices manda). */
+export async function sumPaidForInvoice(client: any, invoiceId: string): Promise<number> {
   const r = await transactionQuery<{ paid: number }>(
     client,
-    `SELECT COALESCE(SUM(payment_amount), 0) AS paid
-       FROM payments
-      WHERE invoice_id = $1 AND deleted_at IS NULL
-        AND document_status != 'CANCELLED'`,
+    `SELECT ${sqlPagadoDeFactura('$1')} AS paid`,
     [invoiceId]
   );
   return Number(r.rows[0]?.paid) || 0;
@@ -114,14 +115,13 @@ async function sumPaidForInvoice(client: any, invoiceId: string): Promise<number
 async function contarPagosPrevios(client: any, invoiceId: string): Promise<number> {
   const r = await transactionQuery<{ n: string }>(
     client,
-    `SELECT COUNT(*) AS n FROM payments
-      WHERE invoice_id = $1 AND deleted_at IS NULL AND document_status != 'CANCELLED'`,
+    `SELECT ${sqlPagosDeFactura('$1')} AS n`,
     [invoiceId]
   );
   return Number(r.rows[0]?.n) || 0;
 }
 
-async function sumCreditedForInvoice(client: any, invoiceId: string): Promise<number> {
+export async function sumCreditedForInvoice(client: any, invoiceId: string): Promise<number> {
   const r = await transactionQuery<{ credited: number }>(
     client,
     `SELECT COALESCE(SUM(total), 0) AS credited
@@ -132,6 +132,42 @@ async function sumCreditedForInvoice(client: any, invoiceId: string): Promise<nu
     [invoiceId]
   );
   return Number(r.rows[0]?.credited) || 0;
+}
+
+/**
+ * El estatus que le toca a una factura según sus pagos y notas de crédito
+ * VIGENTES. Cubierta (con un centavo de tolerancia) → PAID; con algo pagado →
+ * PARTIAL_PAYMENT; sin nada → STAMPED. Una factura cancelada o en borrador no
+ * se toca (devuelve null).
+ */
+export async function estatusSegunPagos(
+  client: any, invoiceId: string,
+): Promise<{ actual: string; calculado: string; total: number; pagado: number; acreditado: number } | null> {
+  const invR = await transactionQuery<any>(
+    client, `SELECT status, total FROM invoices WHERE id = $1`, [invoiceId]);
+  const inv = invR.rows[0];
+  if (!inv || inv.status === 'CANCELLED' || inv.status === 'DRAFT') return null;
+  const pagado = await sumPaidForInvoice(client, invoiceId);
+  const acreditado = await sumCreditedForInvoice(client, invoiceId);
+  const total = Number(inv.total);
+  const calculado = pagado + acreditado >= total - 0.01 ? 'PAID'
+    : pagado > 0 ? 'PARTIAL_PAYMENT'
+    : 'STAMPED';
+  return { actual: inv.status, calculado, total, pagado, acreditado };
+}
+
+/** Las facturas que cubre un pago: su desglose, o invoice_id si es viejo. */
+export async function facturasDelPago(client: any, paymentId: string): Promise<string[]> {
+  const r = await transactionQuery<{ invoice_id: string }>(
+    client,
+    `SELECT pi.invoice_id FROM payment_invoices pi WHERE pi.payment_id = $1
+     UNION
+     SELECT p.invoice_id FROM payments p
+      WHERE p.id = $1 AND p.invoice_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM payment_invoices x WHERE x.payment_id = p.id)`,
+    [paymentId]
+  );
+  return r.rows.map((x) => x.invoice_id);
 }
 
 /* ─────────────── crear complemento de pago ─────────────── */
@@ -722,7 +758,9 @@ export async function cancelPayment(
     }
   }
 
-  return transaction(async (client) => {
+  let customerId: string | null = null;
+  let facturasRecalculadas: Array<{ invoiceId: string; antes: string; ahora: string }> = [];
+  const hecho = await transaction(async (client) => {
     const r = await transactionQuery<any>(
       client,
       `SELECT id, invoice_id, payment_amount, document_status, uuid, serie, folio
@@ -747,40 +785,37 @@ export async function cancelPayment(
       [`\n[Cancelado ${new Date().toISOString().slice(0, 19)}]${motivo ? ' — ' + motivo : ''}`, paymentId]
     );
 
-    // Recalcular status de la factura padre (excluyendo pagos cancelados)
-    const invR = await transactionQuery<any>(
-      client,
-      `SELECT id, total, status FROM invoices WHERE id = $1`,
-      [pay.invoice_id]
-    );
-    const inv = invR.rows[0];
-    if (inv && inv.status !== 'CANCELLED') {
-      const sumR = await transactionQuery<{ paid: number; credited: number }>(
-        client,
-        `SELECT
-           (SELECT COALESCE(SUM(payment_amount), 0) FROM payments
-             WHERE invoice_id = $1 AND deleted_at IS NULL AND document_status != 'CANCELLED') AS paid,
-           (SELECT COALESCE(SUM(total), 0) FROM credit_notes
-             WHERE invoice_id = $1 AND deleted_at IS NULL AND status != 'CANCELLED') AS credited`,
-        [pay.invoice_id]
-      );
-      const paid = Number(sumR.rows[0].paid) || 0;
-      const credited = Number(sumR.rows[0].credited) || 0;
-      const total = Number(inv.total);
-      let newStatus: string;
-      if (paid + credited >= total - 0.01) newStatus = 'PAID';
-      else if (paid > 0)                   newStatus = 'PARTIAL_PAYMENT';
-      else                                 newStatus = 'STAMPED';
+    /* Recalcular CADA factura que cubría el pago, no sólo la primera. Con un
+     * pago de varias facturas, las demás se quedaban «pagadas» con un
+     * complemento ya cancelado ante el SAT. */
+    const facturas = await facturasDelPago(client, pay.id);
+    const recalculadas: Array<{ invoiceId: string; antes: string; ahora: string }> = [];
+    for (const invoiceId of facturas) {
+      const e = await estatusSegunPagos(client, invoiceId);
+      if (!e) continue;
       await transactionQuery(
         client,
         `UPDATE invoices SET status = $1, updated_at = NOW() WHERE id = $2`,
-        [newStatus, pay.invoice_id]
+        [e.calculado, invoiceId]
       );
+      recalculadas.push({ invoiceId, antes: e.actual, ahora: e.calculado });
     }
+
+    const custR = await transactionQuery<{ customer_id: string }>(
+      client, `SELECT customer_id FROM payments WHERE id = $1`, [pay.id]);
+    customerId = custR.rows[0]?.customer_id || null;
+    facturasRecalculadas = recalculadas;
 
     logger.info(`Complemento de pago ${pay.serie}-${pay.folio} cancelado. Motivo: ${motivo || 'sin motivo'}`);
     return { id: pay.id, uuid: pay.uuid, status: 'CANCELLED' as const };
   });
+
+  // El saldo del cliente se pone al día con la regla de siempre (fuera de la
+  // transacción, como al guardar una factura).
+  if (customerId) {
+    try { await customersService.updateCustomerBalance(customerId); } catch { /* best-effort */ }
+  }
+  return { ...hecho, facturas: facturasRecalculadas };
 }
 
 /* ─────────────── lectura ─────────────── */

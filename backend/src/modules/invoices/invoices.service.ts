@@ -5,6 +5,7 @@
 
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ConflictError, NotFoundError, ValidationError } from '../../middleware/errorHandler';
+import { sqlPagadoDeFactura } from '../payments/pagado-de-factura';
 import logger from '../../middleware/logger';
 import { Invoice } from '../../types';
 import * as customersService from '../customers/customers.service';
@@ -491,16 +492,12 @@ export async function listInvoices(
              * en el listado e inflaba la cobranza. */
             (UPPER(COALESCE(i.payment_method,'')) LIKE 'PUE%') AS es_pue,
             CASE WHEN UPPER(COALESCE(i.payment_method,'')) LIKE 'PUE%' THEN i.total
-                 ELSE COALESCE((SELECT SUM(payment_amount) FROM payments
-                       WHERE invoice_id = i.id AND deleted_at IS NULL
-                         AND document_status != 'CANCELLED'), 0) END::numeric AS paid_total,
+                 ELSE ${sqlPagadoDeFactura('i.id')} END::numeric AS paid_total,
             COALESCE((SELECT SUM(total) FROM credit_notes
                        WHERE invoice_id = i.id AND deleted_at IS NULL AND status != 'CANCELLED'), 0)::numeric AS credited_total,
             CASE WHEN UPPER(COALESCE(i.payment_method,'')) LIKE 'PUE%' THEN 0
                  ELSE GREATEST(0, i.total
-                      - COALESCE((SELECT SUM(payment_amount) FROM payments
-                                   WHERE invoice_id = i.id AND deleted_at IS NULL
-                                     AND document_status != 'CANCELLED'), 0)
+                      - ${sqlPagadoDeFactura('i.id')}
                       - COALESCE((SELECT SUM(total) FROM credit_notes
                                    WHERE invoice_id = i.id AND deleted_at IS NULL AND status != 'CANCELLED'), 0)
                     ) END::numeric AS balance

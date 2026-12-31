@@ -19,6 +19,7 @@ import * as pacService from '../pac/pac.service';
 import { query, transaction, transactionQuery } from '../../config/database';
 import { ValidationError, NotFoundError } from '../../middleware/errorHandler';
 import logger from '../../middleware/logger';
+import { sqlPagadoDeFactura } from '../payments/pagado-de-factura';
 import { applyMovementTx, getOrCreateDefaultWarehouse } from '../inventory/inventory.service';
 
 export interface CreditNoteInput {
@@ -122,9 +123,7 @@ export async function createCreditNote(companyId: string, data: CreditNoteInput)
     const sums = await transactionQuery<{ paid: number; nc: number }>(
       client,
       `SELECT
-         (SELECT COALESCE(SUM(payment_amount), 0) FROM payments
-            WHERE invoice_id = $1 AND deleted_at IS NULL
-              AND document_status != 'CANCELLED') AS paid,
+         ${sqlPagadoDeFactura('$1')} AS paid,
          (SELECT COALESCE(SUM(total), 0) FROM credit_notes
             WHERE invoice_id = $1 AND deleted_at IS NULL AND status != 'CANCELLED') AS nc`,
       [invoice.id]
@@ -433,11 +432,23 @@ export async function getInvoiceBalance(companyId: string, invoiceId: string) {
     // Devolvemos uuid SIN alias para que el frontend (SendMailModal) pueda
     // habilitar el checkbox XML del pago timbrado. Antes venía como
     // payment_uuid y el modal siempre lo veía como null → XML deshabilitado.
-    `SELECT id, folio, serie, payment_amount, payment_date, payment_form,
-            notes AS reference, uuid, pac_timestamp, document_status
-       FROM payments
-      WHERE invoice_id = $1 AND deleted_at IS NULL
-      ORDER BY payment_date ASC`,
+    /* Los pagos que tocan ESTA factura, con lo que abonan a ELLA: un pago de
+     * varias facturas vive en payment_invoices y payments.invoice_id sólo
+     * apunta a la primera (ver payments/pagado-de-factura.ts). Antes la
+     * segunda factura de un pago no lo veía y la primera mostraba el pago
+     * completo. Trae también los cancelados, para la historia. */
+    `SELECT p.id, p.folio, p.serie,
+            COALESCE(pi.monto, p.payment_amount) AS payment_amount,
+            p.payment_amount AS payment_total,
+            p.payment_date, p.payment_form,
+            p.notes AS reference, p.uuid, p.pac_timestamp, p.document_status
+       FROM payments p
+       LEFT JOIN payment_invoices pi ON pi.payment_id = p.id AND pi.invoice_id = $1
+      WHERE p.deleted_at IS NULL
+        AND (pi.id IS NOT NULL
+             OR (p.invoice_id = $1
+                 AND NOT EXISTS (SELECT 1 FROM payment_invoices x WHERE x.payment_id = p.id)))
+      ORDER BY p.payment_date ASC`,
     [invoiceId]
   );
   const ncR = await query<any>(
@@ -652,8 +663,7 @@ export async function cancelCreditNote(
         const sumR = await transactionQuery<{ paid: number; credited: number }>(
           client,
           `SELECT
-             (SELECT COALESCE(SUM(payment_amount), 0) FROM payments
-               WHERE invoice_id = $1 AND deleted_at IS NULL AND document_status != 'CANCELLED') AS paid,
+             ${sqlPagadoDeFactura('$1')} AS paid,
              (SELECT COALESCE(SUM(total), 0) FROM credit_notes
                WHERE invoice_id = $1 AND deleted_at IS NULL AND status != 'CANCELLED') AS credited`,
           [nc.invoice_id]
