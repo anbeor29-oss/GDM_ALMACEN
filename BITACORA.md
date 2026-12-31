@@ -11,6 +11,30 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 31/12/2026 (14) — CFDI (XML del SAT): descarga del PDF junto al XML
+
+**Pedido del usuario:** en Contabilidad → CFDI (XML del SAT), además del XML, bajar el PDF (la representación que
+abre el folio verde); «algunas personas ya comenzaron a pedirlo».
+**Hecho:**
+- `sat-descarga/pdf-comprobante.service.ts`: arma el PDF en el servidor (pdfkit) **sólo con el XML**: encabezado
+  con título por tipo (factura, nota de crédito, complemento de pago, nómina, traslado), emisor, caja de folio,
+  fecha, forma, método, moneda y UUID; receptor; CFDI relacionados; datos del pago y documentos relacionados (P);
+  conceptos con salto de página que repite el encabezado; totales e importe con letra; timbre con QR de
+  verificación, sellos y cadena original del TFD. Fechas tal como las trae el CFDI (sin zona). Al pie dice que es
+  la representación de NEXO y que el documento válido es el XML. No lleva logo de nadie.
+- Ruta `GET /sat-descarga/comprobantes/:id/pdf` (mismo nombre que el XML, con .pdf; 404 con el motivo si sólo hay
+  metadatos).
+- La columna «XML» de la tabla ahora es «Descargar», con dos botones: **XML** y **PDF**.
+**Verificado:** 11 pruebas nuevas (lectura de factura, nota, pago 2.0; fecha sin zona; cadena del timbre; 80
+conceptos en 2–3 hojas; ruta registrada, attachment y nombre). Sabotaje: quitar el salto de página de la tabla y
+pasar la fecha por zona horaria → fallan. PDF revisado a ojo desde XML de la base local (factura, nota de crédito,
+nómina) y de las pruebas (complemento de pago, hoja 2 de la factura larga). jest 156 / 3,284; tsc back y front; ZIP
+regenerado (9,071 KB).
+**No verificado:** el botón en el navegador; no corrió en Render. El recibo de nómina sale con el concepto y el
+descuento del comprobante, sin el desglose de percepciones y deducciones del complemento.
+
+---
+
 ## 30/12/2026 (13) — Registros patronales: la prima de riesgo de cada trabajador
 
 **Pedido del usuario:** «Paso 1, si solo existe un registro patronal, toma el valor de la prima para cada

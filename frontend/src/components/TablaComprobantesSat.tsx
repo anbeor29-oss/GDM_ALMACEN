@@ -14,8 +14,8 @@
  * Iconos estándar (lucide): Wallet verde = pagado; Ban rojo = cancelado.
  *
  * LA DESCARGA DE XML ES OPCIONAL — `conDescargaXml`
- * Va apagada por omisión, y enciende DOS cosas: la última columna (un XML por
- * renglón) y el botón de ZIP del periodo. Esta tabla se reusa como LISTA DE
+ * Va apagada por omisión, y enciende DOS cosas: la última columna (XML y PDF de
+ * cada renglón) y el botón de ZIP del periodo. Esta tabla se reusa como LISTA DE
  * TRABAJO en Pólizas (ahí se escoge qué contabilizar) y como CONSULTA en «CFDI
  * (XML del SAT)» de Contabilidad. Bajar archivos es cosa de la consulta; en la
  * lista de trabajo sería un botón de más estorbando lo que sí se va a hacer.
@@ -71,7 +71,7 @@ export function TablaComprobantesSat({
   anio?: number;
   mes?: number;
   onPeriodo?: (p: { anio: number; mes: number | undefined }) => void;
-  /** Agrega la última columna, con el botón para bajar el XML del renglón.
+  /** Agrega la última columna, con los botones para bajar el XML y el PDF del renglón.
    *  Hoy sólo la enciende «CFDI (XML del SAT)» de Contabilidad, que es la
    *  pantalla de consulta. Ver el encabezado del archivo. */
   conDescargaXml?: boolean;
@@ -247,7 +247,7 @@ export function TablaComprobantesSat({
               <th className="px-4 py-2 text-center text-xs font-semibold text-gray-600 w-40">Estatus</th>
               <th className="px-4 py-2 text-left text-xs font-semibold text-gray-600">CC</th>
               {conDescargaXml && (
-                <th className="px-4 py-2 text-center text-xs font-semibold text-gray-600 w-20">XML</th>
+                <th className="px-4 py-2 text-center text-xs font-semibold text-gray-600 w-36">Descargar</th>
               )}
             </tr>
           </thead>
@@ -299,7 +299,7 @@ export function TablaComprobantesSat({
                   </td>
                   {conDescargaXml && (
                     <td className="px-4 py-2">
-                      <BotonXml id={c.id} tieneXml={!!c.tiene_xml} folio={folio} />
+                      <BotonesDescarga id={c.id} tieneXml={!!c.tiene_xml} folio={folio} />
                     </td>
                   )}
                 </tr>
@@ -313,7 +313,8 @@ export function TablaComprobantesSat({
         El folio abre la representación del comprobante; <b>doble clic</b> en el renglón muestra su
         <b> asiento contable</b> (la póliza).
         {conDescargaXml && (
-          <> La flecha de la derecha baja el <b>XML</b> tal como lo entregó el SAT; arriba,
+          <> A la derecha, <b>XML</b> lo baja tal como lo entregó el SAT y <b>PDF</b> baja la misma
+            representación que abre el folio; arriba,
             <b> ZIP {mes ? 'del mes' : 'del año'}</b> se los lleva todos de un jalón —el periodo
             completo, no sólo lo que esté filtrado en pantalla—.</>
         )}
@@ -542,16 +543,17 @@ function EstatusIconos({ cancelado, pagado, emitido, onCancelacion, onPago }: {
 }
 
 /**
- * Baja el XML del renglón, tal como llegó del SAT.
+ * Baja el XML del renglón, tal como llegó del SAT, y su PDF: la misma
+ * representación que se abre con el folio, armada en el servidor a partir del XML.
  *
  * CUANDO NO HAY XML NO SE DEJA LA CELDA VACÍA. De muchos recibidos el SAT sólo
  * entrega la ficha de metadatos y el archivo nunca llegó a la bóveda; ahí va un
  * guión que lo explica. Una celda muda se lee como «el sistema está fallando»,
  * no como «de éste no hay archivo», y manda a la gente a reportar un error que
- * no existe.
+ * no existe. Sin XML tampoco hay PDF: no hay de dónde leerlo.
  */
-function BotonXml({ id, tieneXml, folio }: { id: string; tieneXml: boolean; folio: string }) {
-  const [bajando, setBajando] = useState(false);
+function BotonesDescarga({ id, tieneXml, folio }: { id: string; tieneXml: boolean; folio: string }) {
+  const [bajando, setBajando] = useState<'' | 'xml' | 'pdf'>('');
   if (!tieneXml) {
     return (
       <span className="block text-center text-gray-300 select-none"
@@ -560,25 +562,39 @@ function BotonXml({ id, tieneXml, folio }: { id: string; tieneXml: boolean; foli
       </span>
     );
   }
-  const bajar = async () => {
-    setBajando(true);
+  const bajar = async (que: 'xml' | 'pdf') => {
+    setBajando(que);
     try {
-      const r = await api.descargarXmlComprobanteSat(id, `${folio || 'comprobante'}.xml`);
-      if (r?.enCarpeta) avisar(`El XML se guardó en tu carpeta de reportes: ${r.enCarpeta}`);
+      const nombre = `${folio || 'comprobante'}.${que}`;
+      const r = que === 'xml'
+        ? await api.descargarXmlComprobanteSat(id, nombre)
+        : await api.descargarPdfComprobanteSat(id, nombre);
+      if (r?.enCarpeta) avisar(`El ${que.toUpperCase()} se guardó en tu carpeta de reportes: ${r.enCarpeta}`);
     } catch (e: any) {
-      avisar(e?.response?.data?.message || e?.message || 'No se pudo bajar el XML.');
+      /* Con responseType blob el mensaje del servidor llega dentro de un Blob. */
+      let msg = e?.response?.data?.message;
+      if (!msg && e?.response?.data instanceof Blob) {
+        try { msg = JSON.parse(await e.response.data.text())?.message; } catch { /* sin mensaje legible */ }
+      }
+      avisar(msg || e?.message || `No se pudo bajar el ${que.toUpperCase()}.`);
     } finally {
-      setBajando(false);
+      setBajando('');
     }
   };
+  const boton = (que: 'xml' | 'pdf') => (
+    <button onClick={() => bajar(que)} disabled={!!bajando}
+      title={`Descargar el ${que.toUpperCase()}${folio ? ' de ' + folio : ''}`}
+      aria-label={`Descargar el ${que.toUpperCase()}${folio ? ' de ' + folio : ''}`}
+      className={`inline-flex items-center gap-1 px-1.5 py-1 rounded text-[11px] font-semibold disabled:opacity-50 disabled:cursor-wait ${
+        que === 'pdf' ? 'text-rose-700 hover:bg-rose-50' : 'text-gray-600 hover:text-emerald-700 hover:bg-emerald-50'}`}>
+      {bajando === que ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
+      {que.toUpperCase()}
+    </button>
+  );
   return (
-    <div className="flex justify-center">
-      <button onClick={bajar} disabled={bajando}
-        title={`Descargar el XML${folio ? ' de ' + folio : ''}`}
-        aria-label={`Descargar el XML${folio ? ' de ' + folio : ''}`}
-        className="p-1 rounded text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-wait">
-        {bajando ? <RefreshCw size={16} className="animate-spin" /> : <Download size={16} />}
-      </button>
+    <div className="flex justify-center gap-1">
+      {boton('xml')}
+      {boton('pdf')}
     </div>
   );
 }

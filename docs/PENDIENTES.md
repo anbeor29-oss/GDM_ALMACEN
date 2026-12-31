@@ -5,6 +5,14 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟡 PDF DE LOS CFDI DE LA BÓVEDA — hecho (31/12/2026), falta verlo en pantalla
+
+Contabilidad → CFDI (XML del SAT): botones **XML** y **PDF** por renglón (BITACORA 31/12 (14)).
+1. 👤 Bajar un PDF de un recibido y de un emitido después de desplegar.
+2. El recibo de nómina (tipo N) no desglosa percepciones/deducciones del complemento: si lo piden, tomar el
+   detallado de `nomina/pdf-recibo-detallado.ts`.
+3. Si lo piden, el mismo botón dentro de la ventana del folio.
+
 ## 🟡 REGISTROS PATRONALES Y PRIMA POR TRABAJADOR — hechos (30/12/2026), falta verlos en pantalla
 
 Migración `2027-01-01j_registros_patronales.sql` (BITACORA 30/12 (13)). Con un registro, cada trabajador toma su

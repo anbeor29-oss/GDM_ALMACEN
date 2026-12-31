@@ -18,6 +18,7 @@ import { authenticateToken, authorize } from '../../middleware/authentication';
 import { asyncHandler, ValidationError } from '../../middleware/errorHandler';
 import { query } from '../../config/database';
 import * as service from './descarga.service';
+import * as pdfComprobante from './pdf-comprobante.service';
 import * as programacion from './programacion.service';
 import * as nominaPf from './nomina-pf.service';
 import * as nominaEmitidaXml from './nomina-emitida-xml.service';
@@ -719,6 +720,24 @@ router.get(
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
     res.send(r.xml);
+  })
+);
+
+/**
+ * GET /sat-descarga/comprobantes/:id/pdf — la representación impresa del CFDI
+ * (lo mismo que se ve al dar clic en el folio), armada a partir de su XML.
+ */
+router.get(
+  '/comprobantes/:id/pdf',
+  asyncHandler(async (req: Request, res: Response) => {
+    const r = await pdfComprobante.pdfParaDescarga(companyId(req), req.params.id);
+    if (r.estado !== 'ok') {
+      res.status(404).json({ success: false, message: r.motivo });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${r.nombre}"`);
+    res.send(r.pdf);
   })
 );
 

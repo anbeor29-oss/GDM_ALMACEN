@@ -117,6 +117,36 @@ describe('GET /sat-descarga/comprobantes/:id/xml', () => {
   });
 });
 
+/* ── El PDF: misma ruta hermana, mismo cuidado ─────────────────────────────── */
+describe('GET /sat-descarga/comprobantes/:id/pdf', () => {
+  const XML_TIMBRADO = `<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Serie="F" Folio="151" Fecha="2026-12-02T10:00:00"
+  SubTotal="13000" Total="13000.00" Moneda="MXN" TipoDeComprobante="I">
+  <cfdi:Emisor Rfc="EKU9003173C9" Nombre="EMISOR" RegimenFiscal="612"/>
+  <cfdi:Receptor Rfc="XAXX010101000" Nombre="RECEPTOR" UsoCFDI="G03"/>
+  <cfdi:Conceptos><cfdi:Concepto ClaveProdServ="01010101" Cantidad="1" ClaveUnidad="E48" Descripcion="X" ValorUnitario="13000" Importe="13000"/></cfdi:Conceptos>
+</cfdi:Comprobante>`;
+
+  it('entrega un PDF como archivo, con el nombre de su XML', async () => {
+    devuelve({ uuid: UUID, serie: 'F', folio: '151', xml: XML_TIMBRADO });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/pdf`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/application\/pdf/);
+    const cd = r.headers.get('content-disposition') || '';
+    expect(cd).toContain('attachment');
+    expect(cd).toContain(`filename="F-151_${UUID}.pdf"`);
+    const b = Buffer.from(await r.arrayBuffer());
+    expect(b.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('sólo metadatos → 404 con el motivo, no un PDF en blanco', async () => {
+    devuelve({ uuid: UUID, serie: 'F', folio: '590', xml: null });
+    const r = await fetch(`${base}/sat-descarga/comprobantes/abc-123/pdf`);
+    expect(r.status).toBe(404);
+    expect(((await r.json()) as any).message).toMatch(/metadatos/i);
+  });
+});
+
 /* ── El ZIP del periodo ───────────────────────────────────────────────────────
  * El motor ya existía (lo usaba la pantalla de respaldos). Ahora tiene botón en
  * la pantalla de CONSULTA, que es donde se entra a diario, así que importa que

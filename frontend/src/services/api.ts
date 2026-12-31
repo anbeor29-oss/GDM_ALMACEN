@@ -4176,6 +4176,11 @@ class APIClient {
     const r = await this.client.get(`/sat-descarga/comprobantes/${id}/xml`, { responseType: 'blob' });
     return this.downloadFile(r.data as Blob, this.nombreDeHeader(r, nombreAlterno));
   }
+  /* La representación impresa (PDF) del comprobante, armada a partir de su XML. */
+  async descargarPdfComprobanteSat(id: string, nombreAlterno = 'comprobante.pdf') {
+    const r = await this.client.get(`/sat-descarga/comprobantes/${id}/pdf`, { responseType: 'blob' });
+    return this.downloadFile(r.data as Blob, this.nombreDeHeader(r, nombreAlterno));
+  }
   /* Detalle de un comprobante: XML+pagos (emitidos) o ficha de metadatos (recibidos). */
   async getSatComprobante(id: string) {
     const r = await this.client.get<APIResponse<any>>(`/sat-descarga/comprobantes/${id}`);
