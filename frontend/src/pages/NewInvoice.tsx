@@ -18,6 +18,7 @@ import api from '@/services/api';
 import { ComboCliente, ComboProducto, useClientes, useProductos } from '@/components/ComboCatalogo';
 import { VentaRapidaModal } from '@/components/VentaRapidaModal';
 import { aTextoMx } from '@/components/CampoFecha';
+import { ComboCuentaPredial } from '@/components/ComboCuentaPredial';
 import { r2 } from '@/utils/dinero';
 
 /* ─────────────── formatos es-MX ─────────────── */
@@ -200,6 +201,10 @@ export function NewInvoicePage() {
   const [paymentForm, setPaymentForm] = useState('99');
   const [paymentMethod, setPaymentMethod] = useState('PPD');
   const [notes, setNotes] = useState('');
+  /* Régimen del emisor para ESTA factura. Vacío = el principal de la empresa.
+   * Sólo se elige si la empresa tiene regímenes adicionales (p. ej. 612 y 606:
+   * la renta se factura con 606). */
+  const [emisorRegimen, setEmisorRegimen] = useState('');
   const [error, setError] = useState('');
 
   // Factura GLOBAL al público en general (RFC XAXX010101000). El SAT obliga el
@@ -310,6 +315,7 @@ export function NewInvoicePage() {
     setPaymentMethod(inv.payment_method || 'PPD');
     setCfdiUse(inv.cfdi_use || 'G03');
     setNotes(inv.notes || '');
+    setEmisorRegimen(inv.emisor_regimen || '');
     if (inv.global_periodicidad) setGlobalPeriodicidad(inv.global_periodicidad);
     if (inv.global_meses) setGlobalMeses(inv.global_meses);
     if (inv.global_anio) setGlobalAnio(Number(inv.global_anio));
@@ -350,6 +356,7 @@ export function NewInvoicePage() {
     setPaymentMethod(inv.payment_method || 'PPD');
     setCfdiUse(inv.cfdi_use || 'G03');
     setNotes(inv.notes || '');
+    setEmisorRegimen(inv.emisor_regimen || '');
     if (inv.currency) setCurrency(inv.currency);
     const items = Array.isArray(inv.items) ? inv.items : [];
     if (items.length > 0) {
@@ -527,6 +534,8 @@ export function NewInvoicePage() {
         // así el valor guardado es el mismo que consultó el backend y no el que
         // el navegador tenía en pantalla hace diez minutos.
         notes,
+        // Vacío = el régimen principal; el servidor valida que sea de la empresa.
+        emisorRegimen,
         // Se envían tanto líneas de catálogo (con productId) como de texto libre
         // (honorarios, servicio único): basta cantidad + precio y producto O
         // descripción. En el texto libre mandamos clave SAT / unidad capturadas
@@ -619,7 +628,23 @@ export function NewInvoicePage() {
             <div className="space-y-0.5">
               <p className="font-semibold text-gray-900 uppercase">{company.data.business_name}</p>
               <p className="text-sm text-gray-600">RFC: <span className="font-mono">{company.data.rfc}</span></p>
-              <p className="text-sm text-gray-600">Régimen: <span className="font-mono">{company.data.fiscal_regime}</span></p>
+              {(company.data.regimenes_adicionales || []).length > 0 ? (
+                <label className="flex items-center gap-2 text-sm text-gray-600">
+                  Régimen:
+                  <select
+                    value={emisorRegimen || company.data.fiscal_regime}
+                    onChange={(e) => setEmisorRegimen(e.target.value === company.data.fiscal_regime ? '' : e.target.value)}
+                    title="Con qué régimen se emite esta factura (Emisor/RegimenFiscal). La renta de inmuebles va con 606 si ése es tu régimen de arrendamiento."
+                    className="px-2 py-0.5 border border-gray-300 rounded font-mono text-sm"
+                  >
+                    {[company.data.fiscal_regime, ...company.data.regimenes_adicionales].map((k: string) => (
+                      <option key={k} value={k}>{k}{k === company.data.fiscal_regime ? ' (principal)' : ''}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="text-sm text-gray-600">Régimen: <span className="font-mono">{company.data.fiscal_regime}</span></p>
+              )}
               <p className="text-sm text-gray-600">CP: <span className="font-mono">{company.data.postal_code || '—'}</span></p>
             </div>
           ) : (
@@ -824,6 +849,7 @@ export function NewInvoicePage() {
                   line={l}
                   customer={customer}
                   nivelesCasa={nivelesCasa}
+                  regimenEmisor={emisorRegimen || company?.data?.fiscal_regime || ''}
                   onChange={(patch) => updateLine(l.uid, patch)}
                   onRemove={() => removeLine(l.uid)}
                 />
@@ -927,6 +953,7 @@ function LineRow({
   line,
   customer,
   nivelesCasa,
+  regimenEmisor,
   onChange,
   onRemove,
 }: {
@@ -934,15 +961,26 @@ function LineRow({
   line: InvoiceLine;
   customer?: any;
   nivelesCasa: Array<{ n: number; nombre: string; pct: number; activo: boolean }>;
+  regimenEmisor: string;
   onChange: (p: Partial<InvoiceLine>) => void;
   onRemove: () => void;
 }) {
   const [showPicker, setShowPicker] = useState(false);
-  /* El campo de la cuenta predial sólo estorba en lo que no es renta: se
-   * muestra solo si el renglón ya trae una, si la clave SAT es de la familia
-   * 8013 (arrendamiento de inmuebles) o si se pide con «+ Cuenta predial». */
+  /* La cuenta predial se ofrece de entrada a quien factura con régimen de
+   * arrendamiento (606) o RESICO (626, que incluye las rentas de la persona
+   * física, LISR 113-E y 113-J); también si el renglón ya trae una o la clave
+   * SAT es de la familia 8013 (arrendamiento de inmuebles). A los demás —una
+   * persona moral que renta un local, por ejemplo— les queda «+ Cuenta predial». */
   const [verPredial, setVerPredial] = useState(false);
-  const muestraPredial = verPredial || !!line.cuentaPredial || /^8013/.test(line.claveSat || '');
+  const muestraPredial = verPredial || !!line.cuentaPredial
+    || /^8013/.test(line.claveSat || '') || regimenEmisor === '606' || regimenEmisor === '626';
+  const qcPredial = useQueryClient();
+  const { data: prediales } = useQuery({
+    queryKey: ['cuentas-prediales'],
+    queryFn: () => api.getCuentasPrediales(),
+    enabled: muestraPredial,
+    staleTime: 60_000,
+  });
   const subtotal = (line.cantidad || 0) * (line.precioUnit || 0);
   /* Doble clic en la celda del descuento: en vez del combo sale una caja para
    * teclear el por ciento que sea. Hay descuentos negociados que no caen en
@@ -1054,18 +1092,16 @@ function LineRow({
           />
         )}
         {muestraPredial ? (
-          <div className="flex items-center gap-2 mt-1">
-            <label className="text-[11px] text-gray-500 whitespace-nowrap">Cuenta predial</label>
-            <input
-              type="text"
-              value={line.cuentaPredial}
-              onChange={(e) => onChange({ cuentaPredial: e.target.value.toUpperCase() })}
-              placeholder="Como viene en la boleta del predial"
-              maxLength={180}
-              title="Número de cuenta predial del inmueble que se renta (Anexo 20, Concepto/CuentaPredial). El SAT sólo admite letras y números: los guiones, puntos y espacios se quitan al guardar."
-              className="flex-1 px-2 py-0.5 border border-gray-300 rounded font-mono text-xs uppercase"
-            />
-          </div>
+          <ComboCuentaPredial
+            opciones={prediales?.data || []}
+            valor={line.cuentaPredial}
+            onChange={(numero) => onChange({ cuentaPredial: numero })}
+            onAgregar={async (numero, descripcion) => {
+              const r = await api.guardarCuentaPredial({ numero, descripcion });
+              await qcPredial.invalidateQueries({ queryKey: ['cuentas-prediales'] });
+              return r.data?.numero || numero;
+            }}
+          />
         ) : (
           <button type="button" onClick={() => setVerPredial(true)}
             className="mt-1 text-[11px] text-blue-600 hover:underline"

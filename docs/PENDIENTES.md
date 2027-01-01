@@ -5,6 +5,13 @@
 > **Para arrancar el 28/12/2026 leer primero `docs/ARRANQUE_2026-12-28.md`:** estado de cada pendiente
 > (funciona / a medias / sin empezar / tuyo / en espera) y el orden sugerido.
 
+## 🟡 RÉGIMEN ADICIONAL Y PREDIALES GUARDADOS — hechos (01/01/2027), falta verlos
+
+BITACORA 01/01 (17). Migración `2027-01-01l`.
+1. 👤 Desplegar, correr la migración, agregar el régimen adicional en Datos del emisor y facturar una renta con él.
+2. Complemento de pago y nota de crédito de una factura emitida con régimen adicional: hoy llevan el principal;
+   decidir si heredan el de la factura.
+
 ## 🔴 FACTURAS «PAGADAS» CON COMPLEMENTO CANCELADO — arreglado (31/12/2026), falta reparar Render
 
 ERRORES_Y_SOLUCIONES #228. Lo que falta:

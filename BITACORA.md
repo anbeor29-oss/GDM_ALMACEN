@@ -11,6 +11,31 @@ Formato: cada entrada tiene fecha, contexto, decisión y consecuencia.
 
 ---
 
+## 01/01/2027 (17) — Cuentas prediales guardadas + régimen fiscal adicional del emisor
+
+**Pedido del usuario:** (1) que las cuentas prediales ya capturadas queden en memoria y se elijan, y si no está,
+agregarla con el «+» verde; (2) habilitarlo para quien factura rentas en RESICO, y en Datos de la empresa un régimen
+fiscal adicional, porque hay personas físicas con actividad empresarial y, además, rentas.
+**Hecho:**
+- Migración `2027-01-01l_regimenes_y_cuentas_prediales.sql`: `companies.regimenes_adicionales` (arreglo, vacío),
+  `invoices.emisor_regimen` (NULL = el principal) y tabla `cuentas_prediales` (número con el patrón del SAT +
+  descripción del inmueble; única por empresa). Los prediales ya facturados entran a la lista.
+- `cuentas-prediales.service.ts` + `GET/POST /invoices/cuentas-prediales`. Al guardar una factura, los prediales que
+  no estaban entran solos a la lista (`recordarPrediales`).
+- Nueva factura: `ComboCuentaPredial` (lista «número — inmueble» + «+» verde para dar de alta número y descripción).
+  Se muestra de entrada si el régimen con que se factura es 606 o 626 (RESICO PF incluye rentas: LISR 113-E/113-J),
+  si la clave SAT es 8013… o si el renglón ya trae predial; los demás conservan «+ Cuenta predial».
+- Datos del emisor: «Régimen fiscal adicional» (agregar/quitar). Nueva factura: si hay adicionales, el bloque Emisor
+  deja elegir el régimen de ESA factura; el CFDI (`Emisor/RegimenFiscal`) y los 4 PDF usan ése. El servidor sólo
+  acepta el principal o uno de los adicionales.
+**Verificado:** 8 pruebas nuevas (régimen por factura, normalización de regímenes, alta de predial, CFDI con 606 y
+sin él). Sabotajes: CFDI con el régimen de la empresa / aceptar cualquier régimen → 2 fallan. En la base local
+(transacción deshecha): alta con descripción, recordar sin duplicar, lista por índice, la restricción rechaza
+«01-02», arreglo de regímenes. jest 160 / 3,310; tsc back y front; ZIP 9,077 KB.
+**No verificado:** pantallas en el navegador; timbrado con régimen 606 (el SAT revisa que el régimen esté en la
+Constancia). El complemento de pago y la nota de crédito de una factura emitida con el régimen adicional siguen
+saliendo con el régimen principal.
+
 ## 31/12/2026 (16) — Cancelar un complemento de pago dejaba facturas «pagadas»
 
 **Reporte del usuario:** RFC RAHJ9010072V9, factura F-000321 con complemento P-000012; se canceló el complemento y

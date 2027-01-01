@@ -104,6 +104,8 @@ export function IssuerModal({ companyId, onClose }: Props) {
     mutation.mutate({
       business_name: form.business_name,
       fiscal_regime: form.fiscal_regime,
+      // Regímenes además del principal (p. ej. 606 arrendamiento junto a 612).
+      regimenes_adicionales: (form.regimenes_adicionales || []).filter((k: string) => k && k !== form.fiscal_regime),
       email: form.email,
       phone: form.phone,
       postal_code: form.postal_code,
@@ -223,6 +225,41 @@ export function IssuerModal({ companyId, onClose }: Props) {
                     {regimenes?.data?.entries?.find((r: any) => r.catalog_key === form.fiscal_regime)?.description}
                   </p>
                 )}
+              </Field>
+              {/* Una persona física puede tributar en más de un régimen: actividad
+                  empresarial (612) y arrendamiento (606), por ejemplo. Cada
+                  factura elige con cuál se emite (Nueva factura → Emisor). */}
+              <Field label="Régimen fiscal adicional" hint="Sólo si tu Constancia trae otro régimen, p. ej. 606 arrendamiento">
+                <div className="space-y-1">
+                  {(form.regimenes_adicionales || []).map((k: string) => (
+                    <div key={k} className="flex items-center gap-2 text-xs">
+                      <span className="px-2 py-1 rounded bg-blue-50 text-blue-800 font-mono">{k}</span>
+                      <span className="flex-1 text-gray-600 truncate">
+                        {regimenes?.data?.entries?.find((r: any) => r.catalog_key === k)?.description}
+                      </span>
+                      <button type="button" title="Quitar este régimen"
+                        onClick={() => setForm({ ...form, regimenes_adicionales: (form.regimenes_adicionales || []).filter((x: string) => x !== k) })}
+                        className="text-rose-600 hover:underline">Quitar</button>
+                    </div>
+                  ))}
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const k = e.target.value;
+                      if (!k) return;
+                      const act: string[] = form.regimenes_adicionales || [];
+                      if (!act.includes(k)) setForm({ ...form, regimenes_adicionales: [...act, k].sort() });
+                    }}
+                    className="input"
+                  >
+                    <option value="">+ agregar otro régimen…</option>
+                    {regimenes?.data?.entries
+                      ?.filter((r: any) => r.catalog_key !== form.fiscal_regime && !(form.regimenes_adicionales || []).includes(r.catalog_key))
+                      .map((r: any) => (
+                        <option key={r.catalog_key} value={r.catalog_key}>{r.catalog_key} — {r.description}</option>
+                      ))}
+                  </select>
+                </div>
               </Field>
               <Field label="Serie (prefijo)" hint="Suele cambiarse por año o sucursal">
                 <div className="flex gap-2">

@@ -33,6 +33,7 @@ export async function createInvoice(req: Request, res: Response) {
     globalPeriodicidad,
     globalMeses,
     globalAnio,
+    emisorRegimen,
   } = req.body;
 
   // Validate required fields
@@ -62,6 +63,7 @@ export async function createInvoice(req: Request, res: Response) {
     globalPeriodicidad,
     globalMeses,
     globalAnio,
+    emisorRegimen,
   });
 
   res.status(201).json({

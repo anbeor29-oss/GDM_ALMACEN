@@ -487,7 +487,9 @@ export async function buildCFDIJson(companyId: string, invoiceId: string): Promi
     Emisor: {
       Rfc: comp.rfc,
       Nombre: comp.business_name.toUpperCase(),
-      RegimenFiscal: comp.fiscal_regime,
+      /* El régimen de ESTA factura: una persona física con 612 y 606 factura
+       * la renta con 606. NULL = el principal de la empresa. */
+      RegimenFiscal: inv.emisor_regimen || comp.fiscal_regime,
     },
     Receptor: {
       Rfc: inv.cust_rfc,

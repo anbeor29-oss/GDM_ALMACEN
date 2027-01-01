@@ -146,6 +146,43 @@ export function normalizarCuentaPredial(valor: unknown): string | null {
 }
 
 /**
+ * El régimen con el que se emite la factura (Emisor/RegimenFiscal).
+ *
+ * Una persona física puede tributar en dos regímenes —actividad empresarial
+ * (612) y arrendamiento (606), por ejemplo— y cada factura va con UNO: la
+ * renta con el de arrendamiento. Sólo se aceptan el principal de la empresa o
+ * uno de sus `regimenes_adicionales` (Datos del emisor). Vacío o el principal
+ * → null, que significa «el principal»: así lo ya guardado no cambia.
+ */
+export function resolverRegimenEmisor(company: any, valor: unknown): string | null {
+  const k = String(valor ?? '').trim();
+  const principal = String(company?.fiscal_regime || '').trim();
+  if (!k || k === principal) return null;
+  const adicionales: string[] = Array.isArray(company?.regimenes_adicionales) ? company.regimenes_adicionales : [];
+  if (!adicionales.includes(k)) {
+    throw new ValidationError(
+      `El régimen ${k} no está entre los de la empresa. Agrégalo en Datos del emisor → Régimen fiscal adicional ` +
+      '(debe aparecer en tu Constancia de Situación Fiscal).'
+    );
+  }
+  return k;
+}
+
+/** Los prediales de la factura entran a la lista de la empresa si faltaban
+ *  (cuentas_prediales), para elegirlos la próxima vez en vez de teclearlos. */
+async function recordarPrediales(client: any, companyId: string, items: any[]): Promise<void> {
+  const numeros = Array.from(new Set(items.map((it) => it.cuentaPredial).filter(Boolean)));
+  if (!numeros.length) return;
+  await transactionQuery(
+    client,
+    `INSERT INTO cuentas_prediales (company_id, numero)
+     SELECT $1, n FROM UNNEST($2::varchar[]) AS n
+     ON CONFLICT (company_id, numero) DO NOTHING`,
+    [companyId, numeros]
+  );
+}
+
+/**
  * Resuelve una línea de factura (con o sin producto del catálogo) a la forma
  * que se inserta en invoice_items, junto con sus importes por línea.
  *
@@ -242,6 +279,7 @@ export async function createInvoice(
     globalPeriodicidad?: string;   // c_Periodicidad: 01/02/03/04/05
     globalMeses?: string;          // c_Meses: 01-12 (mes) | 13-18 (bimestre)
     globalAnio?: number;           // año de 4 dígitos
+    emisorRegimen?: string;        // régimen del emisor para ESTA factura (vacío = principal)
   }
 ): Promise<any> {
   return transaction(async (client) => {
@@ -394,6 +432,15 @@ export async function createInvoice(
       );
     }
 
+    // 7b. Régimen del emisor de esta factura y prediales a la lista de la empresa.
+    const regimenEmisor = resolverRegimenEmisor(company, data.emisorRegimen);
+    if (regimenEmisor) {
+      await transactionQuery(client,
+        `UPDATE invoices SET emisor_regimen = $1 WHERE id = $2`, [regimenEmisor, invoice.id]);
+      invoice.emisor_regimen = regimenEmisor;
+    }
+    await recordarPrediales(client, companyId, invoiceItems);
+
     // 8. Update customer balance
     await customersService.updateCustomerBalance(data.customerId);
 
@@ -545,6 +592,7 @@ export async function updateInvoice(
     globalPeriodicidad?: string;
     globalMeses?: string;
     globalAnio?: number;
+    emisorRegimen?: string;
   } & Partial<Invoice>
 ): Promise<any> {
   const existing = await getInvoiceById(companyId, invoiceId);
@@ -748,6 +796,15 @@ export async function updateInvoice(
         ]
       );
     }
+
+    // Régimen del emisor (sólo si la pantalla lo mandó) y prediales a la lista.
+    if (data.emisorRegimen !== undefined) {
+      const company = await companiesService.getCompanyById(companyId);
+      await transactionQuery(client,
+        `UPDATE invoices SET emisor_regimen = $1 WHERE id = $2`,
+        [resolverRegimenEmisor(company, data.emisorRegimen), invoiceId]);
+    }
+    await recordarPrediales(client, companyId, invoiceItems);
 
     await customersService.updateCustomerBalance(targetCustomerId);
 

@@ -64,6 +64,23 @@ export async function createCompany(data: {
 }
 
 /**
+ * Claves c_RegimenFiscal adicionales: tres dígitos, sin repetir y sin el
+ * régimen principal (ése ya está en fiscal_regime). No valida contra la
+ * Constancia: eso lo revisa el SAT al timbrar.
+ */
+export function normalizarRegimenesAdicionales(lista: unknown, principal?: string | null): string[] {
+  const arr = Array.isArray(lista) ? lista : [];
+  const vistos = new Set<string>();
+  for (const x of arr) {
+    const k = String(x ?? '').trim();
+    if (!/^\d{3}$/.test(k)) continue;
+    if (k === String(principal || '').trim()) continue;
+    vistos.add(k);
+  }
+  return Array.from(vistos).sort();
+}
+
+/**
  * Get company by ID
  */
 export async function getCompanyById(id: string): Promise<Company> {
@@ -174,6 +191,13 @@ export async function updateCompany(id: string, data: Partial<Company>): Promise
       fields.push(`${f} = $${paramCount++}`);
       values.push((data as any)[f]);
     }
+  }
+  /* Regímenes ADICIONALES al principal (p. ej. 606 arrendamiento junto a 612
+   * actividad empresarial). Cada factura elige con cuál se emite. */
+  if ((data as any).regimenes_adicionales !== undefined) {
+    fields.push(`regimenes_adicionales = $${paramCount++}`);
+    values.push(normalizarRegimenesAdicionales(
+      (data as any).regimenes_adicionales, data.fiscal_regime || (company as any).fiscal_regime));
   }
   // Configuración de folios/series por empresa (lo puede personalizar el admin)
   // + pdf_formato = tema de color de la representación impresa (vanity).

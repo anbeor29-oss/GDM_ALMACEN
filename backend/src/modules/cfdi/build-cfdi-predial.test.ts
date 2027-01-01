@@ -111,3 +111,24 @@ describe('local comercial: IVA 16 % con retenciones', () => {
     expect(doc.Conceptos[0].CuentaPredial).toEqual({ Numero: 'LOC77' });
   });
 });
+
+describe('régimen del emisor de la factura', () => {
+  it('con emisor_regimen (606) el CFDI lo usa; sin él, el de la empresa', async () => {
+    monta([linea({ is_exempt: true })], '10000.00');
+    consulta.mockReset();
+    consulta
+      .mockResolvedValueOnce({ rows: [{ ...FACTURA, subtotal: '10000.00', total: '10000.00', emisor_regimen: '606' }] })
+      .mockResolvedValueOnce({ rows: [linea({ is_exempt: true })] })
+      .mockResolvedValueOnce({ rows: [{ ...EMPRESA, fiscal_regime: '612' }] });
+    const con: any = await buildCFDIJson('emp', 'f-renta');
+    expect(con.Emisor.RegimenFiscal).toBe('606');
+
+    consulta.mockReset();
+    consulta
+      .mockResolvedValueOnce({ rows: [{ ...FACTURA, subtotal: '10000.00', total: '10000.00', emisor_regimen: null }] })
+      .mockResolvedValueOnce({ rows: [linea({ is_exempt: true })] })
+      .mockResolvedValueOnce({ rows: [{ ...EMPRESA, fiscal_regime: '612' }] });
+    const sin: any = await buildCFDIJson('emp', 'f-renta');
+    expect(sin.Emisor.RegimenFiscal).toBe('612');
+  });
+});

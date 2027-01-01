@@ -57,6 +57,25 @@ router.get(
   })
 );
 
+/** GET/POST /invoices/cuentas-prediales — los inmuebles de la empresa con su
+ *  cuenta predial, para elegirlos al facturar una renta. Antes de las /:id. */
+router.get(
+  '/cuentas-prediales',
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user?.companyId) throw new ValidationError('Company ID is required');
+    const { listar } = await import('./cuentas-prediales.service');
+    res.json({ success: true, data: await listar(req.user.companyId) });
+  })
+);
+router.post(
+  '/cuentas-prediales',
+  asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user?.companyId) throw new ValidationError('Company ID is required');
+    const { guardar } = await import('./cuentas-prediales.service');
+    res.status(201).json({ success: true, data: await guardar(req.user.companyId, req.body || {}) });
+  })
+);
+
 /**
  * GET /api/v1/invoices/dashboard/summary
  * IMPORTANTE: definido ANTES de /:id/summary para que "dashboard" no entre

@@ -140,7 +140,12 @@ export async function generateInvoicePDF(data: PDFGenerationData): Promise<Buffe
   const invoice = await invoicesService.getInvoiceById(data.companyId, data.invoiceId);
   if (!invoice) throw new NotFoundError('Invoice not found');
 
-  const company = await companiesService.getCompanyById(data.companyId);
+  /* El papel dice el régimen con el que se emitió ESTA factura (el del XML),
+   * no el principal de la empresa: los 4 formatos leen company.fiscal_regime. */
+  const empresa = await companiesService.getCompanyById(data.companyId);
+  const company: any = invoice.emisor_regimen
+    ? { ...empresa, fiscal_regime: invoice.emisor_regimen }
+    : empresa;
   const customer = await customersService.getCustomerById(data.companyId, invoice.customer_id);
 
   const cat = await loadDescriptions(

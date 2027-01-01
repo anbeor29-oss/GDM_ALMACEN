@@ -1479,6 +1479,16 @@ class APIClient {
     const r = await this.client.get<APIResponse<{ clientes: any[]; total: number; cuantos: number }>>('/invoices/saldos-clientes-contable');
     return r.data;
   }
+  /** Inmuebles de la empresa con su cuenta predial (para facturar rentas). */
+  async getCuentasPrediales() {
+    const r = await this.client.get<APIResponse<Array<{ id: string; numero: string; descripcion: string | null }>>>('/invoices/cuentas-prediales');
+    return r.data;
+  }
+  /** Da de alta una cuenta predial (número + descripción del inmueble). */
+  async guardarCuentaPredial(datos: { numero: string; descripcion?: string }) {
+    const r = await this.client.post<APIResponse<{ id: string; numero: string; descripcion: string | null }>>('/invoices/cuentas-prediales', datos);
+    return r.data;
+  }
   /** Cierre del ejercicio: utilidad/pérdida y cuentas de resultados del año. */
   async getCierreEjercicio(anio: number) {
     const r = await this.client.get<APIResponse<any>>(`/accounting/cierre/${anio}`);
